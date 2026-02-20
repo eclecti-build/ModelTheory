@@ -1,0 +1,372 @@
+'use client';
+
+import { useEffect, useRef, useCallback } from 'react';
+
+// ─── Types ───────────────────────────────────────────────
+
+interface Particle {
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  vx: number;
+  vy: number;
+  size: number;
+  baseHue: number;
+  alpha: number;
+  pulsePhase: number;
+  pulseSpeed: number;
+}
+
+// ─── Constants ───────────────────────────────────────────
+
+const PARTICLE_COUNT = 140;
+const CONNECTION_DIST = 130;
+const CONNECTION_DIST_SQ = CONNECTION_DIST * CONNECTION_DIST;
+const FORMATION_INTERVAL = 9000;
+const SPRING = 0.015;
+const DAMPING = 0.96;
+const DRIFT = 0.12;
+const MOUSE_RADIUS = 200;
+const MOUSE_RADIUS_SQ = MOUSE_RADIUS * MOUSE_RADIUS;
+const MOUSE_FORCE = 0.25;
+const TRAIL_FADE = 0.07;
+const BG = '#05050a';
+
+const FORMATIONS = [
+  'scatter',
+  'ring',
+  'grid',
+  'spiral',
+  'wave',
+  'convergence',
+] as const;
+type Formation = (typeof FORMATIONS)[number];
+
+// ─── Formation Generators ────────────────────────────────
+
+function targets(
+  f: Formation,
+  n: number,
+  w: number,
+  h: number
+): { x: number; y: number }[] {
+  const cx = w / 2;
+  const cy = h / 2;
+  const pad = 100;
+  const pts: { x: number; y: number }[] = [];
+
+  switch (f) {
+    case 'scatter':
+      for (let i = 0; i < n; i++)
+        pts.push({
+          x: pad + Math.random() * (w - pad * 2),
+          y: pad + Math.random() * (h - pad * 2),
+        });
+      break;
+
+    case 'ring': {
+      const rings = 3;
+      for (let i = 0; i < n; i++) {
+        const ring = i % rings;
+        const r = (ring + 1) * Math.min(w, h) * 0.12;
+        const perRing = Math.floor(n / rings);
+        const a = ring * 0.3 + (i / perRing) * Math.PI * 2;
+        pts.push({
+          x: cx + Math.cos(a) * r + (Math.random() - 0.5) * 8,
+          y: cy + Math.sin(a) * r + (Math.random() - 0.5) * 8,
+        });
+      }
+      break;
+    }
+
+    case 'grid': {
+      const cols = Math.ceil(Math.sqrt(n * (w / h)));
+      const rows = Math.ceil(n / cols);
+      const cw = (w - pad * 2) / (cols - 1 || 1);
+      const ch = (h - pad * 2) / (rows - 1 || 1);
+      for (let i = 0; i < n; i++) {
+        pts.push({
+          x:
+            pad +
+            (i % cols) * cw +
+            (Math.random() - 0.5) * cw * 0.15,
+          y:
+            pad +
+            Math.floor(i / cols) * ch +
+            (Math.random() - 0.5) * ch * 0.15,
+        });
+      }
+      break;
+    }
+
+    case 'spiral': {
+      const maxR = Math.min(w, h) * 0.38;
+      for (let i = 0; i < n; i++) {
+        const t = i / n;
+        const a = t * Math.PI * 8;
+        pts.push({
+          x: cx + Math.cos(a) * t * maxR,
+          y: cy + Math.sin(a) * t * maxR,
+        });
+      }
+      break;
+    }
+
+    case 'wave':
+      for (let i = 0; i < n; i++) {
+        const t = i / n;
+        pts.push({
+          x: pad + t * (w - pad * 2),
+          y:
+            cy +
+            Math.sin(t * Math.PI * 3) * h * 0.22 +
+            Math.cos(t * Math.PI * 7) * h * 0.06,
+        });
+      }
+      break;
+
+    case 'convergence':
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const r = 20 + Math.random() * 30;
+        pts.push({
+          x: cx + Math.cos(a) * r,
+          y: cy + Math.sin(a) * r,
+        });
+      }
+      break;
+  }
+
+  return pts;
+}
+
+// ─── Component ───────────────────────────────────────────
+
+export default function Void() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const mouse = useRef({ x: -9999, y: -9999 });
+  const particles = useRef<Particle[]>([]);
+  const formIdx = useRef(0);
+  const lastTransition = useRef(0);
+  const dims = useRef({ w: 0, h: 0 });
+  const frame = useRef(0);
+  const initialized = useRef(false);
+
+  const init = useCallback((w: number, h: number) => {
+    const ps: Particle[] = [];
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const x = Math.random() * w;
+      const y = Math.random() * h;
+      ps.push({
+        x,
+        y,
+        targetX: x,
+        targetY: y,
+        vx: (Math.random() - 0.5) * 0.3,
+        vy: (Math.random() - 0.5) * 0.3,
+        size: 1 + Math.random() * 1.8,
+        baseHue: 200 + Math.random() * 70, // blue → violet
+        alpha: 0.3 + Math.random() * 0.5,
+        pulsePhase: Math.random() * Math.PI * 2,
+        pulseSpeed: 0.008 + Math.random() * 0.02,
+      });
+    }
+    particles.current = ps;
+  }, []);
+
+  const nextFormation = useCallback((w: number, h: number) => {
+    const f = FORMATIONS[formIdx.current % FORMATIONS.length];
+    const t = targets(f, PARTICLE_COUNT, w, h);
+    const ps = particles.current;
+    for (let i = 0; i < ps.length && i < t.length; i++) {
+      ps[i].targetX = t[i].x;
+      ps[i].targetY = t[i].y;
+    }
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // ── Resize ──
+    const resize = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      dims.current = { w, h };
+
+      if (!initialized.current) {
+        init(w, h);
+        nextFormation(w, h);
+        initialized.current = true;
+      }
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    // ── Input ──
+    const onMove = (e: MouseEvent) => {
+      mouse.current = { x: e.clientX, y: e.clientY };
+    };
+    const onLeave = () => {
+      mouse.current = { x: -9999, y: -9999 };
+    };
+    const onTouch = (e: TouchEvent) => {
+      if (e.touches[0]) {
+        mouse.current = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
+        };
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseleave', onLeave);
+    window.addEventListener('touchmove', onTouch, { passive: true });
+
+    // ── Reduced motion ──
+    const prefersReduced = window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+
+    // ── Render Loop ──
+    let raf: number;
+    let prev = 0;
+
+    const draw = (ts: number) => {
+      const dt = prev ? Math.min(ts - prev, 33) : 16;
+      prev = ts;
+      frame.current++;
+
+      const { w, h } = dims.current;
+      const ps = particles.current;
+      const m = mouse.current;
+
+      // Trail fade
+      ctx.fillStyle = `rgba(5, 5, 10, ${TRAIL_FADE})`;
+      ctx.fillRect(0, 0, w, h);
+
+      // Formation cycling
+      if (ts - lastTransition.current > FORMATION_INTERVAL) {
+        formIdx.current++;
+        nextFormation(w, h);
+        lastTransition.current = ts;
+      }
+
+      // Global hue drift
+      const hueShift = prefersReduced ? 0 : Math.sin(ts * 0.00008) * 30;
+
+      // ── Update & draw particles ──
+      for (let i = 0; i < ps.length; i++) {
+        const p = ps[i];
+
+        // Spring toward target
+        p.vx += (p.targetX - p.x) * SPRING;
+        p.vy += (p.targetY - p.y) * SPRING;
+
+        // Drift
+        if (!prefersReduced) {
+          p.vx += (Math.random() - 0.5) * DRIFT * (dt / 16);
+          p.vy += (Math.random() - 0.5) * DRIFT * (dt / 16);
+        }
+
+        // Mouse gravity
+        const mx = m.x - p.x;
+        const my = m.y - p.y;
+        const md2 = mx * mx + my * my;
+        if (md2 < MOUSE_RADIUS_SQ && md2 > 1) {
+          const md = Math.sqrt(md2);
+          const f = (1 - md / MOUSE_RADIUS) * MOUSE_FORCE * (dt / 16);
+          p.vx += (mx / md) * f * 50;
+          p.vy += (my / md) * f * 50;
+        }
+
+        p.vx *= DAMPING;
+        p.vy *= DAMPING;
+        p.x += p.vx * (dt / 16);
+        p.y += p.vy * (dt / 16);
+
+        // Pulse
+        p.pulsePhase += p.pulseSpeed * (dt / 16);
+        const pulse = 0.5 + 0.5 * Math.sin(p.pulsePhase);
+
+        const hue = ((p.baseHue + hueShift) % 360 + 360) % 360;
+        const sz = p.size * (0.8 + pulse * 0.4);
+        const al = p.alpha * (0.5 + pulse * 0.5);
+
+        // Glow
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, sz * 4, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${hue}, 55%, 65%, ${al * 0.06})`;
+        ctx.fill();
+
+        // Core
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, sz, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${hue}, 60%, 75%, ${al})`;
+        ctx.fill();
+      }
+
+      // ── Connections ──
+      ctx.lineWidth = 0.4;
+      for (let i = 0; i < ps.length; i++) {
+        for (let j = i + 1; j < ps.length; j++) {
+          const dx = ps[i].x - ps[j].x;
+          const dy = ps[i].y - ps[j].y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < CONNECTION_DIST_SQ) {
+            const d = Math.sqrt(d2);
+            const al = (1 - d / CONNECTION_DIST) * 0.12;
+            const hue =
+              ((ps[i].baseHue + ps[j].baseHue) / 2 + hueShift + 360) % 360;
+            ctx.beginPath();
+            ctx.moveTo(ps[i].x, ps[i].y);
+            ctx.lineTo(ps[j].x, ps[j].y);
+            ctx.strokeStyle = `hsla(${hue}, 45%, 60%, ${al})`;
+            ctx.stroke();
+          }
+        }
+      }
+
+      // ── Warm pulse — periodic amber flash ──
+      if (frame.current % 600 < 40) {
+        const idx = Math.floor((ts / 180) % ps.length);
+        const p = ps[idx];
+        if (p) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * 6, 0, Math.PI * 2);
+          ctx.fillStyle = 'hsla(35, 80%, 65%, 0.12)';
+          ctx.fill();
+        }
+      }
+
+      raf = requestAnimationFrame(draw);
+    };
+
+    raf = requestAnimationFrame(draw);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseleave', onLeave);
+      window.removeEventListener('touchmove', onTouch);
+    };
+  }, [init, nextFormation]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="fixed inset-0 w-full h-full pointer-events-none"
+      style={{ background: BG, zIndex: 0 }}
+      aria-hidden="true"
+    />
+  );
+}

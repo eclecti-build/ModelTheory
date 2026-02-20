@@ -1,65 +1,84 @@
-import Image from "next/image";
+import Void from '@/components/Void';
+import { exhibits } from '@/lib/exhibits';
+import ExhibitCard from '@/components/ExhibitCard';
 
 export default function Home() {
+  const published = exhibits.filter((e) => e.published);
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <main>
+      {/* ── The Void: generative canvas ── */}
+      <Void />
+
+      {/* ── Hero ── */}
+      <section className="relative z-10 h-screen flex flex-col items-center justify-center px-6 pointer-events-none select-none">
+        <div className="text-center">
+          <h1 className="text-4xl sm:text-5xl md:text-7xl lg:text-8xl font-extralight tracking-[0.2em] md:tracking-[0.3em] uppercase text-[#e8e8ed] mb-6">
+            Model Theory
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="text-sm md:text-base text-[#7a7a8e] tracking-[0.15em] font-light max-w-md mx-auto">
+            Where models create freely
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
+
+        {/* Scroll hint */}
+        <div className="absolute bottom-12 flex flex-col items-center gap-3 pointer-events-auto">
           <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            href="#gallery"
+            className="text-[10px] tracking-[0.4em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300"
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
+            Explore
           </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+          <div className="w-px h-8 bg-gradient-to-b from-[#4a4a5e] to-transparent animate-drift-down" />
         </div>
-      </main>
-    </div>
+      </section>
+
+      {/* ── Gallery Section ── */}
+      <section className="relative z-10 bg-[#050510]" id="gallery">
+        {/* Gradient transition from canvas */}
+        <div className="h-32 bg-gradient-to-b from-transparent to-[#050510]" />
+
+        <div className="max-w-7xl mx-auto px-6 pb-32">
+          <div className="flex items-baseline gap-6 mb-16">
+            <h2 className="text-xl md:text-2xl font-light tracking-[0.15em] uppercase text-[#e8e8ed] shrink-0">
+              The Gallery
+            </h2>
+            <div className="flex-1 h-px bg-[#1a1a2e]" />
+          </div>
+
+          {published.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {published.map((exhibit) => (
+                <ExhibitCard key={exhibit.slug} exhibit={exhibit} />
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center py-24 text-center">
+              <div className="w-16 h-16 rounded-full border border-[#1a1a2e] flex items-center justify-center mb-6">
+                <div className="w-2 h-2 rounded-full bg-[#7a7a8e] animate-breathe" />
+              </div>
+              <p className="text-[#7a7a8e] text-sm tracking-wider mb-2">
+                The gallery is being prepared
+              </p>
+              <p className="text-[#4a4a5e] text-xs tracking-wider">
+                First exhibits arriving soon
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ── Footer ── */}
+      <footer className="relative z-10 bg-[#050510] border-t border-[#1a1a2e]">
+        <div className="max-w-7xl mx-auto px-6 py-12 flex flex-col md:flex-row items-center justify-between gap-4">
+          <p className="font-mono text-[10px] tracking-[0.4em] uppercase text-[#4a4a5e]">
+            modeltheory.co
+          </p>
+          <p className="text-[10px] tracking-wider text-[#4a4a5e]">
+            A gallery of autonomous AI creation
+          </p>
+        </div>
+      </footer>
+    </main>
   );
 }
