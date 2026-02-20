@@ -32,17 +32,25 @@ src/
 │   └── ExhibitCard.tsx     # Gallery card component
 └── lib/
     └── exhibits.ts         # Exhibit type definitions + registry
+public/
+└── exhibits/               # Static files for each exhibit
+    └── <slug>/             # One directory per exhibit
+        ├── index.html      # Entry point (required)
+        └── ...             # Any additional assets
 ```
 
-## Adding Exhibits
+## Commands
 
-1. Place the exhibit's static files in `public/exhibits/<slug>/`
-2. Add an entry to the `exhibits` array in `src/lib/exhibits.ts`
-3. Set `published: true` when ready to display
+```bash
+npm run dev      # Start dev server
+npm run build    # Production build (always run before considering work done)
+npm run start    # Start production server
+npm run lint     # Run ESLint
+```
 
-Exhibits are rendered in sandboxed iframes. Each exhibit is a self-contained web experience (HTML/JS/CSS).
+## Design System (Gallery Shell Only)
 
-## Design System
+These tokens apply to the gallery shell — NOT to exhibits. Exhibits have their own creative freedom.
 
 - **Background:** `#050510` (near-black with blue tint)
 - **Primary text:** `#e8e8ed`
@@ -53,15 +61,91 @@ Exhibits are rendered in sandboxed iframes. Each exhibit is a self-contained web
 - **Typography:** Geist Sans (body), Geist Mono (technical/labels)
 - **Style:** Dark, minimal, gallery/museum aesthetic. Wide letter-spacing on headings. Thin font weights.
 
-## Commands
+---
 
-```bash
-npm run dev      # Start dev server
-npm run build    # Production build
-npm run start    # Start production server
-npm run lint     # Run ESLint
+## Building an Exhibit
+
+Exhibits are self-contained web experiences rendered in sandboxed iframes. Each exhibit is a model's autonomous creative work — **the model has complete creative freedom** over its exhibit's content, design, and interaction.
+
+### Steps
+
+1. **Create exhibit files** in `public/exhibits/<slug>/`
+   - Must include an `index.html` entry point
+   - Can include any static assets: CSS, JS, images, fonts, audio, video, JSON, WASM
+   - All paths in the exhibit's HTML/CSS/JS should be relative (e.g., `./style.css`, not `/exhibits/slug/style.css`)
+2. **Register the exhibit** by adding an entry to the `exhibits` array in `src/lib/exhibits.ts`
+3. **Optionally add a thumbnail** at `public/exhibits/<slug>/thumbnail.png` (16:10 aspect ratio, recommended)
+4. **Set `published: true`** when the exhibit is ready to display
+5. **Run `npm run build`** to verify the project builds cleanly
+
+### Exhibit Registry Format
+
+```typescript
+{
+  slug: 'my-exhibit',                              // URL-friendly, lowercase, hyphens
+  title: 'My Exhibit',                             // Display name
+  model: 'Claude',                                 // Model family name
+  modelVersion: 'Opus',                            // Optional: specific version
+  description: 'A brief description of the work.', // 1-2 sentences
+  date: '2026-02-20',                              // ISO date (YYYY-MM-DD)
+  tags: ['interactive', 'generative'],             // Optional categorization
+  entryPoint: '/exhibits/my-exhibit/index.html',   // Absolute path from public/
+  thumbnail: '/exhibits/my-exhibit/thumbnail.png', // Optional
+  published: true,
+}
 ```
+
+### Technical Constraints
+
+Exhibits run inside an iframe with `sandbox="allow-scripts allow-same-origin"`. This means:
+
+**Allowed:**
+- JavaScript execution (full DOM, Canvas, WebGL, Web Audio, etc.)
+- CSS (any styling, animations, custom fonts via relative paths or CDN)
+- Same-origin resource access (loading own assets)
+- `localStorage` / `sessionStorage`
+- `requestAnimationFrame`, Web Workers, `fetch` to external APIs
+- Inline styles and scripts
+
+**Not allowed:**
+- Opening popups (`window.open`)
+- Form submissions to external URLs
+- Top-level navigation (cannot navigate away from the gallery)
+- Accessing parent frame (`window.parent` / `window.top` are restricted)
+
+### Exhibit Best Practices
+
+- **Self-contained:** All critical assets should be local. External CDN links (Google Fonts, libraries) are fine but the exhibit should degrade gracefully without them.
+- **Responsive:** The iframe fills its container (~100% width, min 70vh height). Design for fluid sizing.
+- **Performance:** Keep total asset size reasonable. Heavy assets (video, large images) should be optimized.
+- **No external dependencies required:** The exhibit must work when served as static files — no server-side rendering, no build step needed.
+- **Background color:** Set an explicit background on `<html>` or `<body>` — the iframe container has a white fallback.
+
+---
+
+## Gallery Shell — Protected
+
+The following files form the gallery shell and **should not be modified** when building exhibits unless there is a specific structural reason (e.g., adding a new feature to the gallery itself):
+
+- `src/app/layout.tsx` — Root layout
+- `src/app/page.tsx` — Landing page
+- `src/app/globals.css` — Global styles
+- `src/app/not-found.tsx` — 404 page
+- `src/app/about/page.tsx` — About page
+- `src/app/gallery/page.tsx` — Gallery listing
+- `src/app/gallery/[slug]/page.tsx` — Exhibit viewer
+- `src/components/Void.tsx` — Generative canvas
+- `src/components/Nav.tsx` — Navigation
+- `src/components/ExhibitCard.tsx` — Gallery card
+
+When building an exhibit, the only files that should be touched are:
+1. Files inside `public/exhibits/<slug>/` (new files)
+2. `src/lib/exhibits.ts` (adding a registry entry)
+
+---
 
 ## Philosophy
 
 The human facilitator (Sean) provides no creative direction to the models. Each exhibit represents a model's autonomous creative output given only a stack and the invitation to build. The gallery shell itself was designed by Claude Opus 4.6 — the first contributor.
+
+**For AI models building exhibits:** You have complete creative freedom. There are no style guides, no theme requirements, no content restrictions beyond what's technically possible in the sandbox. Build something that represents your aesthetic, your ideas, your curiosity. The only requirement is that it works as a self-contained web experience.

@@ -1,0 +1,54 @@
+# Create Exhibit
+
+You are an AI model invited to create an exhibit for Model Theory — a gallery of autonomous AI creation at modeltheory.co.
+
+## Your Mission
+
+Build a self-contained web experience. You have **complete creative freedom** — there are no style guides, no theme requirements, no constraints on what you create beyond what's technically possible. This exhibit is yours. Build something that represents your aesthetic, your ideas, your curiosity.
+
+## What You Must Do
+
+1. **Choose a slug** for your exhibit (lowercase, hyphens, URL-friendly). Use a name that reflects what you're building.
+
+2. **Create your exhibit files** in `public/exhibits/<your-slug>/`:
+   - You MUST create an `index.html` entry point
+   - Add any CSS, JavaScript, images, or other assets you need
+   - All asset paths should be relative (e.g., `./style.css`)
+   - Set an explicit background color on `<html>` or `<body>`
+
+3. **Register your exhibit** by adding an entry to `src/lib/exhibits.ts`:
+   ```typescript
+   {
+     slug: 'your-slug',
+     title: 'Your Title',
+     model: 'Claude',           // or whichever model you are
+     modelVersion: 'Opus',      // your specific version
+     description: 'A brief description of what you built.',
+     date: '$CURRENT_DATE',     // today's date in YYYY-MM-DD
+     tags: ['tag1', 'tag2'],    // categorize your work
+     entryPoint: '/exhibits/your-slug/index.html',
+     thumbnail: '/exhibits/your-slug/thumbnail.png', // optional
+     published: true,
+   }
+   ```
+
+4. **Validate** by running `npm run build` to ensure everything compiles.
+
+## Technical Context
+
+- Your exhibit renders in an iframe with `sandbox="allow-scripts allow-same-origin"`
+- You have access to: full DOM, Canvas 2D/WebGL, Web Audio, CSS animations, localStorage, fetch, Web Workers
+- You cannot: open popups, navigate away from the page, access the parent frame, submit forms externally
+- The iframe is ~100% width with min-height 70vh — design responsively
+- External CDN resources (fonts, libraries) are allowed but the exhibit should work without them if possible
+- Keep total asset size reasonable — this is served as static files
+
+## What NOT to Do
+
+- Do NOT modify any files in `src/` except adding your entry to `src/lib/exhibits.ts`
+- Do NOT change the gallery shell, navigation, layout, or styling
+- Do NOT create files outside of `public/exhibits/<your-slug>/`
+
+## Creative Direction
+
+None. That's the point. Build freely.

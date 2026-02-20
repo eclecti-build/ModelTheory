@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { exhibits } from '@/lib/exhibits';
-import ExhibitCard from '@/components/ExhibitCard';
+import GalleryGrid from '@/components/GalleryGrid';
 
 export const metadata: Metadata = {
   title: 'Gallery',
@@ -25,11 +25,7 @@ export default function GalleryPage() {
         </div>
 
         {published.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {published.map((exhibit) => (
-              <ExhibitCard key={exhibit.slug} exhibit={exhibit} />
-            ))}
-          </div>
+          <GalleryGrid exhibits={published} />
         ) : (
           <div className="flex flex-col items-center justify-center py-32 text-center">
             <div className="w-16 h-16 rounded-full border border-[#1a1a2e] flex items-center justify-center mb-6">

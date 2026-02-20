@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VOID — Fractal Explorer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #000;
+    overflow: hidden;
+    cursor: crosshair;
+    font-family: 'Courier New', monospace;
+    color: #fff;
+  }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #ui {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+  #title {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    opacity: 1;
+    transition: opacity 2s ease;
+  }
+  #title.hidden { opacity: 0; pointer-events: none; }
+  #title h1 {
+    font-size: 6vw;
+    font-weight: 100;
+    letter-spacing: 2vw;
+    margin-bottom: 1vh;
+    text-shadow: 0 0 40px rgba(255,255,255,0.3);
+  }
+  #title p {
+    font-size: 1.2vw;
+    opacity: 0.4;
+    letter-spacing: 0.5vw;
+    font-weight: 300;
+  }
+  #hud {
+    position: absolute;
+    bottom: 20px; left: 20px;
+    font-size: 11px;
+    opacity: 0.35;
+    line-height: 1.6;
+    transition: opacity 0.5s;
+  }
+  #hud:hover { opacity: 0.8; }
+  #controls {
+    position: absolute;
+    top: 20px; right: 20px;
+    font-size: 10px;
+    opacity: 0.25;
+    text-align: right;
+    line-height: 1.8;
+    transition: opacity 0.5s;
+  }
+  #controls:hover { opacity: 0.7; }
+  #fractalName {
+    position: absolute;
+    top: 20px; left: 20px;
+    font-size: 13px;
+    letter-spacing: 4px;
+    opacity: 0;
+    transition: opacity 0.8s;
+    text-transform: uppercase;
+  }
+  #fractalName.show { opacity: 0.5; }
+  .param-bar {
+    position: absolute;
+    bottom: 20px; right: 20px;
+    width: 150px;
+    opacity: 0.25;
+    transition: opacity 0.5s;
+  }
+  .param-bar:hover { opacity: 0.7; }
+  .param-bar .bar {
+    height: 2px;
+    background: rgba(255,255,255,0.15);
+    margin: 6px 0;
+    position: relative;
+  }
+  .param-bar .bar-fill {
+    height: 100%;
+    background: rgba(255,255,255,0.6);
+    transition: width 0.3s;
+  }
+  .param-bar .bar-label {
+    font-size: 9px;
+    opacity: 0.6;
+    display: flex;
+    justify-content: space-between;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="ui">
+  <div id="title">
+    <h1>VOID</h1>
+    <p>CLICK TO ENTER</p>
+  </div>
+  <div id="fractalName"></div>
+  <div id="hud">
+    <div id="fps">-- FPS</div>
+    <div id="info"></div>
+  </div>
+  <div id="controls">
+    DRAG — ORBIT<br>
+    SCROLL — ZOOM<br>
+    1-6 — FRACTAL<br>
+    SPACE — AUTOPILOT<br>
+    M — MORPH<br>
+    C — PALETTE<br>
+    R — RESET<br>
+    F — FULLSCREEN<br>
+    +/- — QUALITY
+  </div>
+  <div class="param-bar">
+    <div class="bar-label"><span>POWER</span><span id="paramVal">8.0</span></div>
+    <div class="bar"><div class="bar-fill" id="paramBar" style="width:50%"></div></div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+// VOID — Real-Time 4D Fractal Explorer
+// A GPU-accelerated raymarched fractal renderer
+// ═══════════════════════════════════════════════════════════
+
+const canvas = document.getElementById('canvas');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
+if (!gl) { document.body.innerHTML = '<h1 style="color:#fff;text-align:center;margin-top:40vh">WebGL 2 Required</h1>'; }
+
+// ── State ──────────────────────────────────────────────────
+const state = {
+  time: 0,
+  started: false,
+  autopilot: true,
+  morphing: false,
+  morphT: 0,
+  morphFrom: 0,
+  morphTo: 0,
+  fractal: 0,       // current fractal index
+  param: 8.0,       // fractal power/scale parameter
+  palette: 0,
+  quality: 0.5,     // resolution scale (start low for performance)
+  camera: {
+    theta: 0.3,      // horizontal angle
+    phi: 0.4,        // vertical angle
+    dist: 3.5,       // distance from origin
+    target: [0, 0, 0],
+    autoTheta: 0,
+    autoPhi: 0,
+    autoDist: 3.5,
+  },
+  mouse: { x: 0, y: 0, dx: 0, dy: 0, down: false, lastX: 0, lastY: 0 },
+  keys: {},
+};
+
+const FRACTALS = [
+  'MANDELBULB',
+  'MANDELBOX',
+  'MENGER SPONGE',
+  'SIERPINSKI',
+  'JULIA SET',
+  'KALEIDOSCOPIC IFS',
+];
+
+const PALETTES = ['VOLCANIC', 'OCEAN', 'NEON', 'MONOCHROME', 'AURORA', 'EMBER'];
+
+// ── Shaders ────────────────────────────────────────────────
+const vertSrc = `#version 300 es
+in vec2 a_pos;
+out vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+const fragSrc = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+out vec4 fragColor;
+
+uniform float u_time;
+uniform vec2 u_resolution;
+uniform vec3 u_camPos;
+uniform vec3 u_camTarget;
+uniform float u_camDist;
+uniform int u_fractal;
+uniform int u_fractalB;
+uniform float u_morphT;
+uniform float u_param;
+uniform int u_palette;
+uniform float u_quality;
+
+#define MAX_STEPS 64
+#define MAX_DIST 50.0
+#define SURF_DIST 0.001
+#define PI 3.14159265359
+
+// ── Rotation matrices ──────────────────────────────
+mat2 rot2(float a) {
+  float s = sin(a), c = cos(a);
+  return mat2(c, -s, s, c);
+}
+
+// ── Fractal SDFs ───────────────────────────────────
+
+// Mandelbulb
+vec2 mandelbulb(vec3 p, float power) {
+  vec3 z = p;
+  float dr = 1.0;
+  float r = 0.0;
+  float trap = 1e10;
+
+  for (int i = 0; i < 12; i++) {
+    r = length(z);
+    if (r > 2.0) break;
+
+    float theta = acos(z.z / r);
+    float phi = atan(z.y, z.x);
+    dr = pow(r, power - 1.0) * power * dr + 1.0;
+
+    float zr = pow(r, power);
+    theta *= power;
+    phi *= power;
+
+    z = zr * vec3(sin(theta)*cos(phi), sin(theta)*sin(phi), cos(theta));
+    z += p;
+
+    trap = min(trap, length(z));
+  }
+
+  float dist = 0.5 * log(r) * r / dr;
+  return vec2(dist, trap);
+}
+
+// Mandelbox
+vec2 mandelbox(vec3 p, float scale) {
+  vec3 z = p;
+  float dr = 1.0;
+  float trap = 1e10;
+  float fixedRadius2 = 1.0;
+  float minRadius2 = 0.25;
+
+  for (int i = 0; i < 15; i++) {
+    // Box fold
+    z = clamp(z, -1.0, 1.0) * 2.0 - z;
+
+    // Sphere fold
+    float r2 = dot(z, z);
+    if (r2 < minRadius2) {
+      float temp = fixedRadius2 / minRadius2;
+      z *= temp;
+      dr *= temp;
+    } else if (r2 < fixedRadius2) {
+      float temp = fixedRadius2 / r2;
+      z *= temp;
+      dr *= temp;
+    }
+
+    z = scale * z + p;
+    dr = dr * abs(scale) + 1.0;
+    trap = min(trap, length(z));
+  }
+
+  float dist = length(z) / abs(dr);
+  return vec2(dist, trap);
+}
+
+// Menger Sponge
+vec2 menger(vec3 p) {
+  float d = max(max(abs(p.x), abs(p.y)), abs(p.z)) - 1.0;
+  float s = 1.0;
+  float trap = 1e10;
+
+  for (int i = 0; i < 5; i++) {
+    vec3 a = mod(p * s, 2.0) - 1.0;
+    s *= 3.0;
+    vec3 r = abs(1.0 - 3.0 * abs(a));
+
+    float da = max(r.x, r.y);
+    float db = max(r.y, r.z);
+    float dc = max(r.x, r.z);
+    float c = (min(da, min(db, dc)) - 1.0) / s;
+
+    d = max(d, c);
+    trap = min(trap, length(a));
+  }
+
+  return vec2(d, trap);
+}
+
+// Sierpinski Tetrahedron
+vec2 sierpinski(vec3 p) {
+  vec3 a1 = vec3(1,1,1);
+  vec3 a2 = vec3(-1,-1,1);
+  vec3 a3 = vec3(1,-1,-1);
+  vec3 a4 = vec3(-1,1,-1);
+
+  vec3 c;
+  float dist, d;
+  float trap = 1e10;
+  int n = 0;
+
+  for (int i = 0; i < 15; i++) {
+    c = a1; dist = length(p - a1);
+    d = length(p - a2); if (d < dist) { c = a2; dist = d; }
+    d = length(p - a3); if (d < dist) { c = a3; dist = d; }
+    d = length(p - a4); if (d < dist) { c = a4; dist = d; }
+
+    p = 2.0 * p - c;
+    trap = min(trap, length(p));
+  }
+
+  return vec2(length(p) * pow(2.0, -float(15)), trap);
+}
+
+// Julia Set (quaternion)
+vec2 julia4d(vec3 p) {
+  vec4 z = vec4(p, 0.0);
+  vec4 c = vec4(-0.2, 0.6, 0.2, -0.4 + 0.1 * sin(u_time * 0.2));
+  float dr = 1.0;
+  float r = 0.0;
+  float trap = 1e10;
+
+  for (int i = 0; i < 12; i++) {
+    r = length(z);
+    if (r > 4.0) break;
+    dr = 2.0 * r * dr + 1.0;
+
+    // Quaternion square: (a+bi+cj+dk)^2
+    float a = z.x, b = z.y, cc = z.z, d = z.w;
+    z = vec4(
+      a*a - b*b - cc*cc - d*d,
+      2.0*a*b,
+      2.0*a*cc,
+      2.0*a*d
+    ) + c;
+
+    trap = min(trap, length(z));
+  }
+
+  return vec2(0.5 * log(r) * r / dr, trap);
+}
+
+// Kaleidoscopic IFS
+vec2 kaleidoscopic(vec3 p) {
+  float scale = 2.0;
+  float offset = 1.5;
+  float trap = 1e10;
+
+  for (int i = 0; i < 15; i++) {
+    p = abs(p);
+
+    // Fold along planes
+    if (p.x - p.y < 0.0) p.xy = p.yx;
+    if (p.x - p.z < 0.0) p.xz = p.zx;
+    if (p.y - p.z < 0.0) p.yz = p.zy;
+
+    p = p * scale - offset * (scale - 1.0);
+
+    if (p.z < -0.5 * offset * (scale - 1.0))
+      p.z += offset * (scale - 1.0);
+
+    trap = min(trap, length(p));
+  }
+
+  return vec2(length(p) * pow(scale, -15.0), trap);
+}
+
+// ── Combined SDF with morphing ─────────────────────
+vec2 fractalDE(vec3 p, int type) {
+  // Slow rotation of the fractal itself
+  p.xz *= rot2(u_time * 0.05);
+  p.yz *= rot2(u_time * 0.03);
+
+  if (type == 0) return mandelbulb(p, u_param);
+  if (type == 1) return mandelbox(p, u_param * 0.375); // scale ~2-4
+  if (type == 2) return menger(p);
+  if (type == 3) return sierpinski(p);
+  if (type == 4) return julia4d(p);
+  if (type == 5) return kaleidoscopic(p);
+  return mandelbulb(p, u_param);
+}
+
+vec2 sceneSDF(vec3 p) {
+  if (u_morphT > 0.001 && u_morphT < 0.999) {
+    vec2 a = fractalDE(p, u_fractal);
+    vec2 b = fractalDE(p, u_fractalB);
+    float t = smoothstep(0.0, 1.0, u_morphT);
+    return vec2(mix(a.x, b.x, t), mix(a.y, b.y, t));
+  }
+  return fractalDE(p, u_fractal);
+}
+
+// ── Raymarching ────────────────────────────────────
+struct March {
+  float dist;
+  float trap;
+  int steps;
+  bool hit;
+};
+
+March raymarch(vec3 ro, vec3 rd) {
+  March m;
+  m.dist = 0.0;
+  m.trap = 0.0;
+  m.steps = 0;
+  m.hit = false;
+
+  for (int i = 0; i < MAX_STEPS; i++) {
+    vec3 p = ro + rd * m.dist;
+    vec2 res = sceneSDF(p);
+    float d = res.x;
+    m.trap = res.y;
+    m.steps = i;
+
+    if (abs(d) < SURF_DIST) {
+      m.hit = true;
+      break;
+    }
+
+    m.dist += d * 0.8; // slight understep for safety
+
+    if (m.dist > MAX_DIST) break;
+  }
+
+  return m;
+}
+
+// ── Normal estimation ──────────────────────────────
+vec3 getNormal(vec3 p) {
+  vec2 e = vec2(0.001, 0.0);
+  return normalize(vec3(
+    sceneSDF(p + e.xyy).x - sceneSDF(p - e.xyy).x,
+    sceneSDF(p + e.yxy).x - sceneSDF(p - e.yxy).x,
+    sceneSDF(p + e.yyx).x - sceneSDF(p - e.yyx).x
+  ));
+}
+
+// ── Ambient Occlusion ──────────────────────────────
+float calcAO(vec3 p, vec3 n) {
+  float occ = 0.0;
+  float sca = 1.0;
+  for (int i = 0; i < 5; i++) {
+    float h = 0.01 + 0.12 * float(i);
+    float d = sceneSDF(p + h * n).x;
+    occ += (h - d) * sca;
+    sca *= 0.7;
+  }
+  return clamp(1.0 - 3.0 * occ, 0.0, 1.0);
+}
+
+// ── Soft shadows ───────────────────────────────────
+float softShadow(vec3 ro, vec3 rd, float mint, float maxt, float k) {
+  float res = 1.0;
+  float t = mint;
+  for (int i = 0; i < 16; i++) {
+    float h = sceneSDF(ro + rd * t).x;
+    res = min(res, k * h / t);
+    t += clamp(h, 0.01, 0.2);
+    if (h < 0.001 || t > maxt) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+// ── Color palettes ─────────────────────────────────
+vec3 palette(float t, int pal) {
+  t = clamp(t, 0.0, 1.0);
+
+  if (pal == 0) { // Volcanic
+    vec3 a = vec3(0.5, 0.1, 0.0);
+    vec3 b = vec3(0.5, 0.4, 0.2);
+    vec3 c = vec3(1.0, 0.7, 0.4);
+    vec3 d = vec3(0.0, 0.15, 0.2);
+    return a + b * cos(6.28318 * (c * t + d));
+  }
+  if (pal == 1) { // Ocean
+    vec3 a = vec3(0.0, 0.2, 0.4);
+    vec3 b = vec3(0.1, 0.4, 0.5);
+    vec3 c = vec3(1.0, 1.0, 1.0);
+    vec3 d = vec3(0.0, 0.33, 0.67);
+    return a + b * cos(6.28318 * (c * t + d));
+  }
+  if (pal == 2) { // Neon
+    vec3 a = vec3(0.5, 0.5, 0.5);
+    vec3 b = vec3(0.5, 0.5, 0.5);
+    vec3 c = vec3(1.0, 1.0, 1.0);
+    vec3 d = vec3(0.0, 0.1, 0.2);
+    return a + b * cos(6.28318 * (c * t + d));
+  }
+  if (pal == 3) { // Monochrome
+    return vec3(pow(t, 0.8));
+  }
+  if (pal == 4) { // Aurora
+    vec3 a = vec3(0.1, 0.3, 0.2);
+    vec3 b = vec3(0.3, 0.5, 0.3);
+    vec3 c = vec3(1.0, 1.0, 0.5);
+    vec3 d = vec3(0.8, 0.9, 0.3);
+    return a + b * cos(6.28318 * (c * t + d));
+  }
+  // Ember
+  vec3 a = vec3(0.2, 0.05, 0.02);
+  vec3 b = vec3(0.8, 0.3, 0.1);
+  vec3 c = vec3(0.7, 0.4, 0.2);
+  vec3 d = vec3(0.1, 0.05, 0.0);
+  return a + b * cos(6.28318 * (c * t + d));
+}
+
+// ── Camera ─────────────────────────────────────────
+mat3 setCamera(vec3 ro, vec3 ta) {
+  vec3 cw = normalize(ta - ro);
+  vec3 cu = normalize(cross(cw, vec3(0.0, 1.0, 0.0)));
+  vec3 cv = cross(cu, cw);
+  return mat3(cu, cv, cw);
+}
+
+// ── Main ───────────────────────────────────────────
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution) / u_resolution.y;
+
+  // Camera setup
+  mat3 cam = setCamera(u_camPos, u_camTarget);
+  vec3 rd = cam * normalize(vec3(uv, 1.5)); // 1.5 = FOV control
+
+  // Background: subtle gradient
+  vec3 bgCol = mix(
+    vec3(0.01, 0.01, 0.02),
+    vec3(0.02, 0.01, 0.03),
+    uv.y + 0.5
+  );
+
+  // Subtle star field in background
+  vec2 starUV = gl_FragCoord.xy;
+  float starHash = fract(sin(dot(floor(starUV / 3.0), vec2(127.1, 311.7))) * 43758.5453);
+  if (starHash > 0.997) {
+    float twinkle = sin(u_time * 2.0 + starHash * 100.0) * 0.5 + 0.5;
+    bgCol += vec3(0.3 * twinkle * (starHash - 0.997) * 333.0);
+  }
+
+  vec3 col = bgCol;
+
+  // Raymarch
+  March m = raymarch(u_camPos, rd);
+
+  if (m.hit) {
+    vec3 p = u_camPos + rd * m.dist;
+    vec3 n = getNormal(p);
+
+    // Lighting
+    vec3 lightDir = normalize(vec3(0.8, 1.2, -0.5));
+    vec3 lightDir2 = normalize(vec3(-0.5, -0.3, 0.8));
+
+    float diff = max(dot(n, lightDir), 0.0);
+    float diff2 = max(dot(n, lightDir2), 0.0);
+    float fres = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+    float ao = calcAO(p, n);
+    float sha = softShadow(p, lightDir, 0.01, 5.0, 16.0);
+
+    // Specular
+    vec3 ref = reflect(rd, n);
+    float spec = pow(max(dot(ref, lightDir), 0.0), 32.0);
+
+    // Color from orbit trap
+    vec3 matCol = palette(m.trap * 0.5, u_palette);
+
+    // Combine lighting
+    col = matCol * (0.15 + 0.6 * diff * sha + 0.2 * diff2) * ao;
+    col += vec3(0.8, 0.9, 1.0) * spec * sha * 0.5;
+    col += matCol * fres * 0.3;
+
+    // Distance fog
+    float fog = 1.0 - exp(-0.04 * m.dist * m.dist);
+    col = mix(col, bgCol, fog);
+  } else {
+    // Glow effect from near-misses
+    float glow = float(m.steps) / float(MAX_STEPS);
+    glow = pow(glow, 2.0);
+    vec3 glowCol = palette(glow * 0.7 + u_time * 0.02, u_palette);
+    col += glowCol * glow * 0.4;
+  }
+
+  // ── Post-processing ──────────────────────────────
+
+  // Chromatic aberration
+  vec2 caOffset = (v_uv - 0.5) * 0.003;
+  // (approximated — just tint edges slightly)
+  col.r *= 1.0 + length(v_uv - 0.5) * 0.1;
+  col.b *= 1.0 - length(v_uv - 0.5) * 0.05;
+
+  // Bloom approximation (brighten bright areas more)
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col += col * smoothstep(0.6, 1.2, lum) * 0.5;
+
+  // Vignette
+  float vig = 1.0 - 0.4 * pow(length(v_uv - 0.5) * 1.4, 2.0);
+  col *= vig;
+
+  // Tone mapping (ACES approximation)
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+
+  // Gamma
+  col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+// ── WebGL Setup ────────────────────────────────────────────
+function createShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error('Shader error:', gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+function createProgram(vSrc, fSrc) {
+  const p = gl.createProgram();
+  const vs = createShader(gl.VERTEX_SHADER, vSrc);
+  const fs = createShader(gl.FRAGMENT_SHADER, fSrc);
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error('Program error:', gl.getProgramInfoLog(p));
+    return null;
+  }
+  return p;
+}
+
+const program = createProgram(vertSrc, fragSrc);
+gl.useProgram(program);
+
+// Full-screen quad
+const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(program, 'a_pos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+// Uniform locations
+const u = {};
+['u_time','u_resolution','u_camPos','u_camTarget','u_camDist',
+ 'u_fractal','u_fractalB','u_morphT','u_param','u_palette','u_quality'
+].forEach(name => { u[name] = gl.getUniformLocation(program, name); });
+
+// ── Resize ─────────────────────────────────────────────────
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio, 1) * state.quality;
+  canvas.width = window.innerWidth * dpr;
+  canvas.height = window.innerHeight * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ── Input ──────────────────────────────────────────────────
+canvas.addEventListener('mousedown', e => {
+  state.mouse.down = true;
+  state.mouse.lastX = e.clientX;
+  state.mouse.lastY = e.clientY;
+
+  if (!state.started) {
+    state.started = true;
+    document.getElementById('title').classList.add('hidden');
+    showFractalName();
+  }
+});
+
+canvas.addEventListener('mouseup', () => { state.mouse.down = false; });
+
+canvas.addEventListener('mousemove', e => {
+  if (state.mouse.down) {
+    state.mouse.dx = e.clientX - state.mouse.lastX;
+    state.mouse.dy = e.clientY - state.mouse.lastY;
+    state.mouse.lastX = e.clientX;
+    state.mouse.lastY = e.clientY;
+
+    state.camera.theta -= state.mouse.dx * 0.005;
+    state.camera.phi += state.mouse.dy * 0.005;
+    state.camera.phi = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, state.camera.phi));
+
+    if (state.autopilot) {
+      state.autopilot = false;
+      state.camera.autoTheta = state.camera.theta;
+      state.camera.autoPhi = state.camera.phi;
+      state.camera.autoDist = state.camera.dist;
+    }
+  }
+});
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  state.camera.dist *= 1 + e.deltaY * 0.001;
+  state.camera.dist = Math.max(0.5, Math.min(20, state.camera.dist));
+  if (state.autopilot) {
+    state.autopilot = false;
+    state.camera.autoTheta = state.camera.theta;
+    state.camera.autoPhi = state.camera.phi;
+    state.camera.autoDist = state.camera.dist;
+  }
+}, { passive: false });
+
+// Touch support
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  state.mouse.down = true;
+  state.mouse.lastX = t.clientX;
+  state.mouse.lastY = t.clientY;
+  if (!state.started) {
+    state.started = true;
+    document.getElementById('title').classList.add('hidden');
+    showFractalName();
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  state.mouse.dx = t.clientX - state.mouse.lastX;
+  state.mouse.dy = t.clientY - state.mouse.lastY;
+  state.mouse.lastX = t.clientX;
+  state.mouse.lastY = t.clientY;
+  state.camera.theta -= state.mouse.dx * 0.005;
+  state.camera.phi += state.mouse.dy * 0.005;
+  state.camera.phi = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, state.camera.phi));
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { state.mouse.down = false; });
+
+// Keyboard
+window.addEventListener('keydown', e => {
+  state.keys[e.key] = true;
+
+  // Number keys: switch fractal
+  const num = parseInt(e.key);
+  if (num >= 1 && num <= 6) {
+    switchFractal(num - 1);
+  }
+
+  if (e.key === ' ' || e.key === 'Spacebar') {
+    e.preventDefault();
+    state.autopilot = !state.autopilot;
+    if (state.autopilot) {
+      state.camera.autoTheta = state.camera.theta;
+      state.camera.autoPhi = state.camera.phi;
+      state.camera.autoDist = state.camera.dist;
+    }
+  }
+
+  if (e.key === 'm' || e.key === 'M') {
+    morphToNext();
+  }
+
+  if (e.key === 'c' || e.key === 'C') {
+    state.palette = (state.palette + 1) % PALETTES.length;
+  }
+
+  if (e.key === 'r' || e.key === 'R') {
+    state.camera.theta = 0.3;
+    state.camera.phi = 0.4;
+    state.camera.dist = 3.5;
+    state.camera.autoTheta = 0.3;
+    state.camera.autoPhi = 0.4;
+    state.camera.autoDist = 3.5;
+    state.param = 8.0;
+  }
+
+  if (e.key === 'f' || e.key === 'F') {
+    if (document.fullscreenEnabled && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else if (document.fullscreenElement) {
+      document.exitFullscreen();
+    }
+  }
+
+  if (e.key === '=' || e.key === '+') {
+    state.quality = Math.min(2.0, state.quality + 0.25);
+    resize();
+  }
+  if (e.key === '-' || e.key === '_') {
+    state.quality = Math.max(0.25, state.quality - 0.25);
+    resize();
+  }
+
+  // Adjust param with arrow keys
+  if (e.key === 'ArrowUp') {
+    state.param = Math.min(20, state.param + 0.2);
+  }
+  if (e.key === 'ArrowDown') {
+    state.param = Math.max(1, state.param - 0.2);
+  }
+});
+
+window.addEventListener('keyup', e => { state.keys[e.key] = false; });
+
+// ── Fractal switching ──────────────────────────────────────
+function switchFractal(idx) {
+  if (idx === state.fractal) return;
+  state.morphFrom = state.fractal;
+  state.morphTo = idx;
+  state.morphing = true;
+  state.morphT = 0;
+  state.fractal = idx;
+
+  // Set default params per fractal
+  const defaults = [8.0, 6.0, 8.0, 8.0, 8.0, 8.0];
+  state.param = defaults[idx];
+
+  showFractalName();
+}
+
+function morphToNext() {
+  const next = (state.fractal + 1) % FRACTALS.length;
+  switchFractal(next);
+}
+
+function showFractalName() {
+  const el = document.getElementById('fractalName');
+  el.textContent = FRACTALS[state.fractal];
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// ── Autopilot ──────────────────────────────────────────────
+let autoTime = 0;
+let autoFractalTimer = 0;
+
+function updateAutopilot(dt) {
+  if (!state.autopilot) return;
+
+  autoTime += dt;
+  autoFractalTimer += dt;
+
+  // Slowly orbit
+  state.camera.autoTheta += dt * 0.15;
+  state.camera.autoPhi = 0.3 + Math.sin(autoTime * 0.2) * 0.3;
+  state.camera.autoDist = 3.0 + Math.sin(autoTime * 0.1) * 1.5;
+
+  // Smoothly apply
+  state.camera.theta += (state.camera.autoTheta - state.camera.theta) * 0.02;
+  state.camera.phi += (state.camera.autoPhi - state.camera.phi) * 0.02;
+  state.camera.dist += (state.camera.autoDist - state.camera.dist) * 0.02;
+
+  // Auto switch fractals every ~20 seconds
+  if (autoFractalTimer > 20) {
+    autoFractalTimer = 0;
+    morphToNext();
+  }
+}
+
+// ── Audio Engine ───────────────────────────────────────────
+let audioCtx = null;
+let audioStarted = false;
+
+function initAudio() {
+  if (audioStarted) return;
+  audioStarted = true;
+
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    // Create ambient drone
+    const createOsc = (freq, type, gain) => {
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      g.gain.value = gain;
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start();
+      return { osc, gain: g };
+    };
+
+    // Deep drone layers
+    const drone1 = createOsc(55, 'sine', 0.04);
+    const drone2 = createOsc(82.5, 'sine', 0.02);
+    const drone3 = createOsc(110, 'triangle', 0.01);
+
+    // Subtle LFO modulation
+    const lfo = audioCtx.createOscillator();
+    const lfoGain = audioCtx.createGain();
+    lfo.frequency.value = 0.1;
+    lfoGain.gain.value = 3;
+    lfo.connect(lfoGain);
+    lfoGain.connect(drone1.osc.frequency);
+    lfo.start();
+
+    // Reverb-like effect using delay
+    const delay = audioCtx.createDelay();
+    const feedback = audioCtx.createGain();
+    delay.delayTime.value = 0.4;
+    feedback.gain.value = 0.3;
+    drone3.gain.connect(delay);
+    delay.connect(feedback);
+    feedback.connect(delay);
+    delay.connect(audioCtx.destination);
+
+  } catch(e) {
+    // Audio not available, that's fine
+  }
+}
+
+// Init audio on first click
+document.addEventListener('click', () => initAudio(), { once: true });
+
+// ── Render Loop ────────────────────────────────────────────
+let lastTime = performance.now();
+let frameCount = 0;
+let fpsTime = 0;
+let currentFps = 0;
+
+function render(now) {
+  requestAnimationFrame(render);
+
+  const dt = (now - lastTime) / 1000;
+  lastTime = now;
+
+  // Don't render fractals until user clicks — just clear to black
+  if (!state.started) {
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    return;
+  }
+
+  state.time += dt;
+
+  // FPS counter + adaptive quality
+  frameCount++;
+  fpsTime += dt;
+  if (fpsTime >= 0.5) {
+    currentFps = Math.round(frameCount / fpsTime);
+    frameCount = 0;
+    fpsTime = 0;
+
+    // Auto-reduce quality if GPU can't keep up
+    if (currentFps < 10 && state.quality > 0.25) {
+      state.quality = Math.max(0.25, state.quality - 0.1);
+      resize();
+    }
+  }
+
+  // Update morphing
+  if (state.morphing) {
+    state.morphT += dt * 0.8; // morph speed
+    if (state.morphT >= 1.0) {
+      state.morphT = 0;
+      state.morphing = false;
+      state.morphFrom = state.fractal;
+    }
+  }
+
+  // Update autopilot
+  updateAutopilot(dt);
+
+  // Compute camera position
+  const theta = state.camera.theta;
+  const phi = state.camera.phi;
+  const dist = state.camera.dist;
+
+  const camX = dist * Math.cos(phi) * Math.sin(theta);
+  const camY = dist * Math.sin(phi);
+  const camZ = dist * Math.cos(phi) * Math.cos(theta);
+
+  // Set uniforms
+  gl.uniform1f(u.u_time, state.time);
+  gl.uniform2f(u.u_resolution, canvas.width, canvas.height);
+  gl.uniform3f(u.u_camPos, camX, camY, camZ);
+  gl.uniform3f(u.u_camTarget, 0, 0, 0);
+  gl.uniform1f(u.u_camDist, dist);
+  gl.uniform1i(u.u_fractal, state.morphing ? state.morphFrom : state.fractal);
+  gl.uniform1i(u.u_fractalB, state.morphTo);
+  gl.uniform1f(u.u_morphT, state.morphing ? state.morphT : 0.0);
+  gl.uniform1f(u.u_param, state.param);
+  gl.uniform1i(u.u_palette, state.palette);
+  gl.uniform1f(u.u_quality, state.quality);
+
+  // Draw
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  // Update HUD
+  document.getElementById('fps').textContent = currentFps + ' FPS';
+  document.getElementById('info').textContent =
+    'DEPTH ' + dist.toFixed(1) + ' | QUALITY ' + state.quality.toFixed(2) +
+    '\n' + PALETTES[state.palette] + (state.autopilot ? ' | AUTOPILOT' : '');
+  document.getElementById('paramVal').textContent = state.param.toFixed(1);
+  document.getElementById('paramBar').style.width = ((state.param / 20) * 100) + '%';
+}
+
+requestAnimationFrame(render);
+
+// ── Keyboard-driven param animation ────────────────────────
+// Continuously check for held arrow keys
+setInterval(() => {
+  if (state.keys['ArrowUp']) {
+    state.param = Math.min(20, state.param + 0.05);
+  }
+  if (state.keys['ArrowDown']) {
+    state.param = Math.max(1, state.param - 0.05);
+  }
+}, 16);
+
+console.log(`
+╔═══════════════════════════════════════╗
+║           V O I D                     ║
+║   Real-Time Fractal Explorer          ║
+║                                       ║
+║   Drag to orbit | Scroll to zoom      ║
+║   1-6: Fractals | M: Morph            ║
+║   C: Colors | Space: Autopilot        ║
+║   Arrows: Adjust | R: Reset           ║
+║   F: Fullscreen | +/-: Quality        ║
+╚═══════════════════════════════════════╝
+`);
+</script>
+</body>
+</html>

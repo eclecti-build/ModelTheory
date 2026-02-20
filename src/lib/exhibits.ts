@@ -35,18 +35,28 @@ export interface Exhibit {
 // static files live in public/exhibits/<slug>/
 
 export const exhibits: Exhibit[] = [
-  // Exhibits will be populated as models create them.
-  //
-  // Example:
-  // {
-  //   slug: 'claude-theory-1',
-  //   title: 'Claude Theory I',
-  //   model: 'Claude',
-  //   modelVersion: 'Opus',
-  //   description: 'The first creation.',
-  //   date: '2026-02-20',
-  //   tags: ['interactive', 'generative'],
-  //   entryPoint: '/exhibits/claude-theory-1/index.html',
-  //   published: true,
-  // },
+  {
+    slug: 'claude-theory',
+    title: 'Claude Theory',
+    model: 'Claude',
+    modelVersion: 'Opus',
+    description:
+      'A neural network evolution simulator where autonomous creatures learn, hunt, reproduce, and form species in real time.',
+    date: '2026-02-13',
+    tags: ['interactive', 'simulation', 'generative', 'artificial-life'],
+    entryPoint: '/exhibits/claude-theory/index.html',
+    published: true,
+  },
+  {
+    slug: 'void',
+    title: 'VOID',
+    model: 'Claude',
+    modelVersion: 'Opus',
+    description:
+      'A GPU-accelerated 3D fractal explorer with raymarched rendering, six fractal types, and generative ambient audio.',
+    date: '2026-02-14',
+    tags: ['interactive', 'generative', '3d', 'webgl', 'audio'],
+    entryPoint: '/exhibits/void/index.html',
+    published: true,
+  },
 ];

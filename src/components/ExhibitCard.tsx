@@ -1,12 +1,40 @@
+'use client';
+
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import type { Exhibit } from '@/lib/exhibits';
 
-export default function ExhibitCard({ exhibit }: { exhibit: Exhibit }) {
+interface ExhibitCardProps {
+  exhibit: Exhibit;
+  isLive?: boolean;
+  onHover?: () => void;
+  onLeave?: () => void;
+}
+
+export default function ExhibitCard({
+  exhibit,
+  isLive = false,
+  onHover,
+  onLeave,
+}: ExhibitCardProps) {
+  const [iframeLoaded, setIframeLoaded] = useState(false);
+
+  // Reset loaded state when iframe is torn down
+  useEffect(() => {
+    if (!isLive) setIframeLoaded(false);
+  }, [isLive]);
+
   return (
-    <Link href={`/gallery/${exhibit.slug}`} className="group block">
+    <Link
+      href={`/gallery/${exhibit.slug}`}
+      className="group block"
+      onMouseEnter={onHover}
+      onMouseLeave={onLeave}
+    >
       <article className="border border-[#1a1a2e] rounded-lg overflow-hidden transition-all duration-500 hover:border-[#2a2a3e] hover:bg-[#0a0a15]">
         {/* Preview */}
-        <div className="aspect-[16/10] bg-[#08081a] flex items-center justify-center relative overflow-hidden">
+        <div className="aspect-[16/10] bg-[#08081a] relative overflow-hidden">
+          {/* Static layer: thumbnail or placeholder */}
           {exhibit.thumbnail ? (
             <img
               src={exhibit.thumbnail}
@@ -14,11 +42,30 @@ export default function ExhibitCard({ exhibit }: { exhibit: Exhibit }) {
               className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity duration-500"
             />
           ) : (
-            <div className="text-[#1a1a2e] text-[10px] tracking-[0.3em] uppercase">
-              Preview
+            <div className="w-full h-full flex items-center justify-center">
+              <div className="text-[#1a1a2e] text-[10px] tracking-[0.3em] uppercase">
+                Preview
+              </div>
             </div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#050510]/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+
+          {/* Live iframe layer — single token bucket, only one active at a time */}
+          {isLive && (
+            <iframe
+              src={exhibit.entryPoint}
+              className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-700 ${
+                iframeLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
+              sandbox="allow-scripts allow-same-origin"
+              onLoad={() => setIframeLoaded(true)}
+              title={`${exhibit.title} preview`}
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+          )}
+
+          {/* Hover gradient overlay */}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#050510]/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
         </div>
 
         {/* Info */}
