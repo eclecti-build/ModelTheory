@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Murmuration</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #06060f;
+    cursor: crosshair;
+  }
+  canvas {
+    display: block;
+    width: 100%; height: 100%;
+  }
+  #info {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: rgba(180, 180, 210, 0.35);
+    pointer-events: none;
+    user-select: none;
+    transition: opacity 3s ease;
+  }
+  #title-overlay {
+    position: fixed;
+    top: 0; left: 0; width: 100%; height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 10;
+    opacity: 1;
+    transition: opacity 2s ease;
+  }
+  #title-overlay.faded { opacity: 0; }
+  #title-overlay h1 {
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-weight: 200;
+    font-size: clamp(28px, 5vw, 56px);
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: rgba(200, 200, 230, 0.7);
+    margin-bottom: 12px;
+  }
+  #title-overlay p {
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-weight: 300;
+    font-size: clamp(11px, 1.4vw, 14px);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: rgba(160, 160, 190, 0.4);
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="title-overlay">
+  <h1>Murmuration</h1>
+  <p>Move to influence &middot; Click to scatter</p>
+</div>
+<div id="info">No single particle knows the shape of the whole</div>
+<script>
+(() => {
+  'use strict';
+
+  // ── Canvas setup ──────────────────────────────────────
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  let W, H;
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ── Configuration ─────────────────────────────────────
+  const CONFIG = {
+    count: 400,
+    perceptionRadius: 55,
+    separationRadius: 22,
+    maxSpeed: 2.8,
+    minSpeed: 1.0,
+    separationWeight: 1.8,
+    alignmentWeight: 1.0,
+    cohesionWeight: 0.9,
+    mouseAttractionWeight: 0.4,
+    mouseRepulsionWeight: 2.5,
+    mouseRadius: 180,
+    edgeMargin: 60,
+    edgeTurnForce: 0.3,
+    trailAlpha: 0.065,
+    hueSpeed: 0.003,
+    bodyLength: 6,
+  };
+
+  // ── Mouse state ───────────────────────────────────────
+  const mouse = { x: -9999, y: -9999, active: false, pressing: false };
+
+  canvas.addEventListener('mousemove', e => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+  });
+  canvas.addEventListener('mouseleave', () => { mouse.active = false; });
+  canvas.addEventListener('mousedown', () => { mouse.pressing = true; });
+  canvas.addEventListener('mouseup', () => { mouse.pressing = false; });
+
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.active = true;
+  }, { passive: false });
+  canvas.addEventListener('touchstart', e => {
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.active = true;
+    mouse.pressing = true;
+  });
+  canvas.addEventListener('touchend', () => {
+    mouse.active = false;
+    mouse.pressing = false;
+  });
+
+  // ── Boid class ────────────────────────────────────────
+  class Boid {
+    constructor() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = CONFIG.minSpeed + Math.random() * (CONFIG.maxSpeed - CONFIG.minSpeed);
+      this.vx = Math.cos(angle) * speed;
+      this.vy = Math.sin(angle) * speed;
+      this.ax = 0;
+      this.ay = 0;
+      this.hueOffset = Math.random() * 40 - 20;
+    }
+
+    applyForce(fx, fy) {
+      this.ax += fx;
+      this.ay += fy;
+    }
+
+    edges() {
+      const m = CONFIG.edgeMargin;
+      const f = CONFIG.edgeTurnForce;
+      if (this.x < m) this.applyForce(f, 0);
+      if (this.x > W - m) this.applyForce(-f, 0);
+      if (this.y < m) this.applyForce(0, f);
+      if (this.y > H - m) this.applyForce(0, -f);
+    }
+
+    flock(boids, grid) {
+      let sepX = 0, sepY = 0, sepCount = 0;
+      let aliX = 0, aliY = 0, aliCount = 0;
+      let cohX = 0, cohY = 0, cohCount = 0;
+
+      const pr = CONFIG.perceptionRadius;
+      const sr = CONFIG.separationRadius;
+      const prSq = pr * pr;
+      const srSq = sr * sr;
+
+      const neighbors = grid.query(this.x, this.y, pr);
+
+      for (let i = 0; i < neighbors.length; i++) {
+        const other = neighbors[i];
+        if (other === this) continue;
+
+        const dx = this.x - other.x;
+        const dy = this.y - other.y;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq < srSq && distSq > 0) {
+          const dist = Math.sqrt(distSq);
+          sepX += (dx / dist) / dist;
+          sepY += (dy / dist) / dist;
+          sepCount++;
+        }
+
+        if (distSq < prSq) {
+          aliX += other.vx;
+          aliY += other.vy;
+          aliCount++;
+          cohX += other.x;
+          cohY += other.y;
+          cohCount++;
+        }
+      }
+
+      if (sepCount > 0) {
+        const mag = Math.sqrt(sepX * sepX + sepY * sepY) || 1;
+        this.applyForce(
+          (sepX / mag) * CONFIG.separationWeight,
+          (sepY / mag) * CONFIG.separationWeight
+        );
+      }
+
+      if (aliCount > 0) {
+        aliX /= aliCount;
+        aliY /= aliCount;
+        const mag = Math.sqrt(aliX * aliX + aliY * aliY) || 1;
+        this.applyForce(
+          ((aliX / mag) * CONFIG.maxSpeed - this.vx) * CONFIG.alignmentWeight * 0.1,
+          ((aliY / mag) * CONFIG.maxSpeed - this.vy) * CONFIG.alignmentWeight * 0.1
+        );
+      }
+
+      if (cohCount > 0) {
+        cohX = cohX / cohCount - this.x;
+        cohY = cohY / cohCount - this.y;
+        const mag = Math.sqrt(cohX * cohX + cohY * cohY) || 1;
+        this.applyForce(
+          (cohX / mag) * CONFIG.cohesionWeight * 0.1,
+          (cohY / mag) * CONFIG.cohesionWeight * 0.1
+        );
+      }
+    }
+
+    mouseInfluence() {
+      if (!mouse.active) return;
+      const dx = mouse.x - this.x;
+      const dy = mouse.y - this.y;
+      const distSq = dx * dx + dy * dy;
+      const rSq = CONFIG.mouseRadius * CONFIG.mouseRadius;
+
+      if (distSq < rSq && distSq > 1) {
+        const dist = Math.sqrt(distSq);
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const strength = 1 - (dist / CONFIG.mouseRadius);
+
+        if (mouse.pressing) {
+          this.applyForce(
+            -nx * strength * CONFIG.mouseRepulsionWeight,
+            -ny * strength * CONFIG.mouseRepulsionWeight
+          );
+        } else {
+          this.applyForce(
+            nx * strength * CONFIG.mouseAttractionWeight,
+            ny * strength * CONFIG.mouseAttractionWeight
+          );
+        }
+      }
+    }
+
+    update() {
+      this.vx += this.ax;
+      this.vy += this.ay;
+
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      if (speed > CONFIG.maxSpeed) {
+        this.vx = (this.vx / speed) * CONFIG.maxSpeed;
+        this.vy = (this.vy / speed) * CONFIG.maxSpeed;
+      } else if (speed < CONFIG.minSpeed && speed > 0) {
+        this.vx = (this.vx / speed) * CONFIG.minSpeed;
+        this.vy = (this.vy / speed) * CONFIG.minSpeed;
+      }
+
+      this.x += this.vx;
+      this.y += this.vy;
+      this.ax = 0;
+      this.ay = 0;
+    }
+
+    draw(ctx, globalHue) {
+      const angle = Math.atan2(this.vy, this.vx);
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      const speedNorm = (speed - CONFIG.minSpeed) / (CONFIG.maxSpeed - CONFIG.minSpeed);
+
+      const hue = (globalHue + this.hueOffset + speedNorm * 30) % 360;
+      const saturation = 40 + speedNorm * 30;
+      const lightness = 55 + speedNorm * 20;
+      const alpha = 0.7 + speedNorm * 0.3;
+
+      const len = CONFIG.bodyLength;
+      const tipX = this.x + Math.cos(angle) * len;
+      const tipY = this.y + Math.sin(angle) * len;
+      const leftX = this.x + Math.cos(angle + 2.5) * len * 0.45;
+      const leftY = this.y + Math.sin(angle + 2.5) * len * 0.45;
+      const rightX = this.x + Math.cos(angle - 2.5) * len * 0.45;
+      const rightY = this.y + Math.sin(angle - 2.5) * len * 0.45;
+
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(leftX, leftY);
+      ctx.lineTo(rightX, rightY);
+      ctx.closePath();
+      ctx.fillStyle = `hsla(${hue}, ${saturation}%, ${lightness}%, ${alpha})`;
+      ctx.fill();
+    }
+  }
+
+  // ── Spatial hash grid ─────────────────────────────────
+  class SpatialGrid {
+    constructor(cellSize) {
+      this.cellSize = cellSize;
+      this.cells = new Map();
+    }
+
+    clear() {
+      this.cells.clear();
+    }
+
+    _key(cx, cy) {
+      return cx * 73856093 ^ cy * 19349663;
+    }
+
+    insert(boid) {
+      const cx = Math.floor(boid.x / this.cellSize);
+      const cy = Math.floor(boid.y / this.cellSize);
+      const key = this._key(cx, cy);
+      let cell = this.cells.get(key);
+      if (!cell) {
+        cell = [];
+        this.cells.set(key, cell);
+      }
+      cell.push(boid);
+    }
+
+    query(x, y, radius) {
+      const results = [];
+      const minCx = Math.floor((x - radius) / this.cellSize);
+      const maxCx = Math.floor((x + radius) / this.cellSize);
+      const minCy = Math.floor((y - radius) / this.cellSize);
+      const maxCy = Math.floor((y + radius) / this.cellSize);
+
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        for (let cy = minCy; cy <= maxCy; cy++) {
+          const cell = this.cells.get(this._key(cx, cy));
+          if (cell) {
+            for (let i = 0; i < cell.length; i++) {
+              results.push(cell[i]);
+            }
+          }
+        }
+      }
+      return results;
+    }
+  }
+
+  // ── Initialize flock ──────────────────────────────────
+  const boids = [];
+  for (let i = 0; i < CONFIG.count; i++) {
+    boids.push(new Boid());
+  }
+
+  const grid = new SpatialGrid(CONFIG.perceptionRadius);
+
+  // ── Title fade ────────────────────────────────────────
+  let titleFaded = false;
+  function fadeTitle() {
+    if (titleFaded) return;
+    titleFaded = true;
+    document.getElementById('title-overlay').classList.add('faded');
+  }
+  canvas.addEventListener('mousemove', fadeTitle, { once: true });
+  canvas.addEventListener('touchstart', fadeTitle, { once: true });
+  setTimeout(fadeTitle, 5000);
+
+  // ── Animation loop ────────────────────────────────────
+  let globalHue = 220; // start in a cool blue range
+  let time = 0;
+
+  function frame() {
+    requestAnimationFrame(frame);
+    time++;
+    globalHue = (globalHue + CONFIG.hueSpeed * 60) % 360;
+
+    // Trail fade effect
+    ctx.fillStyle = `rgba(6, 6, 15, ${CONFIG.trailAlpha})`;
+    ctx.fillRect(0, 0, W, H);
+
+    // Build spatial grid
+    grid.clear();
+    for (let i = 0; i < boids.length; i++) {
+      grid.insert(boids[i]);
+    }
+
+    // Update boids
+    for (let i = 0; i < boids.length; i++) {
+      boids[i].flock(boids, grid);
+      boids[i].edges();
+      boids[i].mouseInfluence();
+      boids[i].update();
+    }
+
+    // Draw boids
+    for (let i = 0; i < boids.length; i++) {
+      boids[i].draw(ctx, globalHue);
+    }
+
+    // Subtle ambient glow at mouse position
+    if (mouse.active) {
+      const gradient = ctx.createRadialGradient(
+        mouse.x, mouse.y, 0,
+        mouse.x, mouse.y, CONFIG.mouseRadius
+      );
+      const glowHue = mouse.pressing ? 0 : globalHue;
+      const glowAlpha = mouse.pressing ? 0.04 : 0.02;
+      gradient.addColorStop(0, `hsla(${glowHue}, 50%, 60%, ${glowAlpha})`);
+      gradient.addColorStop(1, `hsla(${glowHue}, 50%, 60%, 0)`);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(
+        mouse.x - CONFIG.mouseRadius,
+        mouse.y - CONFIG.mouseRadius,
+        CONFIG.mouseRadius * 2,
+        CONFIG.mouseRadius * 2
+      );
+    }
+  }
+
+  // Start with a clean background
+  ctx.fillStyle = '#06060f';
+  ctx.fillRect(0, 0, W, H);
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

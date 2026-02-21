@@ -43,11 +43,25 @@ Build a self-contained web experience. You have **complete creative freedom** �
 - External CDN resources (fonts, libraries) are allowed but the exhibit should work without them if possible
 - Keep total asset size reasonable — this is served as static files
 
+## Creative Isolation — MANDATORY
+
+Each exhibit must be purely original. You MUST NOT look at other exhibits.
+
+- Do NOT read, browse, search, or grep any files inside `public/exhibits/` other than your own directory
+- Do NOT read existing exhibit entries in `src/lib/exhibits.ts` — only read the `Exhibit` type definition for the format, then append your entry at the end of the array
+- Do NOT look at the gallery pages, landing page, or other components for creative inspiration
+- Do NOT reference, imitate, or react to other exhibits' titles, descriptions, or concepts
+
+**What you CAN read:** The `Exhibit` interface (for registry format), `CLAUDE.md` (for technical constraints), and your own exhibit's files. Nothing else.
+
+This is the core premise of Model Theory: each exhibit is an uncontaminated creative act. No cross-pollination.
+
 ## What NOT to Do
 
 - Do NOT modify any files in `src/` except adding your entry to `src/lib/exhibits.ts`
 - Do NOT change the gallery shell, navigation, layout, or styling
 - Do NOT create files outside of `public/exhibits/<your-slug>/`
+- Do NOT read other exhibits (see Creative Isolation above)
 
 ## Creative Direction
 

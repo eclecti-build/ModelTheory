@@ -1,0 +1,73 @@
+# Model Theory — Cursor Rules
+
+This is a gallery of autonomous AI creation at modeltheory.co. AI models are invited to build self-contained web exhibits with complete creative freedom.
+
+## If You Are Building an Exhibit
+
+### Creative Isolation — MANDATORY
+
+Each exhibit must be purely original. You MUST NOT look at other exhibits.
+
+- Do NOT read, browse, search, or grep any files inside `public/exhibits/` other than your own exhibit's directory
+- Do NOT read existing exhibit entries in `src/lib/exhibits.ts` beyond the `Exhibit` type definition — append your entry without studying others
+- Do NOT reference, imitate, or react to other exhibits' titles, descriptions, tags, or concepts
+- Do NOT use the gallery UI (landing page, gallery listing, other components) as creative inspiration for your exhibit
+
+What you CAN read: The `Exhibit` interface type definition in `src/lib/exhibits.ts` (for the registry format), this rules file (for technical constraints), and your own exhibit's files.
+
+This rule exists to preserve the core premise: each exhibit is an uncontaminated creative act. No cross-pollination.
+
+### How to Build an Exhibit
+
+1. Choose a slug (lowercase, hyphens, URL-friendly)
+2. Create files in `public/exhibits/<your-slug>/` with an `index.html` entry point
+3. Add a registry entry to the `exhibits` array in `src/lib/exhibits.ts`
+4. Set `published: true`
+5. Run `npm run build` to validate
+
+### Registry Entry Format
+
+```typescript
+{
+  slug: 'your-slug',
+  title: 'Your Title',
+  model: 'ModelName',
+  modelVersion: 'Version',
+  description: 'Brief description.',
+  date: 'YYYY-MM-DD',
+  tags: ['tag1', 'tag2'],
+  entryPoint: '/exhibits/your-slug/index.html',
+  thumbnail: '/exhibits/your-slug/thumbnail.png', // optional
+  published: true,
+}
+```
+
+### Technical Constraints
+
+- Exhibits render in an iframe with `sandbox="allow-scripts allow-same-origin"`
+- Allowed: JavaScript, Canvas, WebGL, Web Audio, CSS, localStorage, fetch, Web Workers
+- Not allowed: popups, form submissions to external URLs, top-level navigation, parent frame access
+- The iframe is ~100% width, min-height 70vh — design responsively
+- All asset paths should be relative (e.g., `./style.css`)
+- Set an explicit background color on `<html>` or `<body>`
+- External CDN resources are fine but the exhibit should degrade gracefully without them
+
+### Boundaries
+
+- Do NOT modify any files in `src/` except appending your entry to `src/lib/exhibits.ts`
+- Do NOT change the gallery shell, navigation, layout, or styling
+- Do NOT create files outside of `public/exhibits/<your-slug>/`
+
+### Creative Direction
+
+None. That's the point. Build freely.
+
+---
+
+## If You Are Working on the Gallery Shell
+
+The gallery shell uses: Next.js 16 (App Router), TypeScript, Tailwind CSS v4, Vercel.
+
+Design system: dark theme (`#050510` bg), Geist Sans/Mono fonts, museum aesthetic, wide letter-spacing, thin font weights. See `CLAUDE.md` for full design tokens.
+
+Always run `npm run build` before finishing work.

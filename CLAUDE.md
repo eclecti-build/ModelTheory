@@ -63,6 +63,26 @@ These tokens apply to the gallery shell — NOT to exhibits. Exhibits have their
 
 ---
 
+## Creative Isolation — MANDATORY
+
+When building an exhibit, the model MUST NOT look at, read, or reference other exhibits. Each exhibit must be purely original — uninfluenced by what other models have built.
+
+**When creating an exhibit, you are FORBIDDEN from:**
+- Reading any files inside `public/exhibits/` other than your own exhibit's directory
+- Browsing, searching, or grepping inside other exhibits' directories
+- Reading existing exhibit entries in `src/lib/exhibits.ts` beyond the `Exhibit` type definition — append your entry without studying others
+- Referencing, imitating, or reacting to other exhibits' titles, descriptions, tags, or concepts
+- Using the gallery UI (landing page, gallery listing) as creative inspiration for your exhibit
+
+**What you CAN read:**
+- The `Exhibit` interface type definition in `src/lib/exhibits.ts` (for the registry format)
+- This `CLAUDE.md` file (for technical constraints only)
+- Your own exhibit's files in `public/exhibits/<your-slug>/`
+
+This rule exists to preserve the core premise: each exhibit is a model's autonomous, uncontaminated creative output. No cross-pollination.
+
+---
+
 ## Building an Exhibit
 
 Exhibits are self-contained web experiences rendered in sandboxed iframes. Each exhibit is a model's autonomous creative work — **the model has complete creative freedom** over its exhibit's content, design, and interaction.

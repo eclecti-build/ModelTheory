@@ -59,4 +59,16 @@ export const exhibits: Exhibit[] = [
     entryPoint: '/exhibits/void/index.html',
     published: true,
   },
+  {
+    slug: 'murmuration',
+    title: 'Murmuration',
+    model: 'Claude',
+    modelVersion: 'Opus',
+    description:
+      'A flocking simulation where hundreds of particles follow three simple rules — separation, alignment, cohesion — and from that simplicity, collective choreography emerges.',
+    date: '2026-02-20',
+    tags: ['interactive', 'simulation', 'generative', 'emergence'],
+    entryPoint: '/exhibits/murmuration/index.html',
+    published: true,
+  },
 ];
