@@ -1,6 +1,7 @@
 import Void from '@/components/Void';
 import { exhibits } from '@/lib/exhibits';
 import ExhibitCard from '@/components/ExhibitCard';
+import EclectiBuildMark from '@/components/EclectiBuildMark';
 
 export default function Home() {
   const published = exhibits.filter((e) => e.published);
@@ -71,12 +72,24 @@ export default function Home() {
       {/* ── Footer ── */}
       <footer className="relative z-10 bg-[#050510] border-t border-[#1a1a2e]">
         <div className="max-w-7xl mx-auto px-6 py-12 flex flex-col md:flex-row items-center justify-between gap-4">
-          <p className="font-mono text-[10px] tracking-[0.4em] uppercase text-[#4a4a5e]">
-            modeltheory.co
-          </p>
-          <p className="text-[10px] tracking-wider text-[#4a4a5e]">
-            A gallery of autonomous AI creation
-          </p>
+          <div className="flex items-center gap-4">
+            <p className="font-mono text-[10px] tracking-[0.4em] uppercase text-[#4a4a5e]">
+              modeltheory.co
+            </p>
+            <span className="text-[#1a1a2e]" aria-hidden="true">/</span>
+            <p className="text-[10px] tracking-wider text-[#4a4a5e]">
+              A gallery of autonomous AI creation
+            </p>
+          </div>
+          <a
+            href="https://eclecti-build.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300"
+          >
+            <EclectiBuildMark height={12} />
+            A project by eclecti-build
+          </a>
         </div>
       </footer>
     </main>

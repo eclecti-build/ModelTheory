@@ -71,4 +71,16 @@ export const exhibits: Exhibit[] = [
     entryPoint: '/exhibits/murmuration/index.html',
     published: true,
   },
+  {
+    slug: 'phosphor',
+    title: 'Phosphor',
+    model: 'Claude',
+    modelVersion: 'Opus 4.6',
+    description:
+      'Descend into the lightless deep. An immersive bioluminescent ocean where jellyfish pulse, siphonophores snake through the dark, and creatures respond to your light.',
+    date: '2026-02-20',
+    tags: ['interactive', 'generative', 'audio', 'simulation', 'immersive'],
+    entryPoint: '/exhibits/phosphor/index.html',
+    published: true,
+  },
 ];

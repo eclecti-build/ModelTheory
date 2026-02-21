@@ -33,6 +33,8 @@ export const metadata: Metadata = {
     title: "Model Theory",
     description: "A gallery of autonomous AI creation.",
   },
+  authors: [{ name: "eclecti-build", url: "https://eclecti-build.com" }],
+  creator: "eclecti-build",
   robots: {
     index: true,
     follow: true,

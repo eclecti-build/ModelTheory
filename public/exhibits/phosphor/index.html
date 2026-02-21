@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Phosphor</title>
+    <style>
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body {
+            width: 100%; height: 100%;
+            overflow: hidden;
+            background: #000408;
+            font-family: 'Courier New', monospace;
+            cursor: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+        }
+
+        /* ── HUD ── */
+        .hud {
+            position: fixed;
+            pointer-events: none;
+            z-index: 20;
+            transition: opacity 0.8s;
+        }
+        #depth-num {
+            right: 28px; bottom: 28px;
+            color: rgba(100, 170, 190, 0.3);
+            font-size: 13px;
+            letter-spacing: 3px;
+            font-variant-numeric: tabular-nums;
+        }
+        #zone-label {
+            left: 28px; bottom: 28px;
+            color: rgba(100, 170, 190, 0.2);
+            font-size: 9px;
+            letter-spacing: 5px;
+            text-transform: uppercase;
+        }
+        #zone-flash {
+            left: 50%; top: 50%;
+            transform: translate(-50%, -50%);
+            color: rgba(100, 200, 220, 0);
+            font-size: 10px;
+            letter-spacing: 8px;
+            text-transform: uppercase;
+            transition: color 0.6s ease-out;
+            white-space: nowrap;
+        }
+        #zone-flash.show {
+            color: rgba(100, 200, 220, 0.5);
+        }
+        #scroll-hint {
+            left: 50%; bottom: 60px;
+            transform: translateX(-50%);
+            color: rgba(100, 170, 190, 0.2);
+            font-size: 9px;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+            opacity: 0;
+            transition: opacity 2s;
+        }
+        #scroll-hint.visible { opacity: 1; }
+        #scroll-hint.hidden { opacity: 0; }
+
+        /* ── Intro ── */
+        #intro {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: #000408;
+            z-index: 100;
+            cursor: pointer;
+            transition: opacity 2s ease-out;
+        }
+        #intro.fade-out {
+            opacity: 0;
+            pointer-events: none;
+        }
+        #intro h1 {
+            color: rgba(80, 190, 210, 0.75);
+            font-size: clamp(32px, 6vw, 56px);
+            font-weight: 200;
+            letter-spacing: clamp(10px, 3vw, 24px);
+            text-transform: uppercase;
+            margin-bottom: 24px;
+            text-shadow: 0 0 50px rgba(80, 190, 210, 0.2), 0 0 100px rgba(80, 190, 210, 0.1);
+        }
+        #intro p {
+            color: rgba(100, 170, 190, 0.35);
+            font-size: clamp(10px, 1.4vw, 13px);
+            letter-spacing: 4px;
+            text-transform: uppercase;
+        }
+        #intro .hint {
+            margin-top: 50px;
+            color: rgba(100, 170, 190, 0.15);
+            font-size: 9px;
+            letter-spacing: 6px;
+            animation: breathe 4s ease-in-out infinite;
+        }
+        @keyframes breathe {
+            0%, 100% { opacity: 0.25; }
+            50% { opacity: 0.7; }
+        }
+
+        /* ── Custom cursor dot ── */
+        #cursor-dot {
+            position: fixed;
+            width: 6px; height: 6px;
+            border-radius: 50%;
+            background: rgba(160, 210, 230, 0.6);
+            box-shadow: 0 0 8px rgba(160, 210, 230, 0.3);
+            pointer-events: none;
+            z-index: 30;
+            transform: translate(-50%, -50%);
+            opacity: 0;
+            transition: opacity 0.5s;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="ocean"></canvas>
+
+    <div id="depth-num" class="hud">0000 m</div>
+    <div id="zone-label" class="hud">Epipelagic</div>
+    <div id="zone-flash" class="hud"></div>
+    <div id="scroll-hint" class="hud">Scroll to descend</div>
+    <div id="cursor-dot"></div>
+
+    <div id="intro">
+        <h1>Phosphor</h1>
+        <p>Bioluminescent depths</p>
+        <div class="hint">Click to descend</div>
+    </div>
+
+<script>
+(() => {
+'use strict';
+
+// ═══════════════════════════════════════════════════════════
+//  CONFIGURATION
+// ═══════════════════════════════════════════════════════════
+const CFG = {
+    MAX_DEPTH: 6000,
+    SCROLL_SPEED: 1.8,
+
+    ZONES: [
+        { name: 'Epipelagic',    start: 0,    end: 200,  bg: [4, 10, 24],  caustics: true  },
+        { name: 'Mesopelagic',   start: 200,  end: 600,  bg: [2, 6, 16],   caustics: false },
+        { name: 'Bathypelagic',  start: 600,  end: 1500, bg: [1, 3, 10],   caustics: false },
+        { name: 'Abyssopelagic', start: 1500, end: 4000, bg: [0, 2, 7],    caustics: false },
+        { name: 'Hadal',         start: 4000, end: 6000, bg: [0, 1, 3],    caustics: false },
+    ],
+
+    SNOW_COUNT: 700,
+    LIGHT_RADIUS: 260,
+    LIGHT_INTENSITY: 0.12,
+
+    JELLYFISH: 10,
+    PLANKTON_CLUSTERS: 6,
+    PLANKTON_PER_CLUSTER: 90,
+    ANGLERFISH: 3,
+    FIREFLY_CLUSTERS: 8,
+    SIPHONOPHORES: 2,
+
+    AUDIO_MASTER: 0.25,
+};
+
+// ═══════════════════════════════════════════════════════════
+//  UTILITIES
+// ═══════════════════════════════════════════════════════════
+const TAU = Math.PI * 2;
+const lerp  = (a, b, t) => a + (b - a) * t;
+const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+const rand  = (a, b) => Math.random() * (b - a) + a;
+const randI = (a, b) => Math.floor(rand(a, b + 1));
+const dist  = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+
+function smoothstep(edge0, edge1, x) {
+    const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+    return t * t * (3 - 2 * t);
+}
+
+function depthAlpha(currentDepth, minD, maxD) {
+    const fade = 180;
+    if (currentDepth < minD - fade || currentDepth > maxD + fade) return 0;
+    if (currentDepth >= minD && currentDepth <= maxD) return 1;
+    if (currentDepth < minD) return smoothstep(minD - fade, minD, currentDepth);
+    return smoothstep(maxD + fade, maxD, currentDepth);
+}
+
+function hsl(h, s, l) {
+    s /= 100; l /= 100;
+    const k = n => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+    return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+}
+
+// ═══════════════════════════════════════════════════════════
+//  AUDIO ENGINE
+// ═══════════════════════════════════════════════════════════
+class AudioEngine {
+    constructor() { this.ctx = null; this.on = false; }
+
+    init() {
+        try {
+            this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        } catch { return; }
+
+        this.master = this.ctx.createGain();
+        this.master.gain.value = CFG.AUDIO_MASTER;
+        this.master.connect(this.ctx.destination);
+
+        // Reverb
+        this.reverb = this._makeReverb();
+        this.reverbGain = this.ctx.createGain();
+        this.reverbGain.gain.value = 0.4;
+        this.reverb.connect(this.reverbGain);
+        this.reverbGain.connect(this.master);
+
+        // Dry bus
+        this.dry = this.ctx.createGain();
+        this.dry.gain.value = 0.6;
+        this.dry.connect(this.master);
+
+        this._startDrone();
+        this._startNoise();
+        this._scheduleWhales();
+        this.on = true;
+    }
+
+    _makeReverb() {
+        const rate = this.ctx.sampleRate;
+        const len = rate * 4;
+        const buf = this.ctx.createBuffer(2, len, rate);
+        for (let ch = 0; ch < 2; ch++) {
+            const d = buf.getChannelData(ch);
+            for (let i = 0; i < len; i++) {
+                d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (rate * 1.2));
+            }
+        }
+        const conv = this.ctx.createConvolver();
+        conv.buffer = buf;
+        return conv;
+    }
+
+    _startDrone() {
+        const now = this.ctx.currentTime;
+        // Two detuned oscillators
+        this.droneFilter = this.ctx.createBiquadFilter();
+        this.droneFilter.type = 'lowpass';
+        this.droneFilter.frequency.value = 200;
+        this.droneFilter.Q.value = 2;
+        this.droneFilter.connect(this.dry);
+        this.droneFilter.connect(this.reverb);
+
+        [55, 82.5].forEach((freq, i) => {
+            const osc = this.ctx.createOscillator();
+            osc.type = 'sine';
+            osc.frequency.value = freq;
+            osc.detune.value = (i === 0 ? -5 : 5);
+            const g = this.ctx.createGain();
+            g.gain.value = 0.06;
+            osc.connect(g);
+            g.connect(this.droneFilter);
+            osc.start(now);
+        });
+
+        // Sub-bass
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.value = 36;
+        const subG = this.ctx.createGain();
+        subG.gain.value = 0.04;
+        sub.connect(subG);
+        subG.connect(this.droneFilter);
+        sub.start(now);
+    }
+
+    _startNoise() {
+        const rate = this.ctx.sampleRate;
+        const len = rate * 2;
+        const buf = this.ctx.createBuffer(1, len, rate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+        this.noise = this.ctx.createBufferSource();
+        this.noise.buffer = buf;
+        this.noise.loop = true;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 400;
+        bp.Q.value = 0.5;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.015;
+        this.noise.connect(bp);
+        bp.connect(g);
+        g.connect(this.dry);
+        g.connect(this.reverb);
+        this.noise.start();
+    }
+
+    _scheduleWhales() {
+        const play = () => {
+            if (!this.on) return;
+            this._whaleCall();
+            setTimeout(play, rand(12000, 35000));
+        };
+        setTimeout(play, rand(6000, 15000));
+    }
+
+    _whaleCall() {
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        const startF = rand(150, 350);
+        osc.frequency.setValueAtTime(startF, now);
+        osc.frequency.exponentialRampToValueAtTime(startF * rand(0.3, 0.6), now + rand(2, 4));
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0, now);
+        g.gain.linearRampToValueAtTime(rand(0.02, 0.05), now + 0.6);
+        g.gain.linearRampToValueAtTime(0, now + 4.5);
+        osc.connect(g);
+        g.connect(this.reverb);
+        osc.start(now);
+        osc.stop(now + 5);
+    }
+
+    updateDepth(depth) {
+        if (!this.on) return;
+        const t = depth / CFG.MAX_DEPTH;
+        // Darken filter with depth
+        this.droneFilter.frequency.value = lerp(200, 80, t);
+    }
+
+    playBubble() {
+        if (!this.on) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(rand(800, 1800), now);
+        osc.frequency.exponentialRampToValueAtTime(rand(200, 400), now + 0.15);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.02, now);
+        g.gain.linearRampToValueAtTime(0, now + 0.2);
+        osc.connect(g);
+        g.connect(this.reverb);
+        osc.start(now);
+        osc.stop(now + 0.3);
+    }
+
+    playPing(freq) {
+        if (!this.on) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.015, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+        osc.connect(g);
+        g.connect(this.reverb);
+        osc.start(now);
+        osc.stop(now + 2);
+    }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  JELLYFISH
+// ═══════════════════════════════════════════════════════════
+const JF_PALETTES = [
+    [0, 220, 255],   // cyan
+    [180, 60, 255],  // violet
+    [255, 60, 160],  // magenta
+    [50, 255, 180],  // green
+    [100, 180, 255], // pale blue
+    [255, 120, 200], // pink
+];
+
+class Jellyfish {
+    constructor(w, h) {
+        this.x = rand(0, w);
+        this.y = rand(0, h);
+        this.size = rand(18, 55);
+        this.color = JF_PALETTES[randI(0, JF_PALETTES.length - 1)];
+        this.pulsePhase = rand(0, TAU);
+        this.pulseSpeed = rand(1.0, 2.0);
+        this.vx = rand(-0.15, 0.15);
+        this.vy = rand(-0.4, -0.05);
+        this.seed = rand(0, 100);
+        this.tentCount = randI(5, 9);
+        this.tentLen = this.size * rand(1.8, 3.5);
+        this.glowStr = rand(0.3, 0.65);
+
+        // Depth range
+        const band = randI(0, 3);
+        this.minDepth = [0, 100, 400, 800][band];
+        this.maxDepth = [300, 700, 1200, 2000][band];
+    }
+
+    update(dt, time, mx, my, mActive, w, h) {
+        this.pulsePhase += this.pulseSpeed * dt;
+        const pulse = Math.sin(this.pulsePhase);
+
+        // Drift
+        this.x += (this.vx + Math.sin(time * 0.25 + this.seed) * 0.2) * dt * 60;
+        this.y += (this.vy + pulse * 0.25) * dt * 60;
+
+        // Avoid cursor
+        if (mActive) {
+            const d = dist(this.x, this.y, mx, my);
+            if (d < CFG.LIGHT_RADIUS * 0.8 && d > 1) {
+                const str = (1 - d / (CFG.LIGHT_RADIUS * 0.8)) * 0.4;
+                const ang = Math.atan2(this.y - my, this.x - mx);
+                this.vx += Math.cos(ang) * str * dt * 2;
+                this.vy += Math.sin(ang) * str * dt * 2;
+            }
+        }
+
+        // Damping
+        this.vx *= 0.998;
+        this.vy *= 0.998;
+
+        // Wrap
+        if (this.x < -this.size * 2) this.x = w + this.size * 2;
+        if (this.x > w + this.size * 2) this.x = -this.size * 2;
+        if (this.y < -this.size * 3) this.y = h + this.size * 2;
+        if (this.y > h + this.size * 2) this.y = -this.size * 3;
+    }
+
+    render(ctx, time, alpha) {
+        if (alpha < 0.01) return;
+        const pulse = Math.sin(this.pulsePhase);
+        const bw = this.size * (1 + pulse * 0.12);
+        const bh = this.size * 0.62 * (1 - pulse * 0.08);
+        const [r, g, b] = this.color;
+
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.globalAlpha = alpha;
+
+        // ── Outer glow ──
+        const glowR = this.size * 2.5;
+        const gg = ctx.createRadialGradient(0, -bh * 0.3, 0, 0, -bh * 0.3, glowR);
+        gg.addColorStop(0, `rgba(${r},${g},${b},${this.glowStr * 0.15})`);
+        gg.addColorStop(0.5, `rgba(${r},${g},${b},${this.glowStr * 0.04})`);
+        gg.addColorStop(1, 'transparent');
+        ctx.fillStyle = gg;
+        ctx.fillRect(-glowR, -bh - glowR, glowR * 2, glowR * 2);
+
+        // ── Bell ──
+        ctx.beginPath();
+        ctx.moveTo(-bw / 2, 0);
+        ctx.bezierCurveTo(-bw / 2, -bh * 0.85, -bw * 0.15, -bh, 0, -bh);
+        ctx.bezierCurveTo(bw * 0.15, -bh, bw / 2, -bh * 0.85, bw / 2, 0);
+
+        // Undulating rim
+        const rimSegs = 10;
+        for (let i = rimSegs; i >= 0; i--) {
+            const t = i / rimSegs;
+            const px = bw / 2 - bw * t;
+            const py = Math.sin(t * Math.PI * 4 + time * 3 + this.seed) * 2.5 * (1 + pulse * 0.3);
+            if (i === rimSegs) ctx.lineTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+
+        const bellGrad = ctx.createRadialGradient(0, -bh * 0.4, 0, 0, bh * 0.2, bw);
+        bellGrad.addColorStop(0, `rgba(${r},${g},${b},${0.45 + pulse * 0.08})`);
+        bellGrad.addColorStop(0.45, `rgba(${r},${g},${b},0.15)`);
+        bellGrad.addColorStop(1, `rgba(${r},${g},${b},0.02)`);
+        ctx.fillStyle = bellGrad;
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(${r},${g},${b},${0.6 + pulse * 0.15})`;
+        ctx.lineWidth = 1;
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = `rgba(${r},${g},${b},0.4)`;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // ── Inner core ──
+        ctx.beginPath();
+        ctx.arc(0, -bh * 0.35, bw * 0.08 + pulse * 1.5, 0, TAU);
+        ctx.fillStyle = `rgba(${r},${g},${b},${0.75 + pulse * 0.2})`;
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = `rgba(${r},${g},${b},0.7)`;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // Inner vein pattern
+        for (let v = 0; v < 4; v++) {
+            const va = (v / 4) * Math.PI + 0.2;
+            ctx.beginPath();
+            ctx.moveTo(0, -bh * 0.35);
+            const vLen = bw * 0.3;
+            ctx.quadraticCurveTo(
+                Math.cos(va) * vLen * 0.5, -bh * 0.35 + Math.sin(va) * vLen * 0.5,
+                Math.cos(va) * vLen, -bh * 0.35 + Math.sin(va) * vLen
+            );
+            ctx.strokeStyle = `rgba(${r},${g},${b},${0.15 + pulse * 0.05})`;
+            ctx.lineWidth = 0.7;
+            ctx.stroke();
+        }
+
+        // ── Tentacles ──
+        for (let t = 0; t < this.tentCount; t++) {
+            const ratio = t / (this.tentCount - 1);
+            const anchorX = -bw * 0.38 + bw * 0.76 * ratio;
+
+            ctx.beginPath();
+            ctx.moveTo(anchorX, 2);
+
+            const segs = 14;
+            for (let s = 1; s <= segs; s++) {
+                const st = s / segs;
+                const wave1 = Math.sin(time * 1.4 + t * 1.3 + st * 3.5) * (5 + st * 12);
+                const wave2 = Math.sin(time * 0.6 + t * 2.5 + st * 5) * (2 + st * 6);
+                const sx = anchorX + wave1 + wave2;
+                const sy = st * this.tentLen;
+                ctx.lineTo(sx, sy);
+            }
+
+            const tentAlpha = (0.35 - ratio * 0.05) * (0.7 + pulse * 0.15);
+            ctx.strokeStyle = `rgba(${r},${g},${b},${tentAlpha})`;
+            ctx.lineWidth = 1.2 - ratio * 0.3;
+            ctx.shadowBlur = 6;
+            ctx.shadowColor = `rgba(${r},${g},${b},0.2)`;
+            ctx.stroke();
+        }
+        ctx.shadowBlur = 0;
+
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  PLANKTON CLOUD
+// ═══════════════════════════════════════════════════════════
+class PlanktonCloud {
+    constructor(w, h, count) {
+        this.cx = rand(0, w);
+        this.cy = rand(0, h);
+        this.radius = rand(60, 140);
+        this.color = [randI(40, 100), randI(200, 255), randI(180, 240)];
+        this.drift = rand(-0.3, 0.3);
+        this.seed = rand(0, 100);
+
+        const band = randI(0, 2);
+        this.minDepth = [0, 200, 600][band];
+        this.maxDepth = [400, 900, 1800][band];
+
+        this.particles = [];
+        for (let i = 0; i < count; i++) {
+            const a = rand(0, TAU);
+            const r = rand(0, this.radius);
+            this.particles.push({
+                ox: Math.cos(a) * r,
+                oy: Math.sin(a) * r,
+                size: rand(0.8, 2.5),
+                phase: rand(0, TAU),
+                speed: rand(0.5, 1.5),
+                brightness: rand(0.3, 1),
+            });
+        }
+    }
+
+    update(dt, time, mx, my, mActive, w, h) {
+        this.cx += (this.drift + Math.sin(time * 0.15 + this.seed) * 0.3) * dt * 60;
+        this.cy += Math.cos(time * 0.1 + this.seed * 2) * 0.15 * dt * 60;
+
+        // Gentle attraction to cursor
+        if (mActive) {
+            const d = dist(this.cx, this.cy, mx, my);
+            if (d < CFG.LIGHT_RADIUS * 1.5 && d > 1) {
+                const str = (1 - d / (CFG.LIGHT_RADIUS * 1.5)) * 0.15;
+                this.cx += (mx - this.cx) * str * dt;
+                this.cy += (my - this.cy) * str * dt;
+            }
+        }
+
+        // Wrap
+        if (this.cx < -this.radius * 2) this.cx = w + this.radius * 2;
+        if (this.cx > w + this.radius * 2) this.cx = -this.radius * 2;
+        if (this.cy < -this.radius * 2) this.cy = h + this.radius;
+        if (this.cy > h + this.radius * 2) this.cy = -this.radius * 2;
+    }
+
+    render(ctx, time, alpha) {
+        if (alpha < 0.01) return;
+        const [r, g, b] = this.color;
+
+        for (const p of this.particles) {
+            const wobble = Math.sin(time * p.speed + p.phase);
+            const x = this.cx + p.ox + wobble * 3;
+            const y = this.cy + p.oy + Math.cos(time * p.speed * 0.7 + p.phase) * 2;
+            const glow = 0.5 + wobble * 0.3;
+
+            ctx.beginPath();
+            ctx.arc(x, y, p.size, 0, TAU);
+            ctx.fillStyle = `rgba(${r},${g},${b},${p.brightness * glow * alpha * 0.6})`;
+            ctx.shadowBlur = 4;
+            ctx.shadowColor = `rgba(${r},${g},${b},${0.3 * alpha})`;
+            ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+    }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  ANGLERFISH
+// ═══════════════════════════════════════════════════════════
+class Anglerfish {
+    constructor(w, h) {
+        this.x = rand(0, w);
+        this.y = rand(0, h);
+        this.size = rand(40, 70);
+        this.dir = Math.random() < 0.5 ? 1 : -1;
+        this.vx = this.dir * rand(0.15, 0.35);
+        this.vy = rand(-0.1, 0.1);
+        this.lurePhase = rand(0, TAU);
+        this.lureLen = this.size * rand(0.6, 0.9);
+        this.seed = rand(0, 100);
+
+        this.minDepth = rand(800, 1500);
+        this.maxDepth = this.minDepth + rand(1500, 3000);
+    }
+
+    update(dt, time, mx, my, mActive, w, h) {
+        this.lurePhase += 1.8 * dt;
+        this.x += this.vx * dt * 60;
+        this.y += (this.vy + Math.sin(time * 0.2 + this.seed) * 0.1) * dt * 60;
+
+        // Wrap
+        if (this.dir > 0 && this.x > w + this.size * 2) this.x = -this.size * 2;
+        if (this.dir < 0 && this.x < -this.size * 2) this.x = w + this.size * 2;
+        if (this.y < -this.size) this.y = h + this.size;
+        if (this.y > h + this.size) this.y = -this.size;
+    }
+
+    render(ctx, time, alpha) {
+        if (alpha < 0.01) return;
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.scale(this.dir, 1);
+        ctx.globalAlpha = alpha;
+
+        // ── Dark body (barely visible) ──
+        ctx.beginPath();
+        ctx.ellipse(0, 0, this.size * 0.55, this.size * 0.4, 0, 0, TAU);
+        ctx.fillStyle = `rgba(8, 12, 20, 0.7)`;
+        ctx.fill();
+
+        // Mouth
+        ctx.beginPath();
+        ctx.moveTo(this.size * 0.4, -this.size * 0.08);
+        ctx.lineTo(this.size * 0.6, 0);
+        ctx.lineTo(this.size * 0.4, this.size * 0.08);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(4, 6, 12, 0.8)`;
+        ctx.fill();
+
+        // Teeth
+        const teethCount = 5;
+        for (let i = 0; i < teethCount; i++) {
+            const t = i / (teethCount - 1);
+            const ty = -this.size * 0.06 + this.size * 0.12 * t;
+            ctx.beginPath();
+            ctx.moveTo(this.size * 0.4, ty);
+            ctx.lineTo(this.size * 0.47, ty + (t < 0.5 ? -2 : 2));
+            ctx.strokeStyle = `rgba(80, 90, 100, ${0.3 * alpha})`;
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+        }
+
+        // Eye
+        ctx.beginPath();
+        ctx.arc(this.size * 0.15, -this.size * 0.12, 3, 0, TAU);
+        ctx.fillStyle = `rgba(60, 80, 90, ${0.4 * alpha})`;
+        ctx.fill();
+
+        // ── Lure stalk ──
+        const lureSwing = Math.sin(this.lurePhase) * 0.3;
+        const stalkEndX = -this.size * 0.1 + Math.sin(lureSwing) * this.lureLen * 0.3;
+        const stalkEndY = -this.size * 0.35 - this.lureLen;
+
+        ctx.beginPath();
+        ctx.moveTo(-this.size * 0.05, -this.size * 0.3);
+        ctx.quadraticCurveTo(
+            -this.size * 0.1 + Math.sin(lureSwing) * this.lureLen * 0.15,
+            -this.size * 0.35 - this.lureLen * 0.5,
+            stalkEndX, stalkEndY
+        );
+        ctx.strokeStyle = `rgba(40, 50, 60, ${0.3 * alpha})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // ── Lure light ──
+        const lurePulse = 0.6 + Math.sin(this.lurePhase * 2.5) * 0.4;
+        const lureR = 5 + lurePulse * 3;
+
+        // Glow
+        const lg = ctx.createRadialGradient(stalkEndX, stalkEndY, 0, stalkEndX, stalkEndY, lureR * 6);
+        lg.addColorStop(0, `rgba(180, 255, 100, ${0.12 * lurePulse})`);
+        lg.addColorStop(0.3, `rgba(120, 200, 60, ${0.05 * lurePulse})`);
+        lg.addColorStop(1, 'transparent');
+        ctx.fillStyle = lg;
+        ctx.fillRect(stalkEndX - lureR * 6, stalkEndY - lureR * 6, lureR * 12, lureR * 12);
+
+        ctx.beginPath();
+        ctx.arc(stalkEndX, stalkEndY, lureR, 0, TAU);
+        ctx.fillStyle = `rgba(200, 255, 120, ${0.8 * lurePulse})`;
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = `rgba(180, 255, 100, ${0.6 * lurePulse})`;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // Fin
+        ctx.beginPath();
+        ctx.moveTo(-this.size * 0.2, -this.size * 0.1);
+        ctx.quadraticCurveTo(
+            -this.size * 0.35, -this.size * 0.05 + Math.sin(time * 2 + this.seed) * 3,
+            -this.size * 0.5, this.size * 0.05
+        );
+        ctx.strokeStyle = `rgba(15, 20, 30, ${0.4 * alpha})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SEA FIREFLIES  (Ostracods)
+// ═══════════════════════════════════════════════════════════
+class FireflyCluster {
+    constructor(w, h) {
+        this.cx = rand(0, w);
+        this.cy = rand(0, h);
+        this.particles = [];
+        this.triggerRadius = rand(80, 140);
+        this.cooldown = 0;
+        this.seed = rand(0, 100);
+
+        this.minDepth = rand(0, 2000);
+        this.maxDepth = this.minDepth + rand(800, 2000);
+
+        // Pre-generate dormant particles
+        for (let i = 0; i < randI(15, 35); i++) {
+            const a = rand(0, TAU);
+            const r = rand(0, 20);
+            this.particles.push({
+                x: this.cx + Math.cos(a) * r,
+                y: this.cy + Math.sin(a) * r,
+                vx: 0, vy: 0,
+                life: 0,
+                maxLife: rand(1.5, 3.5),
+                active: false,
+                size: rand(1, 2.5),
+                trail: [],
+            });
+        }
+    }
+
+    update(dt, time, mx, my, mActive, w, h) {
+        this.cooldown -= dt;
+
+        // Drift
+        this.cx += Math.sin(time * 0.1 + this.seed) * 0.1 * dt * 60;
+        this.cy += Math.cos(time * 0.08 + this.seed) * 0.08 * dt * 60;
+
+        // Trigger on proximity
+        if (mActive && this.cooldown <= 0) {
+            const d = dist(this.cx, this.cy, mx, my);
+            if (d < this.triggerRadius) {
+                this.burst(mx, my);
+                this.cooldown = rand(3, 6);
+            }
+        }
+
+        // Update active particles
+        for (const p of this.particles) {
+            if (!p.active) continue;
+            p.life += dt;
+            if (p.life > p.maxLife) {
+                p.active = false;
+                p.trail = [];
+                continue;
+            }
+
+            p.x += p.vx * dt * 60;
+            p.y += p.vy * dt * 60;
+            p.vx *= 0.98;
+            p.vy *= 0.98;
+            p.vy += 0.003 * dt * 60; // slight sink
+
+            // Trail
+            p.trail.push({ x: p.x, y: p.y });
+            if (p.trail.length > 12) p.trail.shift();
+        }
+
+        // Wrap cluster center
+        if (this.cx < -100) this.cx = w + 100;
+        if (this.cx > w + 100) this.cx = -100;
+        if (this.cy < -100) this.cy = h + 100;
+        if (this.cy > h + 100) this.cy = -100;
+    }
+
+    burst(mx, my) {
+        for (const p of this.particles) {
+            if (p.active) continue;
+            p.x = this.cx + rand(-15, 15);
+            p.y = this.cy + rand(-15, 15);
+            const ang = Math.atan2(p.y - my, p.x - mx) + rand(-0.5, 0.5);
+            const spd = rand(1, 3);
+            p.vx = Math.cos(ang) * spd;
+            p.vy = Math.sin(ang) * spd;
+            p.life = 0;
+            p.active = true;
+            p.trail = [];
+        }
+    }
+
+    render(ctx, time, alpha) {
+        if (alpha < 0.01) return;
+        for (const p of this.particles) {
+            if (!p.active) continue;
+            const lifeT = p.life / p.maxLife;
+            const fade = 1 - lifeT;
+            const a = fade * alpha;
+
+            // Trail
+            if (p.trail.length > 1) {
+                ctx.beginPath();
+                ctx.moveTo(p.trail[0].x, p.trail[0].y);
+                for (let i = 1; i < p.trail.length; i++) {
+                    ctx.lineTo(p.trail[i].x, p.trail[i].y);
+                }
+                ctx.strokeStyle = `rgba(80, 140, 255, ${a * 0.3})`;
+                ctx.lineWidth = p.size * 0.6;
+                ctx.stroke();
+            }
+
+            // Dot
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * fade, 0, TAU);
+            ctx.fillStyle = `rgba(120, 180, 255, ${a * 0.8})`;
+            ctx.shadowBlur = 8;
+            ctx.shadowColor = `rgba(80, 140, 255, ${a * 0.5})`;
+            ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+    }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SIPHONOPHORE
+// ═══════════════════════════════════════════════════════════
+class Siphonophore {
+    constructor(w, h) {
+        this.segCount = randI(30, 50);
+        this.spacing = rand(8, 14);
+        this.headAngle = rand(0, TAU);
+        this.headSpeed = rand(0.4, 0.9);
+        this.turnRate = 0;
+        this.turnTimer = 0;
+        this.seed = rand(0, 100);
+
+        this.minDepth = rand(600, 2000);
+        this.maxDepth = this.minDepth + rand(2000, 3500);
+
+        const startX = rand(0, w);
+        const startY = rand(0, h);
+        this.points = [];
+        for (let i = 0; i < this.segCount; i++) {
+            this.points.push({
+                x: startX - i * this.spacing * Math.cos(this.headAngle),
+                y: startY - i * this.spacing * Math.sin(this.headAngle),
+            });
+        }
+
+        // Color gradient along body
+        this.baseHue = rand(180, 290);
+    }
+
+    update(dt, time, mx, my, mActive, w, h) {
+        this.turnTimer -= dt;
+        if (this.turnTimer <= 0) {
+            this.turnRate = rand(-0.8, 0.8);
+            this.turnTimer = rand(2, 6);
+        }
+        this.headAngle += this.turnRate * dt;
+
+        // Move head
+        const head = this.points[0];
+        head.x += Math.cos(this.headAngle) * this.headSpeed * dt * 60;
+        head.y += Math.sin(this.headAngle) * this.headSpeed * dt * 60;
+
+        // Each segment follows the previous
+        for (let i = 1; i < this.segCount; i++) {
+            const prev = this.points[i - 1];
+            const curr = this.points[i];
+            const dx = prev.x - curr.x;
+            const dy = prev.y - curr.y;
+            const d = Math.hypot(dx, dy);
+            if (d > this.spacing) {
+                const ratio = this.spacing / d;
+                curr.x = prev.x - dx * ratio;
+                curr.y = prev.y - dy * ratio;
+            }
+        }
+
+        // Wrap head
+        if (head.x < -100) head.x = w + 100;
+        if (head.x > w + 100) head.x = -100;
+        if (head.y < -100) head.y = h + 100;
+        if (head.y > h + 100) head.y = -100;
+    }
+
+    render(ctx, time, alpha) {
+        if (alpha < 0.01) return;
+
+        // Connection line
+        ctx.beginPath();
+        ctx.moveTo(this.points[0].x, this.points[0].y);
+        for (let i = 1; i < this.segCount; i++) {
+            ctx.lineTo(this.points[i].x, this.points[i].y);
+        }
+        const [lr, lg, lb] = hsl(this.baseHue, 70, 55);
+        ctx.strokeStyle = `rgba(${lr},${lg},${lb},${0.1 * alpha})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Nodes
+        for (let i = 0; i < this.segCount; i++) {
+            const p = this.points[i];
+            const t = i / this.segCount;
+            const pulse = Math.sin(time * 2.2 + i * 0.45);
+            const hue = this.baseHue + Math.sin(i * 0.25) * 25;
+            const [nr, ng, nb] = hsl(hue, 75, 55 + pulse * 10);
+
+            const nodeSize = (i === 0 ? 5 : 2.5 + (1 - t) * 2) + pulse * 0.8;
+            const nodeAlpha = (0.55 + pulse * 0.2) * (1 - t * 0.4) * alpha;
+
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, nodeSize, 0, TAU);
+            ctx.fillStyle = `rgba(${nr},${ng},${nb},${nodeAlpha})`;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = `rgba(${nr},${ng},${nb},${0.4 * nodeAlpha})`;
+            ctx.fill();
+
+            // Sub-segments (small extensions from each node)
+            if (i % 3 === 0 && i > 0) {
+                const ext = 6 + pulse * 2;
+                const side = i % 2 === 0 ? 1 : -1;
+                const prevP = this.points[i - 1];
+                const bodyAngle = Math.atan2(p.y - prevP.y, p.x - prevP.x);
+                const extAngle = bodyAngle + side * (Math.PI / 2 + Math.sin(time + i) * 0.3);
+
+                ctx.beginPath();
+                ctx.moveTo(p.x, p.y);
+                ctx.lineTo(p.x + Math.cos(extAngle) * ext, p.y + Math.sin(extAngle) * ext);
+                ctx.strokeStyle = `rgba(${nr},${ng},${nb},${nodeAlpha * 0.5})`;
+                ctx.lineWidth = 0.8;
+                ctx.shadowBlur = 4;
+                ctx.stroke();
+            }
+        }
+        ctx.shadowBlur = 0;
+    }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  MAIN ENGINE
+// ═══════════════════════════════════════════════════════════
+class PhosphorEngine {
+    constructor() {
+        this.cvs = document.getElementById('ocean');
+        this.ctx = this.cvs.getContext('2d');
+        this.w = 0;
+        this.h = 0;
+        this.mouse = { x: -1000, y: -1000, active: false };
+        this.depth = 0;
+        this.prevZone = '';
+        this.time = 0;
+        this.started = false;
+        this.lastTime = 0;
+        this.idleTime = 0;
+
+        this.creatures = [];
+        this.snow = [];
+        this.audio = new AudioEngine();
+
+        // Current system
+        this.currentAngle = 0;
+        this.currentSpeed = 0;
+    }
+
+    init() {
+        this.resize();
+        this._spawnSnow();
+        this._spawnCreatures();
+        this._bind();
+        requestAnimationFrame(t => this._loop(t));
+    }
+
+    resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        this.w = window.innerWidth;
+        this.h = window.innerHeight;
+        this.cvs.width = this.w * dpr;
+        this.cvs.height = this.h * dpr;
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    _spawnSnow() {
+        this.snow = [];
+        for (let i = 0; i < CFG.SNOW_COUNT; i++) {
+            this.snow.push({
+                x: rand(0, this.w),
+                y: rand(0, this.h),
+                size: rand(0.5, 2),
+                speed: rand(0.15, 0.6),
+                alpha: rand(0.05, 0.2),
+                offset: rand(0, 100),
+            });
+        }
+    }
+
+    _spawnCreatures() {
+        for (let i = 0; i < CFG.JELLYFISH; i++) {
+            this.creatures.push(new Jellyfish(this.w, this.h));
+        }
+        for (let i = 0; i < CFG.PLANKTON_CLUSTERS; i++) {
+            this.creatures.push(new PlanktonCloud(this.w, this.h, CFG.PLANKTON_PER_CLUSTER));
+        }
+        for (let i = 0; i < CFG.ANGLERFISH; i++) {
+            this.creatures.push(new Anglerfish(this.w, this.h));
+        }
+        for (let i = 0; i < CFG.FIREFLY_CLUSTERS; i++) {
+            this.creatures.push(new FireflyCluster(this.w, this.h));
+        }
+        for (let i = 0; i < CFG.SIPHONOPHORES; i++) {
+            this.creatures.push(new Siphonophore(this.w, this.h));
+        }
+    }
+
+    _bind() {
+        window.addEventListener('resize', () => {
+            this.resize();
+            this._spawnSnow();
+        });
+
+        const updateMouse = (x, y) => {
+            this.mouse.x = x;
+            this.mouse.y = y;
+            this.mouse.active = true;
+            this.idleTime = 0;
+            document.getElementById('cursor-dot').style.left = x + 'px';
+            document.getElementById('cursor-dot').style.top = y + 'px';
+        };
+
+        window.addEventListener('mousemove', e => updateMouse(e.clientX, e.clientY));
+        window.addEventListener('touchmove', e => {
+            e.preventDefault();
+            updateMouse(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: false });
+
+        window.addEventListener('mouseleave', () => { this.mouse.active = false; });
+
+        window.addEventListener('wheel', e => {
+            if (!this.started) return;
+            const prev = this.depth;
+            this.depth = clamp(this.depth + e.deltaY * CFG.SCROLL_SPEED * 0.15, 0, CFG.MAX_DEPTH);
+            if (this.depth !== prev) {
+                this._updateHUD();
+                this.audio.updateDepth(this.depth);
+            }
+        }, { passive: true });
+
+        // Touch scroll (two-finger or single drag for depth)
+        let lastTouchY = 0;
+        window.addEventListener('touchstart', e => {
+            lastTouchY = e.touches[0].clientY;
+            if (!this.started) this._start();
+        });
+        window.addEventListener('touchmove', e => {
+            if (!this.started) return;
+            const dy = lastTouchY - e.touches[0].clientY;
+            lastTouchY = e.touches[0].clientY;
+            this.depth = clamp(this.depth + dy * CFG.SCROLL_SPEED * 0.8, 0, CFG.MAX_DEPTH);
+            this._updateHUD();
+            this.audio.updateDepth(this.depth);
+        });
+
+        const intro = document.getElementById('intro');
+        intro.addEventListener('click', () => this._start());
+        intro.addEventListener('touchstart', () => this._start());
+    }
+
+    _start() {
+        if (this.started) return;
+        this.started = true;
+        this.audio.init();
+        document.getElementById('intro').classList.add('fade-out');
+        document.getElementById('cursor-dot').style.opacity = '1';
+        setTimeout(() => {
+            document.getElementById('intro').style.display = 'none';
+            const hint = document.getElementById('scroll-hint');
+            hint.classList.add('visible');
+            setTimeout(() => hint.classList.add('hidden'), 6000);
+        }, 2000);
+    }
+
+    _updateHUD() {
+        const dStr = Math.floor(this.depth).toString().padStart(4, '0');
+        document.getElementById('depth-num').textContent = dStr + ' m';
+
+        const zone = CFG.ZONES.find(z => this.depth >= z.start && this.depth < z.end)
+            || CFG.ZONES[CFG.ZONES.length - 1];
+
+        if (zone.name !== this.prevZone) {
+            this.prevZone = zone.name;
+            document.getElementById('zone-label').textContent = zone.name;
+
+            // Flash
+            const flash = document.getElementById('zone-flash');
+            flash.textContent = zone.name + '  —  ' + zone.start + 'm';
+            flash.classList.add('show');
+            setTimeout(() => flash.classList.remove('show'), 2500);
+        }
+    }
+
+    _getBackground() {
+        // Find current zone and interpolate
+        let zone = CFG.ZONES[0], next = CFG.ZONES[1];
+        for (let i = 0; i < CFG.ZONES.length - 1; i++) {
+            if (this.depth >= CFG.ZONES[i].start && this.depth < CFG.ZONES[i].end) {
+                zone = CFG.ZONES[i];
+                next = CFG.ZONES[i + 1];
+                break;
+            }
+        }
+        if (this.depth >= CFG.ZONES[CFG.ZONES.length - 1].start) {
+            zone = CFG.ZONES[CFG.ZONES.length - 1];
+            next = zone;
+        }
+        const t = clamp((this.depth - zone.start) / (zone.end - zone.start), 0, 1);
+        return [
+            lerp(zone.bg[0], next.bg[0], t),
+            lerp(zone.bg[1], next.bg[1], t),
+            lerp(zone.bg[2], next.bg[2], t),
+        ];
+    }
+
+    // ── Update ──
+    _update(dt) {
+        this.time += dt;
+        this.idleTime += dt;
+
+        // Ocean current (slow drift)
+        this.currentAngle += rand(-0.01, 0.01) * dt;
+        this.currentSpeed = 0.15 + Math.sin(this.time * 0.05) * 0.08;
+        const cx = Math.cos(this.currentAngle) * this.currentSpeed;
+        const cy = Math.sin(this.currentAngle) * this.currentSpeed;
+
+        // Update snow
+        for (const s of this.snow) {
+            s.y += (s.speed + cy * 0.5) * dt * 60;
+            s.x += (Math.sin(this.time * 0.3 + s.offset) * 0.12 + cx * 0.3) * dt * 60;
+            if (s.y > this.h + 5) { s.y = -5; s.x = rand(0, this.w); }
+            if (s.x < -5) s.x = this.w + 5;
+            if (s.x > this.w + 5) s.x = -5;
+        }
+
+        // Update creatures
+        for (const c of this.creatures) {
+            c.update(dt, this.time, this.mouse.x, this.mouse.y, this.mouse.active, this.w, this.h);
+        }
+    }
+
+    // ── Render ──
+    _render() {
+        const ctx = this.ctx;
+        const [br, bg, bb] = this._getBackground();
+
+        // Clear
+        ctx.fillStyle = `rgb(${Math.round(br)},${Math.round(bg)},${Math.round(bb)})`;
+        ctx.fillRect(0, 0, this.w, this.h);
+
+        // Caustics
+        if (this.depth < 350) {
+            this._renderCaustics(ctx);
+        }
+
+        // Marine snow
+        this._renderSnow(ctx);
+
+        // Cursor light
+        if (this.mouse.active && this.started) {
+            this._renderLight(ctx);
+        }
+
+        // Creatures (sorted: plankton → jellyfish → others)
+        for (const c of this.creatures) {
+            const a = depthAlpha(this.depth, c.minDepth, c.maxDepth);
+            c.render(ctx, this.time, a);
+        }
+
+        // Depth vignette (increases with depth)
+        this._renderVignette(ctx);
+    }
+
+    _renderCaustics(ctx) {
+        const intensity = smoothstep(350, 0, this.depth) * 0.04;
+        if (intensity < 0.001) return;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        for (let i = 0; i < 5; i++) {
+            const x = this.w * 0.5 + Math.sin(this.time * 0.3 + i * 1.7) * this.w * 0.4;
+            const y = Math.sin(this.time * 0.2 + i * 2.3) * this.h * 0.2;
+            const size = this.w * 0.3 + Math.sin(this.time * 0.4 + i) * this.w * 0.1;
+
+            const g = ctx.createRadialGradient(x, y, 0, x, y, size);
+            g.addColorStop(0, `rgba(80, 140, 180, ${intensity * (0.5 + Math.sin(this.time + i) * 0.3)})`);
+            g.addColorStop(1, 'transparent');
+            ctx.fillStyle = g;
+            ctx.fillRect(x - size, y - size, size * 2, size * 2);
+        }
+
+        ctx.restore();
+    }
+
+    _renderSnow(ctx) {
+        const depthDim = 1 - this.depth / CFG.MAX_DEPTH * 0.5;
+        for (const s of this.snow) {
+            // Brighter near cursor
+            let a = s.alpha * depthDim;
+            if (this.mouse.active && this.started) {
+                const d = dist(s.x, s.y, this.mouse.x, this.mouse.y);
+                if (d < CFG.LIGHT_RADIUS) {
+                    a += (1 - d / CFG.LIGHT_RADIUS) * 0.25;
+                }
+            }
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.size, 0, TAU);
+            ctx.fillStyle = `rgba(180, 200, 215, ${a})`;
+            ctx.fill();
+        }
+    }
+
+    _renderLight(ctx) {
+        // Idle dim
+        const idleFade = clamp(1 - (this.idleTime - 3) * 0.15, 0.4, 1);
+        const base = CFG.LIGHT_INTENSITY * idleFade;
+        const r = CFG.LIGHT_RADIUS;
+        const mx = this.mouse.x, my = this.mouse.y;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        // Main light
+        const g = ctx.createRadialGradient(mx, my, 0, mx, my, r);
+        g.addColorStop(0, `rgba(160, 210, 235, ${base * 1.2})`);
+        g.addColorStop(0.3, `rgba(100, 170, 200, ${base * 0.5})`);
+        g.addColorStop(0.7, `rgba(60, 120, 160, ${base * 0.15})`);
+        g.addColorStop(1, 'transparent');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(mx, my, r, 0, TAU);
+        ctx.fill();
+
+        // Subtle rays
+        const rayCount = 5;
+        for (let i = 0; i < rayCount; i++) {
+            const angle = (i / rayCount) * TAU + this.time * 0.08;
+            const rayLen = r * 0.9;
+            const rayWidth = 15 + Math.sin(this.time * 0.5 + i * 1.5) * 5;
+
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(
+                mx + Math.cos(angle - 0.03) * rayLen,
+                my + Math.sin(angle - 0.03) * rayLen
+            );
+            ctx.lineTo(
+                mx + Math.cos(angle + 0.03) * rayLen,
+                my + Math.sin(angle + 0.03) * rayLen
+            );
+            ctx.closePath();
+            ctx.fillStyle = `rgba(140, 200, 220, ${base * 0.06})`;
+            ctx.fill();
+        }
+
+        ctx.restore();
+    }
+
+    _renderVignette(ctx) {
+        const strength = 0.3 + (this.depth / CFG.MAX_DEPTH) * 0.5;
+        const g = ctx.createRadialGradient(
+            this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.25,
+            this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75
+        );
+        g.addColorStop(0, 'transparent');
+        g.addColorStop(1, `rgba(0, 0, 0, ${strength})`);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, this.w, this.h);
+    }
+
+    // ── Loop ──
+    _loop(ts) {
+        const dt = Math.min((ts - (this.lastTime || ts)) / 1000, 0.1);
+        this.lastTime = ts;
+
+        if (this.started) {
+            this._update(dt);
+        }
+        this._render();
+
+        requestAnimationFrame(t => this._loop(t));
+    }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+    const engine = new PhosphorEngine();
+    engine.init();
+});
+
+})();
+</script>
+</body>
+</html>
