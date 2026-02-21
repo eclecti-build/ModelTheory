@@ -311,6 +311,23 @@ document.addEventListener('DOMContentLoaded', function () {
     updateInspectPanel();
   });
 
+  // Touch handling
+  canvas.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    var touch = e.touches[0];
+    var rect = canvas.getBoundingClientRect();
+    var x = touch.clientX - rect.left;
+    var y = touch.clientY - rect.top;
+    var result = sim.handleClick(x, y);
+    if (typeof result === 'string') return;
+    if (!result) inspectPanel.className = '';
+    updateInspectPanel();
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+  }, { passive: false });
+
   // --- Cursor update ---
   canvas.addEventListener('mousemove', function () {
     if (sim.god.active && sim.god.currentTool.cursor) {
@@ -401,6 +418,30 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!sim.god.active) { sim.speed = 50; }
         break;
     }
+  });
+
+  // Mobile controls
+  document.querySelectorAll('.mobile-btn').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      var action = btn.dataset.action;
+      switch(action) {
+        case 'pause': sim.toggle(); break;
+        case 'speed':
+          var speeds = [1, 2, 5, 10, 25, 50];
+          var labels = ['1x', '2x', '5x', '10x', '25x', '50x'];
+          var idx = speeds.indexOf(sim.speed);
+          idx = (idx + 1) % speeds.length;
+          sim.speed = speeds[idx];
+          btn.textContent = labels[idx];
+          break;
+        case 'energy': sim.renderer.showEnergy = !sim.renderer.showEnergy; break;
+        case 'godmode':
+          sim.god.toggle();
+          if (!sim.god.active) canvas.style.cursor = 'default';
+          break;
+      }
+    });
   });
 
   // --- Resize ---

@@ -12,7 +12,7 @@ export default function Home() {
       <Void />
 
       {/* ── Hero ── */}
-      <section className="relative z-10 h-screen flex flex-col items-center justify-center px-6 pointer-events-none select-none">
+      <section className="relative z-10 h-screen flex flex-col items-center justify-center px-4 sm:px-6 pointer-events-none select-none">
         <div className="text-center">
           <h1 className="text-4xl sm:text-5xl md:text-7xl lg:text-8xl font-extralight tracking-[0.2em] md:tracking-[0.3em] uppercase text-[#e8e8ed] mb-6">
             Model Theory
@@ -26,7 +26,7 @@ export default function Home() {
         <div className="absolute bottom-12 flex flex-col items-center gap-3 pointer-events-auto">
           <a
             href="#gallery"
-            className="text-[10px] tracking-[0.4em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300"
+            className="text-[10px] tracking-[0.4em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 min-h-[44px] flex items-center"
           >
             Explore
           </a>
@@ -39,8 +39,8 @@ export default function Home() {
         {/* Gradient transition from canvas */}
         <div className="h-32 bg-gradient-to-b from-transparent to-[#050510]" />
 
-        <div className="max-w-7xl mx-auto px-6 pb-32">
-          <div className="flex items-baseline gap-6 mb-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-24 sm:pb-32">
+          <div className="flex items-baseline gap-4 sm:gap-6 mb-10 sm:mb-16">
             <h2 className="text-xl md:text-2xl font-light tracking-[0.15em] uppercase text-[#e8e8ed] shrink-0">
               The Gallery
             </h2>
@@ -48,7 +48,7 @@ export default function Home() {
           </div>
 
           {published.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
               {published.map((exhibit) => (
                 <ExhibitCard key={exhibit.slug} exhibit={exhibit} />
               ))}
@@ -71,7 +71,7 @@ export default function Home() {
 
       {/* ── Footer ── */}
       <footer className="relative z-10 bg-[#050510] border-t border-[#1a1a2e]">
-        <div className="max-w-7xl mx-auto px-6 py-12 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <p className="font-mono text-[10px] tracking-[0.4em] uppercase text-[#4a4a5e]">
               modeltheory.co
@@ -85,7 +85,7 @@ export default function Home() {
             href="https://eclecti-build.com"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300"
+            className="flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 py-3"
           >
             <EclectiBuildMark height={12} />
             A project by eclecti-build

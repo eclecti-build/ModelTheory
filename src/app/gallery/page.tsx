@@ -11,9 +11,9 @@ export default function GalleryPage() {
   const published = exhibits.filter((e) => e.published);
 
   return (
-    <main className="min-h-screen bg-[#050510] pt-24 pb-32">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="mb-16">
+    <main className="min-h-screen bg-[#050510] pt-24 pb-24 sm:pb-32">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6">
+        <div className="mb-10 sm:mb-16">
           <h1 className="text-2xl md:text-3xl font-light tracking-[0.15em] uppercase text-[#e8e8ed] mb-4">
             The Gallery
           </h1>

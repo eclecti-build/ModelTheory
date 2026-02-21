@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Phosphor</title>
     <style>
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -14,12 +14,15 @@
             cursor: none;
             -webkit-user-select: none;
             user-select: none;
+            touch-action: none;
+            overscroll-behavior: none;
         }
         canvas {
             display: block;
             position: fixed;
             top: 0; left: 0;
             width: 100%; height: 100%;
+            touch-action: none;
         }
 
         /* ── HUD ── */
@@ -32,26 +35,29 @@
         #depth-num {
             right: 28px; bottom: 28px;
             color: rgba(100, 170, 190, 0.3);
-            font-size: 13px;
-            letter-spacing: 3px;
+            font-size: clamp(12px, 1.6vw, 13px);
+            letter-spacing: clamp(2px, 0.4vw, 3px);
             font-variant-numeric: tabular-nums;
         }
         #zone-label {
             left: 28px; bottom: 28px;
             color: rgba(100, 170, 190, 0.2);
-            font-size: 9px;
-            letter-spacing: 5px;
+            font-size: clamp(9px, 1.2vw, 11px);
+            letter-spacing: clamp(3px, 0.6vw, 5px);
             text-transform: uppercase;
         }
         #zone-flash {
             left: 50%; top: 50%;
             transform: translate(-50%, -50%);
             color: rgba(100, 200, 220, 0);
-            font-size: 10px;
-            letter-spacing: 8px;
+            font-size: clamp(9px, 1.3vw, 10px);
+            letter-spacing: clamp(4px, 1vw, 8px);
             text-transform: uppercase;
             transition: color 0.6s ease-out;
             white-space: nowrap;
+            max-width: 90vw;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         #zone-flash.show {
             color: rgba(100, 200, 220, 0.5);
@@ -60,8 +66,8 @@
             left: 50%; bottom: 60px;
             transform: translateX(-50%);
             color: rgba(100, 170, 190, 0.2);
-            font-size: 9px;
-            letter-spacing: 4px;
+            font-size: clamp(9px, 1.2vw, 11px);
+            letter-spacing: clamp(3px, 0.5vw, 4px);
             text-transform: uppercase;
             opacity: 0;
             transition: opacity 2s;
@@ -81,6 +87,7 @@
             z-index: 100;
             cursor: pointer;
             transition: opacity 2s ease-out;
+            padding: 20px;
         }
         #intro.fade-out {
             opacity: 0;
@@ -98,14 +105,14 @@
         #intro p {
             color: rgba(100, 170, 190, 0.35);
             font-size: clamp(10px, 1.4vw, 13px);
-            letter-spacing: 4px;
+            letter-spacing: clamp(3px, 0.5vw, 4px);
             text-transform: uppercase;
         }
         #intro .hint {
             margin-top: 50px;
             color: rgba(100, 170, 190, 0.15);
-            font-size: 9px;
-            letter-spacing: 6px;
+            font-size: clamp(9px, 1.2vw, 11px);
+            letter-spacing: clamp(4px, 0.7vw, 6px);
             animation: breathe 4s ease-in-out infinite;
         }
         @keyframes breathe {
@@ -125,6 +132,16 @@
             transform: translate(-50%, -50%);
             opacity: 0;
             transition: opacity 0.5s;
+        }
+        @media (hover: none) and (pointer: coarse) {
+            #cursor-dot { display: none !important; }
+            html, body { cursor: default; }
+        }
+        @media (max-width: 768px) {
+            #depth-num { right: 16px; bottom: 16px; }
+            #zone-label { left: 16px; bottom: 16px; max-width: 45vw; }
+            #scroll-hint { bottom: 40px; }
+            #intro .hint { margin-top: 36px; }
         }
     </style>
 </head>
@@ -175,6 +192,20 @@ const CFG = {
 
     AUDIO_MASTER: 0.25,
 };
+
+const IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+const IS_MOBILE = IS_TOUCH && window.innerWidth <= 768;
+
+if (IS_MOBILE) {
+    CFG.SNOW_COUNT = 350;
+    CFG.LIGHT_RADIUS = 200;
+    CFG.JELLYFISH = 6;
+    CFG.PLANKTON_CLUSTERS = 4;
+    CFG.PLANKTON_PER_CLUSTER = 45;
+    CFG.ANGLERFISH = 2;
+    CFG.FIREFLY_CLUSTERS = 5;
+    CFG.SIPHONOPHORES = 1;
+}
 
 // ═══════════════════════════════════════════════════════════
 //  UTILITIES
@@ -1059,9 +1090,13 @@ class PhosphorEngine {
     }
 
     _bind() {
+        let resizeTimer;
         window.addEventListener('resize', () => {
-            this.resize();
-            this._spawnSnow();
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                this.resize();
+                this._spawnSnow();
+            }, 150);
         });
 
         const updateMouse = (x, y) => {
@@ -1105,6 +1140,13 @@ class PhosphorEngine {
             this._updateHUD();
             this.audio.updateDepth(this.depth);
         });
+        window.addEventListener('touchend', e => {
+            e.preventDefault();
+            this.mouse.active = false;
+        }, { passive: false });
+        window.addEventListener('touchcancel', () => {
+            this.mouse.active = false;
+        });
 
         const intro = document.getElementById('intro');
         intro.addEventListener('click', () => this._start());
@@ -1116,10 +1158,20 @@ class PhosphorEngine {
         this.started = true;
         this.audio.init();
         document.getElementById('intro').classList.add('fade-out');
-        document.getElementById('cursor-dot').style.opacity = '1';
+        if (!IS_TOUCH) {
+            document.getElementById('cursor-dot').style.opacity = '1';
+        }
+        // Touch-friendly labels
+        if (IS_TOUCH) {
+            const hintEl = document.querySelector('#intro .hint');
+            if (hintEl) hintEl.textContent = 'Tap to descend';
+        }
         setTimeout(() => {
             document.getElementById('intro').style.display = 'none';
             const hint = document.getElementById('scroll-hint');
+            if (IS_TOUCH) {
+                hint.textContent = 'Drag to descend';
+            }
             hint.classList.add('visible');
             setTimeout(() => hint.classList.add('hidden'), 6000);
         }, 2000);

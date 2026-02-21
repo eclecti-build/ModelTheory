@@ -11,24 +11,28 @@
     overflow: hidden;
     background: #06060f;
     cursor: crosshair;
+    overscroll-behavior: none;
   }
   canvas {
     display: block;
     width: 100%; height: 100%;
+    touch-action: none;
+    -webkit-touch-callout: none;
   }
   #info {
     position: fixed;
-    bottom: 20px;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
     left: 50%;
     transform: translateX(-50%);
     font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-    font-size: 11px;
+    font-size: clamp(11px, 1.4vw, 13px);
     letter-spacing: 0.15em;
     text-transform: uppercase;
     color: rgba(180, 180, 210, 0.35);
     pointer-events: none;
     user-select: none;
     transition: opacity 3s ease;
+    max-width: 90vw;
   }
   #title-overlay {
     position: fixed;
@@ -55,10 +59,16 @@
   #title-overlay p {
     font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
     font-weight: 300;
-    font-size: clamp(11px, 1.4vw, 14px);
+    font-size: clamp(12px, 1.4vw, 14px);
     letter-spacing: 0.2em;
     text-transform: uppercase;
     color: rgba(160, 160, 190, 0.4);
+  }
+  @media (max-width: 768px) {
+    html, body { cursor: default; }
+  }
+  @media (max-height: 500px) {
+    #title-overlay h1 { font-size: clamp(20px, 4vw, 36px); }
   }
 </style>
 </head>
@@ -109,6 +119,16 @@
     bodyLength: 6,
   };
 
+  // Mobile detection and adaptive config
+  const IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  const IS_MOBILE = IS_TOUCH && window.innerWidth <= 768;
+
+  if (IS_MOBILE) {
+    CONFIG.count = Math.max(150, Math.min(300, Math.floor(window.innerWidth * window.innerHeight / 1000)));
+    CONFIG.mouseRadius = Math.min(180, Math.min(window.innerWidth, window.innerHeight) * 0.35);
+    CONFIG.edgeMargin = Math.min(60, Math.min(window.innerWidth, window.innerHeight) * 0.06);
+  }
+
   // ── Mouse state ───────────────────────────────────────
   const mouse = { x: -9999, y: -9999, active: false, pressing: false };
 
@@ -129,13 +149,20 @@
     mouse.active = true;
   }, { passive: false });
   canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
     const t = e.touches[0];
     mouse.x = t.clientX;
     mouse.y = t.clientY;
     mouse.active = true;
     mouse.pressing = true;
-  });
-  canvas.addEventListener('touchend', () => {
+  }, { passive: false });
+  canvas.addEventListener('touchend', e => {
+    e.preventDefault();
+    mouse.active = false;
+    mouse.pressing = false;
+  }, { passive: false });
+
+  canvas.addEventListener('touchcancel', () => {
     mouse.active = false;
     mouse.pressing = false;
   });
@@ -374,6 +401,11 @@
   canvas.addEventListener('mousemove', fadeTitle, { once: true });
   canvas.addEventListener('touchstart', fadeTitle, { once: true });
   setTimeout(fadeTitle, 5000);
+
+  // Touch-friendly labels
+  if (IS_TOUCH) {
+    document.querySelector('#title-overlay p').textContent = 'Touch to influence \u00B7 Hold to scatter';
+  }
 
   // ── Animation loop ────────────────────────────────────
   let globalHue = 220; // start in a cool blue range

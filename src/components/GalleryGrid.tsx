@@ -32,7 +32,7 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
   }, []);
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
       {exhibits.map((exhibit) => (
         <ExhibitCard
           key={exhibit.slug}

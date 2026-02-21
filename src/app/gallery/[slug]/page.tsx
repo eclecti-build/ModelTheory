@@ -31,18 +31,18 @@ export default async function ExhibitPage({ params }: Props) {
   return (
     <main className="min-h-screen bg-[#050510] flex flex-col">
       {/* Header */}
-      <div className="pt-24 pb-8 px-6">
+      <div className="pt-24 pb-6 sm:pb-8 px-4 sm:px-6">
         <div className="max-w-7xl mx-auto">
           <Link
             href="/gallery"
-            className="text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 mb-6 inline-block"
+            className="text-xs sm:text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 mb-6 inline-flex items-center min-h-[44px]"
           >
             &larr; Back to Gallery
           </Link>
 
-          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-            <div>
-              <h1 className="text-xl md:text-2xl font-light tracking-[0.1em] text-[#e8e8ed] mb-2">
+          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 sm:gap-4">
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl md:text-2xl font-light tracking-[0.1em] text-[#e8e8ed] mb-1 sm:mb-2">
                 {exhibit.title}
               </h1>
               <p className="text-xs text-[#7a7a8e] tracking-wider max-w-lg">
@@ -50,7 +50,7 @@ export default async function ExhibitPage({ params }: Props) {
               </p>
             </div>
 
-            <div className="flex items-center gap-4 text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono shrink-0">
+            <div className="flex items-center gap-3 sm:gap-4 text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono shrink-0">
               <span>
                 {exhibit.model}
                 {exhibit.modelVersion && ` · ${exhibit.modelVersion}`}
@@ -63,16 +63,16 @@ export default async function ExhibitPage({ params }: Props) {
       </div>
 
       {/* Exhibit frame */}
-      <div className="flex-1 px-6 pb-12">
+      <div className="flex-1 px-2 sm:px-6 pb-8 sm:pb-12">
         <div className="max-w-7xl mx-auto h-full">
           <div
-            className="border border-[#1a1a2e] rounded-lg overflow-hidden bg-white"
-            style={{ minHeight: '70vh' }}
+            className="border border-[#1a1a2e] sm:rounded-lg overflow-hidden bg-white"
+            style={{ minHeight: '75vh' }}
           >
             <iframe
               src={exhibit.entryPoint}
               className="w-full border-0"
-              style={{ minHeight: '70vh' }}
+              style={{ minHeight: '75vh' }}
               sandbox="allow-scripts allow-same-origin"
               title={exhibit.title}
             />

@@ -20,10 +20,12 @@ interface Particle {
 
 // ─── Constants ───────────────────────────────────────────
 
-const PARTICLE_COUNT = 140;
-const CONNECTION_DIST = 130;
-const CONNECTION_DIST_SQ = CONNECTION_DIST * CONNECTION_DIST;
+const PARTICLE_COUNT_DESKTOP = 140;
+const PARTICLE_COUNT_MOBILE = 80;
+const CONNECTION_DIST_DESKTOP = 130;
+const CONNECTION_DIST_MOBILE = 100;
 const FORMATION_INTERVAL = 9000;
+const MOBILE_BREAKPOINT = 768;
 const SPRING = 0.015;
 const DAMPING = 0.96;
 const DRIFT = 0.12;
@@ -53,7 +55,7 @@ function targets(
 ): { x: number; y: number }[] {
   const cx = w / 2;
   const cy = h / 2;
-  const pad = 100;
+  const pad = Math.min(100, w * 0.1);
   const pts: { x: number; y: number }[] = [];
 
   switch (f) {
@@ -152,10 +154,15 @@ export default function Void() {
   const dims = useRef({ w: 0, h: 0 });
   const frame = useRef(0);
   const initialized = useRef(false);
+  const particleCount = useRef(PARTICLE_COUNT_DESKTOP);
+  const connectionDist = useRef(CONNECTION_DIST_DESKTOP);
 
   const init = useCallback((w: number, h: number) => {
+    const isMobile = w < MOBILE_BREAKPOINT;
+    particleCount.current = isMobile ? PARTICLE_COUNT_MOBILE : PARTICLE_COUNT_DESKTOP;
+    connectionDist.current = isMobile ? CONNECTION_DIST_MOBILE : CONNECTION_DIST_DESKTOP;
     const ps: Particle[] = [];
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
+    for (let i = 0; i < particleCount.current; i++) {
       const x = Math.random() * w;
       const y = Math.random() * h;
       ps.push({
@@ -177,7 +184,7 @@ export default function Void() {
 
   const nextFormation = useCallback((w: number, h: number) => {
     const f = FORMATIONS[formIdx.current % FORMATIONS.length];
-    const t = targets(f, PARTICLE_COUNT, w, h);
+    const t = targets(f, particleCount.current, w, h);
     const ps = particles.current;
     for (let i = 0; i < ps.length && i < t.length; i++) {
       ps[i].targetX = t[i].x;
@@ -227,9 +234,14 @@ export default function Void() {
         };
       }
     };
+    const onTouchEnd = () => {
+      mouse.current = { x: -9999, y: -9999 };
+    };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseleave', onLeave);
     window.addEventListener('touchmove', onTouch, { passive: true });
+    window.addEventListener('touchend', onTouchEnd);
+    window.addEventListener('touchcancel', onTouchEnd);
 
     // ── Reduced motion ──
     const prefersReduced = window.matchMedia(
@@ -248,6 +260,8 @@ export default function Void() {
       const { w, h } = dims.current;
       const ps = particles.current;
       const m = mouse.current;
+      const connDist = connectionDist.current;
+      const connDistSq = connDist * connDist;
 
       // Trail fade
       ctx.fillStyle = `rgba(5, 5, 10, ${TRAIL_FADE})`;
@@ -321,9 +335,9 @@ export default function Void() {
           const dx = ps[i].x - ps[j].x;
           const dy = ps[i].y - ps[j].y;
           const d2 = dx * dx + dy * dy;
-          if (d2 < CONNECTION_DIST_SQ) {
+          if (d2 < connDistSq) {
             const d = Math.sqrt(d2);
-            const al = (1 - d / CONNECTION_DIST) * 0.12;
+            const al = (1 - d / connDist) * 0.12;
             const hue =
               ((ps[i].baseHue + ps[j].baseHue) / 2 + hueShift + 360) % 360;
             ctx.beginPath();
@@ -358,6 +372,8 @@ export default function Void() {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseleave', onLeave);
       window.removeEventListener('touchmove', onTouch);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
     };
   }, [init, nextFormation]);
 

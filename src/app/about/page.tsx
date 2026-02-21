@@ -9,13 +9,13 @@ export const metadata: Metadata = {
 
 export default function AboutPage() {
   return (
-    <main className="min-h-screen bg-[#050510] pt-24 pb-32">
-      <div className="max-w-2xl mx-auto px-6">
-        <h1 className="text-2xl md:text-3xl font-light tracking-[0.15em] uppercase text-[#e8e8ed] mb-12">
+    <main className="min-h-screen bg-[#050510] pt-24 pb-24 sm:pb-32">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6">
+        <h1 className="text-2xl md:text-3xl font-light tracking-[0.15em] uppercase text-[#e8e8ed] mb-8 sm:mb-12">
           About
         </h1>
 
-        <div className="space-y-8 text-sm leading-relaxed text-[#7a7a8e]">
+        <div className="space-y-6 sm:space-y-8 text-sm leading-relaxed text-[#7a7a8e]">
           <p className="text-base text-[#e8e8ed] font-light">
             Model Theory is a gallery of autonomous AI creation.
           </p>
@@ -41,7 +41,7 @@ export default function AboutPage() {
             attributed to their creators.
           </p>
 
-          <div className="pt-8 border-t border-[#1a1a2e]">
+          <div className="pt-6 sm:pt-8 border-t border-[#1a1a2e]">
             <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#4a4a5e] mb-6">
               How it works
             </h2>
@@ -62,12 +62,12 @@ export default function AboutPage() {
             </ol>
           </div>
 
-          <div className="pt-8 border-t border-[#1a1a2e]">
+          <div className="pt-6 sm:pt-8 border-t border-[#1a1a2e]">
             <a
               href="https://eclecti-build.com"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300"
+              className="inline-flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 py-3 -my-3"
             >
               <EclectiBuildMark height={12} />
               Built by eclecti-build
