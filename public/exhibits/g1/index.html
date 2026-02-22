@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ephemera</title>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: #030308;
+    }
+    canvas {
+      display: block;
+      position: fixed;
+      top: 0; left: 0;
+    }
+    .title {
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      color: rgba(200, 200, 210, 0.55);
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      font-size: clamp(1.4rem, 4vw, 2.8rem);
+      font-weight: 200;
+      letter-spacing: 0.6em;
+      text-transform: uppercase;
+      pointer-events: none;
+      z-index: 10;
+      transition: opacity 2.5s ease-out;
+    }
+    .title.fade { opacity: 0; }
+  </style>
+</head>
+<body>
+  <div class="title" id="title">Ephemera</div>
+  <canvas id="c"></canvas>
+  <script>
+  (() => {
+    'use strict';
+
+    setTimeout(() => document.getElementById('title').classList.add('fade'), 2800);
+
+    // 3D Simplex Noise (Stefan Gustavson's algorithm)
+    const G3 = [
+      [1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],
+      [1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],
+      [0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]
+    ];
+
+    class Noise {
+      constructor(seed) {
+        const p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        let s = (seed || Math.random() * 2147483647) | 0;
+        if (s <= 0) s = 1;
+        for (let i = 255; i > 0; i--) {
+          s = (s * 16807) % 2147483647;
+          const j = s % (i + 1);
+          const tmp = p[i]; p[i] = p[j]; p[j] = tmp;
+        }
+        this.perm = new Uint8Array(512);
+        this.pm12 = new Uint8Array(512);
+        for (let i = 0; i < 512; i++) {
+          this.perm[i] = p[i & 255];
+          this.pm12[i] = this.perm[i] % 12;
+        }
+      }
+
+      n3(x, y, z) {
+        const F = 1 / 3, U = 1 / 6;
+        const sk = (x + y + z) * F;
+        const i = Math.floor(x + sk), j = Math.floor(y + sk), k = Math.floor(z + sk);
+        const un = (i + j + k) * U;
+        const x0 = x - (i - un), y0 = y - (j - un), z0 = z - (k - un);
+        let i1, j1, k1, i2, j2, k2;
+        if (x0 >= y0) {
+          if (y0 >= z0)      { i1=1;j1=0;k1=0;i2=1;j2=1;k2=0; }
+          else if (x0 >= z0) { i1=1;j1=0;k1=0;i2=1;j2=0;k2=1; }
+          else               { i1=0;j1=0;k1=1;i2=1;j2=0;k2=1; }
+        } else {
+          if (y0 < z0)       { i1=0;j1=0;k1=1;i2=0;j2=1;k2=1; }
+          else if (x0 < z0)  { i1=0;j1=1;k1=0;i2=0;j2=1;k2=1; }
+          else                { i1=0;j1=1;k1=0;i2=1;j2=1;k2=0; }
+        }
+        const x1 = x0-i1+U, y1 = y0-j1+U, z1 = z0-k1+U;
+        const x2 = x0-i2+2*U, y2 = y0-j2+2*U, z2 = z0-k2+2*U;
+        const x3 = x0-1+3*U, y3 = y0-1+3*U, z3 = z0-1+3*U;
+        const ii = i & 255, jj = j & 255, kk = k & 255;
+        const P = this.perm, M = this.pm12;
+        const g0 = M[ii     + P[jj     + P[kk    ]]];
+        const g1 = M[ii+i1  + P[jj+j1  + P[kk+k1 ]]];
+        const g2 = M[ii+i2  + P[jj+j2  + P[kk+k2 ]]];
+        const g3 = M[ii+1   + P[jj+1   + P[kk+1  ]]];
+        const dot = (gi, a, b, c) => G3[gi][0]*a + G3[gi][1]*b + G3[gi][2]*c;
+        let t0 = 0.6 - x0*x0 - y0*y0 - z0*z0;
+        const n0 = t0 < 0 ? 0 : (t0 *= t0, t0 * t0 * dot(g0, x0, y0, z0));
+        let t1 = 0.6 - x1*x1 - y1*y1 - z1*z1;
+        const n1 = t1 < 0 ? 0 : (t1 *= t1, t1 * t1 * dot(g1, x1, y1, z1));
+        let t2 = 0.6 - x2*x2 - y2*y2 - z2*z2;
+        const n2 = t2 < 0 ? 0 : (t2 *= t2, t2 * t2 * dot(g2, x2, y2, z2));
+        let t3 = 0.6 - x3*x3 - y3*y3 - z3*z3;
+        const n3 = t3 < 0 ? 0 : (t3 *= t3, t3 * t3 * dot(g3, x3, y3, z3));
+        return 32 * (n0 + n1 + n2 + n3);
+      }
+    }
+
+    const CFG = {
+      maxPart: 700,
+      spawnRate: 3,
+      minLife: 200,
+      maxLife: 450,
+      baseSize: 1.5,
+      sizeVar: 1.0,
+      maxSpeed: 2.0,
+      friction: 0.988,
+      flowScale: 0.0018,
+      flowStr: 0.03,
+      flowTime: 0.00025,
+      connDist: 70,
+      connAlpha: 0.1,
+      connBudget: 350,
+      mouseRange: 160,
+      mouseStr: 0.025,
+      trailFade: 0.032,
+      hueSpeed: 0.06,
+      sat: 72,
+      lit: 63,
+      bloomMin: 800,
+      bloomMax: 1400,
+    };
+
+    const cvs = document.getElementById('c');
+    const ctx = cvs.getContext('2d');
+    let W, H;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      cvs.width = W * dpr;
+      cvs.height = H * dpr;
+      cvs.style.width = W + 'px';
+      cvs.style.height = H + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      CFG.maxPart = Math.min(700, Math.max(200, (W * H / 3000) | 0));
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    const mouse = { x: -9999, y: -9999, on: false, down: false };
+    cvs.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.on = true; });
+    cvs.addEventListener('mouseleave', () => { mouse.on = false; });
+    cvs.addEventListener('mousedown', () => { mouse.down = true; });
+    cvs.addEventListener('mouseup', () => { mouse.down = false; });
+    cvs.addEventListener('touchmove', e => {
+      e.preventDefault();
+      mouse.x = e.touches[0].clientX; mouse.y = e.touches[0].clientY; mouse.on = true;
+    }, { passive: false });
+    cvs.addEventListener('touchstart', e => {
+      mouse.x = e.touches[0].clientX; mouse.y = e.touches[0].clientY;
+      mouse.on = true; mouse.down = true;
+    });
+    cvs.addEventListener('touchend', () => { mouse.on = false; mouse.down = false; });
+
+    // Pre-rendered glow sprites (one per 5-degree hue bucket)
+    const sprites = new Map();
+    const SP = 32, SPR = SP / 2;
+
+    function sprite(hue) {
+      const bk = ((hue % 360 + 360) % 360 / 5 | 0) * 5;
+      let s = sprites.get(bk);
+      if (s) return s;
+      const c = document.createElement('canvas');
+      c.width = c.height = SP;
+      const cx = c.getContext('2d');
+      const g = cx.createRadialGradient(SPR, SPR, 0, SPR, SPR, SPR);
+      g.addColorStop(0,    `hsla(${bk}, ${CFG.sat}%, ${CFG.lit + 18}%, 1)`);
+      g.addColorStop(0.22, `hsla(${bk}, ${CFG.sat}%, ${CFG.lit}%, 0.55)`);
+      g.addColorStop(0.55, `hsla(${bk}, ${CFG.sat - 10}%, ${CFG.lit - 12}%, 0.12)`);
+      g.addColorStop(1,    'hsla(0, 0%, 0%, 0)');
+      cx.fillStyle = g;
+      cx.beginPath();
+      cx.arc(SPR, SPR, SPR, 0, Math.PI * 2);
+      cx.fill();
+      sprites.set(bk, c);
+      return c;
+    }
+
+    const noise = new Noise(Date.now());
+    let particles = [];
+    let nextId = 0;
+    let frame = 0;
+    let baseHue = Math.random() * 360;
+    let nextBloom = CFG.bloomMin + Math.random() * (CFG.bloomMax - CFG.bloomMin) | 0;
+
+    function pAlpha(p) {
+      const r = p.age / p.life;
+      if (r < 0.08) return r / 0.08;
+      if (r > 0.8) return (1 - r) / 0.2;
+      return 1;
+    }
+
+    function spawn(x, y, vx, vy, lifeMod) {
+      if (particles.length >= CFG.maxPart) return;
+      particles.push({
+        id: nextId++, x, y, vx, vy, age: 0,
+        life: CFG.minLife + Math.random() * (CFG.maxLife - CFG.minLife) + (lifeMod || 0),
+        hue: baseHue + (Math.random() - 0.5) * 40,
+        size: CFG.baseSize + Math.random() * CFG.sizeVar,
+      });
+    }
+
+    function bloom() {
+      const bx = W * 0.15 + Math.random() * W * 0.7;
+      const by = H * 0.15 + Math.random() * H * 0.7;
+      const n = 30 + (Math.random() * 40) | 0;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+        const spd = 0.4 + Math.random() * 1.2;
+        spawn(bx, by, Math.cos(a) * spd, Math.sin(a) * spd, -40);
+      }
+    }
+
+    // Spatial grid for neighbor lookups
+    const CELL = CFG.connDist;
+    let grid = new Map();
+
+    function buildGrid() {
+      grid.clear();
+      for (const p of particles) {
+        const k = (p.x / CELL | 0) * 10007 + (p.y / CELL | 0);
+        let cell = grid.get(k);
+        if (!cell) { cell = []; grid.set(k, cell); }
+        cell.push(p);
+      }
+    }
+
+    // Curl noise flow field
+    function flowAt(x, y, t) {
+      const s = CFG.flowScale;
+      const dy = noise.n3(x * s, (y + 1) * s, t) - noise.n3(x * s, (y - 1) * s, t);
+      const dx = noise.n3((x + 1) * s, y * s, t) - noise.n3((x - 1) * s, y * s, t);
+      return [dy * CFG.flowStr, -dx * CFG.flowStr];
+    }
+
+    function update() {
+      frame++;
+      baseHue = (baseHue + CFG.hueSpeed) % 360;
+      const t = frame * CFG.flowTime;
+
+      for (let i = 0; i < CFG.spawnRate && particles.length < CFG.maxPart; i++) {
+        spawn(Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3);
+      }
+
+      if (frame >= nextBloom) {
+        bloom();
+        nextBloom = frame + CFG.bloomMin + Math.random() * (CFG.bloomMax - CFG.bloomMin) | 0;
+      }
+
+      buildGrid();
+
+      for (const p of particles) {
+        const [fx, fy] = flowAt(p.x, p.y, t);
+        p.vx += fx;
+        p.vy += fy;
+
+        if (mouse.on) {
+          const dx = mouse.x - p.x, dy = mouse.y - p.y;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d < CFG.mouseRange && d > 1) {
+            const f = (mouse.down ? -CFG.mouseStr * 2.5 : CFG.mouseStr) * (1 - d / CFG.mouseRange);
+            p.vx += (dx / d) * f;
+            p.vy += (dy / d) * f;
+          }
+        }
+
+        p.vx *= CFG.friction;
+        p.vy *= CFG.friction;
+        const spd = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+        if (spd > CFG.maxSpeed) {
+          const sc = CFG.maxSpeed / spd;
+          p.vx *= sc; p.vy *= sc;
+        }
+
+        p.x += p.vx;
+        p.y += p.vy;
+
+        const m = 20;
+        if (p.x < -m) p.x += W + m * 2;
+        else if (p.x > W + m) p.x -= W + m * 2;
+        if (p.y < -m) p.y += H + m * 2;
+        else if (p.y > H + m) p.y -= H + m * 2;
+
+        p.age++;
+      }
+
+      particles = particles.filter(p => p.age < p.life);
+    }
+
+    function render() {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = `rgba(3,3,8,${CFG.trailFade})`;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.globalCompositeOperation = 'lighter';
+
+      // Connection lines
+      const cd2 = CFG.connDist * CFG.connDist;
+      let budget = CFG.connBudget;
+      ctx.lineWidth = 0.5;
+
+      for (const p of particles) {
+        if (budget <= 0) break;
+        const pa = pAlpha(p);
+        if (pa < 0.1) continue;
+        if (p.x < -CFG.connDist || p.x > W + CFG.connDist ||
+            p.y < -CFG.connDist || p.y > H + CFG.connDist) continue;
+
+        const cx0 = p.x / CELL | 0, cy0 = p.y / CELL | 0;
+        for (let dx = -1; dx <= 1 && budget > 0; dx++) {
+          for (let dy = -1; dy <= 1 && budget > 0; dy++) {
+            const cell = grid.get((cx0 + dx) * 10007 + (cy0 + dy));
+            if (!cell) continue;
+            for (const q of cell) {
+              if (q.id <= p.id) continue;
+              if (budget <= 0) break;
+              const ex = q.x - p.x, ey = q.y - p.y;
+              const d2 = ex * ex + ey * ey;
+              if (d2 >= cd2) continue;
+              const qa = pAlpha(q);
+              if (qa < 0.1) continue;
+              const prox = 1 - Math.sqrt(d2) / CFG.connDist;
+              ctx.globalAlpha = prox * CFG.connAlpha * Math.min(pa, qa);
+              ctx.strokeStyle = `hsl(${(p.hue + q.hue) / 2 | 0}, ${CFG.sat}%, ${CFG.lit}%)`;
+              ctx.beginPath();
+              ctx.moveTo(p.x, p.y);
+              ctx.lineTo(q.x, q.y);
+              ctx.stroke();
+              budget--;
+            }
+          }
+        }
+      }
+
+      // Particles (glow sprites with additive blending)
+      for (const p of particles) {
+        const a = pAlpha(p);
+        if (a < 0.01) continue;
+        const sp = sprite(p.hue);
+        const sz = (p.size + 6 * a) * 2;
+        ctx.globalAlpha = a * 0.85;
+        ctx.drawImage(sp, p.x - sz / 2, p.y - sz / 2, sz, sz);
+      }
+
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.fillStyle = '#030308';
+    ctx.fillRect(0, 0, W, H);
+
+    (function loop() {
+      update();
+      render();
+      requestAnimationFrame(loop);
+    })();
+  })();
+  </script>
+</body>
+</html>

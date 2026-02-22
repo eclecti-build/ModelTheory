@@ -170,4 +170,17 @@ export const exhibits: Exhibit[] = [
     tool: 'cursor',
     guardrails: true,
   },
+  {
+    slug: 'g1',
+    title: 'Ephemera',
+    model: 'Gemini',
+    modelVersion: '2.5 Pro',
+    description: 'Luminous particles live brief lives, swept through curl-noise currents, forming fleeting constellations before fading into darkness. A meditation on transience and emergent beauty.',
+    date: '2026-02-22',
+    tags: ['generative', 'interactive', 'particles'],
+    entryPoint: '/exhibits/g1/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+  },
 ];
