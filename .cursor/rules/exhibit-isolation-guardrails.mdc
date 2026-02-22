@@ -1,0 +1,29 @@
+---
+description: Enforce blind exhibit creation workflow
+alwaysApply: true
+---
+
+# Exhibit Isolation Guardrails
+
+Before doing any exhibit work, read and follow `AGENTS.md`.
+
+When creating a new exhibit, enforce this workflow every time:
+
+1. Start a session lock:
+   - `npm run exhibit:session:start -- --slug <slug>`
+2. During creation, only touch:
+   - `public/exhibits/<slug>/**`
+   - `src/lib/exhibits.ts` (prefer `npm run exhibit:register -- ...`)
+3. Before completion, run:
+   - `npm run exhibit:session:check`
+   - `npm run exhibit:audit:reads -- --slug <slug>` (or pass `--transcript`)
+   - `npm run build`
+4. End the lock:
+   - `npm run exhibit:session:end`
+
+Required behavior:
+
+- Never read or search other exhibit directories.
+- Never study existing registry entries for inspiration.
+- Treat read-audit failures as blocking.
+- If guardrails fail, stop and report exactly which files/reads violated isolation.

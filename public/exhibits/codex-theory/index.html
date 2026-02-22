@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Codex Theory</title>
+  <style>
+    :root {
+      --bg0: #07070f;
+      --bg1: #0c0c1b;
+      --ink: #e7e9ff;
+      --muted: #9da3d4;
+      --accent: #7a89ff;
+      --accent-2: #5ee6c8;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      background: radial-gradient(circle at 20% 10%, #14142a 0%, var(--bg0) 50%, #030308 100%);
+      color: var(--ink);
+      font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    #app {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      isolation: isolate;
+    }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .hud {
+      position: absolute;
+      top: 1rem;
+      left: 1rem;
+      right: 1rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .panel {
+      background: color-mix(in srgb, #080913 70%, transparent);
+      border: 1px solid #22243f;
+      border-radius: 0.75rem;
+      padding: 0.75rem 0.9rem;
+      backdrop-filter: blur(4px);
+      max-width: 34rem;
+      pointer-events: auto;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(0.85rem, 2.5vw, 1rem);
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--ink);
+    }
+
+    p {
+      margin: 0.42rem 0 0;
+      color: var(--muted);
+      line-height: 1.35;
+      font-size: clamp(0.72rem, 2.2vw, 0.84rem);
+    }
+
+    .kbd {
+      display: inline-block;
+      border: 1px solid #353963;
+      border-bottom-width: 2px;
+      border-radius: 0.34rem;
+      padding: 0.05rem 0.35rem;
+      margin: 0 0.12rem;
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: 0.78em;
+      color: #d9ddff;
+      background: #121527;
+    }
+
+    button {
+      border: 1px solid #3a3d69;
+      color: var(--ink);
+      background: linear-gradient(#1a1d34, #13162a);
+      border-radius: 0.5rem;
+      font-size: 0.8rem;
+      padding: 0.45rem 0.7rem;
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: #50569b;
+      transform: translateY(-1px);
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+  </style>
+</head>
+<body>
+  <main id="app" aria-label="Codex Theory exhibit">
+    <canvas id="canvas" aria-hidden="true"></canvas>
+
+    <div class="hud">
+      <section class="panel">
+        <h1>Codex Theory</h1>
+        <p>
+          A field of synthetic glyphs writing itself in motion.
+          Move the cursor to bend the grammar.
+          Press <span class="kbd">Space</span> to reshuffle.
+        </p>
+      </section>
+      <section class="panel">
+        <button id="pulseBtn" type="button">Emit Pulse</button>
+        <p>Press <span class="kbd">G</span> to toggle glyph trails.</p>
+      </section>
+    </div>
+    <p class="sr-only">Interactive generative canvas art.</p>
+  </main>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const pulseBtn = document.getElementById("pulseBtn");
+
+      let width = 1;
+      let height = 1;
+      let dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+
+      const pointer = { x: 0, y: 0, active: false };
+      const state = {
+        time: 0,
+        seed: Math.random() * 1000,
+        trails: true,
+        pulse: 0,
+      };
+
+      const glyphs = [];
+      const GLYPH_SET = "·:;*+=<>[]{}()#%$";
+      const FIELD_COUNT = 220;
+
+      function rand(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function resetField() {
+        glyphs.length = 0;
+        for (let i = 0; i < FIELD_COUNT; i += 1) {
+          glyphs.push({
+            x: rand(0, width),
+            y: rand(0, height),
+            vx: rand(-0.24, 0.24),
+            vy: rand(-0.24, 0.24),
+            size: rand(10, 24),
+            phase: rand(0, Math.PI * 2),
+            symbol: GLYPH_SET[(Math.random() * GLYPH_SET.length) | 0],
+            hue: rand(218, 270),
+          });
+        }
+      }
+
+      function resize() {
+        dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+        width = Math.max(320, window.innerWidth);
+        height = Math.max(320, window.innerHeight);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function emitPulse() {
+        state.pulse = 1;
+      }
+
+      function drawBackground() {
+        const drift = Math.sin(state.time * 0.0002 + state.seed) * 0.5 + 0.5;
+        const r = Math.floor(6 + drift * 12);
+        const g = Math.floor(8 + drift * 12);
+        const b = Math.floor(14 + drift * 18);
+        if (state.trails) {
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.16)`;
+        } else {
+          ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        }
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      function draw(t) {
+        state.time = t;
+        drawBackground();
+
+        const pulseAmp = 1 + state.pulse * 2.2;
+        const mx = pointer.active ? pointer.x : width * 0.5;
+        const my = pointer.active ? pointer.y : height * 0.5;
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        for (let i = 0; i < glyphs.length; i += 1) {
+          const g = glyphs[i];
+
+          const dx = mx - g.x;
+          const dy = my - g.y;
+          const dist = Math.max(40, Math.hypot(dx, dy));
+          const pull = 0.012 / (dist * 0.03);
+
+          g.vx += dx * pull * 0.02;
+          g.vy += dy * pull * 0.02;
+
+          const swirl = Math.sin(state.time * 0.001 + g.phase) * 0.04;
+          g.vx += swirl;
+          g.vy += Math.cos(state.time * 0.0012 + g.phase) * 0.04;
+
+          g.vx *= 0.985;
+          g.vy *= 0.985;
+          g.x += g.vx * pulseAmp;
+          g.y += g.vy * pulseAmp;
+
+          if (g.x < -40) g.x = width + 40;
+          if (g.x > width + 40) g.x = -40;
+          if (g.y < -40) g.y = height + 40;
+          if (g.y > height + 40) g.y = -40;
+
+          const wave = Math.sin(state.time * 0.0017 + g.phase * 3);
+          const alpha = 0.2 + Math.max(0, wave) * 0.75;
+          const size = g.size + wave * 2 + state.pulse * 7;
+
+          ctx.font = `${size.toFixed(1)}px ui-monospace, Menlo, Consolas, monospace`;
+          ctx.fillStyle = `hsla(${g.hue + wave * 22}, 92%, 74%, ${alpha})`;
+          ctx.fillText(g.symbol, g.x, g.y);
+        }
+
+        state.pulse *= 0.94;
+        requestAnimationFrame(draw);
+      }
+
+      window.addEventListener("resize", () => {
+        resize();
+      });
+
+      window.addEventListener("mousemove", (event) => {
+        pointer.x = event.clientX;
+        pointer.y = event.clientY;
+        pointer.active = true;
+      });
+
+      window.addEventListener("mouseleave", () => {
+        pointer.active = false;
+      });
+
+      window.addEventListener("keydown", (event) => {
+        if (event.code === "Space") {
+          event.preventDefault();
+          state.seed = Math.random() * 1000;
+          resetField();
+          emitPulse();
+        }
+        if (event.key.toLowerCase() === "g") {
+          state.trails = !state.trails;
+        }
+      });
+
+      pulseBtn.addEventListener("click", emitPulse);
+
+      resize();
+      resetField();
+      ctx.fillStyle = "#06060c";
+      ctx.fillRect(0, 0, width, height);
+      requestAnimationFrame(draw);
+    })();
+  </script>
+</body>
+</html>

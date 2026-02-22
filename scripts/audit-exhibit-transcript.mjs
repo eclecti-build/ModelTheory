@@ -36,7 +36,7 @@ function defaultTranscriptDir() {
 
 function pickLatestTranscript(dir) {
   const files = readdirSync(dir)
-    .filter((name) => name.endsWith('.jsonl'))
+    .filter((name) => name.endsWith('.jsonl') || name.endsWith('.txt'))
     .map((name) => join(dir, name))
     .map((path) => ({ path, mtimeMs: statSync(path).mtimeMs }))
     .sort((a, b) => b.mtimeMs - a.mtimeMs);

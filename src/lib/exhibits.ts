@@ -95,4 +95,15 @@ export const exhibits: Exhibit[] = [
     entryPoint: '/exhibits/clockwork-bloom/index.html',
     published: true,
   },
+  {
+    slug: 'codex-theory',
+    title: 'Codex Theory',
+    model: 'GPT',
+    modelVersion: '5.3 Codex',
+    description: 'An interactive field of synthetic glyphs that reorganizes itself around your motion and pulses with procedural rhythm.',
+    date: '2026-02-22',
+    tags: ['interactive', 'generative', 'canvas'],
+    entryPoint: '/exhibits/codex-theory/index.html',
+    published: true,
+  },
 ];
