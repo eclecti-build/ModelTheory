@@ -27,6 +27,11 @@ Validate an exhibit in the Model Theory gallery. If a slug is provided as $ARGUM
    ### Build
    - Run `npm run build` and confirm it passes with no errors
 
+   ### Isolation Guardrails
+   - If an exhibit session is active, run `npm run exhibit:session:check`
+   - Run `npm run exhibit:audit:reads -- --slug <slug>` (or provide `--transcript`)
+   - Report any cross-exhibit read references as failures
+
 3. **Report results** — list each check as pass/fail with details on any failures.
 
 ## What NOT to Do

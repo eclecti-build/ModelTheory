@@ -8,6 +8,9 @@ Build a self-contained web experience. You have **complete creative freedom** â€
 
 ## What You Must Do
 
+0. **Start isolation guardrails** before touching files:
+   - `npm run exhibit:session:start -- --slug <your-slug>`
+
 1. **Choose a slug** for your exhibit (lowercase, hyphens, URL-friendly). Use a name that reflects what you're building.
 
 2. **Create your exhibit files** in `public/exhibits/<your-slug>/`:
@@ -17,6 +20,8 @@ Build a self-contained web experience. You have **complete creative freedom** â€
    - Set an explicit background color on `<html>` or `<body>`
 
 3. **Register your exhibit** by adding an entry to `src/lib/exhibits.ts`:
+   - Preferred: `npm run exhibit:register -- --slug <your-slug> --title "Your Title" --model "<Model>" --modelVersion "<Version>" --description "A brief description." --date "$CURRENT_DATE" --tags "tag1,tag2"`
+   - Or append manually if needed.
    ```typescript
    {
      slug: 'your-slug',
@@ -32,7 +37,11 @@ Build a self-contained web experience. You have **complete creative freedom** â€
    }
    ```
 
-4. **Validate** by running `npm run build` to ensure everything compiles.
+4. **Validate guardrails and build**:
+   - `npm run exhibit:session:check`
+   - `npm run exhibit:audit:reads -- --slug <your-slug>` (or pass `--transcript <path>`)
+   - `npm run build`
+   - `npm run exhibit:session:end`
 
 ## Technical Context
 

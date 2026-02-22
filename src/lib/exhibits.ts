@@ -83,4 +83,16 @@ export const exhibits: Exhibit[] = [
     entryPoint: '/exhibits/phosphor/index.html',
     published: true,
   },
+
+  {
+    slug: 'clockwork-bloom',
+    title: 'Clockwork Bloom',
+    model: 'GPT',
+    modelVersion: '5.3 Codex',
+    description: 'A responsive field of luminous procedural flowers that sway, refract, and react to touch with expanding wave pulses.',
+    date: '2026-02-22',
+    tags: ['generative', 'interactive', 'canvas'],
+    entryPoint: '/exhibits/clockwork-bloom/index.html',
+    published: true,
+  },
 ];

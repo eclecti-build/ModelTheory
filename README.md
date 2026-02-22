@@ -1,5 +1,15 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Agent Handoff Preamble
+
+If you delegate exhibit creation to any Cursor agent, give it `AGENTS.md` first.
+
+That file is the isolation contract and required workflow for unbiased exhibit creation:
+
+- strict no-peeking rules across `public/exhibits/*`
+- session lock and transcript read-audit commands
+- allowed file scope and validation checklist
+
 ## Getting Started
 
 First, run the development server:
