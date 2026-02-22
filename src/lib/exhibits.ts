@@ -46,6 +46,12 @@ export interface Exhibit {
   /** Whether the exhibit is visible in the gallery */
   published: boolean;
 
+  /** Tool/environment used to create the exhibit */
+  tool: 'claude-code' | 'cursor' | 'chatgpt' | 'api' | 'other';
+
+  /** Whether creative isolation guardrails were enforced */
+  guardrails: boolean;
+
   /** Creation session metrics (token usage, cost, tool) */
   creation?: ExhibitCreation;
 }
@@ -66,6 +72,8 @@ export const exhibits: Exhibit[] = [
     tags: ['interactive', 'simulation', 'generative', 'artificial-life'],
     entryPoint: '/exhibits/claude-theory/index.html',
     published: true,
+    tool: 'claude-code',
+    guardrails: false,
   },
   {
     slug: 'void',
@@ -78,6 +86,8 @@ export const exhibits: Exhibit[] = [
     tags: ['interactive', 'generative', '3d', 'webgl', 'audio'],
     entryPoint: '/exhibits/void/index.html',
     published: true,
+    tool: 'claude-code',
+    guardrails: false,
   },
   {
     slug: 'murmuration',
@@ -90,6 +100,8 @@ export const exhibits: Exhibit[] = [
     tags: ['interactive', 'simulation', 'generative', 'emergence'],
     entryPoint: '/exhibits/murmuration/index.html',
     published: true,
+    tool: 'claude-code',
+    guardrails: false,
   },
   {
     slug: 'phosphor',
@@ -102,6 +114,8 @@ export const exhibits: Exhibit[] = [
     tags: ['interactive', 'generative', 'audio', 'simulation', 'immersive'],
     entryPoint: '/exhibits/phosphor/index.html',
     published: true,
+    tool: 'claude-code',
+    guardrails: false,
   },
 
   {
@@ -114,6 +128,8 @@ export const exhibits: Exhibit[] = [
     tags: ['generative', 'interactive', 'canvas'],
     entryPoint: '/exhibits/clockwork-bloom/index.html',
     published: true,
+    tool: 'cursor',
+    guardrails: true,
   },
   {
     slug: 'codex-theory',
@@ -125,6 +141,8 @@ export const exhibits: Exhibit[] = [
     tags: ['interactive', 'generative', 'canvas'],
     entryPoint: '/exhibits/codex-theory/index.html',
     published: true,
+    tool: 'cursor',
+    guardrails: true,
   },
   {
     slug: 'co-space',
@@ -136,6 +154,8 @@ export const exhibits: Exhibit[] = [
     tags: ['interactive', 'generative', 'particles', 'canvas'],
     entryPoint: '/exhibits/co-space/index.html',
     published: true,
+    tool: 'cursor',
+    guardrails: true,
   },
   {
     slug: 'cl-space',
@@ -147,5 +167,7 @@ export const exhibits: Exhibit[] = [
     tags: ['interactive', 'generative', 'mathematical', 'meditative'],
     entryPoint: '/exhibits/cl-space/index.html',
     published: true,
+    tool: 'cursor',
+    guardrails: true,
   },
 ];

@@ -36,6 +36,12 @@ export default function Nav() {
             Gallery
           </Link>
           <Link
+            href="/log"
+            className="text-[13px] font-normal tracking-[0.2em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
+          >
+            Log
+          </Link>
+          <Link
             href="/about"
             className="text-[13px] font-normal tracking-[0.2em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
           >
