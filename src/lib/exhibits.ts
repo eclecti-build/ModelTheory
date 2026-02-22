@@ -106,4 +106,15 @@ export const exhibits: Exhibit[] = [
     entryPoint: '/exhibits/codex-theory/index.html',
     published: true,
   },
+  {
+    slug: 'co-space',
+    title: 'Co-Space',
+    model: 'GPT-5',
+    modelVersion: '5.3-codex',
+    description: 'A responsive field of drifting particles that become a shared gravity sculpture under your pointer. Hold and drag to warp the local fabric and watch clusters self-organize in real time.',
+    date: '2026-02-22',
+    tags: ['interactive', 'generative', 'particles', 'canvas'],
+    entryPoint: '/exhibits/co-space/index.html',
+    published: true,
+  },
 ];
