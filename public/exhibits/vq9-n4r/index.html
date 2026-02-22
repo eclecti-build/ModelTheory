@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Murmur</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body {
+            width: 100%; height: 100%;
+            overflow: hidden;
+            background: #050510;
+            cursor: crosshair;
+            -webkit-tap-highlight-color: transparent;
+        }
+        canvas {
+            display: block;
+            position: fixed;
+            top: 0; left: 0;
+        }
+        .overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .title {
+            color: rgba(232, 232, 237, 0.85);
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            font-size: clamp(1.4rem, 4vw, 2.4rem);
+            font-weight: 200;
+            letter-spacing: 0.8em;
+            text-transform: uppercase;
+            text-indent: 0.8em;
+            opacity: 0;
+            animation: titleFade 5.5s ease-in-out forwards;
+        }
+        .hint {
+            color: rgba(122, 122, 142, 0.6);
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            font-size: 0.7rem;
+            font-weight: 300;
+            letter-spacing: 0.4em;
+            text-transform: lowercase;
+            margin-top: 1.2rem;
+            opacity: 0;
+            animation: hintFade 6s ease-in-out 1.5s forwards;
+        }
+        @keyframes titleFade {
+            0% { opacity: 0; transform: translateY(6px); }
+            15% { opacity: 0.9; transform: translateY(0); }
+            70% { opacity: 0.9; }
+            100% { opacity: 0; }
+        }
+        @keyframes hintFade {
+            0% { opacity: 0; }
+            15% { opacity: 0.5; }
+            65% { opacity: 0.5; }
+            100% { opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+    <div class="overlay">
+        <div class="title">Murmur</div>
+        <div class="hint">move &middot; click</div>
+    </div>
+    <canvas id="canvas"></canvas>
+    <script>
+    (function () {
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        let W, H;
+        let perceptionRadius;
+
+        function resize() {
+            W = window.innerWidth;
+            H = window.innerHeight;
+            canvas.width = W * dpr;
+            canvas.height = H * dpr;
+            canvas.style.width = W + 'px';
+            canvas.style.height = H + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            perceptionRadius = Math.max(40, Math.min(W, H) * 0.055);
+            ctx.fillStyle = '#050510';
+            ctx.fillRect(0, 0, W, H);
+        }
+
+        resize();
+        window.addEventListener('resize', resize);
+
+        // --- Input ---
+        const mouse = { x: -9999, y: -9999, active: false, down: false };
+
+        window.addEventListener('mousemove', function (e) {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+        });
+        window.addEventListener('mousedown', function () { mouse.down = true; });
+        window.addEventListener('mouseup', function () { mouse.down = false; });
+        window.addEventListener('mouseleave', function () { mouse.active = false; });
+        window.addEventListener('touchstart', function (e) {
+            e.preventDefault();
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.active = true;
+            mouse.down = true;
+        }, { passive: false });
+        window.addEventListener('touchmove', function (e) {
+            e.preventDefault();
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        }, { passive: false });
+        window.addEventListener('touchend', function () {
+            mouse.active = false;
+            mouse.down = false;
+        });
+
+        // --- Config ---
+        const isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+        const NUM_PARTICLES = isMobile ? 300 : 550;
+        const MAX_SPEED = 3.2;
+        const MAX_FORCE = 0.15;
+        const TRAIL_ALPHA = 0.028;
+        const SEP_W = 1.8;
+        const ALI_W = 1.2;
+        const COH_W = 1.0;
+        const MOUSE_AVOID_R = 140;
+        const MOUSE_AVOID_F = 4.5;
+        const MOUSE_ATTRACT_F = 0.4;
+
+        // --- Particle ---
+        function Particle() {
+            var spread = Math.min(W, H) * 0.25;
+            this.x = W / 2 + (Math.random() - 0.5) * spread;
+            this.y = H / 2 + (Math.random() - 0.5) * spread;
+            var angle = Math.random() * Math.PI * 2;
+            var speed = 0.8 + Math.random() * 1.5;
+            this.vx = Math.cos(angle) * speed;
+            this.vy = Math.sin(angle) * speed;
+            this.ax = 0;
+            this.ay = 0;
+
+            if (Math.random() < 0.18) {
+                this.baseHue = 20 + Math.random() * 35;
+            } else {
+                this.baseHue = 190 + Math.random() * 110;
+            }
+        }
+
+        Particle.prototype.applyForce = function (fx, fy) {
+            this.ax += fx;
+            this.ay += fy;
+        };
+
+        Particle.prototype.update = function () {
+            this.vx += this.ax;
+            this.vy += this.ay;
+            var speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+            if (speed > MAX_SPEED) {
+                this.vx = (this.vx / speed) * MAX_SPEED;
+                this.vy = (this.vy / speed) * MAX_SPEED;
+            }
+            if (speed < 0.4) {
+                this.vx = (this.vx / (speed || 0.01)) * 0.4;
+                this.vy = (this.vy / (speed || 0.01)) * 0.4;
+            }
+            this.x += this.vx;
+            this.y += this.vy;
+            this.ax = 0;
+            this.ay = 0;
+
+            var margin = 60;
+            var turn = 0.25;
+            if (this.x < margin) this.vx += turn;
+            if (this.x > W - margin) this.vx -= turn;
+            if (this.y < margin) this.vy += turn;
+            if (this.y > H - margin) this.vy -= turn;
+
+            if (this.x < -30) this.x = W + 30;
+            if (this.x > W + 30) this.x = -30;
+            if (this.y < -30) this.y = H + 30;
+            if (this.y > H + 30) this.y = -30;
+        };
+
+        Particle.prototype.draw = function () {
+            var speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+            var ns = Math.min(speed / MAX_SPEED, 1);
+            var angle = Math.atan2(this.vy, this.vx);
+            var hueShift = Math.sin(angle) * 25;
+            var hue = ((this.baseHue + hueShift) % 360 + 360) % 360;
+            var sat = 55 + ns * 35;
+            var light = 42 + ns * 33;
+            var alpha = 0.45 + ns * 0.45;
+            var size = 1.2 + ns * 1.0;
+
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, size * 2.8, 0, Math.PI * 2);
+            ctx.fillStyle = 'hsla(' + hue + ',' + sat + '%,' + (light * 0.6) + '%,' + (alpha * 0.12) + ')';
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, size, 0, Math.PI * 2);
+            ctx.fillStyle = 'hsla(' + hue + ',' + sat + '%,' + light + '%,' + alpha + ')';
+            ctx.fill();
+        };
+
+        // --- Flock ---
+        var particles = [];
+        for (var i = 0; i < NUM_PARTICLES; i++) {
+            particles.push(new Particle());
+        }
+
+        function steer(desired_x, desired_y, vx, vy) {
+            var mag = Math.sqrt(desired_x * desired_x + desired_y * desired_y);
+            if (mag < 0.001) return { x: 0, y: 0 };
+            var sx = (desired_x / mag) * MAX_SPEED - vx;
+            var sy = (desired_y / mag) * MAX_SPEED - vy;
+            var sm = Math.sqrt(sx * sx + sy * sy);
+            if (sm > MAX_FORCE) {
+                sx = (sx / sm) * MAX_FORCE;
+                sy = (sy / sm) * MAX_FORCE;
+            }
+            return { x: sx, y: sy };
+        }
+
+        function computeForces(time) {
+            var pr = perceptionRadius;
+            var prSq = pr * pr;
+            var sepDist = pr * 0.4;
+            var sepDistSq = sepDist * sepDist;
+            var windAngle = time * 0.00018;
+            var windX = Math.cos(windAngle) * 0.015;
+            var windY = Math.sin(windAngle) * 0.015;
+            var windAngle2 = time * 0.00031 + 2.0;
+            windX += Math.cos(windAngle2) * 0.008;
+            windY += Math.sin(windAngle2) * 0.008;
+
+            for (var i = 0; i < particles.length; i++) {
+                var p = particles[i];
+                var sepX = 0, sepY = 0, sepC = 0;
+                var aliX = 0, aliY = 0, aliC = 0;
+                var cohX = 0, cohY = 0, cohC = 0;
+
+                for (var j = 0; j < particles.length; j++) {
+                    if (i === j) continue;
+                    var o = particles[j];
+                    var dx = o.x - p.x;
+                    var dy = o.y - p.y;
+                    var dSq = dx * dx + dy * dy;
+                    if (dSq > prSq || dSq < 0.01) continue;
+
+                    var d = Math.sqrt(dSq);
+
+                    if (dSq < sepDistSq) {
+                        sepX -= dx / d;
+                        sepY -= dy / d;
+                        sepC++;
+                    }
+
+                    aliX += o.vx;
+                    aliY += o.vy;
+                    aliC++;
+
+                    cohX += o.x;
+                    cohY += o.y;
+                    cohC++;
+                }
+
+                if (sepC > 0) {
+                    var s = steer(sepX / sepC, sepY / sepC, p.vx, p.vy);
+                    p.applyForce(s.x * SEP_W, s.y * SEP_W);
+                }
+                if (aliC > 0) {
+                    var a = steer(aliX / aliC, aliY / aliC, p.vx, p.vy);
+                    p.applyForce(a.x * ALI_W, a.y * ALI_W);
+                }
+                if (cohC > 0) {
+                    var c = steer(cohX / cohC - p.x, cohY / cohC - p.y, p.vx, p.vy);
+                    p.applyForce(c.x * COH_W, c.y * COH_W);
+                }
+
+                p.applyForce(windX, windY);
+                p.applyForce((Math.random() - 0.5) * 0.03, (Math.random() - 0.5) * 0.03);
+
+                if (mouse.active) {
+                    var mdx = p.x - mouse.x;
+                    var mdy = p.y - mouse.y;
+                    var mDist = Math.sqrt(mdx * mdx + mdy * mdy);
+
+                    if (mouse.down && mDist < MOUSE_AVOID_R) {
+                        var force = (1 - mDist / MOUSE_AVOID_R) * MOUSE_AVOID_F;
+                        p.applyForce((mdx / (mDist || 1)) * force, (mdy / (mDist || 1)) * force);
+                    } else if (mDist < MOUSE_AVOID_R * 2.5 && mDist > 30) {
+                        var af = MOUSE_ATTRACT_F * (1 - mDist / (MOUSE_AVOID_R * 2.5));
+                        p.applyForce((-mdx / mDist) * af, (-mdy / mDist) * af);
+                    }
+                }
+            }
+        }
+
+        // --- Animation ---
+        var startTime = performance.now();
+
+        function animate(now) {
+            var time = now - startTime;
+
+            ctx.fillStyle = 'rgba(5, 5, 16, ' + TRAIL_ALPHA + ')';
+            ctx.fillRect(0, 0, W, H);
+
+            computeForces(time);
+
+            for (var i = 0; i < particles.length; i++) {
+                particles[i].update();
+                particles[i].draw();
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        ctx.fillStyle = '#050510';
+        ctx.fillRect(0, 0, W, H);
+        requestAnimationFrame(animate);
+    })();
+    </script>
+</body>
+</html>

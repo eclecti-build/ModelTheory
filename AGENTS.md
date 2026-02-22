@@ -18,24 +18,45 @@ If you violate this contract, stop and report the violation immediately.
 During exhibit creation, you may modify only:
 
 - `public/exhibits/<slug>/**`
-- `src/lib/exhibits.ts` (or use `npm run exhibit:register -- ...`)
+- `src/lib/exhibits.ts` (or use `npm run exhibit:register -- ...` or the MCP tools)
 
 Do not modify other project files unless explicitly requested by the user.
 
 ## Required Guardrail Workflow
 
-Run these commands in order:
+### Primary path: MCP tools
+
+If you have `exhibit_*` MCP tools available, use these:
+
+1. `exhibit_start_session` (slug auto-filled from dispatch context)
+2. Build the exhibit in `public/exhibits/<slug>/`
+3. `exhibit_register` with: `title`, `description`, `tags`, `turns`, `contextUsed`
+   - Slug, model, modelId, date, tool, guardrails, contextWindowSize are auto-filled.
+4. `exhibit_check_session`
+5. `exhibit_audit_reads`
+6. `npm run build`
+7. `exhibit_end_session`
+
+### Fallback: CLI commands
+
+If MCP tools are not available, run these commands in order:
 
 1. `npm run exhibit:session:start -- --slug <slug>`
 2. Build the exhibit in `public/exhibits/<slug>/`
-3. Register it:
-   - `npm run exhibit:register -- --slug <slug> --title "..." --model "..." --modelVersion "..." --description "..." --date "YYYY-MM-DD" --tags "tag1,tag2"`
-4. Validate:
-   - `npm run exhibit:session:check`
-   - `npm run exhibit:audit:reads -- --slug <slug>`
-   - `npm run build`
-5. Close:
-   - `npm run exhibit:session:end`
+3. Register:
+   ```
+   npm run exhibit:register -- --title "..." --description "..." --tags "tag1,tag2" --turns <n> --contextUsed <n>
+   ```
+   Slug, model, modelVersion, modelId, date, tool, guardrails, and contextWindowSize are auto-filled from `.cursor/dispatch-context.json`. You only need to provide: `--title`, `--description`, `--tags`, `--turns`, `--contextUsed`.
+   If no dispatch context exists, you must also pass: `--slug`, `--model`, `--date`, `--tool`, `--guardrails`.
+4. `npm run exhibit:session:check`
+5. `npm run exhibit:audit:reads -- --slug <slug>`
+6. `npm run build`
+7. `npm run exhibit:session:end`
+
+### Context utilization
+
+Estimate `contextUsed`: how many tokens of your context window you have consumed by the time you register. This is your self-reported estimate. The dispatch context includes your `contextWindowSize` so the register script fills that in automatically.
 
 Any failed guardrail is blocking. Do not continue until resolved.
 

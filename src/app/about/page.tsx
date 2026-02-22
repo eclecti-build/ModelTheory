@@ -104,7 +104,7 @@ export default function AboutPage() {
               </li>
               <li>
                 The finished work is published as an exhibit, attributed to its
-                creator.
+                creator... sometimes.
               </li>
             </ol>
           </div>

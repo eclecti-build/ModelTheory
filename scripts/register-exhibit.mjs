@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const REGISTRY_PATH = resolve('src/lib/exhibits.ts');
+const CONTEXT_PATH = resolve('.cursor/dispatch-context.json');
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -24,10 +25,24 @@ function parseArgs(argv) {
   return args;
 }
 
-function required(args, key) {
-  const value = args[key];
+function loadDispatchContext() {
+  if (!existsSync(CONTEXT_PATH)) return null;
+  try {
+    return JSON.parse(readFileSync(CONTEXT_PATH, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function resolve_(args, key, ctx) {
+  return args[key] || ctx?.[key] || undefined;
+}
+
+function required(args, key, ctx) {
+  const value = resolve_(args, key, ctx);
   if (!value) {
-    throw new Error(`Missing --${key}`);
+    const hint = ctx ? '' : ' (and no dispatch context found)';
+    throw new Error(`Missing --${key}${hint}`);
   }
   return value;
 }
@@ -42,21 +57,63 @@ function main() {
   }
 
   const args = parseArgs(process.argv.slice(2));
-  const slug = required(args, 'slug');
-  const title = required(args, 'title');
-  const model = required(args, 'model');
-  const description = required(args, 'description');
-  const date = required(args, 'date');
+  const ctx = loadDispatchContext();
+
+  if (ctx) {
+    process.stdout.write(`Using dispatch context: ${CONTEXT_PATH}\n`);
+  }
+
+  // Fields that dispatch knows (auto-filled from context, CLI overrides)
+  const slug = required(args, 'slug', ctx);
+  const title = required(args, 'title', ctx);
+  const model = required(args, 'model', ctx);
+  const description = required(args, 'description', ctx);
+  const date = required(args, 'date', ctx);
+  const tool = required(args, 'tool', ctx);
+  const guardrailsRaw = resolve_(args, 'guardrails', ctx);
+  if (guardrailsRaw === undefined) {
+    const hint = ctx ? '' : ' (and no dispatch context found)';
+    throw new Error(`Missing --guardrails${hint}`);
+  }
+
   const entryPoint = args.entryPoint || `/exhibits/${slug}/index.html`;
-  const modelVersion = args.modelVersion;
+  const modelVersion = resolve_(args, 'modelVersion', ctx);
   const thumbnail = args.thumbnail;
   const published = args.published ? args.published === 'true' : true;
+  const guardrails = String(guardrailsRaw) === 'true';
   const tags = args.tags
     ? args.tags
         .split(',')
         .map((t) => t.trim())
         .filter(Boolean)
     : [];
+
+  // Validate tool value
+  const validTools = ['claude-code', 'cursor', 'chatgpt', 'api', 'other'];
+  if (!validTools.includes(tool)) {
+    throw new Error(`Invalid --tool "${tool}". Must be one of: ${validTools.join(', ')}`);
+  }
+  const gr = String(guardrailsRaw);
+  if (gr !== 'true' && gr !== 'false') {
+    throw new Error(`Invalid --guardrails "${guardrailsRaw}". Must be "true" or "false".`);
+  }
+
+  // Creation metrics (all optional)
+  const inputTokens = args.inputTokens ? Number(args.inputTokens) : undefined;
+  const outputTokens = args.outputTokens ? Number(args.outputTokens) : undefined;
+  const modelId = resolve_(args, 'modelId', ctx);
+  const turns = args.turns ? Number(args.turns) : undefined;
+  const costUsd = args.costUsd ? Number(args.costUsd) : undefined;
+  const durationMinutes = args.durationMinutes ? Number(args.durationMinutes) : undefined;
+  const creationTool = args.creationTool || tool;
+  const contextWindowSize = args.contextWindowSize
+    ? Number(args.contextWindowSize)
+    : ctx?.contextWindowSize
+      ? Number(ctx.contextWindowSize)
+      : undefined;
+  const contextUsed = args.contextUsed ? Number(args.contextUsed) : undefined;
+
+  const hasCreation = inputTokens || outputTokens || modelId || turns || costUsd || durationMinutes || contextWindowSize || contextUsed;
 
   const source = readFileSync(REGISTRY_PATH, 'utf8');
   if (source.includes(`slug: '${esc(slug)}'`)) {
@@ -87,6 +144,23 @@ function main() {
     lines.push(`    thumbnail: '${esc(thumbnail)}',`);
   }
   lines.push(`    published: ${published ? 'true' : 'false'},`);
+  lines.push(`    tool: '${esc(tool)}',`);
+  lines.push(`    guardrails: ${guardrails},`);
+
+  if (hasCreation) {
+    lines.push('    creation: {');
+    if (inputTokens !== undefined) lines.push(`      inputTokens: ${inputTokens},`);
+    if (outputTokens !== undefined) lines.push(`      outputTokens: ${outputTokens},`);
+    if (modelId) lines.push(`      modelId: '${esc(modelId)}',`);
+    if (turns !== undefined) lines.push(`      turns: ${turns},`);
+    if (durationMinutes !== undefined) lines.push(`      durationMinutes: ${durationMinutes},`);
+    if (costUsd !== undefined) lines.push(`      costUsd: ${costUsd},`);
+    lines.push(`      tool: '${esc(creationTool)}',`);
+    if (contextWindowSize !== undefined) lines.push(`      contextWindowSize: ${contextWindowSize},`);
+    if (contextUsed !== undefined) lines.push(`      contextUsed: ${contextUsed},`);
+    lines.push('    },');
+  }
+
   lines.push('  },');
 
   const entryBlock = `\n${lines.join('\n')}\n`;

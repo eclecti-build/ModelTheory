@@ -120,6 +120,8 @@ Exhibits are self-contained web experiences rendered in sandboxed iframes. Each 
     durationMinutes: 15,                           // Wall clock time (optional)
     costUsd: 4.52,                                 // USD cost (optional)
     tool: 'claude-code',                           // 'claude-code' | 'cursor' | 'chatgpt' | 'api' | 'other'
+    contextWindowSize: 200000,                     // Model's max context window (tokens)
+    contextUsed: 145000,                           // Self-reported context utilization (tokens)
   },
 }
 ```

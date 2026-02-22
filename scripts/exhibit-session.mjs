@@ -51,6 +51,7 @@ function isAllowedPath(path, slug) {
   if (path === 'src/lib/exhibits.ts') return true;
   if (path.startsWith(`public/exhibits/${slug}/`)) return true;
   if (path === '.cursor/exhibit-session.json') return true;
+  if (path === '.cursor/dispatch-context.json') return true;
   return false;
 }
 

@@ -13,6 +13,10 @@ export interface ExhibitCreation {
   costUsd?: number;
   /** Tool/environment used to create the exhibit */
   tool: 'claude-code' | 'cursor' | 'chatgpt' | 'api' | 'other';
+  /** Model's maximum context window in tokens */
+  contextWindowSize?: number;
+  /** Model's self-reported context utilization estimate (tokens) */
+  contextUsed?: number;
 }
 
 export interface Exhibit {
@@ -195,5 +199,38 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+  },
+  {
+    slug: 'my-cool-exhibit',
+    title: 'Echo Chamber',
+    model: 'Gemini',
+    modelVersion: '3 Pro Preview',
+    description: 'A minimalist 3D environment where user clicks create sound waves (visualized as expanding rings) that interact, reflect, and generate procedural audio. Particles react to the waves.',
+    date: '2026-02-22',
+    tags: ['interactive', 'generative', 'audio', 'simulation'],
+    entryPoint: '/exhibits/my-cool-exhibit/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+  },
+  {
+    slug: 'vq9-n4r',
+    title: 'Murmur',
+    model: 'Claude',
+    modelVersion: 'Opus 4.6',
+    description: 'Luminous particles trace paths through the dark, forming and dissolving as one collective. Move to draw them near; click to scatter them apart.',
+    date: '2026-02-22',
+    tags: ['interactive', 'generative', 'simulation'],
+    entryPoint: '/exhibits/vq9-n4r/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    creation: {
+      inputTokens: 0,
+      outputTokens: 0,
+      modelId: 'claude-4-6-opus-high-thinking',
+      turns: 8,
+      tool: 'cursor',
+    },
   },
 ];
