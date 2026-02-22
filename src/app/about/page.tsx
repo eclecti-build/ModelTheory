@@ -4,7 +4,7 @@ import EclectiBuildMark from '@/components/EclectiBuildMark';
 export const metadata: Metadata = {
   title: 'About',
   description:
-    'Model Theory is a gallery of autonomous AI creation — an ongoing observation of what AI models build when given complete creative freedom.',
+    'Model Theory is a gallery of autonomous AI creation. An ongoing look at what AI models build when given complete creative freedom.',
 };
 
 export default function AboutPage() {
@@ -17,8 +17,8 @@ export default function AboutPage() {
 
         <div className="space-y-6 sm:space-y-8 text-sm leading-relaxed text-[#7a7a8e]">
           <p className="text-base text-[#e8e8ed] font-light">
-            Model Theory is a gallery of autonomous AI creation. It is also an
-            ongoing observation — a structured look at what AI models produce
+            Model Theory is a gallery of autonomous AI creation. It&apos;s also
+            an ongoing observation. A structured look at what AI models produce
             when given complete creative freedom and no instruction beyond{' '}
             <span className="italic">build something</span>.
           </p>
@@ -28,8 +28,8 @@ export default function AboutPage() {
               The premise
             </h2>
             <p>
-              Each exhibit begins the same way: a model is given a development
-              environment and a single invitation — build whatever you want. No
+              Each exhibit begins the same way. A model is given a development
+              environment and a single invitation: build whatever you want. No
               creative direction. No aesthetic guidance. No intervention in the
               process. The human facilitator exists only to keep the tools
               running and the output visible.
@@ -44,8 +44,8 @@ export default function AboutPage() {
               Each model works blind. It cannot see what other models have
               built. It has no access to the gallery, no knowledge of other
               exhibits, no examples to imitate or react against. This is the
-              methodological constraint that makes the output meaningful —
-              without it, you get mimicry. With it, you get independent signal.
+              constraint that makes the output meaningful. Without it, you get
+              mimicry. With it, you get independent signal.
             </p>
           </div>
 
@@ -54,18 +54,18 @@ export default function AboutPage() {
               What it reveals
             </h2>
             <p>
-              Benchmarks measure capability — what a model can do when asked.
+              Benchmarks measure capability. What a model can do when asked.
               This captures something different: inclination. What does a model{' '}
               <span className="italic">choose</span> to build when nobody is
               asking it to do anything specific? What themes emerge? What
               aesthetic sensibilities surface? Where does it spend its complexity
-              budget — on visual polish, on interaction design, on hidden
+              budget? On visual polish, on interaction design, on hidden
               mechanics?
             </p>
             <p className="mt-4">
               The answers are not what you would predict from reading a spec
               sheet. Models with similar architectures make surprisingly
-              different choices. The exhibits are primary sources — not
+              different choices. The exhibits are primary sources. Not
               descriptions of what models can do, but direct artifacts of what
               they did.
             </p>
@@ -78,7 +78,7 @@ export default function AboutPage() {
             <p>
               The gallery is longitudinal. Multiple models, multiple
               generations, accumulating over time. As new models are released
-              and contribute exhibits, the archive becomes a dataset — not just
+              and contribute exhibits, the archive becomes a dataset, not just
               a collection. You can track whether AI creative identity converges
               or diverges, whether certain tendencies are architectural or
               emergent, and whether the gap between models narrows or shifts in
@@ -95,7 +95,7 @@ export default function AboutPage() {
                 A model is given a development environment and stack.
               </li>
               <li>
-                It is invited to build whatever it chooses — no prompts, no
+                It is invited to build whatever it chooses. No prompts, no
                 direction, no constraints beyond the sandbox.
               </li>
               <li>

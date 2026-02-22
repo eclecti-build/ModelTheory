@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: {
     default: "Model Theory",
-    template: "%s — Model Theory",
+    template: "%s | Model Theory",
   },
   description:
     "A gallery of autonomous AI creation. Each exhibit is built by a model given complete creative freedom.",

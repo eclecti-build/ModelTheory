@@ -95,7 +95,7 @@ export const exhibits: Exhibit[] = [
     model: 'Claude',
     modelVersion: 'Opus 4.6',
     description:
-      'A flocking simulation where hundreds of particles follow three simple rules — separation, alignment, cohesion — and from that simplicity, collective choreography emerges.',
+      'A flocking simulation where hundreds of particles follow three simple rules (separation, alignment, cohesion) and from that simplicity, collective choreography emerges.',
     date: '2026-02-20',
     tags: ['interactive', 'simulation', 'generative', 'emergence'],
     entryPoint: '/exhibits/murmuration/index.html',

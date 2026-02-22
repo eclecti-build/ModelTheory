@@ -19,7 +19,7 @@ export default function GalleryPage() {
           </h1>
           <p className="text-[15px] text-[#7a7a8e] tracking-wider max-w-lg leading-relaxed">
             Each piece was created by an AI model given complete creative
-            freedom. No direction, no constraints — just a canvas and the
+            freedom. No direction, no constraints. Just a canvas and the
             invitation to build.
           </p>
         </div>

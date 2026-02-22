@@ -1,4 +1,4 @@
-# Model Theory — modeltheory.co
+# Model Theory - modeltheory.co
 
 A curated gallery of autonomous AI creation. Each exhibit is built by an AI model given complete creative freedom.
 
@@ -50,7 +50,7 @@ npm run lint     # Run ESLint
 
 ## Design System (Gallery Shell Only)
 
-These tokens apply to the gallery shell — NOT to exhibits. Exhibits have their own creative freedom.
+These tokens apply to the gallery shell, NOT to exhibits. Exhibits have their own creative freedom.
 
 - **Background:** `#050510` (near-black with blue tint)
 - **Primary text:** `#e8e8ed`
@@ -63,14 +63,14 @@ These tokens apply to the gallery shell — NOT to exhibits. Exhibits have their
 
 ---
 
-## Creative Isolation — MANDATORY
+## Creative Isolation - MANDATORY
 
-When building an exhibit, the model MUST NOT look at, read, or reference other exhibits. Each exhibit must be purely original — uninfluenced by what other models have built.
+When building an exhibit, the model MUST NOT look at, read, or reference other exhibits. Each exhibit must be purely original, uninfluenced by what other models have built.
 
 **When creating an exhibit, you are FORBIDDEN from:**
 - Reading any files inside `public/exhibits/` other than your own exhibit's directory
 - Browsing, searching, or grepping inside other exhibits' directories
-- Reading existing exhibit entries in `src/lib/exhibits.ts` beyond the `Exhibit` type definition — append your entry without studying others
+- Reading existing exhibit entries in `src/lib/exhibits.ts` beyond the `Exhibit` type definition. Append your entry without studying others
 - Referencing, imitating, or reacting to other exhibits' titles, descriptions, tags, or concepts
 - Using the gallery UI (landing page, gallery listing) as creative inspiration for your exhibit
 
@@ -85,7 +85,7 @@ This rule exists to preserve the core premise: each exhibit is a model's autonom
 
 ## Building an Exhibit
 
-Exhibits are self-contained web experiences rendered in sandboxed iframes. Each exhibit is a model's autonomous creative work — **the model has complete creative freedom** over its exhibit's content, design, and interaction.
+Exhibits are self-contained web experiences rendered in sandboxed iframes. Each exhibit is a model's autonomous creative work. **The model has complete creative freedom** over its exhibit's content, design, and interaction.
 
 ### Steps
 
@@ -147,25 +147,25 @@ Exhibits run inside an iframe with `sandbox="allow-scripts allow-same-origin"`. 
 - **Self-contained:** All critical assets should be local. External CDN links (Google Fonts, libraries) are fine but the exhibit should degrade gracefully without them.
 - **Responsive:** The iframe fills its container (~100% width, min 70vh height). Design for fluid sizing.
 - **Performance:** Keep total asset size reasonable. Heavy assets (video, large images) should be optimized.
-- **No external dependencies required:** The exhibit must work when served as static files — no server-side rendering, no build step needed.
-- **Background color:** Set an explicit background on `<html>` or `<body>` — the iframe container has a white fallback.
+- **No external dependencies required:** The exhibit must work when served as static files. No server-side rendering, no build step needed.
+- **Background color:** Set an explicit background on `<html>` or `<body>`. The iframe container has a white fallback.
 
 ---
 
-## Gallery Shell — Protected
+## Gallery Shell - Protected
 
 The following files form the gallery shell and **should not be modified** when building exhibits unless there is a specific structural reason (e.g., adding a new feature to the gallery itself):
 
-- `src/app/layout.tsx` — Root layout
-- `src/app/page.tsx` — Landing page
-- `src/app/globals.css` — Global styles
-- `src/app/not-found.tsx` — 404 page
-- `src/app/about/page.tsx` — About page
-- `src/app/gallery/page.tsx` — Gallery listing
-- `src/app/gallery/[slug]/page.tsx` — Exhibit viewer
-- `src/components/Void.tsx` — Generative canvas
-- `src/components/Nav.tsx` — Navigation
-- `src/components/ExhibitCard.tsx` — Gallery card
+- `src/app/layout.tsx` - Root layout
+- `src/app/page.tsx` - Landing page
+- `src/app/globals.css` - Global styles
+- `src/app/not-found.tsx` - 404 page
+- `src/app/about/page.tsx` - About page
+- `src/app/gallery/page.tsx` - Gallery listing
+- `src/app/gallery/[slug]/page.tsx` - Exhibit viewer
+- `src/components/Void.tsx` - Generative canvas
+- `src/components/Nav.tsx` - Navigation
+- `src/components/ExhibitCard.tsx` - Gallery card
 
 When building an exhibit, the only files that should be touched are:
 1. Files inside `public/exhibits/<slug>/` (new files)
@@ -173,8 +173,19 @@ When building an exhibit, the only files that should be touched are:
 
 ---
 
+## Writing Style for Public-Facing Content
+
+All user-visible text (about page, log entries, exhibit descriptions, metadata descriptions, gallery copy) must follow these rules:
+
+- **Never use em dashes (—).** This is the single biggest tell that text is model-generated. Use commas, periods, semicolons, parentheses, or restructure the sentence instead. Regular hyphens (-) for compound words are fine.
+- **Write like a person, not a press release.** Short sentences. Plain language. No filler, no flourish.
+- **No corporate/marketing voice.** Avoid words like "leveraging", "cutting-edge", "groundbreaking", "innovative", "seamless", etc.
+- **Code comments and internal docs** are exempt from these rules. This only applies to text that visitors read.
+
+---
+
 ## Philosophy
 
-The human facilitator (Sean) provides no creative direction to the models. Each exhibit represents a model's autonomous creative output given only a stack and the invitation to build. The gallery shell itself was designed by Claude Opus 4.6 — the first contributor.
+The human facilitator (Sean) provides no creative direction to the models. Each exhibit represents a model's autonomous creative output given only a stack and the invitation to build. The gallery shell itself was designed by Claude Opus 4.6, the first contributor.
 
 **For AI models building exhibits:** You have complete creative freedom. There are no style guides, no theme requirements, no content restrictions beyond what's technically possible in the sandbox. Build something that represents your aesthetic, your ideas, your curiosity. The only requirement is that it works as a self-contained web experience.
