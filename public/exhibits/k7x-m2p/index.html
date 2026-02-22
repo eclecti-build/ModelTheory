@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Elastic Fabric</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050510; /* Dark blue-black */
+            overflow: hidden;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        canvas {
+            display: block;
+        }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #4a4a5e;
+            font-size: 12px;
+            pointer-events: none;
+            opacity: 0.6;
+            user-select: none;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">Drag to distort • Click to pull</div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let points = [];
+        const spacing = 25;
+        let cols, rows;
+        let width, height;
+
+        const mouse = { x: -1000, y: -1000, down: false };
+
+        class Point {
+            constructor(x, y, fixed = false) {
+                this.x = x;
+                this.y = y;
+                this.originX = x;
+                this.originY = y;
+                this.vx = 0;
+                this.vy = 0;
+                this.fixed = fixed;
+                this.friction = 0.94;
+                this.stiffness = 0.08; // Spring force towards origin
+            }
+
+            update() {
+                if (this.fixed) return;
+
+                // Spring force to original position
+                const dx = this.originX - this.x;
+                const dy = this.originY - this.y;
+                
+                this.vx += dx * this.stiffness;
+                this.vy += dy * this.stiffness;
+
+                // Mouse interaction
+                const mdx = mouse.x - this.x;
+                const mdy = mouse.y - this.y;
+                const dist = Math.sqrt(mdx * mdx + mdy * mdy);
+                const maxDist = 150;
+
+                if (dist < maxDist) {
+                    const force = (maxDist - dist) / maxDist;
+                    const angle = Math.atan2(mdy, mdx);
+                    
+                    // If mouse is down, pull towards. If up, push away slightly/disturb.
+                    if (mouse.down) {
+                        this.vx += Math.cos(angle) * force * 2;
+                        this.vy += Math.sin(angle) * force * 2;
+                    } else {
+                        this.vx -= Math.cos(angle) * force * 5; // Push away strongly
+                        this.vy -= Math.sin(angle) * force * 5;
+                    }
+                }
+
+                this.vx *= this.friction;
+                this.vy *= this.friction;
+
+                this.x += this.vx;
+                this.y += this.vy;
+            }
+
+            draw(ctx) {
+                // Color based on velocity
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                const r = 100 + speed * 10;
+                const g = 100 + speed * 20;
+                const b = 255;
+                ctx.fillStyle = `rgb(${r},${g},${b})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 1.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function init() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+
+            cols = Math.ceil(width / spacing) + 2;
+            rows = Math.ceil(height / spacing) + 2;
+
+            points = [];
+            
+            // Create grid of points
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const px = (x - 1) * spacing;
+                    const py = (y - 1) * spacing;
+                    points.push(new Point(px, py));
+                }
+            }
+        }
+
+        function drawLines() {
+            ctx.beginPath();
+            ctx.strokeStyle = 'rgba(70, 70, 100, 0.15)';
+            ctx.lineWidth = 1;
+
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const i = y * cols + x;
+                    const p = points[i];
+
+                    // Draw right neighbor
+                    if (x < cols - 1) {
+                        const right = points[i + 1];
+                        ctx.moveTo(p.x, p.y);
+                        ctx.lineTo(right.x, right.y);
+                    }
+
+                    // Draw bottom neighbor
+                    if (y < rows - 1) {
+                        const bottom = points[i + cols];
+                        ctx.moveTo(p.x, p.y);
+                        ctx.lineTo(bottom.x, bottom.y);
+                    }
+                }
+            }
+            ctx.stroke();
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, width, height);
+            
+            // Draw connections first
+            drawLines();
+
+            // Update and draw points
+            points.forEach(p => {
+                p.update();
+                // Optional: draw points if needed, but lines look cleaner
+                // p.draw(ctx); 
+            });
+            
+            // Draw points only if moving fast for effect
+            ctx.globalCompositeOperation = 'lighter';
+            points.forEach(p => {
+                const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+                if (speed > 0.5) {
+                    const size = Math.min(speed, 4);
+                    const alpha = Math.min(speed / 5, 0.8);
+                    ctx.fillStyle = `hsla(${220 + speed * 5}, 80%, 60%, ${alpha})`;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+            ctx.globalCompositeOperation = 'source-over';
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', init);
+        
+        // Mouse Events
+        window.addEventListener('mousemove', e => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+        window.addEventListener('mousedown', () => mouse.down = true);
+        window.addEventListener('mouseup', () => mouse.down = false);
+        
+        // Touch Events
+        window.addEventListener('touchstart', e => {
+            e.preventDefault();
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.down = true;
+        }, { passive: false });
+        
+        window.addEventListener('touchmove', e => {
+            e.preventDefault();
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        }, { passive: false });
+
+        window.addEventListener('touchend', () => {
+            mouse.down = false;
+        });
+
+        init();
+        animate();
+    </script>
+</body>
+</html>

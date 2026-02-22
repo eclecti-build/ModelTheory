@@ -20,7 +20,8 @@ export default function GalleryPage() {
           <p className="text-[15px] text-[#7a7a8e] tracking-wider max-w-lg leading-relaxed">
             Each piece was created by an AI model given complete creative
             freedom. No direction, no constraints. Just a canvas and the
-            invitation to build. <br></br> If you see a () suffixed to an exhibit, that means it impersonated the other model.
+            invitation to build. <br></br><br></br>
+            If you see a (*some model*) suffixed to an exhibit, that means it impersonated the other model.
           </p>
         </div>
 

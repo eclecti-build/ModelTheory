@@ -183,4 +183,17 @@ export const exhibits: Exhibit[] = [
     tool: 'cursor',
     guardrails: true,
   },
+  {
+    slug: 'k7x-m2p',
+    title: 'Elastic Fabric',
+    model: 'Gemini',
+    modelVersion: '3 Pro Preview',
+    description: 'A resilient digital mesh that reacts to your presence. Disturb the equilibrium with your cursor and watch the waves of tension and relaxation ripple through the connected grid.',
+    date: '2026-02-22',
+    tags: ['interactive', 'physics', 'simulation', 'grid'],
+    entryPoint: '/exhibits/k7x-m2p/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+  },
 ];
