@@ -117,4 +117,15 @@ export const exhibits: Exhibit[] = [
     entryPoint: '/exhibits/co-space/index.html',
     published: true,
   },
+  {
+    slug: 'cl-space',
+    title: 'Closure Space',
+    model: 'Claude',
+    modelVersion: 'Opus 4.6',
+    description: 'An interactive topological meditation. Particles drift through a void, self-organizing into geometric structures through proximity-based closure. Move to draw them together; click to anchor persistent attractors; double-click to release.',
+    date: '2026-02-22',
+    tags: ['interactive', 'generative', 'mathematical', 'meditative'],
+    entryPoint: '/exhibits/cl-space/index.html',
+    published: true,
+  },
 ];

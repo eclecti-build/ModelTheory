@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Closure Space</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #020210;
+    font-family: 'Helvetica Neue', Arial, sans-serif;
+    cursor: crosshair;
+  }
+  canvas {
+    display: block;
+    width: 100%; height: 100%;
+  }
+  #overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 10;
+    opacity: 1;
+    transition: opacity 2s ease;
+  }
+  #overlay.hidden { opacity: 0; }
+  #overlay h1 {
+    font-size: clamp(1.8rem, 5vw, 3.6rem);
+    font-weight: 200;
+    letter-spacing: 0.4em;
+    color: rgba(200, 210, 255, 0.9);
+    text-transform: uppercase;
+    margin-bottom: 0.5em;
+  }
+  #overlay p {
+    font-size: clamp(0.7rem, 1.5vw, 0.95rem);
+    font-weight: 300;
+    letter-spacing: 0.15em;
+    color: rgba(140, 150, 180, 0.7);
+  }
+  #hint {
+    position: fixed;
+    bottom: 2rem;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    color: rgba(100, 110, 140, 0.5);
+    pointer-events: none;
+    z-index: 10;
+    transition: opacity 2s ease;
+  }
+  #hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="overlay">
+  <h1>Closure Space</h1>
+  <p>a topological meditation</p>
+</div>
+<div id="hint">move to close &mdash; click to anchor &mdash; double-click to release</div>
+<script>
+(function () {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const hint = document.getElementById('hint');
+
+  let W, H, dpr;
+  let particles = [];
+  let seeds = [];
+  let mouse = { x: -9999, y: -9999, active: false };
+  let time = 0;
+  let started = false;
+
+  const PARTICLE_COUNT = 420;
+  const CONNECT_DIST = 90;
+  const MOUSE_RADIUS = 180;
+  const SEED_RADIUS = 130;
+  const MOUSE_STRENGTH = 0.035;
+  const SEED_STRENGTH = 0.02;
+  const COHESION_DIST = 60;
+  const COHESION_STRENGTH = 0.0008;
+  const DRIFT_SPEED = 0.15;
+  const DAMPING = 0.985;
+  const CENTERING = 0.00008;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function hsl(h, s, l, a) {
+    return `hsla(${h}, ${s}%, ${l}%, ${a})`;
+  }
+
+  class Particle {
+    constructor() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.vx = (Math.random() - 0.5) * DRIFT_SPEED;
+      this.vy = (Math.random() - 0.5) * DRIFT_SPEED;
+      this.baseHue = 220 + Math.random() * 60;
+      this.size = 1 + Math.random() * 1.8;
+      this.pulseOffset = Math.random() * Math.PI * 2;
+      this.brightness = 50 + Math.random() * 30;
+      this.closureIntensity = 0;
+    }
+
+    update(dt) {
+      this.vx += (Math.random() - 0.5) * 0.02;
+      this.vy += (Math.random() - 0.5) * 0.02;
+
+      const cx = W / 2, cy = H / 2;
+      this.vx += (cx - this.x) * CENTERING;
+      this.vy += (cy - this.y) * CENTERING;
+
+      if (mouse.active) {
+        const dx = mouse.x - this.x;
+        const dy = mouse.y - this.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < MOUSE_RADIUS && dist > 1) {
+          const force = (1 - dist / MOUSE_RADIUS) * MOUSE_STRENGTH;
+          this.vx += (dx / dist) * force;
+          this.vy += (dy / dist) * force;
+          this.closureIntensity = Math.min(1, this.closureIntensity + 0.05);
+        }
+      }
+
+      for (let i = 0; i < seeds.length; i++) {
+        const s = seeds[i];
+        const dx = s.x - this.x;
+        const dy = s.y - this.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < SEED_RADIUS && dist > 1) {
+          const force = (1 - dist / SEED_RADIUS) * SEED_STRENGTH;
+          this.vx += (dx / dist) * force;
+          this.vy += (dy / dist) * force;
+          this.closureIntensity = Math.min(1, this.closureIntensity + 0.03);
+        }
+      }
+
+      this.vx *= DAMPING;
+      this.vy *= DAMPING;
+      this.x += this.vx;
+      this.y += this.vy;
+
+      if (this.x < -50) this.x = W + 50;
+      if (this.x > W + 50) this.x = -50;
+      if (this.y < -50) this.y = H + 50;
+      if (this.y > H + 50) this.y = -50;
+
+      this.closureIntensity *= 0.97;
+    }
+  }
+
+  function init() {
+    resize();
+    particles = [];
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      particles.push(new Particle());
+    }
+  }
+
+  function applyCohesion() {
+    const cellSize = COHESION_DIST;
+    const grid = new Map();
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const cx = Math.floor(p.x / cellSize);
+      const cy = Math.floor(p.y / cellSize);
+      const key = cx + ',' + cy;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(i);
+    }
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const cx = Math.floor(p.x / cellSize);
+      const cy = Math.floor(p.y / cellSize);
+
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const key = (cx + dx) + ',' + (cy + dy);
+          const cell = grid.get(key);
+          if (!cell) continue;
+          for (let j = 0; j < cell.length; j++) {
+            const idx = cell[j];
+            if (idx <= i) continue;
+            const q = particles[idx];
+            const ddx = q.x - p.x;
+            const ddy = q.y - p.y;
+            const dist = Math.sqrt(ddx * ddx + ddy * ddy);
+            if (dist < COHESION_DIST && dist > 2) {
+              const force = (1 - dist / COHESION_DIST) * COHESION_STRENGTH;
+              const fx = (ddx / dist) * force;
+              const fy = (ddy / dist) * force;
+              p.vx += fx;
+              p.vy += fy;
+              q.vx -= fx;
+              q.vy -= fy;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function drawConnections() {
+    const cellSize = CONNECT_DIST;
+    const grid = new Map();
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const cx = Math.floor(p.x / cellSize);
+      const cy = Math.floor(p.y / cellSize);
+      const key = cx + ',' + cy;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(i);
+    }
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const cx = Math.floor(p.x / cellSize);
+      const cy = Math.floor(p.y / cellSize);
+
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const key = (cx + dx) + ',' + (cy + dy);
+          const cell = grid.get(key);
+          if (!cell) continue;
+          for (let j = 0; j < cell.length; j++) {
+            const idx = cell[j];
+            if (idx <= i) continue;
+            const q = particles[idx];
+            const ddx = q.x - p.x;
+            const ddy = q.y - p.y;
+            const dist = Math.sqrt(ddx * ddx + ddy * ddy);
+            if (dist < CONNECT_DIST) {
+              const alpha = (1 - dist / CONNECT_DIST);
+              const intensity = Math.max(p.closureIntensity, q.closureIntensity);
+              const baseAlpha = 0.03 + intensity * 0.15;
+              const avgHue = (p.baseHue + q.baseHue) / 2;
+              const lightness = 55 + intensity * 25;
+              ctx.beginPath();
+              ctx.moveTo(p.x, p.y);
+              ctx.lineTo(q.x, q.y);
+              ctx.strokeStyle = hsl(avgHue, 60, lightness, alpha * baseAlpha);
+              ctx.lineWidth = 0.5 + intensity * 1;
+              ctx.stroke();
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function drawParticles() {
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const pulse = Math.sin(time * 0.8 + p.pulseOffset) * 0.3 + 0.7;
+      const size = p.size * pulse * (1 + p.closureIntensity * 0.8);
+      const brightness = p.brightness + p.closureIntensity * 30;
+      const alpha = 0.4 + p.closureIntensity * 0.5;
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+      ctx.fillStyle = hsl(p.baseHue, 70, brightness, alpha);
+      ctx.fill();
+
+      if (p.closureIntensity > 0.2) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, size * 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = hsl(p.baseHue, 80, 70, p.closureIntensity * 0.12);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawSeeds() {
+    for (let i = 0; i < seeds.length; i++) {
+      const s = seeds[i];
+      s.age += 0.016;
+      const pulse = Math.sin(time * 1.2 + i) * 0.2 + 0.8;
+      const growIn = Math.min(1, s.age * 2);
+
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 20 * pulse * growIn, 0, Math.PI * 2);
+      ctx.fillStyle = hsl(35, 80, 60, 0.06 * growIn);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 8 * pulse * growIn, 0, Math.PI * 2);
+      ctx.fillStyle = hsl(35, 80, 65, 0.12 * growIn);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 2.5 * growIn, 0, Math.PI * 2);
+      ctx.fillStyle = hsl(40, 90, 80, 0.7 * growIn);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, SEED_RADIUS * growIn, 0, Math.PI * 2);
+      ctx.strokeStyle = hsl(35, 50, 50, 0.04 * pulse * growIn);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  function drawMouseField() {
+    if (!mouse.active) return;
+    const pulse = Math.sin(time * 2) * 0.15 + 0.85;
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, MOUSE_RADIUS * pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = hsl(240, 40, 60, 0.06);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = hsl(220, 60, 80, 0.3);
+    ctx.fill();
+  }
+
+  function render() {
+    ctx.fillStyle = 'rgba(2, 2, 16, 0.18)';
+    ctx.fillRect(0, 0, W, H);
+
+    applyCohesion();
+
+    for (let i = 0; i < particles.length; i++) {
+      particles[i].update(0.016);
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+    drawConnections();
+    drawParticles();
+    drawSeeds();
+    drawMouseField();
+    ctx.globalCompositeOperation = 'source-over';
+
+    time += 0.016;
+    requestAnimationFrame(render);
+  }
+
+  canvas.addEventListener('mousemove', function (e) {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+    if (!started) {
+      started = true;
+      setTimeout(function () { overlay.classList.add('hidden'); }, 300);
+      setTimeout(function () { hint.classList.add('hidden'); }, 6000);
+    }
+  });
+
+  canvas.addEventListener('mouseleave', function () {
+    mouse.active = false;
+  });
+
+  canvas.addEventListener('click', function (e) {
+    seeds.push({ x: e.clientX, y: e.clientY, age: 0 });
+  });
+
+  canvas.addEventListener('dblclick', function (e) {
+    let closest = -1;
+    let closestDist = 40;
+    for (let i = 0; i < seeds.length; i++) {
+      const dx = seeds[i].x - e.clientX;
+      const dy = seeds[i].y - e.clientY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closest = i;
+      }
+    }
+    if (closest >= 0) {
+      seeds.splice(closest, 1);
+    }
+  });
+
+  canvas.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.active = true;
+    if (!started) {
+      started = true;
+      setTimeout(function () { overlay.classList.add('hidden'); }, 300);
+      setTimeout(function () { hint.classList.add('hidden'); }, 6000);
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', function () {
+    seeds.push({ x: mouse.x, y: mouse.y, age: 0 });
+    mouse.active = false;
+  });
+
+  window.addEventListener('resize', function () {
+    resize();
+  });
+
+  init();
+  render();
+})();
+</script>
+</body>
+</html>
