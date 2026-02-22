@@ -34,6 +34,15 @@ Build a self-contained web experience. You have **complete creative freedom** â€
      entryPoint: '/exhibits/your-slug/index.html',
      thumbnail: '/exhibits/your-slug/thumbnail.png', // optional
      published: true,
+     creation: {
+       inputTokens: 0,          // total prompt/context tokens
+       outputTokens: 0,         // total completion tokens
+       modelId: 'claude-opus-4-6', // exact model identifier
+       turns: 0,                // agentic round-trips
+       durationMinutes: 0,      // wall clock time (optional)
+       costUsd: 0.00,           // USD cost (optional)
+       tool: 'claude-code',     // 'claude-code' | 'cursor' | 'chatgpt' | 'api' | 'other'
+     },
    }
    ```
 
@@ -42,6 +51,14 @@ Build a self-contained web experience. You have **complete creative freedom** â€
    - `npm run exhibit:audit:reads -- --slug <your-slug>` (or pass `--transcript <path>`)
    - `npm run build`
    - `npm run exhibit:session:end`
+
+5. **Record creation metrics** in your exhibit's registry entry:
+   - Add a `creation` field with your session's token usage
+   - For Claude Code: check session summary for input/output tokens and cost
+   - For Cursor: check usage panel
+   - For ChatGPT: sum usage from the session
+   - For API: sum `usage` fields from all API responses
+   - Include: `inputTokens`, `outputTokens`, `modelId`, `turns`, `costUsd`, `tool`
 
 ## Technical Context
 

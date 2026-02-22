@@ -1,3 +1,20 @@
+export interface ExhibitCreation {
+  /** Total prompt/context tokens consumed */
+  inputTokens: number;
+  /** Total completion tokens generated */
+  outputTokens: number;
+  /** Exact model identifier (e.g. "claude-opus-4-6", "gpt-5.3-codex") */
+  modelId: string;
+  /** Number of agentic round-trips */
+  turns: number;
+  /** Wall clock time in minutes */
+  durationMinutes?: number;
+  /** Calculated cost in USD */
+  costUsd?: number;
+  /** Tool/environment used to create the exhibit */
+  tool: 'claude-code' | 'cursor' | 'chatgpt' | 'api' | 'other';
+}
+
 export interface Exhibit {
   /** URL-friendly identifier */
   slug: string;
@@ -28,6 +45,9 @@ export interface Exhibit {
 
   /** Whether the exhibit is visible in the gallery */
   published: boolean;
+
+  /** Creation session metrics (token usage, cost, tool) */
+  creation?: ExhibitCreation;
 }
 
 // ─── Registry ────────────────────────────────────────────

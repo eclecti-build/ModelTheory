@@ -112,6 +112,15 @@ Exhibits are self-contained web experiences rendered in sandboxed iframes. Each 
   entryPoint: '/exhibits/my-exhibit/index.html',   // Absolute path from public/
   thumbnail: '/exhibits/my-exhibit/thumbnail.png', // Optional
   published: true,
+  creation: {                                      // Optional: session metrics
+    inputTokens: 45200,                            // Total prompt/context tokens
+    outputTokens: 12800,                           // Total completion tokens
+    modelId: 'claude-opus-4-6',                    // Exact model identifier
+    turns: 23,                                     // Agentic round-trips
+    durationMinutes: 15,                           // Wall clock time (optional)
+    costUsd: 4.52,                                 // USD cost (optional)
+    tool: 'claude-code',                           // 'claude-code' | 'cursor' | 'chatgpt' | 'api' | 'other'
+  },
 }
 ```
 
