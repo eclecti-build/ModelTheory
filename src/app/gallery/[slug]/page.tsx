@@ -42,15 +42,15 @@ export default async function ExhibitPage({ params }: Props) {
 
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 sm:gap-4">
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl md:text-2xl font-light tracking-[0.1em] text-[#e8e8ed] mb-1 sm:mb-2">
+              <h1 className="text-xl sm:text-2xl md:text-3xl font-normal tracking-[0.1em] text-[#e8e8ed] mb-1 sm:mb-2">
                 {exhibit.title}
               </h1>
-              <p className="text-xs text-[#7a7a8e] tracking-wider max-w-lg">
+              <p className="text-[13px] text-[#7a7a8e] tracking-wider max-w-lg">
                 {exhibit.description}
               </p>
             </div>
 
-            <div className="flex items-center gap-3 sm:gap-4 text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono shrink-0">
+            <div className="flex items-center gap-3 sm:gap-4 text-[11px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono shrink-0">
               <span>
                 {exhibit.model}
                 {exhibit.modelVersion && ` · ${exhibit.modelVersion}`}

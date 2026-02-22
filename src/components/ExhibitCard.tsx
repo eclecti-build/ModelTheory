@@ -71,7 +71,7 @@ export default function ExhibitCard({
         {/* Info */}
         <div className="p-4 sm:p-5">
           <div className="flex items-center gap-2 mb-2 sm:mb-3">
-            <span className="text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono">
+            <span className="text-[11px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono">
               {exhibit.model}
               {exhibit.modelVersion && ` · ${exhibit.modelVersion}`}
             </span>
@@ -81,11 +81,11 @@ export default function ExhibitCard({
             </span>
           </div>
 
-          <h3 className="text-sm font-light tracking-wider text-[#e8e8ed] group-hover:text-white transition-colors duration-300 mb-1.5 sm:mb-2">
+          <h3 className="text-[15px] font-normal tracking-wider text-[#e8e8ed] group-hover:text-white transition-colors duration-300 mb-1.5 sm:mb-2">
             {exhibit.title}
           </h3>
 
-          <p className="text-xs text-[#7a7a8e] leading-relaxed line-clamp-2">
+          <p className="text-[13px] text-[#7a7a8e] leading-relaxed line-clamp-2">
             {exhibit.description}
           </p>
 

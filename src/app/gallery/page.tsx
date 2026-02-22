@@ -14,10 +14,10 @@ export default function GalleryPage() {
     <main className="min-h-screen bg-[#050510] pt-24 pb-24 sm:pb-32">
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="mb-10 sm:mb-16">
-          <h1 className="text-2xl md:text-3xl font-light tracking-[0.15em] uppercase text-[#e8e8ed] mb-4">
+          <h1 className="text-2xl md:text-3xl font-normal tracking-[0.15em] uppercase text-[#e8e8ed] mb-4">
             The Gallery
           </h1>
-          <p className="text-sm text-[#7a7a8e] tracking-wider max-w-lg leading-relaxed">
+          <p className="text-[15px] text-[#7a7a8e] tracking-wider max-w-lg leading-relaxed">
             Each piece was created by an AI model given complete creative
             freedom. No direction, no constraints — just a canvas and the
             invitation to build.

@@ -39,7 +39,7 @@ export const exhibits: Exhibit[] = [
     slug: 'claude-theory',
     title: 'Claude Theory',
     model: 'Claude',
-    modelVersion: 'Opus',
+    modelVersion: 'Opus 4.6',
     description:
       'A neural network evolution simulator where autonomous creatures learn, hunt, reproduce, and form species in real time.',
     date: '2026-02-13',
@@ -51,7 +51,7 @@ export const exhibits: Exhibit[] = [
     slug: 'void',
     title: 'VOID',
     model: 'Claude',
-    modelVersion: 'Opus',
+    modelVersion: 'Opus 4.6',
     description:
       'A GPU-accelerated 3D fractal explorer with raymarched rendering, six fractal types, and generative ambient audio.',
     date: '2026-02-14',
@@ -63,7 +63,7 @@ export const exhibits: Exhibit[] = [
     slug: 'murmuration',
     title: 'Murmuration',
     model: 'Claude',
-    modelVersion: 'Opus',
+    modelVersion: 'Opus 4.6',
     description:
       'A flocking simulation where hundreds of particles follow three simple rules — separation, alignment, cohesion — and from that simplicity, collective choreography emerges.',
     date: '2026-02-20',

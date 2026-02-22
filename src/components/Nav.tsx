@@ -23,7 +23,7 @@ export default function Nav() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
         <Link
           href="/"
-          className="font-mono text-[11px] tracking-[0.3em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
+          className="font-mono text-[13px] font-normal tracking-[0.3em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
         >
           Model Theory
         </Link>
@@ -31,13 +31,13 @@ export default function Nav() {
         <div className="flex items-center gap-6 sm:gap-8">
           <Link
             href="/gallery"
-            className="text-[11px] tracking-[0.2em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
+            className="text-[13px] font-normal tracking-[0.2em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
           >
             Gallery
           </Link>
           <Link
             href="/about"
-            className="text-[11px] tracking-[0.2em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
+            className="text-[13px] font-normal tracking-[0.2em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
           >
             About
           </Link>
