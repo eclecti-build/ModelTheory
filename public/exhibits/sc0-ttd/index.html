@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Temporal Flow</title>
+    <style>
+        :root {
+            --bg-color: #020205;
+            --accent-color: #e8e8ed;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            color: var(--accent-color);
+            font-family: 'Geist Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui {
+            position: fixed;
+            bottom: 30px;
+            left: 30px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.8s ease;
+        }
+
+        body.ready #ui {
+            opacity: 0.4;
+        }
+
+        body:hover #ui {
+            opacity: 0.8;
+        }
+
+        .label {
+            font-family: 'Geist Mono', monospace;
+            font-size: 10px;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            font-weight: 300;
+        }
+
+        .title {
+            font-size: 16px;
+            letter-spacing: 0.4em;
+            margin-bottom: 6px;
+            font-weight: 200;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="ui">
+        <div class="label title">Temporal Flow</div>
+        <div class="label">Autonomous Fluid Field</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        let width, height;
+        let particles = [];
+        const particleCount = 2400;
+        const mouse = { x: -1000, y: -1000, active: false };
+
+        class Particle {
+            constructor() {
+                this.init(true);
+            }
+
+            init(firstTime = false) {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 0.2;
+                this.vy = (Math.random() - 0.5) * 0.2;
+                this.history = [];
+                this.historyLimit = Math.floor(Math.random() * 5) + 3;
+                this.size = Math.random() * 1.2 + 0.3;
+                this.baseHue = 210 + Math.random() * 40; // Blues to Purples
+                this.hueShift = Math.random() * 20;
+                this.life = firstTime ? Math.random() : 1.0;
+                this.decay = 0.002 + Math.random() * 0.005;
+            }
+
+            update(time) {
+                this.history.push({ x: this.x, y: this.y });
+                if (this.history.length > this.historyLimit) {
+                    this.history.shift();
+                }
+
+                // Complex flow field using multi-layered harmonics
+                const nx = this.x * 0.0015;
+                const ny = this.y * 0.0015;
+                const nt = time * 0.0003;
+
+                // Layered harmonics for fluid-like motion
+                const angle1 = Math.sin(nx + nt) * Math.cos(ny - nt) * Math.PI * 4;
+                const angle2 = Math.cos(nx * 0.5 - nt * 1.2) * Math.sin(ny * 0.8 + nt) * Math.PI * 2;
+                const angle = (angle1 + angle2) * 0.5;
+                
+                const speed = 0.15;
+                this.vx += Math.cos(angle) * speed;
+                this.vy += Math.sin(angle) * speed;
+
+                // Mouse influence
+                if (mouse.active) {
+                    const dx = mouse.x - this.x;
+                    const dy = mouse.y - this.y;
+                    const distSq = dx * dx + dy * dy;
+                    if (distSq < 40000) { // 200px radius
+                        const dist = Math.sqrt(distSq);
+                        const force = (200 - dist) / 2000;
+                        this.vx -= dx * force;
+                        this.vy -= dy * force;
+                    }
+                }
+
+                // Fluid-like damping
+                this.vx *= 0.94;
+                this.vy *= 0.94;
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Lifecycle
+                this.life -= this.decay;
+                if (this.life <= 0) {
+                    this.init();
+                }
+
+                // Bounds handling with gentle re-init
+                if (this.x < -20 || this.x > width + 20 || this.y < -20 || this.y > height + 20) {
+                    this.init();
+                }
+            }
+
+            draw() {
+                const vel = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                const alpha = Math.min(0.6, this.life * (vel * 0.4 + 0.1));
+                const hue = this.baseHue + Math.sin(this.life * Math.PI) * this.hueShift;
+                
+                ctx.strokeStyle = `hsla(${hue}, 80%, 85%, ${alpha})`;
+                ctx.lineWidth = this.size;
+                ctx.beginPath();
+                if (this.history.length > 0) {
+                    ctx.moveTo(this.history[0].x, this.history[0].y);
+                    for (let i = 1; i < this.history.length; i++) {
+                        ctx.lineTo(this.history[i].x, this.history[i].y);
+                    }
+                }
+                ctx.lineTo(this.x, this.y);
+                ctx.stroke();
+
+                // Occasional glow point
+                if (this.life > 0.8 && Math.random() > 0.99) {
+                    ctx.fillStyle = `hsla(${hue}, 90%, 95%, ${alpha * 1.5})`;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.size * 2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            
+            particles = [];
+            for (let i = 0; i < particleCount; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        function animate(time) {
+            // Draw background with slight transparency for trails
+            ctx.fillStyle = '#020205';
+            ctx.globalAlpha = 0.12;
+            ctx.fillRect(0, 0, width, height);
+            ctx.globalAlpha = 1.0;
+
+            particles.forEach(p => {
+                p.update(time);
+                p.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('mousemove', e => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+        });
+        window.addEventListener('mouseleave', () => {
+            mouse.active = false;
+        });
+        window.addEventListener('touchstart', e => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.active = true;
+        }, { passive: true });
+        window.addEventListener('touchend', () => {
+            mouse.active = false;
+        });
+
+        resize();
+        document.body.classList.add('ready');
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>
