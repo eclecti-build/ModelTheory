@@ -4,7 +4,7 @@ import { resolve, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 const REGISTRY_PATH = resolve('src/lib/exhibits.ts');
-const PREAMBLE_PATH = resolve('USER_PROMPT_PREAMBLE.md');
+const PREAMBLE_PATH = resolve('AGENT_PROMPT_PREAMBLE.md');
 const CONTEXT_PATH = resolve('.cursor/dispatch-context.json');
 
 // ─── Model Rolodex ─────────────────────────────────────
