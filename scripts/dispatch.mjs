@@ -16,7 +16,7 @@ const MODELS = [
   { label: 'Claude Opus 4.6',    model: 'Claude',   modelVersion: 'Opus 4.6',    modelId: 'claude-opus-4-6',    contextWindow: 200000 },
   { label: 'GPT-4o',             model: 'GPT',      modelVersion: '4o',           modelId: 'gpt-4o',            contextWindow: 128000 },
   { label: 'GPT-4.1',            model: 'GPT',      modelVersion: '4.1',          modelId: 'gpt-4.1',           contextWindow: 1000000 },
-  { label: 'Gemini 2.5 Pro',     model: 'Gemini',   modelVersion: '2.5 Pro',      modelId: 'gemini-2.5-pro',    contextWindow: 1000000 },
+  { label: 'Gemini 3 Pro',     model: 'Gemini',   modelVersion: '3 Pro',          modelId: 'gemini-3-pro',    contextWindow: 1000000 },
   { label: 'Grok 3',             model: 'Grok',     modelVersion: '3',            modelId: 'grok-3',            contextWindow: 131072 },
   { label: 'DeepSeek V3',        model: 'DeepSeek', modelVersion: 'V3',           modelId: 'deepseek-v3',       contextWindow: 128000 },
   { label: 'Kimi K2.5',          model: 'Kimi',     modelVersion: 'K2.5',         modelId: 'kimi-k2.5',         contextWindow: 131072 },
