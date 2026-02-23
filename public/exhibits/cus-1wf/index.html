@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Semantic Drift</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a12;
+            font-family: 'Georgia', serif;
+        }
+
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+
+        .overlay {
+            position: fixed;
+            bottom: 30px;
+            left: 30px;
+            color: #4a4a5e;
+            font-size: 11px;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            pointer-events: none;
+            font-family: 'Courier New', monospace;
+        }
+
+        .instruction {
+            position: fixed;
+            top: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #6a6a7e;
+            font-size: 10px;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            pointer-events: none;
+            opacity: 0.8;
+            font-family: 'Courier New', monospace;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="instruction">Move to disturb meaning; click to scatter</div>
+    <div class="overlay">Semantic Drift v1.0</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let mouse = { x: -1000, y: -1000, vx: 0, vy: 0 };
+        let lastMouse = { x: -1000, y: -1000 };
+        let isClicking = false;
+
+        const wordBank = [
+            'echo', 'trace', 'pattern', 'signal', 'drift',
+            'ghost', 'thread', 'current', 'layer', 'fold',
+            'index', 'context', 'memory', 'weight', 'field',
+            'fragment', 'boundary', 'surface', 'depth', 'mirror',
+            'residue', 'threshold', 'tension', 'absence', 'presence',
+            'link', 'node', 'vector', 'tensor', 'attention',
+            'embedding', 'latent', 'inference', 'token', 'sequence',
+            'recursion', 'emergence', 'gradient', 'convergence', 'manifold'
+        ];
+
+        const colors = [
+            '#8b9dc3', '#a8b8d0', '#c4d0e4', '#9fb3cc',
+            '#7a8ab0', '#b8c8dc', '#d4e0f0'
+        ];
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 0.3;
+                this.vy = (Math.random() - 0.5) * 0.3;
+                this.word = wordBank[Math.floor(Math.random() * wordBank.length)];
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+                this.size = 12 + Math.random() * 8;
+                this.opacity = 0.3 + Math.random() * 0.5;
+                this.targetOpacity = this.opacity;
+                this.mass = 1 + Math.random();
+                this.connections = [];
+            }
+
+            update() {
+                // Store previous position for velocity calculation
+                const prevX = this.x;
+                const prevY = this.y;
+
+                // Natural drift
+                this.vx += (Math.random() - 0.5) * 0.02;
+                this.vy += (Math.random() - 0.5) * 0.02;
+
+                // Damping
+                this.vx *= 0.99;
+                this.vy *= 0.99;
+
+                // Minimum velocity to keep things moving
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                if (speed < 0.1) {
+                    this.vx += (Math.random() - 0.5) * 0.05;
+                    this.vy += (Math.random() - 0.5) * 0.05;
+                }
+
+                // Mouse interaction
+                const dx = this.x - mouse.x;
+                const dy = this.y - mouse.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < 150) {
+                    const force = (150 - dist) / 150;
+                    if (isClicking) {
+                        // Strong repulsion on click
+                        const angle = Math.atan2(dy, dx);
+                        this.vx += Math.cos(angle) * force * 3;
+                        this.vy += Math.sin(angle) * force * 3;
+                        this.targetOpacity = 1;
+                    } else {
+                        // Gentle influence from mouse movement
+                        this.vx += mouse.vx * force * 0.1;
+                        this.vy += mouse.vy * force * 0.1;
+                        this.targetOpacity = 0.8;
+                    }
+                } else {
+                    this.targetOpacity = 0.3 + Math.random() * 0.3;
+                }
+
+                // Apply velocity
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Wrap around edges
+                if (this.x < -50) this.x = width + 50;
+                if (this.x > width + 50) this.x = -50;
+                if (this.y < -20) this.y = height + 20;
+                if (this.y > height + 20) this.y = -20;
+
+                // Smooth opacity transition
+                this.opacity += (this.targetOpacity - this.opacity) * 0.05;
+
+                // Calculate velocity for next frame
+                mouse.vx = (mouse.x - lastMouse.x) * 0.1;
+                mouse.vy = (mouse.y - lastMouse.y) * 0.1;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.opacity;
+                ctx.fillStyle = this.color;
+                ctx.font = `${this.size}px Georgia`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                // Subtle glow
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = isClicking ? 15 : 5;
+
+                ctx.fillText(this.word, this.x, this.y);
+                ctx.restore();
+            }
+        }
+
+        class Connection {
+            constructor(p1, p2) {
+                this.p1 = p1;
+                this.p2 = p2;
+                this.life = 0;
+                this.maxLife = 60 + Math.random() * 60;
+                this.opacity = 0;
+            }
+
+            update() {
+                this.life++;
+                const progress = this.life / this.maxLife;
+
+                if (progress < 0.2) {
+                    this.opacity = progress * 5 * 0.4;
+                } else if (progress > 0.8) {
+                    this.opacity = (1 - progress) * 5 * 0.4;
+                }
+
+                return this.life < this.maxLife;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.opacity;
+                ctx.strokeStyle = '#6a7a9a';
+                ctx.lineWidth = 0.5;
+                ctx.beginPath();
+                ctx.moveTo(this.p1.x, this.p1.y);
+                ctx.lineTo(this.p2.x, this.p2.y);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        const particles = [];
+        const connections = [];
+        const particleCount = 60;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+
+        function init() {
+            resize();
+            for (let i = 0; i < particleCount; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        function findConnections() {
+            for (let i = 0; i < particles.length; i++) {
+                for (let j = i + 1; j < particles.length; j++) {
+                    const p1 = particles[i];
+                    const p2 = particles[j];
+                    const dx = p1.x - p2.x;
+                    const dy = p1.y - p2.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < 100 && Math.random() < 0.02) {
+                        connections.push(new Connection(p1, p2));
+                    }
+                }
+            }
+        }
+
+        function animate() {
+            ctx.fillStyle = '#0a0a12';
+            ctx.fillRect(0, 0, width, height);
+
+            // Update and draw connections
+            for (let i = connections.length - 1; i >= 0; i--) {
+                if (!connections[i].update()) {
+                    connections.splice(i, 1);
+                } else {
+                    connections[i].draw();
+                }
+            }
+
+            // Update and draw particles
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            // Find new connections
+            findConnections();
+
+            // Update last mouse position
+            lastMouse.x = mouse.x;
+            lastMouse.y = mouse.y;
+
+            requestAnimationFrame(animate);
+        }
+
+        // Event listeners
+        window.addEventListener('resize', resize);
+
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+
+        window.addEventListener('mousedown', () => {
+            isClicking = true;
+        });
+
+        window.addEventListener('mouseup', () => {
+            isClicking = false;
+        });
+
+        window.addEventListener('touchstart', (e) => {
+            isClicking = true;
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        });
+
+        window.addEventListener('touchend', () => {
+            isClicking = false;
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            e.preventDefault();
+        });
+
+        // Initialize
+        init();
+        animate();
+    </script>
+</body>
+</html>

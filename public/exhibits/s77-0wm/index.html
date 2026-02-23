@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chromatic Drift</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: #050510;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+
+        #canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .info-overlay {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #e8e8ed;
+            font-size: 12px;
+            line-height: 1.6;
+            font-family: 'Courier New', monospace;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+            max-width: 200px;
+            pointer-events: none;
+        }
+
+        .info-overlay p {
+            margin: 4px 0;
+        }
+
+        .control-hint {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: #7a7a8e;
+            font-size: 11px;
+            font-family: 'Courier New', monospace;
+            text-align: right;
+            pointer-events: none;
+            opacity: 0.7;
+        }
+
+        @media (max-width: 768px) {
+            .info-overlay {
+                font-size: 10px;
+            }
+            .control-hint {
+                font-size: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="control-hint">
+        <p>move mouse / touch</p>
+        <p>click to spawn</p>
+        <p>space to reset</p>
+    </div>
+    <div class="info-overlay">
+        <p>Chromatic Drift</p>
+        <p id="fps">FPS: 0</p>
+        <p id="particles">Particles: 0</p>
+    </div>
+
+    <script>
+        // Chromatic Drift - A generative particle art experience
+        class ChromaticDrift {
+            constructor(canvas) {
+                this.canvas = canvas;
+                this.ctx = canvas.getContext('2d');
+                this.particles = [];
+                this.mouseX = window.innerWidth / 2;
+                this.mouseY = window.innerHeight / 2;
+                this.lastMouseX = this.mouseX;
+                this.lastMouseY = this.mouseY;
+                this.isMouseDown = false;
+                this.frameCount = 0;
+                this.lastTime = Date.now();
+                this.fps = 0;
+
+                this.resizeCanvas();
+                this.setupEventListeners();
+                this.animate();
+            }
+
+            resizeCanvas() {
+                this.canvas.width = window.innerWidth;
+                this.canvas.height = window.innerHeight;
+            }
+
+            setupEventListeners() {
+                window.addEventListener('resize', () => this.resizeCanvas());
+                window.addEventListener('mousemove', (e) => {
+                    this.lastMouseX = this.mouseX;
+                    this.lastMouseY = this.mouseY;
+                    this.mouseX = e.clientX;
+                    this.mouseY = e.clientY;
+                });
+                window.addEventListener('touchmove', (e) => {
+                    this.lastMouseX = this.mouseX;
+                    this.lastMouseY = this.mouseY;
+                    this.mouseX = e.touches[0].clientX;
+                    this.mouseY = e.touches[0].clientY;
+                    e.preventDefault();
+                }, { passive: false });
+                window.addEventListener('mousedown', () => { this.isMouseDown = true; });
+                window.addEventListener('touchstart', () => { this.isMouseDown = true; });
+                window.addEventListener('mouseup', () => { this.isMouseDown = false; });
+                window.addEventListener('touchend', () => { this.isMouseDown = false; });
+                window.addEventListener('click', () => this.spawnBurst());
+                window.addEventListener('keydown', (e) => {
+                    if (e.code === 'Space') {
+                        e.preventDefault();
+                        this.reset();
+                    }
+                });
+            }
+
+            spawnBurst() {
+                const count = Math.random() < 0.5 ? 8 : 12;
+                for (let i = 0; i < count; i++) {
+                    const angle = (i / count) * Math.PI * 2;
+                    const speed = 2 + Math.random() * 3;
+                    this.particles.push(new Particle(
+                        this.mouseX,
+                        this.mouseY,
+                        Math.cos(angle) * speed,
+                        Math.sin(angle) * speed,
+                        this.getRandomColor()
+                    ));
+                }
+            }
+
+            getRandomColor() {
+                const hue = Math.random() * 360;
+                const saturation = 70 + Math.random() * 30;
+                const lightness = 50 + Math.random() * 30;
+                return `hsl(${hue}, ${saturation}%, ${lightness}%)`;
+            }
+
+            update() {
+                const mouseVelX = this.mouseX - this.lastMouseX;
+                const mouseVelY = this.mouseY - this.lastMouseY;
+
+                if (this.isMouseDown && Math.random() < 0.3) {
+                    this.particles.push(new Particle(
+                        this.mouseX + (Math.random() - 0.5) * 20,
+                        this.mouseY + (Math.random() - 0.5) * 20,
+                        mouseVelX * 0.5 + (Math.random() - 0.5) * 2,
+                        mouseVelY * 0.5 + (Math.random() - 0.5) * 2,
+                        this.getRandomColor()
+                    ));
+                }
+
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    this.particles[i].update();
+                    if (this.particles[i].isDead()) {
+                        this.particles.splice(i, 1);
+                    }
+                }
+
+                // Limit particle count
+                if (this.particles.length > 2000) {
+                    this.particles.splice(0, Math.floor(this.particles.length * 0.1));
+                }
+            }
+
+            draw() {
+                this.ctx.fillStyle = 'rgba(5, 5, 16, 0.1)';
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+                for (const particle of this.particles) {
+                    particle.draw(this.ctx);
+                }
+            }
+
+            reset() {
+                this.particles = [];
+            }
+
+            updateFPS() {
+                this.frameCount++;
+                const now = Date.now();
+                if (now - this.lastTime >= 1000) {
+                    this.fps = this.frameCount;
+                    this.frameCount = 0;
+                    this.lastTime = now;
+                }
+            }
+
+            animate() {
+                this.update();
+                this.draw();
+                this.updateFPS();
+
+                document.getElementById('fps').textContent = `FPS: ${this.fps}`;
+                document.getElementById('particles').textContent = `Particles: ${this.particles.length}`;
+
+                requestAnimationFrame(() => this.animate());
+            }
+        }
+
+        class Particle {
+            constructor(x, y, vx, vy, color) {
+                this.x = x;
+                this.y = y;
+                this.vx = vx;
+                this.vy = vy;
+                this.color = color;
+                this.life = 255;
+                this.maxLife = 255;
+                this.size = 2 + Math.random() * 3;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += 0.1; // gravity
+                this.vx *= 0.99; // friction
+                this.vy *= 0.99;
+                this.life -= 2;
+            }
+
+            draw(ctx) {
+                const alpha = Math.max(0, this.life / this.maxLife);
+                ctx.fillStyle = this.color.replace(')', `, ${alpha})`).replace('hsl(', 'hsla(');
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size * (this.life / this.maxLife), 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            isDead() {
+                return this.life <= 0;
+            }
+        }
+
+        // Initialize
+        const canvas = document.getElementById('canvas');
+        new ChromaticDrift(canvas);
+    </script>
+</body>
+</html>

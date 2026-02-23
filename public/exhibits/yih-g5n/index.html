@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Harmonograph</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #03030d;
+      overflow: hidden;
+      font-family: 'Courier New', Courier, monospace;
+    }
+
+    #wrap {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    #canvas-area {
+      flex: 1;
+      position: relative;
+      min-height: 0;
+    }
+
+    canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #pen {
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(210, 230, 255, 0.95);
+      box-shadow: 0 0 10px 4px rgba(100, 160, 255, 0.55), 0 0 3px 1px rgba(255, 255, 255, 0.6);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      transition: opacity 0.6s;
+    }
+
+    #info {
+      position: absolute;
+      top: 15px;
+      left: 18px;
+      pointer-events: none;
+    }
+
+    #info h1 {
+      font-size: 10px;
+      letter-spacing: 0.32em;
+      text-transform: uppercase;
+      color: #252545;
+      font-weight: normal;
+    }
+
+    #info p {
+      font-size: 8px;
+      color: #181835;
+      letter-spacing: 0.14em;
+      margin-top: 3px;
+    }
+
+    #disp {
+      position: absolute;
+      top: 14px;
+      right: 18px;
+      text-align: right;
+      pointer-events: none;
+    }
+
+    #ratio-disp {
+      font-size: 20px;
+      color: #262650;
+      letter-spacing: 0.04em;
+      line-height: 1;
+    }
+
+    #status-disp {
+      font-size: 8px;
+      color: #181830;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      margin-top: 4px;
+    }
+
+    #controls {
+      background: rgba(3, 3, 13, 0.97);
+      border-top: 1px solid #0b0b1e;
+      padding: 10px 18px 13px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px 18px;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .ctrl {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .lbl {
+      font-size: 8px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #252548;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .lbl em {
+      color: #353565;
+      font-style: normal;
+    }
+
+    select {
+      background: #060616;
+      border: 1px solid #10102a;
+      color: #3a3a72;
+      font-family: inherit;
+      font-size: 10px;
+      padding: 4px 8px;
+      border-radius: 2px;
+      cursor: pointer;
+      outline: none;
+      letter-spacing: 0.04em;
+    }
+
+    select:hover {
+      border-color: #20204a;
+      color: #5858a0;
+    }
+
+    select option {
+      background: #060616;
+    }
+
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 108px;
+      height: 1px;
+      background: #10102a;
+      border-radius: 1px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #385090;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    input[type=range]:hover::-webkit-slider-thumb {
+      background: #5070b8;
+    }
+
+    input[type=range]::-moz-range-thumb {
+      width: 8px;
+      height: 8px;
+      border: none;
+      border-radius: 50%;
+      background: #385090;
+      cursor: pointer;
+    }
+
+    .btns {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+      padding-bottom: 1px;
+    }
+
+    button {
+      background: transparent;
+      border: 1px solid #101030;
+      color: #2a2a58;
+      font-family: inherit;
+      font-size: 8px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      padding: 5px 12px;
+      border-radius: 2px;
+      cursor: pointer;
+      transition: all 0.18s;
+    }
+
+    button:hover {
+      border-color: #252550;
+      color: #4a4a90;
+    }
+
+    button.on {
+      border-color: #385090;
+      color: #5878c0;
+      background: rgba(56, 80, 144, 0.12);
+    }
+  </style>
+</head>
+<body>
+<div id="wrap">
+  <div id="canvas-area">
+    <canvas id="c"></canvas>
+    <div id="pen"></div>
+    <div id="info">
+      <h1>Harmonograph</h1>
+      <p>pendulum drawing machine</p>
+    </div>
+    <div id="disp">
+      <div id="ratio-disp">3:2</div>
+      <div id="status-disp">drawing</div>
+    </div>
+  </div>
+  <div id="controls">
+    <div class="ctrl">
+      <div class="lbl">Frequency ratio</div>
+      <select id="ratio-sel">
+        <option value="1,1">1 : 1</option>
+        <option value="2,1">2 : 1</option>
+        <option value="3,2" selected>3 : 2</option>
+        <option value="4,3">4 : 3</option>
+        <option value="5,4">5 : 4</option>
+        <option value="5,3">5 : 3</option>
+        <option value="7,4">7 : 4</option>
+        <option value="7,6">7 : 6</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <div class="lbl">Phase <em id="phase-lbl">1.00&pi;</em></div>
+      <input type="range" id="phase-sl" min="0" max="100" value="50">
+    </div>
+    <div class="ctrl">
+      <div class="lbl">Decay <em id="damp-lbl">med</em></div>
+      <input type="range" id="damp-sl" min="1" max="40" value="15">
+    </div>
+    <div class="ctrl">
+      <div class="lbl">Speed <em id="speed-lbl">6</em></div>
+      <input type="range" id="speed-sl" min="1" max="10" value="6">
+    </div>
+    <div class="btns">
+      <button id="new-btn">New</button>
+      <button id="auto-btn">Auto</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const canvas = document.getElementById('c');
+  const ctx    = canvas.getContext('2d');
+  const penEl  = document.getElementById('pen');
+  const ratioDisp  = document.getElementById('ratio-disp');
+  const statusDisp = document.getElementById('status-disp');
+
+  let cx = 0, cy = 0, scale = 0;
+  let t = 0, prevX = null, prevY = null;
+  let running = false;
+  let autoMode = false;
+  let autoTimer = null;
+
+  // Drawing parameters (updated by readControls)
+  let f1 = 3, f2 = 2;
+  let phase = Math.PI;
+  let damping = 0.0018;
+  let stepsPerFrame = 480;
+  let dt = 0.005;
+
+  // Presets: [f1, f2, phaseNorm(0-1), dampSlider]
+  const PRESETS = [
+    [3, 2, 0.50, 15],
+    [5, 4, 0.25, 12],
+    [1, 1, 0.25, 20],
+    [7, 6, 0.33, 10],
+    [2, 1, 0.50, 18],
+    [4, 3, 0.42, 13],
+    [5, 3, 0.18, 11],
+    [7, 4, 0.62, 13],
+  ];
+  let presetIdx = 0;
+
+  function init() {
+    const area = canvas.parentElement;
+    canvas.width  = area.clientWidth;
+    canvas.height = area.clientHeight;
+    cx    = canvas.width  / 2;
+    cy    = canvas.height / 2;
+    scale = Math.min(cx, cy) * 0.86;
+  }
+
+  function clearBg() {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#03030d';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'lighter';
+  }
+
+  function startDraw() {
+    t = 0;
+    prevX = null;
+    prevY = null;
+    running = true;
+    clearBg();
+    statusDisp.textContent = 'drawing';
+    ratioDisp.textContent  = f1 + ':' + f2;
+    penEl.style.opacity = '1';
+  }
+
+  function readControls() {
+    const sel = document.getElementById('ratio-sel');
+    const parts = sel.value.split(',');
+    f1 = +parts[0];
+    f2 = +parts[1];
+
+    const phv = +document.getElementById('phase-sl').value;
+    phase = (phv / 100) * Math.PI * 2;
+    document.getElementById('phase-lbl').innerHTML = (phv / 50).toFixed(2) + '&pi;';
+
+    const dv = +document.getElementById('damp-sl').value;
+    damping = 0.0002 + (dv / 40) * 0.003;
+    document.getElementById('damp-lbl').textContent =
+      dv < 14 ? 'slow' : dv < 28 ? 'med' : 'fast';
+
+    const sv = +document.getElementById('speed-sl').value;
+    stepsPerFrame = sv * 80;
+    document.getElementById('speed-lbl').textContent = sv;
+
+    // Adapt step size so arc length stays consistent regardless of frequency
+    dt = 0.018 / Math.max(f1, f2);
+  }
+
+  function getPos(time) {
+    const d = Math.exp(-damping * time);
+    return {
+      x: cx + scale * d * Math.sin(f1 * time + phase),
+      y: cy + scale * d * Math.sin(f2 * time),
+      d,
+    };
+  }
+
+  function drawStep() {
+    t += dt;
+    const { x, y, d } = getPos(t);
+
+    if (prevX !== null) {
+      // Color gradient: outer spirals cool blue, inner spirals warm violet
+      const hue   = 200 + (1 - d) * 115;
+      const alpha = 0.019 + d * 0.007;
+      ctx.beginPath();
+      ctx.strokeStyle = `hsla(${hue},72%,63%,${alpha})`;
+      ctx.lineWidth   = 0.72;
+      ctx.moveTo(prevX, prevY);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+    }
+
+    prevX = x;
+    prevY = y;
+
+    return d < 0.004;
+  }
+
+  function movePen() {
+    const { x, y } = getPos(t);
+    penEl.style.left = x + 'px';
+    penEl.style.top  = y + 'px';
+  }
+
+  function frame() {
+    if (running) {
+      let done = false;
+      for (let i = 0; i < stepsPerFrame; i++) {
+        if (drawStep()) {
+          done = true;
+          break;
+        }
+      }
+      if (done) {
+        running = false;
+        statusDisp.textContent = 'complete';
+        penEl.style.opacity = '0';
+        if (autoMode) {
+          autoTimer = setTimeout(nextPreset, 2800);
+        }
+      } else {
+        movePen();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function nextPreset() {
+    presetIdx = (presetIdx + 1) % PRESETS.length;
+    applyPreset(PRESETS[presetIdx]);
+  }
+
+  function applyPreset(preset) {
+    const [pf1, pf2, pPhase, pDamp] = preset;
+    document.getElementById('ratio-sel').value = pf1 + ',' + pf2;
+    document.getElementById('phase-sl').value  = Math.round(pPhase * 100);
+    document.getElementById('damp-sl').value   = pDamp;
+    readControls();
+    startDraw();
+  }
+
+  // Controls
+  document.getElementById('ratio-sel').addEventListener('change', () => {
+    readControls();
+    startDraw();
+  });
+
+  ['phase-sl', 'damp-sl', 'speed-sl'].forEach(id => {
+    const el = document.getElementById(id);
+    el.addEventListener('input', readControls);
+    el.addEventListener('change', () => { readControls(); startDraw(); });
+  });
+
+  document.getElementById('new-btn').addEventListener('click', () => {
+    readControls();
+    startDraw();
+  });
+
+  document.getElementById('auto-btn').addEventListener('click', function () {
+    autoMode = !autoMode;
+    this.classList.toggle('on', autoMode);
+    clearTimeout(autoTimer);
+    if (autoMode) {
+      presetIdx = 0;
+      applyPreset(PRESETS[presetIdx]);
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    init();
+    startDraw();
+  });
+
+  // Boot
+  init();
+  readControls();
+  startDraw();
+  frame();
+</script>
+</body>
+</html>
