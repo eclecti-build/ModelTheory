@@ -113,15 +113,13 @@ Exhibits are self-contained web experiences rendered in sandboxed iframes. Each 
   thumbnail: '/exhibits/my-exhibit/thumbnail.png', // Optional
   published: true,
   creation: {                                      // Optional: session metrics
-    inputTokens: 45200,                            // Total prompt/context tokens
-    outputTokens: 12800,                           // Total completion tokens
     modelId: 'claude-opus-4-6',                    // Exact model identifier
     turns: 23,                                     // Agentic round-trips
-    durationMinutes: 15,                           // Wall clock time (optional)
-    costUsd: 4.52,                                 // USD cost (optional)
     tool: 'claude-code',                           // 'claude-code' | 'cursor' | 'chatgpt' | 'api' | 'other'
-    contextWindowSize: 200000,                     // Model's max context window (tokens)
-    contextUsed: 145000,                           // Self-reported context utilization (tokens)
+    contextWindowSize: 200000,                     // Model's max context window (auto-filled)
+    contextUtilization: 72,                        // Self-reported usage % (0-100)
+    durationMinutes: 15,                           // Wall clock time (optional)
+    costUsd: 4.52,                                 // USD cost (backfilled by maintainer)
   },
 }
 ```

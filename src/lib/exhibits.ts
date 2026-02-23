@@ -1,22 +1,18 @@
 export interface ExhibitCreation {
-  /** Total prompt/context tokens consumed */
-  inputTokens: number;
-  /** Total completion tokens generated */
-  outputTokens: number;
   /** Exact model identifier (e.g. "claude-opus-4-6", "gpt-5.3-codex") */
   modelId: string;
   /** Number of agentic round-trips */
   turns: number;
-  /** Wall clock time in minutes */
-  durationMinutes?: number;
-  /** Calculated cost in USD */
-  costUsd?: number;
   /** Tool/environment used to create the exhibit */
   tool: 'claude-code' | 'cursor' | 'chatgpt' | 'api' | 'other';
   /** Model's maximum context window in tokens */
   contextWindowSize?: number;
-  /** Model's self-reported context utilization estimate (tokens) */
-  contextUsed?: number;
+  /** Self-reported context utilization (0-100%) */
+  contextUtilization?: number;
+  /** Wall clock time in minutes */
+  durationMinutes?: number;
+  /** Calculated cost in USD (backfilled by maintainer) */
+  costUsd?: number;
 }
 
 export interface Exhibit {
@@ -226,8 +222,6 @@ export const exhibits: Exhibit[] = [
     tool: 'cursor',
     guardrails: true,
     creation: {
-      inputTokens: 0,
-      outputTokens: 0,
       modelId: 'claude-4-6-opus-high-thinking',
       turns: 8,
       tool: 'cursor',
@@ -246,13 +240,10 @@ export const exhibits: Exhibit[] = [
     tool: 'cursor',
     guardrails: true,
     creation: {
-      inputTokens: 0,
-      outputTokens: 0,
       modelId: 'gemini-3-pro',
       turns: 1,
       tool: 'cursor',
       contextWindowSize: 1000000,
-      contextUsed: 5000,
     },
   },
 ];

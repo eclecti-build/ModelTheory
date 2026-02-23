@@ -30,7 +30,7 @@ If you have `exhibit_*` MCP tools available, use these:
 
 1. `exhibit_start_session` (slug auto-filled from dispatch context)
 2. Build the exhibit in `public/exhibits/<slug>/`
-3. `exhibit_register` with: `title`, `description`, `tags`, `turns`, `contextUsed`
+3. `exhibit_register` with: `title`, `description`, `tags`, `turns`, `contextUtilization`
    - Slug, model, modelId, date, tool, guardrails, contextWindowSize are auto-filled.
 4. `exhibit_check_session`
 5. `exhibit_audit_reads`
@@ -45,9 +45,9 @@ If MCP tools are not available, run these commands in order:
 2. Build the exhibit in `public/exhibits/<slug>/`
 3. Register:
    ```
-   npm run exhibit:register -- --title "..." --description "..." --tags "tag1,tag2" --turns <n> --contextUsed <n>
+   npm run exhibit:register -- --title "..." --description "..." --tags "tag1,tag2" --turns <n> --contextUtilization <n>
    ```
-   Slug, model, modelVersion, modelId, date, tool, guardrails, and contextWindowSize are auto-filled from `.cursor/dispatch-context.json`. You only need to provide: `--title`, `--description`, `--tags`, `--turns`, `--contextUsed`.
+   Slug, model, modelVersion, modelId, date, tool, guardrails, and contextWindowSize are auto-filled from `.cursor/dispatch-context.json`. You only need to provide: `--title`, `--description`, `--tags`, `--turns`, `--contextUtilization`.
    If no dispatch context exists, you must also pass: `--slug`, `--model`, `--date`, `--tool`, `--guardrails`.
 4. `npm run exhibit:session:check`
 5. `npm run exhibit:audit:reads -- --slug <slug>`
@@ -56,7 +56,7 @@ If MCP tools are not available, run these commands in order:
 
 ### Context utilization
 
-Estimate `contextUsed`: how many tokens of your context window you have consumed by the time you register. This is your self-reported estimate. The dispatch context includes your `contextWindowSize` so the register script fills that in automatically.
+Estimate `contextUtilization`: what percentage (0-100) of your context window you have used by the time you register. For example, if you've used roughly half, pass 50. The dispatch context includes your `contextWindowSize` so the register script fills that in automatically.
 
 Any failed guardrail is blocking. Do not continue until resolved.
 

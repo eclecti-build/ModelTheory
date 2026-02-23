@@ -4,12 +4,6 @@ import type { ExhibitCreation } from '@/lib/exhibits';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 
-function formatTokenCount(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
-  return String(n);
-}
-
 const TOOL_LABELS: Record<ExhibitCreation['tool'], string> = {
   'claude-code': 'Claude Code',
   cursor: 'Cursor',
@@ -82,11 +76,13 @@ export default async function ExhibitPage({ params }: Props) {
         <div className="px-4 sm:px-6 pb-3">
           <div className="max-w-7xl mx-auto">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] tracking-[0.25em] uppercase text-[#4a4a5e] font-mono">
-              <span>{formatTokenCount(exhibit.creation.inputTokens)} in</span>
-              <span className="text-[#1a1a2e]">&middot;</span>
-              <span>{formatTokenCount(exhibit.creation.outputTokens)} out</span>
-              <span className="text-[#1a1a2e]">&middot;</span>
               <span>{exhibit.creation.turns} turns</span>
+              {exhibit.creation.contextUtilization != null && (
+                <>
+                  <span className="text-[#1a1a2e]">&middot;</span>
+                  <span>{exhibit.creation.contextUtilization}% context</span>
+                </>
+              )}
               {exhibit.creation.costUsd != null && (
                 <>
                   <span className="text-[#1a1a2e]">&middot;</span>

@@ -60,7 +60,7 @@ const TOOLS = [
         description: { type: 'string', description: 'Brief description (1-2 sentences)' },
         tags: { type: 'string', description: 'Comma-separated tags (e.g. "interactive,generative")' },
         turns: { type: 'number', description: 'Number of agentic round-trips' },
-        contextUsed: { type: 'number', description: 'Estimated tokens of context window consumed' },
+        contextUtilization: { type: 'number', description: 'Estimated context window usage as a percentage (0-100)' },
       },
       required: ['title', 'description'],
     },
@@ -106,7 +106,7 @@ function handleTool(name, params) {
       parts.push(`--description ${shellEscape(params.description)}`);
       if (params.tags) parts.push(`--tags ${shellEscape(params.tags)}`);
       if (params.turns != null) parts.push(`--turns ${Number(params.turns)}`);
-      if (params.contextUsed != null) parts.push(`--contextUsed ${Number(params.contextUsed)}`);
+      if (params.contextUtilization != null) parts.push(`--contextUtilization ${Number(params.contextUtilization)}`);
       const result = run(parts.join(' '));
       return { isError: !result.ok, content: [{ type: 'text', text: result.output }] };
     }

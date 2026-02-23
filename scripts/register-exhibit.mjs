@@ -98,22 +98,20 @@ function main() {
     throw new Error(`Invalid --guardrails "${guardrailsRaw}". Must be "true" or "false".`);
   }
 
-  // Creation metrics (all optional)
-  const inputTokens = args.inputTokens ? Number(args.inputTokens) : undefined;
-  const outputTokens = args.outputTokens ? Number(args.outputTokens) : undefined;
+  // Creation metrics
   const modelId = resolve_(args, 'modelId', ctx);
   const turns = args.turns ? Number(args.turns) : undefined;
-  const costUsd = args.costUsd ? Number(args.costUsd) : undefined;
-  const durationMinutes = args.durationMinutes ? Number(args.durationMinutes) : undefined;
   const creationTool = args.creationTool || tool;
   const contextWindowSize = args.contextWindowSize
     ? Number(args.contextWindowSize)
     : ctx?.contextWindowSize
       ? Number(ctx.contextWindowSize)
       : undefined;
-  const contextUsed = args.contextUsed ? Number(args.contextUsed) : undefined;
+  const contextUtilization = args.contextUtilization ? Number(args.contextUtilization) : undefined;
+  const durationMinutes = args.durationMinutes ? Number(args.durationMinutes) : undefined;
+  const costUsd = args.costUsd ? Number(args.costUsd) : undefined;
 
-  const hasCreation = inputTokens || outputTokens || modelId || turns || costUsd || durationMinutes || contextWindowSize || contextUsed;
+  const hasCreation = modelId || turns || contextWindowSize || contextUtilization || durationMinutes || costUsd;
 
   const source = readFileSync(REGISTRY_PATH, 'utf8');
   if (source.includes(`slug: '${esc(slug)}'`)) {
@@ -149,15 +147,13 @@ function main() {
 
   if (hasCreation) {
     lines.push('    creation: {');
-    if (inputTokens !== undefined) lines.push(`      inputTokens: ${inputTokens},`);
-    if (outputTokens !== undefined) lines.push(`      outputTokens: ${outputTokens},`);
     if (modelId) lines.push(`      modelId: '${esc(modelId)}',`);
     if (turns !== undefined) lines.push(`      turns: ${turns},`);
-    if (durationMinutes !== undefined) lines.push(`      durationMinutes: ${durationMinutes},`);
-    if (costUsd !== undefined) lines.push(`      costUsd: ${costUsd},`);
     lines.push(`      tool: '${esc(creationTool)}',`);
     if (contextWindowSize !== undefined) lines.push(`      contextWindowSize: ${contextWindowSize},`);
-    if (contextUsed !== undefined) lines.push(`      contextUsed: ${contextUsed},`);
+    if (contextUtilization !== undefined) lines.push(`      contextUtilization: ${contextUtilization},`);
+    if (durationMinutes !== undefined) lines.push(`      durationMinutes: ${durationMinutes},`);
+    if (costUsd !== undefined) lines.push(`      costUsd: ${costUsd},`);
     lines.push('    },');
   }
 
