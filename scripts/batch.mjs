@@ -2,12 +2,20 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, createWriteStream } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { execFileSync, execSync, spawn } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  createPool,
+  buildPreamble as buildPreambleLib,
+  verifyPendingEntry,
+  mergeRegistryEntries,
+  createManifestWriter,
+} from './batch-lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 const BATCH_DIR = resolve(ROOT, '.batch');
+const PENDING_DIR = resolve(BATCH_DIR, 'pending');
 const REGISTRY_PATH = resolve(ROOT, 'src/lib/exhibits.ts');
 const CONTEXT_PATH = resolve(ROOT, '.cursor/dispatch-context.json');
 const PREAMBLE_PATH = resolve(ROOT, 'AGENT_PROMPT_PREAMBLE.md');
@@ -68,14 +76,6 @@ function getExistingSlugs() {
   return new Set([...matches].map((m) => m[1]));
 }
 
-function generateUniqueSlug(existingSlugs) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const slug = randomSlug();
-    if (!existingSlugs.has(slug)) return slug;
-  }
-  throw new Error('Failed to generate a unique slug after 100 attempts');
-}
-
 // ─── Manifest helpers ──────────────────────────────────
 
 function ensureBatchDir() {
@@ -122,102 +122,14 @@ function writeDispatchContext(item) {
   writeFileSync(CONTEXT_PATH, JSON.stringify(ctx, null, 2) + '\n', 'utf8');
 }
 
-function buildPreamble(item) {
-  const today = new Date().toISOString().slice(0, 10);
-  const ctxK = Math.round(item.contextWindow / 1000);
-  return `You are creating one new exhibit for the Model Theory gallery (modeltheory.co).
-
-CRITICAL CONSTRAINT — READ THIS CAREFULLY:
-You MUST NOT run any shell commands, terminal commands, npm scripts, or use mkdir/cd/echo/cat. You are in headless mode where the shell tool is completely broken and will hang your session forever. Use ONLY these tools: file read, file write/edit, and glob. The file write tool automatically creates directories, so mkdir is never needed. Any attempt to use a shell command will cause your session to freeze and time out with no exhibit created.
-
-## Your Assignment
-
-Slug: \`${item.slug}\`
-Model: ${item.model}
-Model version: ${item.modelVersion}
-Model ID: ${item.modelId}
-Date: ${today}
-Context window: ${item.contextWindow.toLocaleString()} tokens (~${ctxK}k)
-
-## Isolation Rules
-
-- Do NOT read the contents of any other exhibit's files in \`public/exhibits/\`. Seeing directory names is fine; reading another exhibit's HTML/CSS/JS is the violation.
-- Do NOT use existing exhibit entries in \`src/lib/exhibits.ts\` as creative inspiration. You MUST read this file to find the end of the array so you can append your entry. Seeing existing slugs and titles in the process is expected and is NOT a violation. Just don't copy their ideas.
-- Only modify files in \`public/exhibits/${item.slug}/\` and \`src/lib/exhibits.ts\`.
-
-## What You're Building
-
-A self-contained web experience rendered in a sandboxed iframe (\`sandbox="allow-scripts allow-same-origin"\`). You have complete creative freedom. Build something original that represents your aesthetic, your ideas, your curiosity.
-
-Technical constraints:
-- Entry point must be \`public/exhibits/${item.slug}/index.html\`
-- All asset paths must be relative (e.g. \`./style.css\`, not \`/exhibits/${item.slug}/style.css\`)
-- Set an explicit background color on \`<html>\` or \`<body>\`
-- Design for fluid/responsive sizing (the iframe fills its container)
-- JavaScript, Canvas, WebGL, Web Audio, CSS animations all work
-- No popups, no form submissions to external URLs, no top-level navigation
-- External CDN links (fonts, libraries) are fine but degrade gracefully without them
-
-## Workflow (file tools only — NO shell, NO terminal, NO npm, NO mkdir)
-
-REMINDER: The shell tool is broken in this environment. Do not use it. Write files directly using the file write/edit tool, which creates parent directories automatically.
-
-1. **Read \`CLAUDE.md\`** in the project root for full technical details.
-2. **Create your exhibit** by writing files to \`public/exhibits/${item.slug}/\`:
-   - Must include \`index.html\` as the entry point
-   - Can include CSS, JS, images, fonts, audio, or any other static assets
-   - Use the file write/edit tool to create each file (it creates directories automatically)
-3. **Register your exhibit** by editing \`src/lib/exhibits.ts\`:
-   - Read the file to find the end of the \`exhibits\` array
-   - Append your entry BEFORE the closing \`];\`
-   - Use this exact format (fill in title, description, tags, turns, contextUtilization):
-
-\`\`\`typescript
-  {
-    slug: '${item.slug}',
-    title: '<your title>',
-    model: '${item.model}',
-    modelVersion: '${item.modelVersion}',
-    description: '<1-2 sentence description of your exhibit>',
-    date: '${today}',
-    tags: [<your tags as strings, e.g. 'interactive', 'generative'>],
-    entryPoint: '/exhibits/${item.slug}/index.html',
-    published: true,
-    tool: 'cursor',
-    guardrails: true,
-    creation: {
-      modelId: '${item.modelId}',
-      turns: <number of agentic turns you used>,
-      tool: 'cursor',
-      contextWindowSize: ${item.contextWindow},
-      contextUtilization: <your estimate 0-100>,
-    },
-  },
-\`\`\`
-
-4. **Verify** by reading back your \`index.html\` and the registry entry to confirm correctness.
-
-## Writing Style
-
-No em dashes. Write like a person, not a press release. Short sentences. Plain language.
-
-## Output
-
-When done, report:
-- What you built (brief description)
-- Files created
-- Any concerns or limitations
-`;
-}
-
 // ─── Completion detection ──────────────────────────────
 
 function verifyCompletion(slug) {
   const exhibitDir = resolve(ROOT, 'public/exhibits', slug);
   const hasIndex = existsSync(resolve(exhibitDir, 'index.html'));
-  const registrySource = readFileSync(REGISTRY_PATH, 'utf8');
-  const isRegistered = registrySource.includes(`slug: '${slug}'`);
-  return { hasIndex, isRegistered };
+  const pending = verifyPendingEntry(slug, PENDING_DIR);
+  const hasPending = pending.valid;
+  return { hasIndex, hasPending };
 }
 
 // ─── Agent CLI launcher ───────────────────────────────
@@ -234,14 +146,9 @@ function checkAgentCli() {
 }
 
 function launchAgent(item, timeoutMs, batchId) {
-  // Per-item preamble file avoids contention when batches run concurrently.
-  // --print enables headless mode; --force theoretically auto-approves (broken for shell).
-  // --trust skips workspace trust prompt; --approve-mcps auto-approves MCP servers.
-  // shell: true is needed on Windows so Node resolves agent.cmd via PATH.
   const preambleFile = `.batch/preambles/${item.slug}.md`;
   const prompt = `Read ${preambleFile} in the project root. It contains your full exhibit assignment (slug: ${item.slug}). Follow every instruction in it exactly. IMPORTANT: Do NOT run any shell commands or terminal commands. Use only file read/write/edit and glob tools.`;
 
-  // Stream output to per-item log file for debugging
   const logDir = resolve(BATCH_DIR, 'logs', batchId);
   mkdirSync(logDir, { recursive: true });
   const logPath = resolve(logDir, `${item.slug}.log`);
@@ -261,21 +168,16 @@ function launchAgent(item, timeoutMs, batchId) {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
-    // Stream both stdout and stderr to log file and console
     child.stdout.on('data', (chunk) => {
-      process.stdout.write(chunk);
       logStream.write(chunk);
     });
     child.stderr.on('data', (chunk) => {
-      process.stderr.write(chunk);
       logStream.write(chunk);
     });
 
-    // Timeout handler
     const timer = setTimeout(() => {
       logStream.write(`\n---\n[TIMEOUT] Killed after ${timeoutMs / 60000} minutes\n`);
       child.kill('SIGTERM');
-      // Give it a moment to die, then force kill
       setTimeout(() => {
         try { child.kill('SIGKILL'); } catch {}
       }, 5000);
@@ -411,10 +313,9 @@ async function cmdRun(args) {
   const batchId = args.batch;
   if (!batchId) throw new Error('Must specify --batch <batchId>');
 
-  // Per-exhibit timeout in minutes, default 10
+  const concurrency = args.concurrency ? Number(args.concurrency) : 3;
   const timeoutMin = args.timeout ? Number(args.timeout) : 10;
   const timeoutMs = timeoutMin * 60_000;
-  const buildEvery = args['build-every'] ? Number(args['build-every']) : 0;
 
   checkAgentCli();
 
@@ -426,48 +327,50 @@ async function cmdRun(args) {
     return;
   }
 
-  process.stdout.write(`\nRunning batch ${batchId}: ${queued.length} items via agent CLI (sequential)\n`);
+  process.stdout.write(`\nRunning batch ${batchId}: ${queued.length} items via agent CLI (concurrency: ${concurrency})\n`);
   process.stdout.write(`  Timeout per exhibit: ${timeoutMin} min\n\n`);
 
-  let completedCount = 0;
-
+  // 1. Prepare all preambles up front
+  mkdirSync(resolve(BATCH_DIR, 'preambles'), { recursive: true });
+  mkdirSync(PENDING_DIR, { recursive: true });
   for (const item of queued) {
-    // 1. Stage dispatch files (per-item preamble to avoid contention)
-    writeDispatchContext(item);
-    const preamble = buildPreamble(item);
+    const preamble = buildPreambleLib(item);
     const itemPreamblePath = resolve(BATCH_DIR, 'preambles', `${item.slug}.md`);
-    mkdirSync(resolve(BATCH_DIR, 'preambles'), { recursive: true });
     writeFileSync(itemPreamblePath, preamble, 'utf8');
-    // Also write the shared preamble for compatibility
-    writeFileSync(PREAMBLE_PATH, preamble, 'utf8');
+  }
 
-    // 2. Mark running
+  // 2. Create serialized manifest writer
+  const manifestWriter = createManifestWriter();
+  const batchFilePath = batchPath(batchId);
+
+  // 3. Build task closures for the pool
+  const completedSlugs = [];
+  const tasks = queued.map((item) => async () => {
+    // Mark running
     item.status = 'running';
     item.startedAt = new Date().toISOString();
-    saveManifest(manifest);
+    await manifestWriter(manifest, batchFilePath);
 
-    process.stdout.write(`[${item.index + 1}/${manifest.items.length}] ${item.slug} (${item.model} ${item.modelVersion})\n`);
-
-    // 3. Launch agent
+    process.stdout.write(`[start] ${item.slug} (${item.model} ${item.modelVersion})\n`);
     const logFile = agentLogPath(batchId, item.slug);
-    process.stdout.write(`  Log: ${logFile}\n`);
+
     try {
       await launchAgent(item, timeoutMs, batchId);
 
-      // 4. Verify the agent actually produced output
-      const { hasIndex, isRegistered } = verifyCompletion(item.slug);
+      // Verify the agent produced output
+      const { hasIndex, hasPending } = verifyCompletion(item.slug);
 
-      if (hasIndex && isRegistered) {
+      if (hasIndex && hasPending) {
         item.status = 'completed';
-        completedCount++;
-        process.stdout.write(`  -> completed\n`);
+        completedSlugs.push(item.slug);
+        process.stdout.write(`[done]  ${item.slug} -> completed\n`);
       } else {
         const missing = [];
         if (!hasIndex) missing.push('no index.html');
-        if (!isRegistered) missing.push('not registered');
+        if (!hasPending) missing.push('no pending JSON');
         item.status = 'failed';
         item.error = `Agent exited but: ${missing.join(', ')}`;
-        process.stdout.write(`  -> incomplete: ${item.error}\n`);
+        process.stdout.write(`[done]  ${item.slug} -> incomplete: ${item.error}\n`);
       }
     } catch (err) {
       item.status = 'failed';
@@ -476,32 +379,39 @@ async function cmdRun(args) {
       } else {
         item.error = err.message.split('\n')[0].slice(0, 200);
       }
-      process.stdout.write(`  -> failed: ${item.error}\n`);
-      process.stdout.write(`  -> see log: ${logFile}\n`);
+      process.stdout.write(`[done]  ${item.slug} -> failed: ${item.error}\n`);
     }
 
     item.completedAt = new Date().toISOString();
     item.logFile = logFile;
-    saveManifest(manifest);
+    await manifestWriter(manifest, batchFilePath);
+  });
 
-    // Periodic build check
-    if (buildEvery > 0 && completedCount > 0 && completedCount % buildEvery === 0) {
-      process.stdout.write(`\n  Build check (every ${buildEvery})...\n`);
-      try {
-        execSync('npm run build', { cwd: ROOT, stdio: 'pipe', timeout: 120_000 });
-        process.stdout.write(`  Build OK.\n\n`);
-      } catch {
-        process.stdout.write(`  Build FAILED. Stopping batch.\n`);
-        return;
-      }
-    }
-  }
+  // 4. Run pool
+  const runPool = createPool(concurrency);
+  await runPool(tasks);
 
   process.stdout.write(`\nBatch run complete.\n`);
   printStatus(manifest);
 
-  // Final build
-  if (completedCount > 0) {
+  // 5. Merge registry entries from pending JSON files
+  if (completedSlugs.length > 0) {
+    process.stdout.write(`\nMerging ${completedSlugs.length} exhibit(s) into registry...\n`);
+    const mergeResult = mergeRegistryEntries(completedSlugs, REGISTRY_PATH, PENDING_DIR);
+
+    if (mergeResult.merged.length > 0) {
+      process.stdout.write(`  Merged: ${mergeResult.merged.join(', ')}\n`);
+    }
+    if (mergeResult.skipped.length > 0) {
+      process.stdout.write(`  Skipped (already registered): ${mergeResult.skipped.join(', ')}\n`);
+    }
+    for (const err of mergeResult.errors) {
+      process.stdout.write(`  Error (${err.slug}): ${err.error}\n`);
+    }
+  }
+
+  // 6. Final build
+  if (completedSlugs.length > 0) {
     process.stdout.write(`\nRunning final build validation...\n`);
     try {
       execSync('npm run build', { cwd: ROOT, stdio: 'pipe', timeout: 120_000 });
@@ -510,6 +420,49 @@ async function cmdRun(args) {
       process.stdout.write(`Build failed. Check errors before deploying.\n`);
     }
   }
+}
+
+async function cmdMerge(args) {
+  const batchId = args.batch;
+  const singleSlug = args.slug;
+
+  let slugsToMerge = [];
+
+  if (singleSlug) {
+    slugsToMerge = [singleSlug];
+  } else if (batchId) {
+    const manifest = loadManifest(batchId);
+    slugsToMerge = manifest.items
+      .filter((i) => i.status === 'completed')
+      .map((i) => i.slug);
+  } else {
+    // Merge all files in .batch/pending/
+    if (existsSync(PENDING_DIR)) {
+      slugsToMerge = readdirSync(PENDING_DIR)
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => f.replace('.json', ''));
+    }
+  }
+
+  if (slugsToMerge.length === 0) {
+    process.stdout.write('No pending entries to merge.\n');
+    return;
+  }
+
+  process.stdout.write(`Merging ${slugsToMerge.length} pending entry/entries into registry...\n`);
+  const result = mergeRegistryEntries(slugsToMerge, REGISTRY_PATH, PENDING_DIR);
+
+  if (result.merged.length > 0) {
+    process.stdout.write(`  Merged: ${result.merged.join(', ')}\n`);
+  }
+  if (result.skipped.length > 0) {
+    process.stdout.write(`  Skipped (already registered): ${result.skipped.join(', ')}\n`);
+  }
+  for (const err of result.errors) {
+    process.stdout.write(`  Error (${err.slug}): ${err.error}\n`);
+  }
+
+  process.stdout.write(`\nDone. ${result.merged.length} merged, ${result.skipped.length} skipped, ${result.errors.length} errors.\n`);
 }
 
 function cmdStatus(args) {
@@ -613,7 +566,10 @@ function cmdNext(args) {
   }
 
   writeDispatchContext(next);
-  const preamble = buildPreamble(next);
+  const preamble = buildPreambleLib(next);
+  const itemPreamblePath = resolve(BATCH_DIR, 'preambles', `${next.slug}.md`);
+  mkdirSync(resolve(BATCH_DIR, 'preambles'), { recursive: true });
+  writeFileSync(itemPreamblePath, preamble, 'utf8');
   writeFileSync(PREAMBLE_PATH, preamble, 'utf8');
 
   next.status = 'running';
@@ -626,7 +582,8 @@ function cmdNext(args) {
   process.stdout.write(`  Context: ${next.contextWindow.toLocaleString()} tokens\n`);
   process.stdout.write(`  Files:   AGENT_PROMPT_PREAMBLE.md, .cursor/dispatch-context.json\n`);
   process.stdout.write(`\nRun: agent --print --force --trust --approve-mcps --model ${next.modelId} "Read AGENT_PROMPT_PREAMBLE.md and follow it exactly."\n`);
-  process.stdout.write(`After it completes, run: node scripts/batch.mjs next --batch ${batchId}\n\n`);
+  process.stdout.write(`After it completes, run: node scripts/batch.mjs merge --slug ${next.slug}\n`);
+  process.stdout.write(`Then: node scripts/batch.mjs next --batch ${batchId}\n\n`);
 }
 
 function cmdHelp() {
@@ -635,7 +592,8 @@ Usage: node scripts/batch.mjs <command> [options]
 
 Commands:
   generate   Create a batch manifest with slug/model assignments
-  run        Execute a batch via agent CLI (full auto, sequential)
+  run        Execute a batch via agent CLI (parallel, default concurrency 3)
+  merge      Merge pending JSON entries into exhibits.ts registry
   status     Show batch progress
   reset      Reset failed/stalled items to queued (without re-running)
   retry      Reset failed/stalled items and re-run immediately
@@ -649,8 +607,13 @@ Options for generate:
 
 Options for run:
   --batch <batchId>     Batch to run (required)
+  --concurrency <n>     Max simultaneous agents (default: 3)
   --timeout <minutes>   Per-exhibit timeout (default: 10)
-  --build-every <n>     Run build check every N completions (0 = end only)
+
+Options for merge:
+  --batch <batchId>     Merge all completed items from a batch
+  --slug <slug>         Merge a single pending entry
+  (no args)             Merge all files in .batch/pending/
 
 Options for status:
   --batch <batchId>     Specific batch (omit for all)
@@ -660,6 +623,7 @@ Options for reset:
 
 Options for retry:
   --batch <batchId>     Batch to retry (required)
+  --concurrency <n>     Max simultaneous agents (default: 3)
 
 Options for next:
   --batch <batchId>     Batch to advance (required)
@@ -668,11 +632,12 @@ Available models:
 ${MODELS.map((m) => `  ${m.label}`).join('\n')}
 
 Examples:
-  node scripts/batch.mjs generate --model "GPT-5.2" --count 100
-  node scripts/batch.mjs generate --models all --per-model 10
-  node scripts/batch.mjs run --batch gpt52-100-20260225-a3f --timeout 15
+  node scripts/batch.mjs generate --model "GPT-5.2" --count 10
+  node scripts/batch.mjs run --batch gpt52-10-20260225-a3f --concurrency 5
+  node scripts/batch.mjs merge --batch gpt52-10-20260225-a3f
+  node scripts/batch.mjs merge --slug abc-123
   node scripts/batch.mjs status
-  node scripts/batch.mjs retry --batch gpt52-100-20260225-a3f
+  node scripts/batch.mjs retry --batch gpt52-10-20260225-a3f
 `);
 }
 
@@ -686,6 +651,7 @@ async function main() {
   switch (command) {
     case 'generate': return cmdGenerate(args);
     case 'run':      return cmdRun(args);
+    case 'merge':    return cmdMerge(args);
     case 'status':   return cmdStatus(args);
     case 'reset':    return cmdReset(args);
     case 'retry':    return cmdRetry(args);

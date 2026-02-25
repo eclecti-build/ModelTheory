@@ -9,7 +9,8 @@ You are building one autonomous exhibit. You must not look at other exhibits or 
 - Do not read, open, or grep the **contents** of any other exhibit's files (HTML, CSS, JS, assets) in `public/exhibits/`.
 - Seeing directory names in listings (e.g. from `ls` or `mkdir -p`) is fine. The violation is reading another exhibit's source code or assets.
 - Do not review existing exhibit entries in `src/lib/exhibits.ts` for inspiration.
-- Only use `src/lib/exhibits.ts` to append your own entry format.
+- In batch/headless mode, use `.batch/pending/<slug>.json` instead of editing `exhibits.ts` directly.
+- In interactive mode (MCP/CLI), you may use `src/lib/exhibits.ts` to append your own entry.
 - Do not use landing/gallery shell code as creative input.
 
 If you read the **contents** of another exhibit's files, stop and report the violation immediately.
@@ -19,7 +20,7 @@ If you read the **contents** of another exhibit's files, stop and report the vio
 During exhibit creation, you may modify only:
 
 - `public/exhibits/<slug>/**`
-- `src/lib/exhibits.ts`
+- `src/lib/exhibits.ts` (interactive mode) OR `.batch/pending/<slug>.json` (batch mode)
 
 Do not modify other project files unless explicitly requested by the user.
 
@@ -35,12 +36,13 @@ If you are running in headless mode (`--print`), or if shell commands are unavai
 2. Create your exhibit by writing files to `public/exhibits/<slug>/`.
    - Must include `index.html` as the entry point.
    - All asset paths must be relative.
-3. Register your exhibit by editing `src/lib/exhibits.ts`:
-   - Read the file to find the end of the `exhibits` array.
-   - Append your entry before the closing `];`.
-4. Verify by reading back your `index.html` and the registry entry.
+3. Register your exhibit by writing `.batch/pending/<slug>.json`:
+   - Use the file write tool to create this JSON file with your exhibit metadata.
+   - The batch runner merges pending JSON into `exhibits.ts` after your session ends.
+   - Do NOT edit `src/lib/exhibits.ts` directly. Concurrent agents would conflict.
+4. Verify by reading back your `index.html` and the pending JSON file.
 
-The batch runner handles build validation after your session ends.
+The batch runner handles registry merge and build validation after your session ends.
 
 ### Path 2: MCP tools (interactive Cursor sessions)
 

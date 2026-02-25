@@ -1,0 +1,404 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
+import {
+  createPool,
+  buildRegistryBlock,
+  verifyPendingEntry,
+  mergeRegistryEntries,
+  buildPreamble,
+  createManifestWriter,
+} from '../batch-lib.mjs';
+
+// ─── Helpers ─────────────────────────────────────────────
+
+function makeTmpDir() {
+  const dir = resolve(tmpdir(), `batch-test-${randomBytes(4).toString('hex')}`);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function makeRegistryFile(dir, entries = '') {
+  const path = join(dir, 'exhibits.ts');
+  const content = `export const exhibits: Exhibit[] = [\n${entries}];\n`;
+  writeFileSync(path, content, 'utf8');
+  return path;
+}
+
+function makePendingEntry(pendingDir, slug, overrides = {}) {
+  const data = {
+    slug,
+    title: `Test ${slug}`,
+    model: 'TestModel',
+    modelVersion: 'v1',
+    description: 'A test exhibit.',
+    date: '2026-02-25',
+    tags: ['test'],
+    entryPoint: `/exhibits/${slug}/index.html`,
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    creation: {
+      modelId: 'test-model-v1',
+      turns: 5,
+      tool: 'cursor',
+      contextWindowSize: 200000,
+      contextUtilization: 10,
+    },
+    ...overrides,
+  };
+  mkdirSync(pendingDir, { recursive: true });
+  writeFileSync(join(pendingDir, `${slug}.json`), JSON.stringify(data, null, 2), 'utf8');
+  return data;
+}
+
+// ─── createPool ──────────────────────────────────────────
+
+describe('createPool', () => {
+  it('runs all tasks and returns results in order', async () => {
+    const pool = createPool(3);
+    const tasks = [
+      () => Promise.resolve('a'),
+      () => Promise.resolve('b'),
+      () => Promise.resolve('c'),
+    ];
+    const results = await pool(tasks);
+    expect(results).toHaveLength(3);
+    expect(results[0]).toEqual({ index: 0, result: 'a' });
+    expect(results[1]).toEqual({ index: 1, result: 'b' });
+    expect(results[2]).toEqual({ index: 2, result: 'c' });
+  });
+
+  it('respects max concurrency', async () => {
+    let concurrent = 0;
+    let maxConcurrent = 0;
+    const pool = createPool(2);
+
+    const tasks = Array.from({ length: 6 }, (_, i) => async () => {
+      concurrent++;
+      maxConcurrent = Math.max(maxConcurrent, concurrent);
+      await new Promise((r) => setTimeout(r, 20));
+      concurrent--;
+      return i;
+    });
+
+    await pool(tasks);
+    expect(maxConcurrent).toBeLessThanOrEqual(2);
+    expect(maxConcurrent).toBeGreaterThanOrEqual(1);
+  });
+
+  it('handles task failures without killing the pool', async () => {
+    const pool = createPool(2);
+    const tasks = [
+      () => Promise.resolve('ok'),
+      () => Promise.reject(new Error('boom')),
+      () => Promise.resolve('also ok'),
+    ];
+    const results = await pool(tasks);
+    expect(results[0].result).toBe('ok');
+    expect(results[1].error).toBeInstanceOf(Error);
+    expect(results[1].error.message).toBe('boom');
+    expect(results[2].result).toBe('also ok');
+  });
+
+  it('works with concurrency > task count', async () => {
+    const pool = createPool(10);
+    const tasks = [() => Promise.resolve('only')];
+    const results = await pool(tasks);
+    expect(results).toHaveLength(1);
+    expect(results[0].result).toBe('only');
+  });
+
+  it('handles empty task list', async () => {
+    const pool = createPool(3);
+    const results = await pool([]);
+    expect(results).toHaveLength(0);
+  });
+});
+
+// ─── buildRegistryBlock ──────────────────────────────────
+
+describe('buildRegistryBlock', () => {
+  it('produces correct TypeScript with all fields', () => {
+    const data = {
+      slug: 'test-slug',
+      title: 'Test Title',
+      model: 'Claude',
+      modelVersion: 'Opus 4.6',
+      description: 'A test exhibit.',
+      date: '2026-02-25',
+      tags: ['interactive', 'generative'],
+      entryPoint: '/exhibits/test-slug/index.html',
+      thumbnail: '/exhibits/test-slug/thumbnail.png',
+      published: true,
+      tool: 'cursor',
+      guardrails: true,
+      creation: {
+        modelId: 'claude-opus-4-6',
+        turns: 10,
+        tool: 'cursor',
+        contextWindowSize: 200000,
+        contextUtilization: 42,
+      },
+    };
+    const block = buildRegistryBlock(data);
+    expect(block).toContain("slug: 'test-slug'");
+    expect(block).toContain("title: 'Test Title'");
+    expect(block).toContain("modelVersion: 'Opus 4.6'");
+    expect(block).toContain("tags: ['interactive', 'generative']");
+    expect(block).toContain("thumbnail: '/exhibits/test-slug/thumbnail.png'");
+    expect(block).toContain('published: true');
+    expect(block).toContain("tool: 'cursor'");
+    expect(block).toContain('guardrails: true');
+    expect(block).toContain("modelId: 'claude-opus-4-6'");
+    expect(block).toContain('turns: 10');
+    expect(block).toContain('contextWindowSize: 200000');
+    expect(block).toContain('contextUtilization: 42');
+  });
+
+  it('escapes single quotes in values', () => {
+    const data = {
+      slug: 'test',
+      title: "It's a test",
+      model: 'Claude',
+      description: "Something's going on",
+      date: '2026-02-25',
+      entryPoint: '/exhibits/test/index.html',
+      published: true,
+      tool: 'cursor',
+      guardrails: false,
+    };
+    const block = buildRegistryBlock(data);
+    expect(block).toContain("title: 'It\\'s a test'");
+    expect(block).toContain("description: 'Something\\'s going on'");
+  });
+
+  it('omits optional fields when absent', () => {
+    const data = {
+      slug: 'minimal',
+      title: 'Minimal',
+      model: 'GPT',
+      description: 'Bare minimum.',
+      date: '2026-02-25',
+      entryPoint: '/exhibits/minimal/index.html',
+      published: false,
+      tool: 'cursor',
+      guardrails: false,
+    };
+    const block = buildRegistryBlock(data);
+    expect(block).not.toContain('modelVersion');
+    expect(block).not.toContain('tags');
+    expect(block).not.toContain('thumbnail');
+    expect(block).not.toContain('creation');
+    expect(block).toContain('published: false');
+    expect(block).toContain('guardrails: false');
+  });
+});
+
+// ─── verifyPendingEntry ──────────────────────────────────
+
+describe('verifyPendingEntry', () => {
+  let tmpDir;
+
+  beforeEach(() => {
+    tmpDir = makeTmpDir();
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('returns valid for correct JSON', () => {
+    makePendingEntry(tmpDir, 'good-slug');
+    const result = verifyPendingEntry('good-slug', tmpDir);
+    expect(result.valid).toBe(true);
+    expect(result.data.slug).toBe('good-slug');
+  });
+
+  it('fails for missing file', () => {
+    const result = verifyPendingEntry('nonexistent', tmpDir);
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('not found');
+  });
+
+  it('fails for malformed JSON', () => {
+    writeFileSync(join(tmpDir, 'bad.json'), '{ not valid json }}}', 'utf8');
+    const result = verifyPendingEntry('bad', tmpDir);
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('Invalid JSON');
+  });
+
+  it('fails for missing required fields', () => {
+    writeFileSync(join(tmpDir, 'partial.json'), JSON.stringify({ slug: 'partial', title: 'Half' }), 'utf8');
+    const result = verifyPendingEntry('partial', tmpDir);
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('Missing required field');
+  });
+
+  it('fails for slug mismatch', () => {
+    makePendingEntry(tmpDir, 'wrong-slug');
+    // Rename the file to mismatch
+    const src = join(tmpDir, 'wrong-slug.json');
+    const dest = join(tmpDir, 'expected-slug.json');
+    const data = JSON.parse(readFileSync(src, 'utf8'));
+    writeFileSync(dest, JSON.stringify(data), 'utf8');
+    const result = verifyPendingEntry('expected-slug', tmpDir);
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('Slug mismatch');
+  });
+});
+
+// ─── mergeRegistryEntries ────────────────────────────────
+
+describe('mergeRegistryEntries', () => {
+  let tmpDir;
+  let pendingDir;
+  let registryPath;
+
+  beforeEach(() => {
+    tmpDir = makeTmpDir();
+    pendingDir = join(tmpDir, 'pending');
+    mkdirSync(pendingDir, { recursive: true });
+    registryPath = makeRegistryFile(tmpDir);
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('merges N entries and output ends with ];', () => {
+    makePendingEntry(pendingDir, 'alpha');
+    makePendingEntry(pendingDir, 'beta');
+    makePendingEntry(pendingDir, 'gamma');
+
+    const result = mergeRegistryEntries(['alpha', 'beta', 'gamma'], registryPath, pendingDir);
+    expect(result.merged).toEqual(['alpha', 'beta', 'gamma']);
+    expect(result.skipped).toHaveLength(0);
+    expect(result.errors).toHaveLength(0);
+
+    const output = readFileSync(registryPath, 'utf8');
+    expect(output.trimEnd()).toMatch(/\];\s*$/);
+    expect(output).toContain("slug: 'alpha'");
+    expect(output).toContain("slug: 'beta'");
+    expect(output).toContain("slug: 'gamma'");
+  });
+
+  it('preserves existing entries', () => {
+    const existing = `  {\n    slug: 'existing',\n    title: 'Existing',\n  },\n`;
+    registryPath = makeRegistryFile(tmpDir, existing);
+    makePendingEntry(pendingDir, 'new-one');
+
+    mergeRegistryEntries(['new-one'], registryPath, pendingDir);
+
+    const output = readFileSync(registryPath, 'utf8');
+    expect(output).toContain("slug: 'existing'");
+    expect(output).toContain("slug: 'new-one'");
+  });
+
+  it('skips already-registered slugs (idempotent)', () => {
+    const existing = `  {\n    slug: 'already-here',\n    title: 'Already Here',\n  },\n`;
+    registryPath = makeRegistryFile(tmpDir, existing);
+    makePendingEntry(pendingDir, 'already-here');
+
+    const result = mergeRegistryEntries(['already-here'], registryPath, pendingDir);
+    expect(result.merged).toHaveLength(0);
+    expect(result.skipped).toEqual(['already-here']);
+  });
+
+  it('handles empty slug list', () => {
+    const result = mergeRegistryEntries([], registryPath, pendingDir);
+    expect(result.merged).toHaveLength(0);
+    expect(result.skipped).toHaveLength(0);
+    expect(result.errors).toHaveLength(0);
+  });
+
+  it('rejects invalid pending JSON and reports errors', () => {
+    writeFileSync(join(pendingDir, 'bad-one.json'), '{ broken }}}', 'utf8');
+    makePendingEntry(pendingDir, 'good-one');
+
+    const result = mergeRegistryEntries(['bad-one', 'good-one'], registryPath, pendingDir);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].slug).toBe('bad-one');
+    expect(result.merged).toEqual(['good-one']);
+
+    const output = readFileSync(registryPath, 'utf8');
+    expect(output).toContain("slug: 'good-one'");
+    expect(output).not.toContain("slug: 'bad-one'");
+  });
+});
+
+// ─── buildPreamble ───────────────────────────────────────
+
+describe('buildPreamble', () => {
+  const item = {
+    slug: 'abc-123',
+    model: 'Claude',
+    modelVersion: 'Opus 4.6',
+    modelId: 'claude-opus-4-6',
+    contextWindow: 200000,
+  };
+
+  it('contains .batch/pending/<slug>.json path', () => {
+    const preamble = buildPreamble(item);
+    expect(preamble).toContain('.batch/pending/abc-123.json');
+  });
+
+  it('does NOT contain src/lib/exhibits.ts', () => {
+    const preamble = buildPreamble(item);
+    expect(preamble).not.toContain('src/lib/exhibits.ts');
+  });
+
+  it('contains correct slug/model info', () => {
+    const preamble = buildPreamble(item);
+    expect(preamble).toContain('Slug: `abc-123`');
+    expect(preamble).toContain('Model: Claude');
+    expect(preamble).toContain('Model version: Opus 4.6');
+    expect(preamble).toContain('Model ID: claude-opus-4-6');
+  });
+
+  it('includes shell warning', () => {
+    const preamble = buildPreamble(item);
+    expect(preamble).toContain('shell tool is broken');
+  });
+});
+
+// ─── createManifestWriter ────────────────────────────────
+
+describe('createManifestWriter', () => {
+  let tmpDir;
+
+  beforeEach(() => {
+    tmpDir = makeTmpDir();
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('writes manifest to disk', async () => {
+    const writer = createManifestWriter();
+    const path = join(tmpDir, 'manifest.json');
+    const manifest = { batchId: 'test', items: [] };
+
+    await writer(manifest, path);
+
+    const content = JSON.parse(readFileSync(path, 'utf8'));
+    expect(content.batchId).toBe('test');
+  });
+
+  it('serializes concurrent writes', async () => {
+    const writer = createManifestWriter();
+    const path = join(tmpDir, 'manifest.json');
+
+    // Fire multiple concurrent writes; last one should win
+    const p1 = writer({ batchId: 'v1' }, path);
+    const p2 = writer({ batchId: 'v2' }, path);
+    const p3 = writer({ batchId: 'v3' }, path);
+    await Promise.all([p1, p2, p3]);
+
+    const content = JSON.parse(readFileSync(path, 'utf8'));
+    expect(content.batchId).toBe('v3');
+  });
+});
