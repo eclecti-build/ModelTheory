@@ -19,51 +19,61 @@ If you read the **contents** of another exhibit's files, stop and report the vio
 During exhibit creation, you may modify only:
 
 - `public/exhibits/<slug>/**`
-- `src/lib/exhibits.ts` (or use `npm run exhibit:register -- ...` or the MCP tools)
+- `src/lib/exhibits.ts`
 
 Do not modify other project files unless explicitly requested by the user.
 
-## Required Guardrail Workflow
+## Workflow
 
-### Primary path: MCP tools
+There are three paths, in order of preference:
 
-If you have `exhibit_*` MCP tools available, use these:
+### Path 1: Headless / batch mode (file tools only, NO shell commands)
+
+If you are running in headless mode (`--print`), or if shell commands are unavailable, use ONLY file read/write/edit/glob tools. Do NOT attempt any shell commands, npm scripts, or terminal operations. They will hang and kill your session.
+
+1. Read `CLAUDE.md` for full technical details.
+2. Create your exhibit by writing files to `public/exhibits/<slug>/`.
+   - Must include `index.html` as the entry point.
+   - All asset paths must be relative.
+3. Register your exhibit by editing `src/lib/exhibits.ts`:
+   - Read the file to find the end of the `exhibits` array.
+   - Append your entry before the closing `];`.
+4. Verify by reading back your `index.html` and the registry entry.
+
+The batch runner handles build validation after your session ends.
+
+### Path 2: MCP tools (interactive Cursor sessions)
+
+If you have `exhibit_*` MCP tools available:
 
 1. `exhibit_start_session` (slug auto-filled from dispatch context)
 2. Build the exhibit in `public/exhibits/<slug>/`
 3. `exhibit_register` with: `title`, `description`, `tags`, `turns`, `contextUtilization`
-   - Slug, model, modelId, date, tool, guardrails, contextWindowSize are auto-filled.
 4. `exhibit_check_session`
 5. `exhibit_audit_reads`
 6. `npm run build`
 7. `exhibit_end_session`
 
-### Fallback: CLI commands
+### Path 3: CLI commands (interactive fallback)
 
-If MCP tools are not available, run these commands in order:
+If MCP tools are not available and shell commands work:
 
 1. `npm run exhibit:session:start -- --slug <slug>`
 2. Build the exhibit in `public/exhibits/<slug>/`
-3. Register:
-   ```
-   npm run exhibit:register -- --title "..." --description "..." --tags "tag1,tag2" --turns <n> --contextUtilization <n>
-   ```
-   Slug, model, modelVersion, modelId, date, tool, guardrails, and contextWindowSize are auto-filled from `.cursor/dispatch-context.json`. You only need to provide: `--title`, `--description`, `--tags`, `--turns`, `--contextUtilization`.
-   If no dispatch context exists, you must also pass: `--slug`, `--model`, `--date`, `--tool`, `--guardrails`.
+3. `npm run exhibit:register -- --title "..." --description "..." --tags "tag1,tag2" --turns <n> --contextUtilization <n>`
 4. `npm run exhibit:session:check`
 5. `npm run exhibit:audit:reads -- --slug <slug>`
 6. `npm run build`
 7. `npm run exhibit:session:end`
 
-### Context utilization
+## Context Utilization
 
-Estimate `contextUtilization`: what percentage (0-100) of your context window you have used by the time you register. For example, if you've used roughly half, pass 50. The dispatch context includes your `contextWindowSize` so the register script fills that in automatically.
-
-Any failed guardrail is blocking. Do not continue until resolved.
+Estimate `contextUtilization`: what percentage (0-100) of your context window you have used by the time you register. For example, if you've used roughly half, pass 50.
 
 ## Deliverable Expectations
 
 - Exhibit is self-contained and responsive.
 - Entry point exists at `public/exhibits/<slug>/index.html`.
 - Registry entry has correct fields and uses `entryPoint: '/exhibits/<slug>/index.html'`.
-- Report what was built, what was validated, and any remaining risks.
+- Set an explicit background color on `<html>` or `<body>`.
+- Report what was built, files created, and any remaining concerns.

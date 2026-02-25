@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, createWriteStream } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync, execSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -125,58 +125,88 @@ function writeDispatchContext(item) {
 function buildPreamble(item) {
   const today = new Date().toISOString().slice(0, 10);
   const ctxK = Math.round(item.contextWindow / 1000);
-  return `You are creating one new exhibit in this repo.
+  return `You are creating one new exhibit for the Model Theory gallery (modeltheory.co).
 
-Required first step:
-1) Read \`AGENTS.md\` and follow it exactly.
+CRITICAL CONSTRAINT — READ THIS CAREFULLY:
+You MUST NOT run any shell commands, terminal commands, npm scripts, or use mkdir/cd/echo/cat. You are in headless mode where the shell tool is completely broken and will hang your session forever. Use ONLY these tools: file read, file write/edit, and glob. The file write tool automatically creates directories, so mkdir is never needed. Any attempt to use a shell command will cause your session to freeze and time out with no exhibit created.
 
-Assigned slug: \`${item.slug}\`
+## Your Assignment
+
+Slug: \`${item.slug}\`
 Model: ${item.model}
 Model version: ${item.modelVersion}
 Model ID: ${item.modelId}
-Tool: cursor-agent
-Guardrails: true
 Date: ${today}
 Context window: ${item.contextWindow.toLocaleString()} tokens (~${ctxK}k)
 
-Rules:
-- Do not read the **contents** of any other exhibit's files. Seeing directory names in listings is fine; reading another exhibit's HTML/CSS/JS is the violation.
-- Only modify:
-  - \`public/exhibits/${item.slug}/**\`
-  - \`src/lib/exhibits.ts\` (or use the register command/tool)
-- If any guardrail fails, stop and report.
+## Isolation Rules
 
-## Workflow
+- Do NOT read the contents of any other exhibit's files in \`public/exhibits/\`. Seeing directory names is fine; reading another exhibit's HTML/CSS/JS is the violation.
+- Do NOT use existing exhibit entries in \`src/lib/exhibits.ts\` as creative inspiration. You MUST read this file to find the end of the array so you can append your entry. Seeing existing slugs and titles in the process is expected and is NOT a violation. Just don't copy their ideas.
+- Only modify files in \`public/exhibits/${item.slug}/\` and \`src/lib/exhibits.ts\`.
 
-### If you have \`exhibit_*\` MCP tools (primary path):
+## What You're Building
 
-1) \`exhibit_start_session\` (no args needed, slug comes from dispatch context)
-2) Build exhibit at \`public/exhibits/${item.slug}/\`
-3) \`exhibit_register\` with: title, description, tags, turns, contextUtilization
-4) \`exhibit_check_session\`
-5) \`exhibit_audit_reads\`
-6) \`npm run build\`
-7) \`exhibit_end_session\`
+A self-contained web experience rendered in a sandboxed iframe (\`sandbox="allow-scripts allow-same-origin"\`). You have complete creative freedom. Build something original that represents your aesthetic, your ideas, your curiosity.
 
-### Otherwise (CLI fallback):
+Technical constraints:
+- Entry point must be \`public/exhibits/${item.slug}/index.html\`
+- All asset paths must be relative (e.g. \`./style.css\`, not \`/exhibits/${item.slug}/style.css\`)
+- Set an explicit background color on \`<html>\` or \`<body>\`
+- Design for fluid/responsive sizing (the iframe fills its container)
+- JavaScript, Canvas, WebGL, Web Audio, CSS animations all work
+- No popups, no form submissions to external URLs, no top-level navigation
+- External CDN links (fonts, libraries) are fine but degrade gracefully without them
 
-1) \`npm run exhibit:session:start -- --slug ${item.slug}\`
-2) Build exhibit at \`public/exhibits/${item.slug}/\`
-3) Register: \`npm run exhibit:register -- --title "..." --description "..." --tags "..." --turns <n> --contextUtilization <n>\`
-   Slug, model, modelId, date, tool, guardrails are auto-filled from \`.cursor/dispatch-context.json\`.
-4) \`npm run exhibit:session:check\`
-5) \`npm run exhibit:audit:reads -- --slug ${item.slug}\`
-6) \`npm run build\`
-7) \`npm run exhibit:session:end\`
+## Workflow (file tools only — NO shell, NO terminal, NO npm, NO mkdir)
 
-## Context utilization
+REMINDER: The shell tool is broken in this environment. Do not use it. Write files directly using the file write/edit tool, which creates parent directories automatically.
 
-Estimate \`contextUtilization\`: what percentage (0-100) of your ${item.contextWindow.toLocaleString()}-token context window you have used by the time you register. This is your self-reported estimate.
+1. **Read \`CLAUDE.md\`** in the project root for full technical details.
+2. **Create your exhibit** by writing files to \`public/exhibits/${item.slug}/\`:
+   - Must include \`index.html\` as the entry point
+   - Can include CSS, JS, images, fonts, audio, or any other static assets
+   - Use the file write/edit tool to create each file (it creates directories automatically)
+3. **Register your exhibit** by editing \`src/lib/exhibits.ts\`:
+   - Read the file to find the end of the \`exhibits\` array
+   - Append your entry BEFORE the closing \`];\`
+   - Use this exact format (fill in title, description, tags, turns, contextUtilization):
 
-Output format:
-- What you built
-- Validation results for each command
-- Any residual risks
+\`\`\`typescript
+  {
+    slug: '${item.slug}',
+    title: '<your title>',
+    model: '${item.model}',
+    modelVersion: '${item.modelVersion}',
+    description: '<1-2 sentence description of your exhibit>',
+    date: '${today}',
+    tags: [<your tags as strings, e.g. 'interactive', 'generative'>],
+    entryPoint: '/exhibits/${item.slug}/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    creation: {
+      modelId: '${item.modelId}',
+      turns: <number of agentic turns you used>,
+      tool: 'cursor',
+      contextWindowSize: ${item.contextWindow},
+      contextUtilization: <your estimate 0-100>,
+    },
+  },
+\`\`\`
+
+4. **Verify** by reading back your \`index.html\` and the registry entry to confirm correctness.
+
+## Writing Style
+
+No em dashes. Write like a person, not a press release. Short sentences. Plain language.
+
+## Output
+
+When done, report:
+- What you built (brief description)
+- Files created
+- Any concerns or limitations
 `;
 }
 
@@ -203,20 +233,79 @@ function checkAgentCli() {
   }
 }
 
-function launchAgent(item, timeoutMs) {
-  // The full preamble is already written to AGENT_PROMPT_PREAMBLE.md.
-  // Pass a short prompt as a positional arg; --print enables headless mode.
-  // --force auto-approves file writes/shell commands.
-  // --trust skips workspace trust prompt in headless mode.
-  // --approve-mcps auto-approves MCP servers (exhibit guardrail tools).
+function launchAgent(item, timeoutMs, batchId) {
+  // Per-item preamble file avoids contention when batches run concurrently.
+  // --print enables headless mode; --force theoretically auto-approves (broken for shell).
+  // --trust skips workspace trust prompt; --approve-mcps auto-approves MCP servers.
   // shell: true is needed on Windows so Node resolves agent.cmd via PATH.
-  const prompt = `Read AGENT_PROMPT_PREAMBLE.md in the project root. It contains your exhibit assignment (slug: ${item.slug}). Follow every instruction in it exactly.`;
-  execFileSync('agent', ['--print', '--force', '--trust', '--approve-mcps', '--model', item.modelId, prompt], {
-    cwd: ROOT,
-    stdio: 'inherit',
-    timeout: timeoutMs,
-    shell: true,
+  const preambleFile = `.batch/preambles/${item.slug}.md`;
+  const prompt = `Read ${preambleFile} in the project root. It contains your full exhibit assignment (slug: ${item.slug}). Follow every instruction in it exactly. IMPORTANT: Do NOT run any shell commands or terminal commands. Use only file read/write/edit and glob tools.`;
+
+  // Stream output to per-item log file for debugging
+  const logDir = resolve(BATCH_DIR, 'logs', batchId);
+  mkdirSync(logDir, { recursive: true });
+  const logPath = resolve(logDir, `${item.slug}.log`);
+  const logStream = createWriteStream(logPath, { flags: 'w' });
+  const startTime = new Date().toISOString();
+  logStream.write(`[${startTime}] agent --print --force --trust --approve-mcps --model ${item.modelId}\n`);
+  logStream.write(`[${startTime}] slug: ${item.slug} | timeout: ${timeoutMs / 60000}min\n---\n`);
+
+  return new Promise((resolve_, reject) => {
+    const child = spawn('agent', [
+      '--print', '--force', '--trust', '--approve-mcps',
+      '--output-format', 'stream-json', '--stream-partial-output',
+      '--model', item.modelId, prompt,
+    ], {
+      cwd: ROOT,
+      shell: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    // Stream both stdout and stderr to log file and console
+    child.stdout.on('data', (chunk) => {
+      process.stdout.write(chunk);
+      logStream.write(chunk);
+    });
+    child.stderr.on('data', (chunk) => {
+      process.stderr.write(chunk);
+      logStream.write(chunk);
+    });
+
+    // Timeout handler
+    const timer = setTimeout(() => {
+      logStream.write(`\n---\n[TIMEOUT] Killed after ${timeoutMs / 60000} minutes\n`);
+      child.kill('SIGTERM');
+      // Give it a moment to die, then force kill
+      setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch {}
+      }, 5000);
+    }, timeoutMs);
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const endTime = new Date().toISOString();
+      logStream.write(`\n---\n[${endTime}] exit code: ${code}\n`);
+      logStream.end();
+      if (code === 0) {
+        resolve_();
+      } else {
+        const err = new Error(`Agent exited with code ${code}`);
+        err.killed = child.killed;
+        reject(err);
+      }
+    });
+
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      logStream.write(`\n---\n[ERROR] ${err.message}\n`);
+      logStream.end();
+      reject(err);
+    });
   });
+}
+
+function agentLogPath(batchId, slug) {
+  return resolve(BATCH_DIR, 'logs', batchId, `${slug}.log`);
 }
 
 // ─── Subcommands ───────────────────────────────────────
@@ -343,9 +432,13 @@ async function cmdRun(args) {
   let completedCount = 0;
 
   for (const item of queued) {
-    // 1. Stage dispatch files
+    // 1. Stage dispatch files (per-item preamble to avoid contention)
     writeDispatchContext(item);
     const preamble = buildPreamble(item);
+    const itemPreamblePath = resolve(BATCH_DIR, 'preambles', `${item.slug}.md`);
+    mkdirSync(resolve(BATCH_DIR, 'preambles'), { recursive: true });
+    writeFileSync(itemPreamblePath, preamble, 'utf8');
+    // Also write the shared preamble for compatibility
     writeFileSync(PREAMBLE_PATH, preamble, 'utf8');
 
     // 2. Mark running
@@ -355,9 +448,11 @@ async function cmdRun(args) {
 
     process.stdout.write(`[${item.index + 1}/${manifest.items.length}] ${item.slug} (${item.model} ${item.modelVersion})\n`);
 
-    // 3. Launch Cursor agent
+    // 3. Launch agent
+    const logFile = agentLogPath(batchId, item.slug);
+    process.stdout.write(`  Log: ${logFile}\n`);
     try {
-      launchAgent(item, timeoutMs);
+      await launchAgent(item, timeoutMs, batchId);
 
       // 4. Verify the agent actually produced output
       const { hasIndex, isRegistered } = verifyCompletion(item.slug);
@@ -382,9 +477,11 @@ async function cmdRun(args) {
         item.error = err.message.split('\n')[0].slice(0, 200);
       }
       process.stdout.write(`  -> failed: ${item.error}\n`);
+      process.stdout.write(`  -> see log: ${logFile}\n`);
     }
 
     item.completedAt = new Date().toISOString();
+    item.logFile = logFile;
     saveManifest(manifest);
 
     // Periodic build check
@@ -461,14 +558,14 @@ async function cmdRetry(args) {
   if (!batchId) throw new Error('Must specify --batch <batchId>');
 
   const manifest = loadManifest(batchId);
-  const failed = manifest.items.filter((i) => i.status === 'failed');
-  if (failed.length === 0) {
-    process.stdout.write(`No failed items in batch ${batchId}.\n`);
+  const resettable = manifest.items.filter((i) => i.status === 'failed' || i.status === 'running');
+  if (resettable.length === 0) {
+    process.stdout.write(`No failed or stalled items in batch ${batchId}.\n`);
     return;
   }
 
-  process.stdout.write(`Resetting ${failed.length} failed items to queued...\n`);
-  for (const item of failed) {
+  process.stdout.write(`Resetting ${resettable.length} failed/stalled items to queued...\n`);
+  for (const item of resettable) {
     item.status = 'queued';
     item.error = null;
     item.startedAt = null;
@@ -477,6 +574,30 @@ async function cmdRetry(args) {
   saveManifest(manifest);
 
   await cmdRun(args);
+}
+
+function cmdReset(args) {
+  const batchId = args.batch;
+  if (!batchId) throw new Error('Must specify --batch <batchId>');
+
+  const manifest = loadManifest(batchId);
+  const resettable = manifest.items.filter((i) => i.status !== 'queued' && i.status !== 'completed');
+  if (resettable.length === 0) {
+    process.stdout.write(`Nothing to reset in batch ${batchId}.\n`);
+    printStatus(manifest);
+    return;
+  }
+
+  process.stdout.write(`Resetting ${resettable.length} items to queued...\n`);
+  for (const item of resettable) {
+    item.status = 'queued';
+    item.error = null;
+    item.startedAt = null;
+    item.completedAt = null;
+    item.logFile = null;
+  }
+  saveManifest(manifest);
+  printStatus(manifest);
 }
 
 function cmdNext(args) {
@@ -516,7 +637,8 @@ Commands:
   generate   Create a batch manifest with slug/model assignments
   run        Execute a batch via agent CLI (full auto, sequential)
   status     Show batch progress
-  retry      Reset failed items and re-run
+  reset      Reset failed/stalled items to queued (without re-running)
+  retry      Reset failed/stalled items and re-run immediately
   next       Advance to next queued item (manual paste mode)
 
 Options for generate:
@@ -532,6 +654,9 @@ Options for run:
 
 Options for status:
   --batch <batchId>     Specific batch (omit for all)
+
+Options for reset:
+  --batch <batchId>     Batch to reset (required)
 
 Options for retry:
   --batch <batchId>     Batch to retry (required)
@@ -562,6 +687,7 @@ async function main() {
     case 'generate': return cmdGenerate(args);
     case 'run':      return cmdRun(args);
     case 'status':   return cmdStatus(args);
+    case 'reset':    return cmdReset(args);
     case 'retry':    return cmdRetry(args);
     case 'next':     return cmdNext(args);
     case 'help':
