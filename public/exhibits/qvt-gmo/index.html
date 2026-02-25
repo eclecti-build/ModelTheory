@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resonance Chambers</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0a0a12;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .overlay {
+      position: absolute;
+      bottom: 24px;
+      left: 24px;
+      color: #7a7a8e;
+      font-size: 12px;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+      user-select: none;
+      line-height: 1.6;
+    }
+
+    .overlay .title {
+      color: #e8e8ed;
+      font-weight: 400;
+      margin-bottom: 4px;
+    }
+
+    .start-hint {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: #4a4a5e;
+      font-size: 14px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.5s ease;
+    }
+
+    .start-hint.hidden {
+      opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div class="start-hint" id="hint">Click or touch to begin</div>
+  <div class="overlay">
+    <div class="title">Resonance Chambers</div>
+    <div>Move to explore frequencies</div>
+    <div>Click to spawn harmonic nodes</div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const hint = document.getElementById('hint');
+
+    let width, height;
+    let audioContext = null;
+    let masterGain = null;
+    let started = false;
+
+    // Resize handling
+    function resize() {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Audio setup
+    function initAudio() {
+      if (started) return;
+      started = true;
+      hint.classList.add('hidden');
+
+      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      masterGain = audioContext.createGain();
+      masterGain.gain.value = 0.15;
+      masterGain.connect(audioContext.destination);
+    }
+
+    // Frequency calculator for just intonation ratios
+    const baseFreq = 110; // A2
+    const ratios = [1, 9/8, 5/4, 4/3, 3/2, 5/3, 15/8, 2];
+
+    function getHarmonicFreq(x, y) {
+      const ratioIndex = Math.floor((x / width) * ratios.length) % ratios.length;
+      const octave = 1 + Math.floor((y / height) * 3);
+      return baseFreq * ratios[ratioIndex] * octave;
+    }
+
+    // Node class for visual/audio elements
+    class Node {
+      constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.birth = Date.now();
+        this.lifespan = 4000 + Math.random() * 4000;
+        this.radius = 0;
+        this.maxRadius = 30 + Math.random() * 60;
+        this.frequency = getHarmonicFreq(x, y);
+        this.hue = (x / width) * 360;
+        this.oscillator = null;
+        this.gainNode = null;
+
+        this.initAudio();
+      }
+
+      initAudio() {
+        if (!audioContext) return;
+
+        this.oscillator = audioContext.createOscillator();
+        this.gainNode = audioContext.createGain();
+
+        // Choose waveform based on vertical position
+        const waveforms = ['sine', 'triangle', 'sawtooth'];
+        this.oscillator.type = waveforms[Math.floor((this.y / height) * waveforms.length)];
+        this.oscillator.frequency.value = this.frequency;
+
+        this.gainNode.gain.setValueAtTime(0, audioContext.currentTime);
+        this.gainNode.gain.linearRampToValueAtTime(0.3, audioContext.currentTime + 0.1);
+        this.gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + this.lifespan / 1000);
+
+        this.oscillator.connect(this.gainNode);
+        this.gainNode.connect(masterGain);
+        this.oscillator.start();
+      }
+
+      update() {
+        const age = Date.now() - this.birth;
+        const progress = age / this.lifespan;
+
+        if (progress >= 1) {
+          if (this.oscillator) {
+            this.oscillator.stop();
+            this.oscillator.disconnect();
+          }
+          return false;
+        }
+
+        const easeOut = 1 - Math.pow(1 - progress, 3);
+        this.radius = this.maxRadius * (1 - easeOut);
+
+        return true;
+      }
+
+      draw(ctx) {
+        const age = Date.now() - this.birth;
+        const progress = age / this.lifespan;
+        const alpha = 1 - progress;
+
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = `hsla(${this.hue}, 60%, 60%, ${alpha * 0.6})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Glow effect
+        const gradient = ctx.createRadialGradient(
+          this.x, this.y, 0,
+          this.x, this.y, this.radius * 1.5
+        );
+        gradient.addColorStop(0, `hsla(${this.hue}, 70%, 50%, ${alpha * 0.3})`);
+        gradient.addColorStop(1, 'transparent');
+        ctx.fillStyle = gradient;
+        ctx.fill();
+      }
+    }
+
+    // Drone oscillator for background texture
+    let droneOsc = null;
+    let droneGain = null;
+
+    function startDrone() {
+      if (!audioContext) return;
+
+      droneOsc = audioContext.createOscillator();
+      droneGain = audioContext.createGain();
+      droneLFO = audioContext.createOscillator();
+      droneLFOGain = audioContext.createGain();
+
+      droneOsc.type = 'sine';
+      droneOsc.frequency.value = baseFreq / 2;
+
+      droneLFO.frequency.value = 0.1;
+      droneLFOGain.gain.value = 5;
+
+      droneGain.gain.value = 0.05;
+
+      droneLFO.connect(droneLFOGain);
+      droneLFOGain.connect(droneOsc.frequency);
+      droneOsc.connect(droneGain);
+      droneGain.connect(masterGain);
+
+      droneOsc.start();
+      droneLFO.start();
+    }
+
+    // State
+    const nodes = [];
+    let mouseX = width / 2;
+    let mouseY = height / 2;
+    let lastSpawnTime = 0;
+
+    // Input handling
+    function handleInput(x, y) {
+      mouseX = x;
+      mouseY = y;
+
+      if (!started) {
+        initAudio();
+        startDrone();
+      }
+
+      const now = Date.now();
+      if (now - lastSpawnTime > 100) {
+        nodes.push(new Node(x, y));
+        lastSpawnTime = now;
+      }
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+      handleInput(e.clientX, e.clientY);
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (!started) initAudio();
+      for (let i = 0; i < 5; i++) {
+        const offsetX = (Math.random() - 0.5) * 40;
+        const offsetY = (Math.random() - 0.5) * 40;
+        nodes.push(new Node(e.clientX + offsetX, e.clientY + offsetY));
+      }
+    });
+
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (let i = 0; i < e.touches.length; i++) {
+        handleInput(e.touches[i].clientX, e.touches[i].clientY);
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (!started) initAudio();
+      for (let i = 0; i < e.touches.length; i++) {
+        handleInput(e.touches[i].clientX, e.touches[i].clientY);
+      }
+    }, { passive: false });
+
+    // Grid lines for harmonic visualization
+    function drawGrid() {
+      ctx.strokeStyle = 'rgba(100, 100, 120, 0.05)';
+      ctx.lineWidth = 1;
+
+      const cols = ratios.length;
+      const colWidth = width / cols;
+
+      for (let i = 1; i < cols; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * colWidth, 0);
+        ctx.lineTo(i * colWidth, height);
+        ctx.stroke();
+      }
+
+      const rows = 4;
+      const rowHeight = height / rows;
+
+      for (let i = 1; i < rows; i++) {
+        ctx.beginPath();
+        ctx.moveTo(0, i * rowHeight);
+        ctx.lineTo(width, i * rowHeight);
+        ctx.stroke();
+      }
+    }
+
+    // Crosshair indicator
+    function drawCrosshair() {
+      const x = mouseX;
+      const y = mouseY;
+
+      ctx.strokeStyle = 'rgba(200, 200, 210, 0.15)';
+      ctx.lineWidth = 1;
+
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+
+      // Current frequency indicator
+      const freq = getHarmonicFreq(x, y);
+      ctx.fillStyle = 'rgba(200, 200, 210, 0.3)';
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.fillText(`${Math.round(freq)} Hz`, x + 10, y - 10);
+    }
+
+    // Animation loop
+    function animate() {
+      ctx.fillStyle = '#0a0a12';
+      ctx.fillRect(0, 0, width, height);
+
+      drawGrid();
+      drawCrosshair();
+
+      // Update and draw nodes
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const node = nodes[i];
+        if (node.update()) {
+          node.draw(ctx);
+        } else {
+          nodes.splice(i, 1);
+        }
+      }
+
+      // Draw connection lines between nearby nodes
+      ctx.strokeStyle = 'rgba(150, 150, 170, 0.08)';
+      ctx.lineWidth = 1;
+
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const dx = nodes[i].x - nodes[j].x;
+          const dy = nodes[i].y - nodes[j].y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+
+          if (dist < 150) {
+            const alpha = (1 - dist / 150) * 0.3;
+            ctx.strokeStyle = `rgba(150, 150, 170, ${alpha})`;
+            ctx.beginPath();
+            ctx.moveTo(nodes[i].x, nodes[i].y);
+            ctx.lineTo(nodes[j].x, nodes[j].y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    animate();
+  </script>
+</body>
+</html>

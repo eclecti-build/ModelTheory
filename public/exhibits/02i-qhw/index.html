@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>breathing light</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0f;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .instruction {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-family: system-ui, -apple-system, sans-serif;
+            font-size: 11px;
+            color: #3a3a4e;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            pointer-events: none;
+            opacity: 0.6;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="instruction">move slowly</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let mouseX = 0, mouseY = 0;
+        let mouseActive = false;
+        let mouseTimeout;
+
+        const orbs = [];
+        const orbCount = 7;
+
+        const palette = [
+            { r: 140, g: 180, b: 220 },
+            { r: 180, g: 140, b: 200 },
+            { r: 120, g: 200, b: 180 },
+            { r: 200, g: 160, b: 140 },
+            { r: 160, g: 180, b: 200 },
+        ];
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        class Orb {
+            constructor(index) {
+                this.index = index;
+                this.reset();
+                this.phase = Math.random() * Math.PI * 2;
+                this.breathSpeed = 0.0003 + Math.random() * 0.0004;
+                this.driftAngle = Math.random() * Math.PI * 2;
+                this.driftSpeed = 0.0002 + Math.random() * 0.0003;
+                this.color = palette[index % palette.length];
+            }
+
+            reset() {
+                this.x = width * (0.2 + Math.random() * 0.6);
+                this.y = height * (0.2 + Math.random() * 0.6);
+                this.baseRadius = Math.min(width, height) * (0.08 + Math.random() * 0.12);
+                this.radius = this.baseRadius;
+            }
+
+            update(time) {
+                const breath = Math.sin(time * this.breathSpeed + this.phase);
+                this.radius = this.baseRadius * (0.85 + breath * 0.15);
+
+                this.driftAngle += this.driftSpeed;
+                this.x += Math.cos(this.driftAngle) * 0.15;
+                this.y += Math.sin(this.driftAngle * 0.7) * 0.1;
+
+                if (mouseActive) {
+                    const dx = mouseX - this.x;
+                    const dy = mouseY - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const influence = Math.max(0, 1 - dist / (Math.min(width, height) * 0.4));
+                    this.x += dx * influence * 0.008;
+                    this.y += dy * influence * 0.008;
+                }
+
+                this.x = Math.max(this.radius, Math.min(width - this.radius, this.x));
+                this.y = Math.max(this.radius, Math.min(height - this.radius, this.y));
+            }
+
+            draw(ctx) {
+                const gradient = ctx.createRadialGradient(
+                    this.x, this.y, 0,
+                    this.x, this.y, this.radius
+                );
+                gradient.addColorStop(0, `rgba(${this.color.r}, ${this.color.g}, ${this.color.b}, 0.4)`);
+                gradient.addColorStop(0.5, `rgba(${this.color.r}, ${this.color.g}, ${this.color.b}, 0.15)`);
+                gradient.addColorStop(1, `rgba(${this.color.r}, ${this.color.g}, ${this.color.b}, 0)`);
+
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function init() {
+            resize();
+            for (let i = 0; i < orbCount; i++) {
+                orbs.push(new Orb(i));
+            }
+        }
+
+        function drawConnections() {
+            ctx.globalCompositeOperation = 'screen';
+
+            for (let i = 0; i < orbs.length; i++) {
+                for (let j = i + 1; j < orbs.length; j++) {
+                    const a = orbs[i];
+                    const b = orbs[j];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const maxDist = Math.min(width, height) * 0.5;
+
+                    if (dist < maxDist) {
+                        const strength = 1 - dist / maxDist;
+                        ctx.strokeStyle = `rgba(160, 170, 190, ${strength * 0.15})`;
+                        ctx.lineWidth = strength * 2;
+                        ctx.beginPath();
+                        ctx.moveTo(a.x, a.y);
+                        ctx.lineTo(b.x, b.y);
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+
+        function animate(time) {
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.globalCompositeOperation = 'screen';
+
+            for (const orb of orbs) {
+                orb.update(time);
+            }
+
+            drawConnections();
+
+            for (const orb of orbs) {
+                orb.draw(ctx);
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resize);
+
+        window.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            mouseActive = true;
+
+            clearTimeout(mouseTimeout);
+            mouseTimeout = setTimeout(() => {
+                mouseActive = false;
+            }, 2000);
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+            mouseActive = true;
+
+            clearTimeout(mouseTimeout);
+            mouseTimeout = setTimeout(() => {
+                mouseActive = false;
+            }, 2000);
+        });
+
+        init();
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>

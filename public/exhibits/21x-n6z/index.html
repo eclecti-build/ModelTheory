@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lexical Tides</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a12;
+        }
+
+        body {
+            font-family: "Noto Serif", "Noto Sans", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans Arabic", "Noto Sans Devanagari", "Noto Sans Cyrillic", Georgia, serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .fallback {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #4a4a5e;
+            font-size: 14px;
+            text-align: center;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="fallback">Language flows even in stillness.</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let particles = [];
+        let mouse = { x: -1000, y: -1000, active: false };
+
+        // Character sets from diverse writing systems
+        const charSets = {
+            latin: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ',
+            cyrillic: 'абвгдежзийклмнопрстуфхцчшщъыьэюяАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ',
+            greek: 'αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ',
+            arabic: 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي',
+            hebrew: 'אבגדהוזחטיכלמנסעפצקרשת',
+            devanagari: 'अआइईउऊएऐओऔकखगघचछजझटठडढणतथदधनपफबभमयरलवशषसह',
+            cjk: '的一是不了在人有我他这个们中来上大为和国地到以说时要就出会可也你对生能而子那得于着下自之年过发后作里如没其都然前外天它想间好小么开手美体很话回日又家方五公头多经么见四道记间',
+            korean: '가나다라마바사아자차카타파하ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ',
+            japanese: 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん',
+            symbols: '∞∑∫∂∆∇∈∉∋∌∩∪⊂⊃⊄⊅∧∨¬∀∃∄∴∵≈≠≡≤≥⌘⚡✦✧✿❀◊○●△▲□■◇◆',
+            math: '0123456789+-×÷=±<>≤≥≈~∝∞∂∆∇∏∑∫√∟∠∡∢⊥∥∦∴∵∷⋮⋯⋰⋱',
+        };
+
+        // Flatten all characters
+        const allChars = Object.values(charSets).join('');
+
+        // Color palette - muted, flowing tones
+        const colors = [
+            { h: 220, s: 40, l: 70 },  // soft blue
+            { h: 280, s: 35, l: 75 },  // soft purple
+            { h: 180, s: 45, l: 65 },  // teal
+            { h: 340, s: 30, l: 75 },  // rose
+            { h: 45, s: 50, l: 70 },   // gold
+            { h: 200, s: 30, l: 80 },  // silver-blue
+        ];
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function randomChar() {
+            return allChars[Math.floor(Math.random() * allChars.length)];
+        }
+
+        function randomColor() {
+            const c = colors[Math.floor(Math.random() * colors.length)];
+            const variation = (Math.random() - 0.5) * 20;
+            return `hsla(${c.h + variation}, ${c.s}%, ${c.l}%, ${0.6 + Math.random() * 0.4})`;
+        }
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.char = randomChar();
+                this.size = 14 + Math.random() * 32;
+                this.color = randomColor();
+                
+                // Flow direction and speed
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 0.3 + Math.random() * 0.7;
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed;
+                
+                // Character change timer
+                this.changeTimer = Math.random() * 200;
+                this.changeInterval = 100 + Math.random() * 400;
+                
+                // Pulsing effect
+                this.pulsePhase = Math.random() * Math.PI * 2;
+                this.pulseSpeed = 0.02 + Math.random() * 0.03;
+                
+                // Opacity for fade effects
+                this.baseAlpha = 0.4 + Math.random() * 0.6;
+                this.alpha = this.baseAlpha;
+            }
+
+            update() {
+                // Base movement
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Mouse interaction - flow away from cursor
+                if (mouse.active) {
+                    const dx = this.x - mouse.x;
+                    const dy = this.y - mouse.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (dist < 150) {
+                        const force = (150 - dist) / 150;
+                        const angle = Math.atan2(dy, dx);
+                        this.vx += Math.cos(angle) * force * 0.3;
+                        this.vy += Math.sin(angle) * force * 0.3;
+                    }
+                }
+
+                // Damping to keep movement fluid but not chaotic
+                this.vx *= 0.995;
+                this.vy *= 0.995;
+                
+                // Ensure minimum movement
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                if (speed < 0.3) {
+                    this.vx *= 1.01;
+                    this.vy *= 1.01;
+                }
+
+                // Wrap around edges
+                if (this.x < -50) this.x = width + 50;
+                if (this.x > width + 50) this.x = -50;
+                if (this.y < -50) this.y = height + 50;
+                if (this.y > height + 50) this.y = -50;
+
+                // Character change
+                this.changeTimer++;
+                if (this.changeTimer > this.changeInterval) {
+                    this.char = randomChar();
+                    this.changeTimer = 0;
+                    this.changeInterval = 100 + Math.random() * 400;
+                }
+
+                // Pulse animation
+                this.pulsePhase += this.pulseSpeed;
+                const pulse = Math.sin(this.pulsePhase) * 0.3 + 0.7;
+                this.alpha = this.baseAlpha * pulse;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.font = `${this.size}px "Noto Serif", "Noto Sans", Georgia, serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                
+                // Subtle glow effect
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 3;
+                
+                ctx.fillText(this.char, this.x, this.y);
+                ctx.restore();
+            }
+        }
+
+        function init() {
+            resize();
+            
+            // Create particles based on screen size
+            const particleCount = Math.min(200, Math.floor((width * height) / 8000));
+            particles = [];
+            for (let i = 0; i < particleCount; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        function animate() {
+            // Fade effect for trails
+            ctx.fillStyle = 'rgba(10, 10, 18, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+
+            // Sort particles by size for depth effect
+            particles.sort((a, b) => a.size - b.size);
+
+            for (const p of particles) {
+                p.update();
+                p.draw();
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // Event listeners
+        window.addEventListener('resize', resize);
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.clientX - rect.left;
+            mouse.y = e.clientY - rect.top;
+            mouse.active = true;
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            mouse.active = false;
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.touches[0].clientX - rect.left;
+            mouse.y = e.touches[0].clientY - rect.top;
+            mouse.active = true;
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.touches[0].clientX - rect.left;
+            mouse.y = e.touches[0].clientY - rect.top;
+            mouse.active = true;
+        });
+
+        canvas.addEventListener('touchend', () => {
+            mouse.active = false;
+        });
+
+        // Start
+        init();
+        animate();
+    </script>
+</body>
+</html>

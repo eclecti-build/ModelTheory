@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resonant Frequencies</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            background: #0a0a0f;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+
+        #canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui {
+            position: fixed;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 1rem;
+            z-index: 10;
+            background: rgba(15, 15, 25, 0.85);
+            padding: 1.5rem 2rem;
+            border-radius: 1rem;
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            min-width: 300px;
+        }
+
+        #startBtn {
+            background: linear-gradient(135deg, #3a3a5c 0%, #2a2a4c 100%);
+            color: #e8e8ed;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            padding: 0.75rem 2rem;
+            border-radius: 0.5rem;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            letter-spacing: 0.05em;
+        }
+
+        #startBtn:hover {
+            background: linear-gradient(135deg, #4a4a6c 0%, #3a3a5c 100%);
+            border-color: rgba(255, 255, 255, 0.25);
+        }
+
+        .controls {
+            display: flex;
+            gap: 1.5rem;
+            align-items: center;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .control-label {
+            color: #7a7a8e;
+            font-size: 0.7rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 120px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            background: #8a8a9e;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            background: #aaaabe;
+        }
+
+        #freq1 { accent-color: #6a9aff; }
+        #freq2 { accent-color: #ff6a9a; }
+
+        .freq-value {
+            color: #aaaabe;
+            font-size: 0.75rem;
+            font-family: ui-monospace, monospace;
+        }
+
+        #info {
+            position: fixed;
+            top: 1.5rem;
+            left: 1.5rem;
+            color: #5a5a6e;
+            font-size: 0.75rem;
+            letter-spacing: 0.02em;
+            z-index: 10;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    
+    <div id="info">Click and drag to disturb the field</div>
+    
+    <div id="ui">
+        <button id="startBtn">Begin Experience</button>
+        
+        <div class="controls hidden" id="controls">
+            <div class="control-group">
+                <span class="control-label">Wave A</span>
+                <input type="range" id="freq1" min="50" max="800" value="220">
+                <span class="freq-value" id="val1">220 Hz</span>
+            </div>
+            <div class="control-group">
+                <span class="control-label">Wave B</span>
+                <input type="range" id="freq2" min="50" max="800" value="330">
+                <span class="freq-value" id="val2">330 Hz</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const startBtn = document.getElementById('startBtn');
+        const controls = document.getElementById('controls');
+        const freq1Slider = document.getElementById('freq1');
+        const freq2Slider = document.getElementById('freq2');
+        const val1Display = document.getElementById('val1');
+        const val2Display = document.getElementById('val2');
+
+        let width, height;
+        let audioCtx;
+        let osc1, osc2, gainNode;
+        let isRunning = false;
+        let mouseX = 0, mouseY = 0;
+        let isDragging = false;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        function initAudio() {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            osc1 = audioCtx.createOscillator();
+            osc2 = audioCtx.createOscillator();
+            gainNode = audioCtx.createGain();
+            
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 2000;
+            
+            osc1.type = 'sine';
+            osc2.type = 'sine';
+            
+            osc1.frequency.value = parseInt(freq1Slider.value);
+            osc2.frequency.value = parseInt(freq2Slider.value);
+            
+            osc1.connect(filter);
+            osc2.connect(filter);
+            filter.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            gainNode.gain.value = 0.08;
+            
+            osc1.start();
+            osc2.start();
+        }
+
+        function updateFrequencies() {
+            if (!osc1 || !osc2) return;
+            
+            const f1 = parseInt(freq1Slider.value);
+            const f2 = parseInt(freq2Slider.value);
+            
+            osc1.frequency.setTargetAtTime(f1, audioCtx.currentTime, 0.1);
+            osc2.frequency.setTargetAtTime(f2, audioCtx.currentTime, 0.1);
+            
+            val1Display.textContent = f1 + ' Hz';
+            val2Display.textContent = f2 + ' Hz';
+        }
+
+        freq1Slider.addEventListener('input', updateFrequencies);
+        freq2Slider.addEventListener('input', updateFrequencies);
+
+        startBtn.addEventListener('click', () => {
+            if (!isRunning) {
+                initAudio();
+                isRunning = true;
+                startBtn.classList.add('hidden');
+                controls.classList.remove('hidden');
+            }
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            
+            if (isDragging && isRunning && osc1 && osc2) {
+                const xRatio = mouseX / width;
+                const yRatio = mouseY / height;
+                
+                const detune1 = (xRatio - 0.5) * 20;
+                const detune2 = (yRatio - 0.5) * 20;
+                
+                osc1.detune.setTargetAtTime(detune1, audioCtx.currentTime, 0.05);
+                osc2.detune.setTargetAtTime(detune2, audioCtx.currentTime, 0.05);
+            }
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            isDragging = false;
+            if (isRunning && osc1 && osc2) {
+                osc1.detune.setTargetAtTime(0, audioCtx.currentTime, 0.3);
+                osc2.detune.setTargetAtTime(0, audioCtx.currentTime, 0.3);
+            }
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            isDragging = true;
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+            
+            if (isDragging && isRunning && osc1 && osc2) {
+                const xRatio = mouseX / width;
+                const yRatio = mouseY / height;
+                
+                const detune1 = (xRatio - 0.5) * 20;
+                const detune2 = (yRatio - 0.5) * 20;
+                
+                osc1.detune.setTargetAtTime(detune1, audioCtx.currentTime, 0.05);
+                osc2.detune.setTargetAtTime(detune2, audioCtx.currentTime, 0.05);
+            }
+        });
+
+        canvas.addEventListener('touchend', () => {
+            isDragging = false;
+            if (isRunning && osc1 && osc2) {
+                osc1.detune.setTargetAtTime(0, audioCtx.currentTime, 0.3);
+                osc2.detune.setTargetAtTime(0, audioCtx.currentTime, 0.3);
+            }
+        });
+
+        const particles = [];
+        const particleCount = 2000;
+        
+        for (let i = 0; i < particleCount; i++) {
+            particles.push({
+                x: Math.random() * window.innerWidth,
+                y: Math.random() * window.innerHeight,
+                baseX: Math.random() * window.innerWidth,
+                baseY: Math.random() * window.innerHeight,
+                phase: Math.random() * Math.PI * 2,
+                speed: 0.5 + Math.random() * 0.5,
+                size: 1 + Math.random() * 2
+            });
+        }
+
+        let time = 0;
+
+        function animate() {
+            time += 0.016;
+            
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+            
+            const f1 = isRunning ? parseInt(freq1Slider.value) : 220;
+            const f2 = isRunning ? parseInt(freq2Slider.value) : 330;
+            
+            const wave1Freq = f1 * 0.01;
+            const wave2Freq = f2 * 0.01;
+            
+            const imageData = ctx.getImageData(0, 0, width, height);
+            const data = imageData.data;
+            
+            ctx.fillStyle = '#1a1a25';
+            
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                
+                const distFromMouse = Math.sqrt(
+                    Math.pow(p.x - mouseX, 2) + Math.pow(p.y - mouseY, 2)
+                );
+                
+                const mouseInfluence = isDragging ? Math.max(0, 1 - distFromMouse / 150) * 30 : 0;
+                
+                const wave1 = Math.sin(p.x * wave1Freq * 0.01 + time * p.speed + p.phase);
+                const wave2 = Math.sin(p.y * wave2Freq * 0.01 + time * p.speed * 0.7);
+                const interference = (wave1 + wave2) * 0.5;
+                
+                const displacement = interference * 20 + mouseInfluence;
+                
+                p.x = p.baseX + Math.cos(time * 0.3 + p.phase) * displacement;
+                p.y = p.baseY + Math.sin(time * 0.2 + p.phase) * displacement;
+                
+                const alpha = 0.3 + (interference + 1) * 0.35;
+                
+                const hue1 = 220 + wave1 * 40;
+                const hue2 = 340 + wave2 * 40;
+                const hue = (hue1 + hue2) * 0.5;
+                
+                ctx.fillStyle = `hsla(${hue}, 60%, 65%, ${alpha})`;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+            }
+            
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>

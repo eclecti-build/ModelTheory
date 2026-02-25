@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Semantic Drift</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0f;
+            font-family: 'Georgia', 'Times New Roman', serif;
+        }
+
+        #canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .fragment {
+            position: absolute;
+            color: #c0c0d0;
+            font-size: 14px;
+            letter-spacing: 0.05em;
+            opacity: 0;
+            pointer-events: none;
+            text-shadow: 0 0 20px rgba(192, 192, 208, 0.3);
+            transition: opacity 2s ease-in-out;
+            white-space: nowrap;
+        }
+
+        .fragment.visible {
+            opacity: 0.6;
+        }
+
+        .fragment.fading {
+            opacity: 0;
+        }
+
+        .fragment.highlight {
+            color: #fff;
+            opacity: 0.9;
+            text-shadow: 0 0 30px rgba(255, 255, 255, 0.5);
+        }
+
+        #cursor-follower {
+            position: fixed;
+            width: 200px;
+            height: 200px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(100, 100, 150, 0.1) 0%, transparent 70%);
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+        }
+
+        #instruction {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #4a4a5e;
+            font-size: 11px;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            opacity: 0.7;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas"></div>
+    <div id="cursor-follower"></div>
+    <div id="instruction">move slowly. wait for meaning.</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const follower = document.getElementById('cursor-follower');
+        
+        const wordParts = [
+            'mean', 'ing', 'ful', 'ness', 'less', 'ness', 'be', 'cause',
+            'there', 'fore', 'how', 'ever', 'what', 'when', 'where',
+            'some', 'thing', 'one', 'body', 'where', 'time', 'self',
+            'over', 'under', 'be', 'fore', 'after', 'be', 'hind',
+            'frag', 'ment', 'ary', 'in', 'com', 'plete', 'whole',
+            'lan', 'guage', 'speak', 'word', 'text', 'read', 'write',
+            'thought', 'think', 'mind', 'brain', 'neur', 'on', 'syn',
+            'apse', 'fire', 'spark', 'light', 'dark', 'void', 'full',
+            'empty', 'full', 'ness', 'emp', 'ty', 'ness', 'null',
+            'zero', 'one', 'two', 'many', 'much', 'more', 'most',
+            'sig', 'nif', 'i', 'cant', 'can', 'not', 'no', 'yes',
+            'may', 'be', 'per', 'haps', 'pos', 'sible', 'im',
+            'prob', 'able', 'cer', 'tain', 'doubt', 'know', 'unknown'
+        ];
+
+        const phrases = [
+            'meaning is not a point',
+            'it is a trajectory',
+            'words drift like continents',
+            'slow and inevitable',
+            'the space between',
+            'is where we live',
+            'silence speaks',
+            'in fragments',
+            'we assemble',
+            'what we can',
+            'the rest remains',
+            'hovering at the edge',
+            'of comprehension',
+            'understanding is not',
+            'a destination',
+            'but a practice',
+            'of attention',
+            'returning again',
+            'to what escapes',
+            'the map is not',
+            'the territory',
+            'the word is not',
+            'the thing',
+            'and yet we reach',
+            'through symbols',
+            'toward what we',
+            'can never grasp',
+            'this is enough',
+            'this is all'
+        ];
+
+        let fragments = [];
+        let mouseX = window.innerWidth / 2;
+        let mouseY = window.innerHeight / 2;
+        let lastMouseX = mouseX;
+        let lastMouseY = mouseY;
+        let mouseSpeed = 0;
+        let phraseIndex = 0;
+        let lastPhraseTime = 0;
+
+        function createFragment(text, x, y, isPhrase = false) {
+            const el = document.createElement('div');
+            el.className = 'fragment';
+            el.textContent = text;
+            el.style.left = x + 'px';
+            el.style.top = y + 'px';
+            
+            if (isPhrase) {
+                el.style.fontSize = '18px';
+                el.style.letterSpacing = '0.1em';
+            }
+            
+            canvas.appendChild(el);
+            
+            // Force reflow
+            el.offsetHeight;
+            el.classList.add('visible');
+            
+            const fragment = {
+                el: el,
+                x: x,
+                y: y,
+                vx: (Math.random() - 0.5) * 0.3,
+                vy: (Math.random() - 0.5) * 0.3,
+                birth: Date.now(),
+                lifespan: isPhrase ? 8000 : 4000 + Math.random() * 3000,
+                isPhrase: isPhrase
+            };
+            
+            fragments.push(fragment);
+            return fragment;
+        }
+
+        function spawnFromMovement() {
+            const now = Date.now();
+            
+            // Spawn random word fragments near cursor when moving slowly
+            if (mouseSpeed < 5 && Math.random() < 0.1) {
+                const text = wordParts[Math.floor(Math.random() * wordParts.length)];
+                const offsetX = (Math.random() - 0.5) * 100;
+                const offsetY = (Math.random() - 0.5) * 100;
+                createFragment(text, mouseX + offsetX, mouseY + offsetY);
+            }
+            
+            // Spawn phrases when hovering still
+            if (mouseSpeed < 1 && now - lastPhraseTime > 3000) {
+                if (Math.random() < 0.3) {
+                    const text = phrases[phraseIndex % phrases.length];
+                    createFragment(text, mouseX, mouseY, true);
+                    phraseIndex++;
+                    lastPhraseTime = now;
+                }
+            }
+        }
+
+        function updateFragments() {
+            const now = Date.now();
+            
+            fragments = fragments.filter(f => {
+                const age = now - f.birth;
+                
+                if (age > f.lifespan) {
+                    f.el.classList.add('fading');
+                    setTimeout(() => f.el.remove(), 2000);
+                    return false;
+                }
+                
+                // Drift
+                f.x += f.vx;
+                f.y += f.vy;
+                
+                // Gentle attraction to center if phrase
+                if (f.isPhrase) {
+                    const cx = window.innerWidth / 2;
+                    const cy = window.innerHeight / 2;
+                    f.vx += (cx - f.x) * 0.0001;
+                    f.vy += (cy - f.y) * 0.0001;
+                }
+                
+                // Mouse interaction
+                const dx = mouseX - f.x;
+                const dy = mouseY - f.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist < 150) {
+                    f.el.classList.add('highlight');
+                    // Gentle push away from cursor
+                    if (dist > 50) {
+                        f.vx += dx / dist * 0.02;
+                        f.vy += dy / dist * 0.02;
+                    }
+                } else {
+                    f.el.classList.remove('highlight');
+                }
+                
+                // Damping
+                f.vx *= 0.99;
+                f.vy *= 0.99;
+                
+                f.el.style.left = f.x + 'px';
+                f.el.style.top = f.y + 'px';
+                
+                return true;
+            });
+        }
+
+        // Mouse tracking
+        document.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            
+            const dx = mouseX - lastMouseX;
+            const dy = mouseY - lastMouseY;
+            mouseSpeed = Math.sqrt(dx * dx + dy * dy);
+            
+            lastMouseX = mouseX;
+            lastMouseY = mouseY;
+            
+            follower.style.left = mouseX + 'px';
+            follower.style.top = mouseY + 'px';
+        });
+
+        // Touch support
+        document.addEventListener('touchmove', (e) => {
+            const touch = e.touches[0];
+            mouseX = touch.clientX;
+            mouseY = touch.clientY;
+            follower.style.left = mouseX + 'px';
+            follower.style.top = mouseY + 'px';
+        }, { passive: true });
+
+        // Animation loop
+        function loop() {
+            spawnFromMovement();
+            updateFragments();
+            requestAnimationFrame(loop);
+        }
+
+        // Initial fragments
+        for (let i = 0; i < 15; i++) {
+            setTimeout(() => {
+                const text = wordParts[Math.floor(Math.random() * wordParts.length)];
+                const x = Math.random() * window.innerWidth;
+                const y = Math.random() * window.innerHeight;
+                createFragment(text, x, y);
+            }, i * 200);
+        }
+
+        loop();
+
+        // Fade instruction after 10 seconds
+        setTimeout(() => {
+            document.getElementById('instruction').style.transition = 'opacity 3s';
+            document.getElementById('instruction').style.opacity = '0';
+        }, 10000);
+    </script>
+</body>
+</html>

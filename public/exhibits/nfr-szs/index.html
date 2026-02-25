@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resonant Structures</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0a0a0f;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .overlay {
+      position: absolute;
+      top: 24px;
+      left: 24px;
+      color: #6a6a7a;
+      font-size: 11px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .overlay .title {
+      color: #c0c0d0;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+
+    .stats {
+      position: absolute;
+      bottom: 24px;
+      right: 24px;
+      color: #4a4a5a;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-align: right;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hint {
+      position: absolute;
+      bottom: 24px;
+      left: 24px;
+      color: #4a4a5a;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      pointer-events: none;
+      z-index: 10;
+      opacity: 0.6;
+    }
+  </style>
+</head>
+<body>
+  <div class="overlay">
+    <div class="title">Resonant Structures</div>
+    <div>Continuous state cellular automata</div>
+  </div>
+
+  <div class="hint">Click to disturb. Drag to sculpt.</div>
+
+  <div class="stats">
+    <div id="generation">GEN: 0</div>
+    <div id="activity">ACT: 0%</div>
+  </div>
+
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const genDisplay = document.getElementById('generation');
+    const actDisplay = document.getElementById('activity');
+
+    // Grid settings
+    const CELL_SIZE = 4;
+    let width, height, cols, rows;
+    let grid = [];
+    let nextGrid = [];
+    let generation = 0;
+
+    // Continuous state values (0-1)
+    // Each cell has: value (0-1), phase (for wave interference), and type
+    function initGrid() {
+      width = canvas.width = Math.ceil(window.innerWidth / CELL_SIZE) * CELL_SIZE;
+      height = canvas.height = Math.ceil(window.innerHeight / CELL_SIZE) * CELL_SIZE;
+      cols = width / CELL_SIZE;
+      rows = height / CELL_SIZE;
+
+      grid = new Float32Array(cols * rows);
+      nextGrid = new Float32Array(cols * rows);
+
+      // Seed with sparse random values and patterns
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x;
+          // Create multiple seed points
+          const cx1 = cols * 0.3;
+          const cy1 = rows * 0.4;
+          const cx2 = cols * 0.7;
+          const cy2 = rows * 0.6;
+          const cx3 = cols * 0.5;
+          const cy3 = rows * 0.3;
+
+          const d1 = Math.sqrt((x - cx1) ** 2 + (y - cy1) ** 2);
+          const d2 = Math.sqrt((x - cx2) ** 2 + (y - cy2) ** 2);
+          const d3 = Math.sqrt((x - cx3) ** 2 + (y - cy3) ** 2);
+
+          // Ripple patterns at seed points
+          const r1 = Math.sin(d1 * 0.15) * Math.exp(-d1 * 0.03);
+          const r2 = Math.sin(d2 * 0.12) * Math.exp(-d2 * 0.025);
+          const r3 = Math.cos(d3 * 0.18) * Math.exp(-d3 * 0.02);
+
+          grid[i] = (r1 + r2 + r3) * 0.3 + (Math.random() - 0.5) * 0.1;
+        }
+      }
+    }
+
+    // Continuous smoothing kernel
+    function getNeighborSum(x, y) {
+      let sum = 0;
+      let weight = 0;
+
+      // Moore neighborhood with distance weighting
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (dx === 0 && dy === 0) continue;
+
+          const nx = (x + dx + cols) % cols;
+          const ny = (y + dy + rows) % rows;
+          const ni = ny * cols + nx;
+
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const w = 1 / (1 + dist);
+
+          sum += grid[ni] * w;
+          weight += w;
+        }
+      }
+
+      return sum / weight;
+    }
+
+    function update() {
+      let totalActivity = 0;
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x;
+          const current = grid[i];
+
+          // Get weighted neighbor average
+          const neighborAvg = getNeighborSum(x, y);
+
+          // Continuous reaction-diffusion-like update
+          // The cell moves toward neighbor average but with momentum
+          let next = current + (neighborAvg - current) * 0.15;
+
+          // Add slight oscillation based on local gradient
+          const gradient = neighborAvg - current;
+          next += gradient * 0.05 * Math.sin(generation * 0.02);
+
+          // Soft threshold to keep values bounded but not clamped
+          next = Math.tanh(next * 1.5) * 0.95;
+
+          // Slight decay to prevent runaway growth
+          next *= 0.999;
+
+          nextGrid[i] = next;
+          totalActivity += Math.abs(next - current);
+        }
+      }
+
+      // Swap buffers
+      const temp = grid;
+      grid = nextGrid;
+      nextGrid = temp;
+
+      generation++;
+
+      // Update stats occasionally
+      if (generation % 10 === 0) {
+        genDisplay.textContent = `GEN: ${generation}`;
+        const activityPct = Math.min(100, (totalActivity / (cols * rows)) * 1000).toFixed(1);
+        actDisplay.textContent = `ACT: ${activityPct}%`;
+      }
+    }
+
+    function draw() {
+      const imageData = ctx.createImageData(width, height);
+      const data = imageData.data;
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x;
+          const value = grid[i];
+
+          // Map continuous value to color
+          // Negative values: deep blues and purples
+          // Near zero: dark grays
+          // Positive values: warm oranges and soft golds
+
+          let r, g, b;
+
+          if (value < 0) {
+            // Blues/purples for negative
+            const t = Math.abs(value);
+            r = 10 + t * 15;
+            g = 15 + t * 20;
+            b = 35 + t * 60;
+          } else if (value < 0.3) {
+            // Dark neutral to warm transition
+            const t = value / 0.3;
+            r = 20 + t * 40;
+            g = 20 + t * 30;
+            b = 25 + t * 10;
+          } else {
+            // Warm golds and soft oranges
+            const t = (value - 0.3) / 0.7;
+            r = 60 + t * 120;
+            g = 50 + t * 80;
+            b = 35 + t * 30;
+          }
+
+          // Add subtle glow effect by spreading to neighbor pixels
+          for (let py = 0; py < CELL_SIZE; py++) {
+            for (let px = 0; px < CELL_SIZE; px++) {
+              const pixelX = x * CELL_SIZE + px;
+              const pixelY = y * CELL_SIZE + py;
+              const pi = (pixelY * width + pixelX) * 4;
+
+              // Slight variation within cell for texture
+              const noise = (Math.random() - 0.5) * 8;
+
+              data[pi] = Math.min(255, Math.max(0, r + noise));
+              data[pi + 1] = Math.min(255, Math.max(0, g + noise));
+              data[pi + 2] = Math.min(255, Math.max(0, b + noise));
+              data[pi + 3] = 255;
+            }
+          }
+        }
+      }
+
+      ctx.putImageData(imageData, 0, 0);
+    }
+
+    // Interaction
+    let isDragging = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    function disturb(x, y, strength = 1) {
+      const gx = Math.floor(x / CELL_SIZE);
+      const gy = Math.floor(y / CELL_SIZE);
+
+      // Affect a radius around click point
+      const radius = 8;
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const nx = (gx + dx + cols) % cols;
+          const ny = (gy + dy + rows) % rows;
+          const ni = ny * cols + nx;
+
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist <= radius) {
+            const falloff = 1 - (dist / radius);
+            const impulse = (Math.random() - 0.5) * strength * falloff;
+            grid[ni] += impulse;
+          }
+        }
+      }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      disturb(e.clientX, e.clientY, 2);
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+      if (isDragging) {
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        // Interpolate disturbances along drag path
+        const steps = Math.max(1, Math.floor(dist / 4));
+        for (let i = 0; i < steps; i++) {
+          const t = i / steps;
+          const ix = lastX + dx * t;
+          const iy = lastY + dy * t;
+          disturb(ix, iy, 1);
+        }
+
+        lastX = e.clientX;
+        lastY = e.clientY;
+      }
+    });
+
+    canvas.addEventListener('mouseup', () => {
+      isDragging = false;
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      isDragging = false;
+    });
+
+    canvas.addEventListener('click', (e) => {
+      if (!isDragging) {
+        disturb(e.clientX, e.clientY, 3);
+      }
+    });
+
+    // Touch support
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const touch = e.touches[0];
+      isDragging = true;
+      lastX = touch.clientX;
+      lastY = touch.clientY;
+      disturb(touch.clientX, touch.clientY, 2);
+    });
+
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (isDragging) {
+        const touch = e.touches[0];
+        const dx = touch.clientX - lastX;
+        const dy = touch.clientY - lastY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        const steps = Math.max(1, Math.floor(dist / 4));
+        for (let i = 0; i < steps; i++) {
+          const t = i / steps;
+          const ix = lastX + dx * t;
+          const iy = lastY + dy * t;
+          disturb(ix, iy, 1);
+        }
+
+        lastX = touch.clientX;
+        lastY = touch.clientY;
+      }
+    });
+
+    canvas.addEventListener('touchend', () => {
+      isDragging = false;
+    });
+
+    // Resize handling
+    let resizeTimeout;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimeout);
+      resizeTimeout = setTimeout(() => {
+        // Preserve existing grid state, just resize
+        const oldCols = cols;
+        const oldRows = rows;
+        const oldGrid = new Float32Array(grid);
+
+        initGrid();
+
+        // Copy old values into new grid
+        for (let y = 0; y < Math.min(oldRows, rows); y++) {
+          for (let x = 0; x < Math.min(oldCols, cols); x++) {
+            const oldIdx = y * oldCols + x;
+            const newIdx = y * cols + x;
+            grid[newIdx] = oldGrid[oldIdx];
+          }
+        }
+      }, 100);
+    });
+
+    // Animation loop
+    let lastTime = 0;
+    function loop(timestamp) {
+      const deltaTime = timestamp - lastTime;
+
+      // Update multiple steps per frame for faster evolution
+      update();
+      if (generation % 2 === 0) {
+        update();
+      }
+
+      draw();
+
+      lastTime = timestamp;
+      requestAnimationFrame(loop);
+    }
+
+    // Initialize
+    initGrid();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

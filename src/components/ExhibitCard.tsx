@@ -1,35 +1,40 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import type { Exhibit } from '@/lib/exhibits';
 
 interface ExhibitCardProps {
   exhibit: Exhibit;
-  isLive?: boolean;
-  onHover?: () => void;
-  onLeave?: () => void;
 }
 
-export default function ExhibitCard({
-  exhibit,
-  isLive = false,
-  onHover,
-  onLeave,
-}: ExhibitCardProps) {
+export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
+  const [isVisible, setIsVisible] = useState(false);
   const [iframeLoaded, setIframeLoaded] = useState(false);
+  const cardRef = useRef<HTMLAnchorElement>(null);
 
-  // Reset loaded state when iframe is torn down
+  // IntersectionObserver to track viewport visibility
   useEffect(() => {
-    if (!isLive) setIframeLoaded(false);
-  }, [isLive]);
+    const el = cardRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsVisible(entry.isIntersecting);
+        if (!entry.isIntersecting) setIframeLoaded(false);
+      },
+      { threshold: 0 }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   return (
     <Link
+      ref={cardRef}
       href={`/gallery/${exhibit.slug}`}
       className="group block"
-      onMouseEnter={onHover}
-      onMouseLeave={onLeave}
     >
       <article className="border border-[#1a1a2e] rounded-lg overflow-hidden transition-all duration-500 hover:border-[#2a2a3e] hover:bg-[#0a0a15]">
         {/* Preview */}
@@ -49,8 +54,8 @@ export default function ExhibitCard({
             </div>
           )}
 
-          {/* Live iframe layer — single token bucket, only one active at a time */}
-          {isLive && (
+          {/* Live iframe layer — renders when card is in viewport */}
+          {isVisible && (
             <iframe
               src={exhibit.entryPoint}
               className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-700 ${

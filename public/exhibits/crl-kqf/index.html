@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resonant Fields</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: #0c0c10;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .overlay {
+            position: absolute;
+            bottom: 24px;
+            left: 24px;
+            color: #5a5a6e;
+            font-family: system-ui, -apple-system, sans-serif;
+            font-size: 11px;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            pointer-events: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="overlay">Move to disturb / Rest to settle</div>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let mouseX = 0, mouseY = 0;
+        let targetMouseX = 0, targetMouseY = 0;
+        let isMouseActive = false;
+        let mouseTimeout;
+
+        const particles = [];
+        const connections = [];
+        const gridSize = 60;
+        const particleCount = 600;
+        const connectionDistance = 100;
+        const colors = [
+            'hsla(220, 70%, 60%, 0.8)',
+            'hsla(280, 60%, 55%, 0.7)',
+            'hsla(10, 70%, 65%, 0.6)',
+            'hsla(180, 60%, 50%, 0.5)',
+            'hsla(340, 50%, 60%, 0.4)',
+            'hsla(45, 70%, 55%, 0.6)'
+        ];
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function createParticles() {
+            particles.length = 0;
+            const cols = Math.ceil(Math.sqrt(particleCount * width / height));
+            const rows = Math.ceil(particleCount / cols);
+            const xSpacing = width / (cols + 1);
+            const ySpacing = height / (rows + 1);
+
+            for (let i = 0; i < cols; i++) {
+                for (let j = 0; j < rows; j++) {
+                    if (particles.length >= particleCount) break;
+                    
+                    const x = (i + 1) * xSpacing + (Math.random() - 0.5) * xSpacing * 0.5;
+                    const y = (j + 1) * ySpacing + (Math.random() - 0.5) * ySpacing * 0.5;
+                    
+                    particles.push({
+                        x: x,
+                        y: y,
+                        baseX: x,
+                        baseY: y,
+                        vx: 0,
+                        vy: 0,
+                        radius: Math.random() * 2 + 1,
+                        colorIndex: Math.floor(Math.random() * colors.length),
+                        phase: Math.random() * Math.PI * 2,
+                        energy: 0
+                    });
+                }
+            }
+        }
+
+        function updateParticles() {
+            const dx = mouseX - targetMouseX;
+            const dy = mouseY - targetMouseY;
+            targetMouseX += dx * 0.1;
+            targetMouseY += dy * 0.1;
+
+            for (let p of particles) {
+                // Spring force back to base position
+                const springStrength = 0.015;
+                const ax = (p.baseX - p.x) * springStrength;
+                const ay = (p.baseY - p.y) * springStrength;
+
+                // Mouse interaction
+                if (isMouseActive) {
+                    const mdx = targetMouseX - p.x;
+                    const mdy = targetMouseY - p.y;
+                    const dist = Math.sqrt(mdx * mdx + mdy * mdy);
+                    if (dist < 200) {
+                        const force = (200 - dist) / 200 * 2;
+                        p.vx -= (mdx / dist) * force;
+                        p.vy -= (mdy / dist) * force;
+                        p.energy = Math.min(p.energy + 0.05, 1);
+                    }
+                }
+
+                p.vx += ax;
+                p.vy += ay;
+                p.vx *= 0.95; // damping
+                p.vy *= 0.95;
+                p.x += p.vx;
+                p.y += p.vy;
+
+                // Energy decay
+                p.energy *= 0.995;
+
+                // Gentle floating when not disturbed
+                const time = Date.now() * 0.001;
+                p.x += Math.sin(time + p.phase) * 0.15;
+                p.y += Math.cos(time * 0.7 + p.phase) * 0.15;
+            }
+        }
+
+        function drawConnections() {
+            ctx.lineWidth = 0.5;
+            const maxDist = connectionDistance;
+
+            for (let i = 0; i < particles.length; i++) {
+                let nearby = 0;
+                for (let j = i + 1; j < particles.length && nearby < 3; j++) {
+                    const dx = particles[i].x - particles[j].x;
+                    const dy = particles[i].y - particles[j].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < maxDist) {
+                        nearby++;
+                        const alpha = (1 - dist / maxDist) * 0.3 * (1 + particles[i].energy + particles[j].energy);
+                        ctx.strokeStyle = `hsla(220, 30%, 70%, ${alpha})`;
+                        ctx.beginPath();
+                        ctx.moveTo(particles[i].x, particles[i].y);
+                        ctx.lineTo(particles[j].x, particles[j].y);
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+
+        function drawParticles() {
+            const time = Date.now() * 0.001;
+
+            for (let p of particles) {
+                // Base glow
+                const gradient = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.radius * 3);
+                const baseHue = (220 + p.colorIndex * 30 + p.energy * 60) % 360;
+                const saturation = 50 + p.energy * 30;
+                const lightness = 40 + p.energy * 30;
+                
+                gradient.addColorStop(0, `hsla(${baseHue}, ${saturation}%, ${lightness}%, ${0.4 + p.energy * 0.4})`);
+                gradient.addColorStop(0.5, `hsla(${baseHue}, ${saturation}%, ${lightness}%, ${0.2 + p.energy * 0.2})`);
+                gradient.addColorStop(1, 'transparent');
+                
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius * 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Core
+                ctx.fillStyle = `hsla(${baseHue}, 80%, ${60 + p.energy * 20}%, ${0.8 + p.energy * 0.2})`;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function animate() {
+            ctx.fillStyle = 'rgba(12, 12, 16, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+
+            updateParticles();
+            drawConnections();
+            drawParticles();
+
+            requestAnimationFrame(animate);
+        }
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+            isMouseActive = true;
+
+            clearTimeout(mouseTimeout);
+            mouseTimeout = setTimeout(() => {
+                isMouseActive = false;
+            }, 100);
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.touches[0].clientX - rect.left;
+            mouseY = e.touches[0].clientY - rect.top;
+            isMouseActive = true;
+
+            clearTimeout(mouseTimeout);
+            mouseTimeout = setTimeout(() => {
+                isMouseActive = false;
+            }, 100);
+        }, { passive: false });
+
+        window.addEventListener('resize', () => {
+            resize();
+            createParticles();
+        });
+
+        resize();
+        createParticles();
+        animate();
+    </script>
+</body>
+</html>

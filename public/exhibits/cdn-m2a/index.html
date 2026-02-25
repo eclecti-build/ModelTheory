@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resonance Patterns</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0a0a0f;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .overlay {
+      position: absolute;
+      bottom: 24px;
+      left: 24px;
+      color: #8a8a9e;
+      font-size: 12px;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+      user-select: none;
+      opacity: 0.7;
+    }
+
+    .start-prompt {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: #e8e8ed;
+      font-size: 14px;
+      letter-spacing: 0.1em;
+      text-align: center;
+      cursor: pointer;
+      padding: 16px 32px;
+      border: 1px solid #2a2a3e;
+      background: rgba(10, 10, 15, 0.9);
+      transition: all 0.3s ease;
+    }
+
+    .start-prompt:hover {
+      border-color: #4a4a5e;
+      background: rgba(20, 20, 30, 0.95);
+    }
+
+    .start-prompt.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .controls {
+      position: absolute;
+      top: 24px;
+      right: 24px;
+      display: flex;
+      gap: 12px;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+    }
+
+    .controls.visible {
+      opacity: 1;
+    }
+
+    .control-btn {
+      width: 36px;
+      height: 36px;
+      border: 1px solid #2a2a3e;
+      background: rgba(10, 10, 15, 0.8);
+      color: #8a8a9e;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      transition: all 0.2s ease;
+    }
+
+    .control-btn:hover {
+      border-color: #4a4a5e;
+      color: #e8e8ed;
+    }
+
+    .control-btn.active {
+      border-color: #6a6a8e;
+      color: #e8e8ed;
+      background: rgba(40, 40, 60, 0.5);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  
+  <div class="start-prompt" id="startPrompt">
+    Click to begin
+  </div>
+  
+  <div class="controls" id="controls">
+    <button class="control-btn" id="muteBtn" title="Toggle sound">🔊</button>
+    <button class="control-btn active" id="trailBtn" title="Toggle trails">◐</button>
+  </div>
+  
+  <div class="overlay">
+    Move to shift harmonics. Click to pulse.
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const startPrompt = document.getElementById('startPrompt');
+    const controls = document.getElementById('controls');
+    const muteBtn = document.getElementById('muteBtn');
+    const trailBtn = document.getElementById('trailBtn');
+
+    let width, height;
+    let audioContext = null;
+    let oscillators = [];
+    let gainNodes = [];
+    let isMuted = false;
+    let showTrails = true;
+    let isRunning = false;
+
+    const mouse = { x: 0.5, y: 0.5, down: false };
+    const time = { value: 0, delta: 0.016 };
+
+    const sources = [
+      { x: 0.3, y: 0.5, freq: 110, phase: 0, hue: 200 },
+      { x: 0.7, y: 0.5, freq: 112, phase: 0, hue: 280 },
+      { x: 0.5, y: 0.3, freq: 165, phase: Math.PI / 2, hue: 160 }
+    ];
+
+    function resize() {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    }
+
+    function initAudio() {
+      if (audioContext) return;
+      
+      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      
+      sources.forEach((source, i) => {
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        
+        osc.type = i === 2 ? 'sine' : 'triangle';
+        osc.frequency.value = source.freq;
+        
+        gain.gain.value = 0;
+        
+        osc.connect(gain);
+        gain.connect(audioContext.destination);
+        
+        osc.start();
+        
+        oscillators.push(osc);
+        gainNodes.push(gain);
+      });
+    }
+
+    function updateAudio() {
+      if (!audioContext || isMuted) return;
+      
+      const cx = mouse.x * width;
+      const cy = mouse.y * height;
+      
+      sources.forEach((source, i) => {
+        const sx = source.x * width;
+        const sy = source.y * height;
+        const dist = Math.sqrt((cx - sx) ** 2 + (cy - sy) ** 2);
+        const maxDist = Math.sqrt(width ** 2 + height ** 2);
+        const proximity = 1 - Math.min(dist / maxDist, 1);
+        
+        const baseFreq = source.freq;
+        const modFreq = baseFreq + (mouse.x - 0.5) * 20 + proximity * 15;
+        oscillators[i].frequency.setTargetAtTime(modFreq, audioContext.currentTime, 0.1);
+        
+        const targetGain = isMuted ? 0 : 0.03 + proximity * 0.05;
+        gainNodes[i].gain.setTargetAtTime(targetGain, audioContext.currentTime, 0.1);
+      });
+    }
+
+    function drawWaveInterference() {
+      const imageData = ctx.createImageData(width, height);
+      const data = imageData.data;
+      
+      const resolution = Math.max(1, Math.floor(Math.min(width, height) / 400));
+      
+      for (let y = 0; y < height; y += resolution) {
+        for (let x = 0; x < width; x += resolution) {
+          let amplitude = 0;
+          let hueSum = 0;
+          let weightSum = 0;
+          
+          sources.forEach(source => {
+            const sx = source.x * width;
+            const sy = source.y * height;
+            const dist = Math.sqrt((x - sx) ** 2 + (y - sy) ** 2);
+            const wave = Math.sin(dist * 0.02 - time.value * 3 + source.phase);
+            const attenuation = 1 / (1 + dist * 0.001);
+            const contribution = wave * attenuation;
+            
+            amplitude += contribution;
+            hueSum += source.hue * Math.abs(contribution);
+            weightSum += Math.abs(contribution);
+          });
+          
+          const normalizedAmp = amplitude / sources.length;
+          const intensity = (normalizedAmp + 1) / 2;
+          
+          const hue = weightSum > 0 ? hueSum / weightSum : 200;
+          const sat = 60 + intensity * 40;
+          const light = 20 + intensity * 30;
+          
+          const color = hslToRgb(hue / 360, sat / 100, light / 100);
+          
+          for (let dy = 0; dy < resolution && y + dy < height; dy++) {
+            for (let dx = 0; dx < resolution && x + dx < width; dx++) {
+              const idx = ((y + dy) * width + (x + dx)) * 4;
+              data[idx] = color[0];
+              data[idx + 1] = color[1];
+              data[idx + 2] = color[2];
+              data[idx + 3] = 255;
+            }
+          }
+        }
+      }
+      
+      ctx.putImageData(imageData, 0, 0);
+    }
+
+    function hslToRgb(h, s, l) {
+      let r, g, b;
+      
+      if (s === 0) {
+        r = g = b = l;
+      } else {
+        const hue2rgb = (p, q, t) => {
+          if (t < 0) t += 1;
+          if (t > 1) t -= 1;
+          if (t < 1/6) return p + (q - p) * 6 * t;
+          if (t < 1/2) return q;
+          if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+          return p;
+        };
+        
+        const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+        const p = 2 * l - q;
+        r = hue2rgb(p, q, h + 1/3);
+        g = hue2rgb(p, q, h);
+        b = hue2rgb(p, q, h - 1/3);
+      }
+      
+      return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+    }
+
+    function drawSources() {
+      sources.forEach((source, i) => {
+        const x = source.x * width;
+        const y = source.y * height;
+        const pulse = Math.sin(time.value * 4 + i) * 0.5 + 0.5;
+        
+        ctx.beginPath();
+        ctx.arc(x, y, 8 + pulse * 4, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${source.hue}, 70%, 60%, 0.8)`;
+        ctx.fill();
+        
+        ctx.beginPath();
+        ctx.arc(x, y, 20 + pulse * 10, 0, Math.PI * 2);
+        ctx.strokeStyle = `hsla(${source.hue}, 50%, 50%, 0.2)`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      });
+    }
+
+    function pulse() {
+      if (!audioContext) return;
+      
+      sources.forEach((source, i) => {
+        const now = audioContext.currentTime;
+        gainNodes[i].gain.cancelScheduledValues(now);
+        gainNodes[i].gain.setValueAtTime(0.1, now);
+        gainNodes[i].gain.exponentialRampToValueAtTime(0.03, now + 0.5);
+      });
+      
+      const cx = mouse.x * width;
+      const cy = mouse.y * height;
+      
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 100, 0, Math.PI * 2);
+      const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, 100);
+      gradient.addColorStop(0, 'rgba(255, 255, 255, 0.3)');
+      gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = gradient;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function animate() {
+      if (!isRunning) return;
+      
+      time.value += time.delta;
+      
+      if (showTrails) {
+        ctx.fillStyle = 'rgba(10, 10, 15, 0.1)';
+        ctx.fillRect(0, 0, width, height);
+      } else {
+        ctx.fillStyle = '#0a0a0f';
+        ctx.fillRect(0, 0, width, height);
+      }
+      
+      drawWaveInterference();
+      drawSources();
+      updateAudio();
+      
+      requestAnimationFrame(animate);
+    }
+
+    function start() {
+      if (isRunning) return;
+      isRunning = true;
+      
+      initAudio();
+      if (audioContext.state === 'suspended') {
+        audioContext.resume();
+      }
+      
+      startPrompt.classList.add('hidden');
+      controls.classList.add('visible');
+      
+      animate();
+    }
+
+    window.addEventListener('resize', resize);
+    
+    canvas.addEventListener('mousemove', (e) => {
+      mouse.x = e.clientX / width;
+      mouse.y = e.clientY / height;
+    });
+    
+    canvas.addEventListener('mousedown', () => {
+      mouse.down = true;
+      pulse();
+    });
+    
+    canvas.addEventListener('mouseup', () => {
+      mouse.down = false;
+    });
+    
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      mouse.x = e.touches[0].clientX / width;
+      mouse.y = e.touches[0].clientY / height;
+      mouse.down = true;
+      pulse();
+      start();
+    }, { passive: false });
+    
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      mouse.x = e.touches[0].clientX / width;
+      mouse.y = e.touches[0].clientY / height;
+    }, { passive: false });
+    
+    canvas.addEventListener('touchend', () => {
+      mouse.down = false;
+    });
+
+    startPrompt.addEventListener('click', start);
+    canvas.addEventListener('click', () => {
+      if (!isRunning) start();
+    });
+
+    muteBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      muteBtn.textContent = isMuted ? '🔇' : '🔊';
+      muteBtn.classList.toggle('active', !isMuted);
+      
+      if (audioContext) {
+        gainNodes.forEach(gain => {
+          gain.gain.setTargetAtTime(isMuted ? 0 : 0.03, audioContext.currentTime, 0.1);
+        });
+      }
+    });
+
+    trailBtn.addEventListener('click', () => {
+      showTrails = !showTrails;
+      trailBtn.classList.toggle('active', showTrails);
+    });
+
+    resize();
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, width, height);
+  </script>
+</body>
+</html>

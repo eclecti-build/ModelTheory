@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZDD-CHD</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a12;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .overlay {
+            position: absolute;
+            bottom: 24px;
+            left: 24px;
+            color: #6a6a7e;
+            font-size: 11px;
+            letter-spacing: 0.1em;
+            pointer-events: none;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="overlay">move to disturb / click to reseed</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let mouseX = 0, mouseY = 0;
+        let isMouseActive = false;
+        let frame = 0;
+
+        const nodes = [];
+        const NODE_COUNT = 180;
+        const CONNECTION_DISTANCE = 120;
+        const MOUSE_INFLUENCE = 200;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+
+        function randomRange(min, max) {
+            return Math.random() * (max - min) + min;
+        }
+
+        class Node {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = randomRange(0, width);
+                this.y = randomRange(0, height);
+                this.vx = randomRange(-0.5, 0.5);
+                this.vy = randomRange(-0.5, 0.5);
+                this.radius = randomRange(2, 5);
+                this.baseHue = randomRange(200, 280);
+                this.phase = randomRange(0, Math.PI * 2);
+                this.pulseSpeed = randomRange(0.01, 0.03);
+            }
+
+            update() {
+                this.phase += this.pulseSpeed;
+
+                // Gentle drift
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Wrap around edges
+                if (this.x < -50) this.x = width + 50;
+                if (this.x > width + 50) this.x = -50;
+                if (this.y < -50) this.y = height + 50;
+                if (this.y > height + 50) this.y = -50;
+
+                // Mouse influence
+                if (isMouseActive) {
+                    const dx = this.x - mouseX;
+                    const dy = this.y - mouseY;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < MOUSE_INFLUENCE) {
+                        const force = (MOUSE_INFLUENCE - dist) / MOUSE_INFLUENCE;
+                        const angle = Math.atan2(dy, dx);
+                        this.x += Math.cos(angle) * force * 3;
+                        this.y += Math.sin(angle) * force * 3;
+                        this.phase += 0.1;
+                    }
+                }
+            }
+
+            draw() {
+                const pulse = Math.sin(this.phase) * 0.5 + 0.5;
+                const alpha = 0.3 + pulse * 0.4;
+                const size = this.radius * (0.8 + pulse * 0.4);
+
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, size, 0, Math.PI * 2);
+                ctx.fillStyle = `hsla(${this.baseHue + frame * 0.1}, 70%, 60%, ${alpha})`;
+                ctx.fill();
+            }
+        }
+
+        function initNodes() {
+            nodes.length = 0;
+            for (let i = 0; i < NODE_COUNT; i++) {
+                nodes.push(new Node());
+            }
+        }
+
+        function drawConnections() {
+            ctx.lineWidth = 0.5;
+
+            for (let i = 0; i < nodes.length; i++) {
+                let connections = 0;
+                const maxConnections = 3;
+
+                for (let j = i + 1; j < nodes.length && connections < maxConnections; j++) {
+                    const dx = nodes[i].x - nodes[j].x;
+                    const dy = nodes[i].y - nodes[j].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < CONNECTION_DISTANCE) {
+                        const alpha = (1 - dist / CONNECTION_DISTANCE) * 0.15;
+                        const hue = (nodes[i].baseHue + nodes[j].baseHue) / 2 + frame * 0.05;
+
+                        ctx.beginPath();
+                        ctx.moveTo(nodes[i].x, nodes[i].y);
+                        ctx.lineTo(nodes[j].x, nodes[j].y);
+                        ctx.strokeStyle = `hsla(${hue}, 50%, 50%, ${alpha})`;
+                        ctx.stroke();
+
+                        connections++;
+                    }
+                }
+            }
+        }
+
+        function drawField() {
+            // Subtle gradient background effect
+            const gradient = ctx.createRadialGradient(
+                width / 2, height / 2, 0,
+                width / 2, height / 2, Math.max(width, height)
+            );
+            gradient.addColorStop(0, '#0f0f1a');
+            gradient.addColorStop(1, '#0a0a12');
+
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, width, height);
+        }
+
+        function animate() {
+            frame++;
+
+            // Clear with semi-transparent fill for trail effect
+            ctx.fillStyle = 'rgba(10, 10, 18, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+
+            drawField();
+
+            // Update and draw nodes
+            nodes.forEach(node => {
+                node.update();
+                node.draw();
+            });
+
+            drawConnections();
+
+            requestAnimationFrame(animate);
+        }
+
+        // Event listeners
+        window.addEventListener('resize', () => {
+            resize();
+            initNodes();
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+            isMouseActive = true;
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            isMouseActive = false;
+        });
+
+        canvas.addEventListener('click', () => {
+            initNodes();
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.touches[0].clientX - rect.left;
+            mouseY = e.touches[0].clientY - rect.top;
+            isMouseActive = true;
+        });
+
+        canvas.addEventListener('touchend', () => {
+            isMouseActive = false;
+        });
+
+        // Initialize
+        resize();
+        initNodes();
+        animate();
+    </script>
+</body>
+</html>
