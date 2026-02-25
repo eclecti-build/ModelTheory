@@ -1,0 +1,584 @@
+#!/usr/bin/env node
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { execFileSync, execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(__dirname, '..');
+const BATCH_DIR = resolve(ROOT, '.batch');
+const REGISTRY_PATH = resolve(ROOT, 'src/lib/exhibits.ts');
+const CONTEXT_PATH = resolve(ROOT, '.cursor/dispatch-context.json');
+const PREAMBLE_PATH = resolve(ROOT, 'AGENT_PROMPT_PREAMBLE.md');
+
+// ─── Model Rolodex ─────────────────────────────────────
+// Same models as dispatch.mjs. `modelId` is passed to `agent --model`.
+
+const MODELS = [
+  { label: 'Claude Sonnet 4.6',  model: 'Claude',   modelVersion: 'Sonnet 4.6',  modelId: 'sonnet-4.6',              contextWindow: 200000  },
+  { label: 'Claude Opus 4.6',    model: 'Claude',   modelVersion: 'Opus 4.6',    modelId: 'opus-4.6',                contextWindow: 200000  },
+  { label: 'GPT-5.3 Codex',      model: 'GPT',      modelVersion: '5.3 Codex',    modelId: 'gpt-5.3-codex',           contextWindow: 1000000 },
+  { label: 'GPT-5.2',            model: 'GPT',      modelVersion: '5.2',          modelId: 'gpt-5.2',                 contextWindow: 1000000 },
+  { label: 'Gemini 3 Pro',       model: 'Gemini',   modelVersion: '3 Pro',        modelId: 'gemini-3-pro',            contextWindow: 1000000 },
+  { label: 'Gemini 3 Flash',     model: 'Gemini',   modelVersion: '3 Flash',      modelId: 'gemini-3-flash',          contextWindow: 200000  },
+  { label: 'Kimi K2.5',          model: 'Kimi',     modelVersion: 'K2.5',         modelId: 'kimi-k2.5',               contextWindow: 131072  },
+  { label: 'Grok',               model: 'Grok',     modelVersion: '',             modelId: 'grok',                    contextWindow: 131072  },
+];
+
+// ─── Arg parsing ───────────────────────────────────────
+
+function parseArgs(argv) {
+  const args = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token.startsWith('--')) {
+      const key = token.slice(2);
+      const next = argv[i + 1];
+      if (next && !next.startsWith('--')) {
+        args[key] = next;
+        i++;
+      } else {
+        args[key] = true;
+      }
+    } else {
+      args._.push(token);
+    }
+  }
+  return args;
+}
+
+// ─── Slug generation ───────────────────────────────────
+
+const CHARSET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+function randomSlug() {
+  const bytes = randomBytes(6);
+  let slug = '';
+  for (let i = 0; i < 6; i++) {
+    slug += CHARSET[bytes[i] % CHARSET.length];
+    if (i === 2) slug += '-';
+  }
+  return slug;
+}
+
+function getExistingSlugs() {
+  const source = readFileSync(REGISTRY_PATH, 'utf8');
+  const matches = source.matchAll(/slug:\s*'([^']+)'/g);
+  return new Set([...matches].map((m) => m[1]));
+}
+
+function generateUniqueSlug(existingSlugs) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const slug = randomSlug();
+    if (!existingSlugs.has(slug)) return slug;
+  }
+  throw new Error('Failed to generate a unique slug after 100 attempts');
+}
+
+// ─── Manifest helpers ──────────────────────────────────
+
+function ensureBatchDir() {
+  mkdirSync(BATCH_DIR, { recursive: true });
+}
+
+function batchPath(batchId) {
+  return resolve(BATCH_DIR, `${batchId}.json`);
+}
+
+function loadManifest(batchId) {
+  const p = batchPath(batchId);
+  if (!existsSync(p)) throw new Error(`Batch "${batchId}" not found at ${p}`);
+  return JSON.parse(readFileSync(p, 'utf8'));
+}
+
+function saveManifest(manifest) {
+  ensureBatchDir();
+  writeFileSync(batchPath(manifest.batchId), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+}
+
+function listBatches() {
+  if (!existsSync(BATCH_DIR)) return [];
+  return readdirSync(BATCH_DIR)
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => f.replace('.json', ''));
+}
+
+// ─── Dispatch helpers ──────────────────────────────────
+
+function writeDispatchContext(item) {
+  const today = new Date().toISOString().slice(0, 10);
+  const ctx = {
+    slug: item.slug,
+    model: item.model,
+    modelVersion: item.modelVersion,
+    modelId: item.modelId,
+    date: today,
+    contextWindowSize: item.contextWindow,
+    tool: 'cursor-agent',
+    guardrails: true,
+  };
+  mkdirSync(dirname(CONTEXT_PATH), { recursive: true });
+  writeFileSync(CONTEXT_PATH, JSON.stringify(ctx, null, 2) + '\n', 'utf8');
+}
+
+function buildPreamble(item) {
+  const today = new Date().toISOString().slice(0, 10);
+  const ctxK = Math.round(item.contextWindow / 1000);
+  return `You are creating one new exhibit in this repo.
+
+Required first step:
+1) Read \`AGENTS.md\` and follow it exactly.
+
+Assigned slug: \`${item.slug}\`
+Model: ${item.model}
+Model version: ${item.modelVersion}
+Model ID: ${item.modelId}
+Tool: cursor-agent
+Guardrails: true
+Date: ${today}
+Context window: ${item.contextWindow.toLocaleString()} tokens (~${ctxK}k)
+
+Rules:
+- Do not read the **contents** of any other exhibit's files. Seeing directory names in listings is fine; reading another exhibit's HTML/CSS/JS is the violation.
+- Only modify:
+  - \`public/exhibits/${item.slug}/**\`
+  - \`src/lib/exhibits.ts\` (or use the register command/tool)
+- If any guardrail fails, stop and report.
+
+## Workflow
+
+### If you have \`exhibit_*\` MCP tools (primary path):
+
+1) \`exhibit_start_session\` (no args needed, slug comes from dispatch context)
+2) Build exhibit at \`public/exhibits/${item.slug}/\`
+3) \`exhibit_register\` with: title, description, tags, turns, contextUtilization
+4) \`exhibit_check_session\`
+5) \`exhibit_audit_reads\`
+6) \`npm run build\`
+7) \`exhibit_end_session\`
+
+### Otherwise (CLI fallback):
+
+1) \`npm run exhibit:session:start -- --slug ${item.slug}\`
+2) Build exhibit at \`public/exhibits/${item.slug}/\`
+3) Register: \`npm run exhibit:register -- --title "..." --description "..." --tags "..." --turns <n> --contextUtilization <n>\`
+   Slug, model, modelId, date, tool, guardrails are auto-filled from \`.cursor/dispatch-context.json\`.
+4) \`npm run exhibit:session:check\`
+5) \`npm run exhibit:audit:reads -- --slug ${item.slug}\`
+6) \`npm run build\`
+7) \`npm run exhibit:session:end\`
+
+## Context utilization
+
+Estimate \`contextUtilization\`: what percentage (0-100) of your ${item.contextWindow.toLocaleString()}-token context window you have used by the time you register. This is your self-reported estimate.
+
+Output format:
+- What you built
+- Validation results for each command
+- Any residual risks
+`;
+}
+
+// ─── Completion detection ──────────────────────────────
+
+function verifyCompletion(slug) {
+  const exhibitDir = resolve(ROOT, 'public/exhibits', slug);
+  const hasIndex = existsSync(resolve(exhibitDir, 'index.html'));
+  const registrySource = readFileSync(REGISTRY_PATH, 'utf8');
+  const isRegistered = registrySource.includes(`slug: '${slug}'`);
+  return { hasIndex, isRegistered };
+}
+
+// ─── Agent CLI launcher ───────────────────────────────
+
+function checkAgentCli() {
+  try {
+    execSync('agent --version', { stdio: 'pipe', shell: true });
+  } catch {
+    throw new Error(
+      'Cursor Agent CLI not found. Make sure `agent` is in your PATH.\n' +
+      'Install from: https://docs.cursor.com/agent-cli'
+    );
+  }
+}
+
+function launchAgent(item, timeoutMs) {
+  // The full preamble is already written to AGENT_PROMPT_PREAMBLE.md.
+  // Pass a short prompt as a positional arg; --print enables headless mode.
+  // --force auto-approves file writes/shell commands.
+  // --trust skips workspace trust prompt in headless mode.
+  // --approve-mcps auto-approves MCP servers (exhibit guardrail tools).
+  // shell: true is needed on Windows so Node resolves agent.cmd via PATH.
+  const prompt = `Read AGENT_PROMPT_PREAMBLE.md in the project root. It contains your exhibit assignment (slug: ${item.slug}). Follow every instruction in it exactly.`;
+  execFileSync('agent', ['--print', '--force', '--trust', '--approve-mcps', '--model', item.modelId, prompt], {
+    cwd: ROOT,
+    stdio: 'inherit',
+    timeout: timeoutMs,
+    shell: true,
+  });
+}
+
+// ─── Subcommands ───────────────────────────────────────
+
+function cmdGenerate(args) {
+  const modelArg = args.model;
+  const modelsArg = args.models;
+  const count = args.count ? Number(args.count) : undefined;
+  const perModel = args['per-model'] ? Number(args['per-model']) : undefined;
+
+  let assignments = [];
+
+  if (modelsArg) {
+    let selectedModels;
+    if (modelsArg === 'all') {
+      selectedModels = [...MODELS];
+    } else {
+      const names = modelsArg.split(',').map((s) => s.trim());
+      selectedModels = names.map((name) => {
+        const m = MODELS.find((m) => m.label === name);
+        if (!m) {
+          const available = MODELS.map((m) => m.label).join(', ');
+          throw new Error(`Unknown model "${name}". Available: ${available}`);
+        }
+        return m;
+      });
+    }
+    const n = perModel || 1;
+    for (const m of selectedModels) {
+      for (let i = 0; i < n; i++) {
+        assignments.push(m);
+      }
+    }
+  } else if (modelArg) {
+    const entry = MODELS.find((m) => m.label === modelArg);
+    if (!entry) {
+      const available = MODELS.map((m) => m.label).join(', ');
+      throw new Error(`Unknown model "${modelArg}". Available: ${available}`);
+    }
+    const n = count || 1;
+    for (let i = 0; i < n; i++) {
+      assignments.push(entry);
+    }
+  } else {
+    throw new Error('Must specify --model <name> or --models <names|all>');
+  }
+
+  // Generate unique slugs
+  const existingSlugs = getExistingSlugs();
+  const batchSlugs = new Set();
+  const items = assignments.map((entry, index) => {
+    let slug;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      slug = randomSlug();
+      if (!existingSlugs.has(slug) && !batchSlugs.has(slug)) break;
+      slug = null;
+    }
+    if (!slug) throw new Error('Failed to generate unique slug');
+    batchSlugs.add(slug);
+    existingSlugs.add(slug);
+
+    return {
+      index,
+      slug,
+      model: entry.model,
+      modelVersion: entry.modelVersion,
+      modelId: entry.modelId,
+      contextWindow: entry.contextWindow,
+      status: 'queued',
+      startedAt: null,
+      completedAt: null,
+      error: null,
+    };
+  });
+
+  // Generate batch ID
+  const shortId = randomBytes(3).toString('hex').slice(0, 3);
+  const modelTag = modelArg
+    ? modelArg.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)
+    : 'multi';
+  const dateTag = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const batchId = `${modelTag}-${items.length}-${dateTag}-${shortId}`;
+
+  const manifest = {
+    batchId,
+    created: new Date().toISOString(),
+    config: {
+      backend: 'cursor-agent',
+    },
+    items,
+  };
+
+  saveManifest(manifest);
+
+  process.stdout.write(`\nBatch generated: ${batchId}\n`);
+  process.stdout.write(`  Items:  ${items.length}\n`);
+  process.stdout.write(`  Models: ${[...new Set(items.map((i) => `${i.model} ${i.modelVersion}`))].join(', ')}\n`);
+  process.stdout.write(`  Path:   .batch/${batchId}.json\n`);
+  process.stdout.write(`\nRun with: node scripts/batch.mjs run --batch ${batchId}\n\n`);
+}
+
+async function cmdRun(args) {
+  const batchId = args.batch;
+  if (!batchId) throw new Error('Must specify --batch <batchId>');
+
+  // Per-exhibit timeout in minutes, default 10
+  const timeoutMin = args.timeout ? Number(args.timeout) : 10;
+  const timeoutMs = timeoutMin * 60_000;
+  const buildEvery = args['build-every'] ? Number(args['build-every']) : 0;
+
+  checkAgentCli();
+
+  const manifest = loadManifest(batchId);
+  const queued = manifest.items.filter((i) => i.status === 'queued');
+  if (queued.length === 0) {
+    process.stdout.write(`No queued items in batch ${batchId}.\n`);
+    printStatus(manifest);
+    return;
+  }
+
+  process.stdout.write(`\nRunning batch ${batchId}: ${queued.length} items via agent CLI (sequential)\n`);
+  process.stdout.write(`  Timeout per exhibit: ${timeoutMin} min\n\n`);
+
+  let completedCount = 0;
+
+  for (const item of queued) {
+    // 1. Stage dispatch files
+    writeDispatchContext(item);
+    const preamble = buildPreamble(item);
+    writeFileSync(PREAMBLE_PATH, preamble, 'utf8');
+
+    // 2. Mark running
+    item.status = 'running';
+    item.startedAt = new Date().toISOString();
+    saveManifest(manifest);
+
+    process.stdout.write(`[${item.index + 1}/${manifest.items.length}] ${item.slug} (${item.model} ${item.modelVersion})\n`);
+
+    // 3. Launch Cursor agent
+    try {
+      launchAgent(item, timeoutMs);
+
+      // 4. Verify the agent actually produced output
+      const { hasIndex, isRegistered } = verifyCompletion(item.slug);
+
+      if (hasIndex && isRegistered) {
+        item.status = 'completed';
+        completedCount++;
+        process.stdout.write(`  -> completed\n`);
+      } else {
+        const missing = [];
+        if (!hasIndex) missing.push('no index.html');
+        if (!isRegistered) missing.push('not registered');
+        item.status = 'failed';
+        item.error = `Agent exited but: ${missing.join(', ')}`;
+        process.stdout.write(`  -> incomplete: ${item.error}\n`);
+      }
+    } catch (err) {
+      item.status = 'failed';
+      if (err.killed) {
+        item.error = `Timed out after ${timeoutMin} min`;
+      } else {
+        item.error = err.message.split('\n')[0].slice(0, 200);
+      }
+      process.stdout.write(`  -> failed: ${item.error}\n`);
+    }
+
+    item.completedAt = new Date().toISOString();
+    saveManifest(manifest);
+
+    // Periodic build check
+    if (buildEvery > 0 && completedCount > 0 && completedCount % buildEvery === 0) {
+      process.stdout.write(`\n  Build check (every ${buildEvery})...\n`);
+      try {
+        execSync('npm run build', { cwd: ROOT, stdio: 'pipe', timeout: 120_000 });
+        process.stdout.write(`  Build OK.\n\n`);
+      } catch {
+        process.stdout.write(`  Build FAILED. Stopping batch.\n`);
+        return;
+      }
+    }
+  }
+
+  process.stdout.write(`\nBatch run complete.\n`);
+  printStatus(manifest);
+
+  // Final build
+  if (completedCount > 0) {
+    process.stdout.write(`\nRunning final build validation...\n`);
+    try {
+      execSync('npm run build', { cwd: ROOT, stdio: 'pipe', timeout: 120_000 });
+      process.stdout.write(`Build passed.\n`);
+    } catch {
+      process.stdout.write(`Build failed. Check errors before deploying.\n`);
+    }
+  }
+}
+
+function cmdStatus(args) {
+  if (args.batch) {
+    const manifest = loadManifest(args.batch);
+    printStatus(manifest);
+    return;
+  }
+
+  const ids = listBatches();
+  if (ids.length === 0) {
+    process.stdout.write('No batches found.\n');
+    return;
+  }
+  for (const id of ids) {
+    const manifest = loadManifest(id);
+    printStatus(manifest);
+    process.stdout.write('\n');
+  }
+}
+
+function printStatus(manifest) {
+  const counts = { queued: 0, running: 0, completed: 0, failed: 0 };
+  for (const item of manifest.items) {
+    counts[item.status] = (counts[item.status] || 0) + 1;
+  }
+
+  process.stdout.write(`Batch: ${manifest.batchId}\n`);
+  process.stdout.write(`  Total: ${manifest.items.length}  |  `);
+  process.stdout.write(`Queued: ${counts.queued}  |  `);
+  process.stdout.write(`Running: ${counts.running}  |  `);
+  process.stdout.write(`Completed: ${counts.completed}  |  `);
+  process.stdout.write(`Failed: ${counts.failed}\n`);
+
+  const failed = manifest.items.filter((i) => i.status === 'failed');
+  if (failed.length > 0) {
+    process.stdout.write(`\n  Failed items:\n`);
+    for (const item of failed) {
+      process.stdout.write(`    ${item.slug} (${item.model} ${item.modelVersion}): ${item.error}\n`);
+    }
+  }
+}
+
+async function cmdRetry(args) {
+  const batchId = args.batch;
+  if (!batchId) throw new Error('Must specify --batch <batchId>');
+
+  const manifest = loadManifest(batchId);
+  const failed = manifest.items.filter((i) => i.status === 'failed');
+  if (failed.length === 0) {
+    process.stdout.write(`No failed items in batch ${batchId}.\n`);
+    return;
+  }
+
+  process.stdout.write(`Resetting ${failed.length} failed items to queued...\n`);
+  for (const item of failed) {
+    item.status = 'queued';
+    item.error = null;
+    item.startedAt = null;
+    item.completedAt = null;
+  }
+  saveManifest(manifest);
+
+  await cmdRun(args);
+}
+
+function cmdNext(args) {
+  const batchId = args.batch;
+  if (!batchId) throw new Error('Must specify --batch <batchId>');
+
+  const manifest = loadManifest(batchId);
+  const next = manifest.items.find((i) => i.status === 'queued');
+  if (!next) {
+    process.stdout.write(`No queued items remaining in batch ${batchId}.\n`);
+    printStatus(manifest);
+    return;
+  }
+
+  writeDispatchContext(next);
+  const preamble = buildPreamble(next);
+  writeFileSync(PREAMBLE_PATH, preamble, 'utf8');
+
+  next.status = 'running';
+  next.startedAt = new Date().toISOString();
+  saveManifest(manifest);
+
+  process.stdout.write(`\nNext item ready:\n`);
+  process.stdout.write(`  Slug:    ${next.slug}\n`);
+  process.stdout.write(`  Model:   ${next.model} ${next.modelVersion}\n`);
+  process.stdout.write(`  Context: ${next.contextWindow.toLocaleString()} tokens\n`);
+  process.stdout.write(`  Files:   AGENT_PROMPT_PREAMBLE.md, .cursor/dispatch-context.json\n`);
+  process.stdout.write(`\nRun: agent --print --force --trust --approve-mcps --model ${next.modelId} "Read AGENT_PROMPT_PREAMBLE.md and follow it exactly."\n`);
+  process.stdout.write(`After it completes, run: node scripts/batch.mjs next --batch ${batchId}\n\n`);
+}
+
+function cmdHelp() {
+  process.stdout.write(`
+Usage: node scripts/batch.mjs <command> [options]
+
+Commands:
+  generate   Create a batch manifest with slug/model assignments
+  run        Execute a batch via agent CLI (full auto, sequential)
+  status     Show batch progress
+  retry      Reset failed items and re-run
+  next       Advance to next queued item (manual paste mode)
+
+Options for generate:
+  --model <label>       Single model (e.g. "GPT-5.2")
+  --count <n>           Number of exhibits for single model (default: 1)
+  --models <list|all>   Comma-separated model labels, or "all"
+  --per-model <n>       Exhibits per model for multi-model (default: 1)
+
+Options for run:
+  --batch <batchId>     Batch to run (required)
+  --timeout <minutes>   Per-exhibit timeout (default: 10)
+  --build-every <n>     Run build check every N completions (0 = end only)
+
+Options for status:
+  --batch <batchId>     Specific batch (omit for all)
+
+Options for retry:
+  --batch <batchId>     Batch to retry (required)
+
+Options for next:
+  --batch <batchId>     Batch to advance (required)
+
+Available models:
+${MODELS.map((m) => `  ${m.label}`).join('\n')}
+
+Examples:
+  node scripts/batch.mjs generate --model "GPT-5.2" --count 100
+  node scripts/batch.mjs generate --models all --per-model 10
+  node scripts/batch.mjs run --batch gpt52-100-20260225-a3f --timeout 15
+  node scripts/batch.mjs status
+  node scripts/batch.mjs retry --batch gpt52-100-20260225-a3f
+`);
+}
+
+// ─── Main ──────────────────────────────────────────────
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const command = argv[0];
+  const args = parseArgs(argv.slice(1));
+
+  switch (command) {
+    case 'generate': return cmdGenerate(args);
+    case 'run':      return cmdRun(args);
+    case 'status':   return cmdStatus(args);
+    case 'retry':    return cmdRetry(args);
+    case 'next':     return cmdNext(args);
+    case 'help':
+    case '--help':
+    case '-h':       return cmdHelp();
+    default:
+      if (!command) {
+        cmdHelp();
+      } else {
+        process.stderr.write(`Unknown command: ${command}\n`);
+        cmdHelp();
+        process.exit(1);
+      }
+  }
+}
+
+main().catch((err) => {
+  process.stderr.write(`Error: ${err.message}\n`);
+  process.exit(1);
+});

@@ -6,12 +6,13 @@ Use this preamble for any agent creating a new exhibit in this repository.
 
 You are building one autonomous exhibit. You must not look at other exhibits or use them as inspiration.
 
-- Do not read, search, or grep `public/exhibits/` except your assigned `public/exhibits/<slug>/`.
+- Do not read, open, or grep the **contents** of any other exhibit's files (HTML, CSS, JS, assets) in `public/exhibits/`.
+- Seeing directory names in listings (e.g. from `ls` or `mkdir -p`) is fine. The violation is reading another exhibit's source code or assets.
 - Do not review existing exhibit entries in `src/lib/exhibits.ts` for inspiration.
 - Only use `src/lib/exhibits.ts` to append your own entry format.
 - Do not use landing/gallery shell code as creative input.
 
-If you violate this contract, stop and report the violation immediately.
+If you read the **contents** of another exhibit's files, stop and report the violation immediately.
 
 ## Allowed Scope
 
