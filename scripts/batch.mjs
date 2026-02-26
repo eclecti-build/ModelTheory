@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   createPool,
   buildPreamble as buildPreambleLib,
+  preambleHash as computePreambleHash,
   verifyPendingEntry,
   mergeRegistryEntries,
   createManifestWriter,
@@ -330,13 +331,14 @@ async function cmdRun(args) {
   process.stdout.write(`\nRunning batch ${batchId}: ${queued.length} items via agent CLI (concurrency: ${concurrency})\n`);
   process.stdout.write(`  Timeout per exhibit: ${timeoutMin} min\n\n`);
 
-  // 1. Prepare all preambles up front
+  // 1. Prepare all preambles up front and store their hashes
   mkdirSync(resolve(BATCH_DIR, 'preambles'), { recursive: true });
   mkdirSync(PENDING_DIR, { recursive: true });
   for (const item of queued) {
     const preamble = buildPreambleLib(item);
     const itemPreamblePath = resolve(BATCH_DIR, 'preambles', `${item.slug}.md`);
     writeFileSync(itemPreamblePath, preamble, 'utf8');
+    item.preambleHash = computePreambleHash(preamble);
   }
 
   // 2. Create serialized manifest writer
@@ -574,6 +576,7 @@ function cmdNext(args) {
 
   next.status = 'running';
   next.startedAt = new Date().toISOString();
+  next.preambleHash = computePreambleHash(preamble);
   saveManifest(manifest);
 
   process.stdout.write(`\nNext item ready:\n`);

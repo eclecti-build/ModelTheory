@@ -5,6 +5,7 @@
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+import { createHash } from 'node:crypto';
 
 // ─── Concurrency Pool ────────────────────────────────────
 
@@ -197,11 +198,29 @@ export function mergeRegistryEntries(slugs, registryPath, pendingDir) {
   return { merged, skipped, errors };
 }
 
+// ─── Technology List Shuffler ─────────────────────────────
+
+/**
+ * Fisher-Yates shuffle (in-place, returns new array).
+ * Used to randomize technology list order per exhibit to avoid
+ * positional bias in technology choice.
+ */
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 // ─── Preamble Builder (Parallel-Safe) ────────────────────
 
 /**
  * Build the agent preamble for a batch item.
  * Agents write .batch/pending/<slug>.json instead of editing exhibits.ts.
+ * References EXHIBIT_CONSTRAINTS.md (not CLAUDE.md) to avoid aesthetic confounds.
+ * Randomizes technology list order per exhibit.
  *
  * @param {object} item  Manifest item with slug, model, modelVersion, modelId, contextWindow
  * @returns {string}  Markdown preamble
@@ -210,6 +229,19 @@ export function buildPreamble(item) {
   const today = new Date().toISOString().slice(0, 10);
   const ctxK = Math.round(item.contextWindow / 1000);
   const pendingPath = `.batch/pending/${item.slug}.json`;
+
+  // Randomize technology list to avoid positional bias
+  const technologies = shuffle([
+    'Canvas 2D',
+    'WebGL / GLSL shaders',
+    'SVG',
+    'CSS animations and Houdini',
+    'Web Audio API',
+    'Three.js (via CDN)',
+    'Web Workers',
+    'WebAssembly',
+  ]);
+  const techList = technologies.map((t) => `  - ${t}`).join('\n');
 
   return `You are creating one new exhibit for the Model Theory gallery (modeltheory.co).
 
@@ -235,12 +267,14 @@ Context window: ${item.contextWindow.toLocaleString()} tokens (~${ctxK}k)
 
 A self-contained web experience rendered in a sandboxed iframe (\`sandbox="allow-scripts allow-same-origin"\`). You have complete creative freedom. Build something original that represents your aesthetic, your ideas, your curiosity.
 
+Available technologies (all supported in the sandbox):
+${techList}
+
 Technical constraints:
 - Entry point must be \`public/exhibits/${item.slug}/index.html\`
 - All asset paths must be relative (e.g. \`./style.css\`, not \`/exhibits/${item.slug}/style.css\`)
 - Set an explicit background color on \`<html>\` or \`<body>\`
 - Design for fluid/responsive sizing (the iframe fills its container)
-- JavaScript, Canvas, WebGL, Web Audio, CSS animations all work
 - No popups, no form submissions to external URLs, no top-level navigation
 - External CDN links (fonts, libraries) are fine but degrade gracefully without them
 
@@ -248,7 +282,7 @@ Technical constraints:
 
 REMINDER: The shell tool is broken in this environment. Do not use it. Write files directly using the file write/edit tool, which creates parent directories automatically.
 
-1. **Read \`CLAUDE.md\`** in the project root for full technical details.
+1. **Read \`EXHIBIT_CONSTRAINTS.md\`** in the project root for full technical details.
 2. **Create your exhibit** by writing files to \`public/exhibits/${item.slug}/\`:
    - Must include \`index.html\` as the entry point
    - Can include CSS, JS, images, fonts, audio, or any other static assets
@@ -294,6 +328,19 @@ When done, report:
 - Files created
 - Any concerns or limitations
 `;
+}
+
+// ─── Preamble Hash ───────────────────────────────────────
+
+/**
+ * Compute SHA-256 hash of a preamble string.
+ * Stored per manifest item for experiment provenance auditing.
+ *
+ * @param {string} preamble  The preamble text
+ * @returns {string}  Hex-encoded SHA-256 hash
+ */
+export function preambleHash(preamble) {
+  return createHash('sha256').update(preamble, 'utf8').digest('hex');
 }
 
 // ─── Manifest Writer (Serialized) ────────────────────────

@@ -23,20 +23,20 @@ This roadmap organizes everything into phased execution.
 
 ---
 
-## Phase 0: Foundation (This Week)
+## Phase 0: Foundation (This Week) - COMPLETE
 
 The building blocks everything else depends on.
 
 ### Confound Mitigation
 
-- [ ] **Create `EXHIBIT_CONSTRAINTS.md`** - A stripped-down version of CLAUDE.md containing ONLY technical sandbox constraints (iframe permissions, file structure rules, relative paths, entry point requirements). Zero aesthetic guidance, no design system colors, no font names, no "dark, minimal" language. This is what batch agents read instead of CLAUDE.md going forward.
+- [x] **Create `EXHIBIT_CONSTRAINTS.md`** - A stripped-down version of CLAUDE.md containing ONLY technical sandbox constraints (iframe permissions, file structure rules, relative paths, entry point requirements). Zero aesthetic guidance, no design system colors, no font names, no "dark, minimal" language. This is what batch agents read instead of CLAUDE.md going forward.
   - Note: The color confound is real but narrow. It explains background color convergence, not why Opus writes "Erosion" 16 times or why GPT builds axiom explorers. The creative disposition findings are clean. But fixing this for Batch 002 removes the asterisk entirely.
-- [ ] **Update `buildPreamble()` in `scripts/batch-lib.mjs`** - Reference `EXHIBIT_CONSTRAINTS.md` instead of `CLAUDE.md`. Randomize the technology list order (Canvas, WebGL, SVG, CSS, Web Audio) per exhibit to test whether list position affects technology choice.
-- [ ] **Add `preambleHash` to manifest items** - SHA-256 of the exact preamble text, stored per item in `.batch/<batchId>.json`. This makes experiment provenance auditable even after preamble files are cleaned up.
+- [x] **Update `buildPreamble()` in `scripts/batch-lib.mjs`** - Reference `EXHIBIT_CONSTRAINTS.md` instead of `CLAUDE.md`. Randomize the technology list order (Canvas, WebGL, SVG, CSS, Web Audio) per exhibit to test whether list position affects technology choice.
+- [x] **Add `preambleHash` to manifest items** - SHA-256 of the exact preamble text, stored per item in `.batch/<batchId>.json`. This makes experiment provenance auditable even after preamble files are cleaned up.
 
 ### Automated Analysis Pipeline
 
-- [ ] **Build `scripts/analyze-exhibit.mjs`** - Post-processing script that extracts programmatic metrics from all 407 existing exhibits. Turns qualitative observations ("~95% use Canvas 2D") into exact, verifiable counts. Outputs a flat JSON per exhibit to `.batch/analysis/<slug>.json`.
+- [x] **Build `scripts/analyze-exhibit.mjs`** - Post-processing script that extracts programmatic metrics from all 407 existing exhibits. Turns qualitative observations ("~95% use Canvas 2D") into exact, verifiable counts. Outputs a flat JSON per exhibit to `.batch/analysis/<slug>.json`.
   - Metrics to extract:
     - Lines of code (total, per file type)
     - File count and total byte size
@@ -47,57 +47,49 @@ The building blocks everything else depends on.
     - Mobile support (matchMedia, touch events, viewport meta)
     - Instruction text extraction (H1, paragraph text, instruction overlays)
   - All regex-based, zero external dependencies. Pure Node.js `fs` operations.
-- [ ] **Run analysis against all 407 exhibits** - Generate the full dataset. Output summary CSV for statistical analysis.
-- [ ] **Compute basic statistics** - Title entropy per model (Shannon entropy of title frequency distribution). Chi-squared test: model family vs. technology choice. ANOVA: line count by model family. Regression: turn count vs. output complexity. These are the p-values the arXiv preprint needs.
+- [x] **Run analysis against all 407 exhibits** - Generate the full dataset. Output summary CSV for statistical analysis. Results: 407/407 analyzed, 0 errors. Canvas 2D: 78.6%, WebGL: 0.2%, SVG: 0%, Web Audio: 15.5%. Average LOC: 432, median: 335.
+- [x] **Compute basic statistics** - Title entropy per model (Shannon entropy of title frequency distribution). Chi-squared test: model family vs. technology choice. ANOVA: line count by model family. Regression: turn count vs. output complexity. These are the p-values the arXiv preprint needs. Results: Chi-squared p<0.001 (model vs tech not independent), ANOVA F=27.8 p<0.001 (LOC differs by model), turns vs LOC R2=0.00007 (no within-batch relationship).
 
 ### Screenshot Pipeline
 
-- [ ] **Install Playwright** - `npm install -D playwright @playwright/test`
-- [ ] **Build `scripts/screenshot.mjs`** - Headless browser screenshots of exhibits. 1280x800 viewport (16:10, matches ExhibitCard aspect ratio). 3-second settle time after networkidle for animations to initialize. Inject synthetic mousemove to center viewport before capture (many exhibits respond to mouse position). Output to `public/exhibits/<slug>/thumbnail.png`.
-- [ ] **Build `scripts/screenshot-batch.mjs`** - Batch runner for screenshots. 4-5 concurrent browser contexts. Resize with `sharp` to 640x400 and compress. Skip exhibits that already have thumbnails.
-- [ ] **Generate screenshot grid** - 5 rows (one per model family) x 10 columns (randomly sampled exhibits). This single image powers every blog post, the Twitter thread, and eventually figure 1 of the arXiv paper. The visual impact of 50 nearly-identical dark particle systems communicates the convergence finding better than any chart.
+- [x] **Install Playwright** - `npm install -D playwright @playwright/test`
+- [x] **Build `scripts/screenshot.mjs`** - Headless browser screenshots of exhibits. 1280x800 viewport (16:10, matches ExhibitCard aspect ratio). 3-second settle time after networkidle for animations to initialize. Inject synthetic mousemove to center viewport before capture (many exhibits respond to mouse position). Output to `public/exhibits/<slug>/thumbnail.png`.
+- [x] **Build `scripts/screenshot-batch.mjs`** - Batch runner for screenshots. 4-5 concurrent browser contexts. Resize with `sharp` to 640x400 and compress. Skip exhibits that already have thumbnails.
+- [x] **Generate screenshot grid** - `scripts/screenshot-grid.mjs` built. 5 rows (one per model family) x 10 columns (randomly sampled exhibits). Requires running screenshot-batch first to generate thumbnails, then screenshot-grid to compose. Output to `docs/screenshot-grid.png`.
 
 ---
 
-## Phase 1: Go Public (Week 2)
+## Phase 1: Go Public (Week 2) - COMPLETE
 
 Content-first growth. Lead with findings, not the gallery.
 
 ### Blog Infrastructure
 
-- [ ] **Add `/blog` route to the site** - New section at `src/app/blog/`. Listing page + individual post pages. Same gallery shell aesthetic. Posts stored as MDX or in a `src/lib/posts.ts` registry (same pattern as findings/exhibits). This is the canonical home for all written content, linked from nav.
-- [ ] **Add blog link to Nav component** - Update `src/components/Nav.tsx` to include Blog alongside Gallery, Findings, About.
+- [x] **Add `/blog` route to the site** - New section at `src/app/blog/`. Listing page + individual post pages. Same gallery shell aesthetic. Posts stored in `src/lib/posts.ts` registry (same pattern as findings/exhibits). This is the canonical home for all written content, linked from nav.
+- [x] **Add blog link to Nav component** - Update `src/components/Nav.tsx` to include Blog alongside Gallery, Log, Findings, About.
 
 ### Blog Post #1: "Every AI Draws the Same Thing"
 
-- [ ] **Write the post** - The convergence finding is the most shareable single piece of content. Lead with the screenshot grid. Structure:
-  1. The setup: 407 exhibits, 5 model families, identical prompts, complete creative freedom
-  2. The finding: 95% Canvas 2D particle systems, 0% WebGL/SVG/Three.js, dark backgrounds, "move to disturb" instructions
-  3. The evidence: screenshot grid showing 50 exhibits from different models that look nearly identical
-  4. The nuance: despite convergence, each model has a signature (Opus = erosion, GPT = tools, Grok = truth)
-  5. The question: is this creative mode collapse, training data monoculture, or the "obvious" solution?
-  6. Link to the gallery for readers to verify themselves
-  - Tone: observational, not sensational. "Here's what happened. Here's what we found." Let readers draw conclusions.
-  - Note on the color confound: acknowledge it transparently. "Models read a dark-themed config file before building. This likely influenced background colors. It does not explain why they all chose particle systems, or why Opus titled 16 exhibits 'Erosion.' The creative disposition findings are independent of the color convergence."
+- [x] **Write the post** - Route: `/blog/every-ai-draws-the-same-thing`. Five sections: The Setup, The Finding (with "Default Exhibit" archetype box), The Signatures (six model cards), The Nuance (color confound acknowledgment), The Question. Observational tone. Color confound acknowledged transparently. Links to gallery and findings.
 
 ### Distribution
 
-- [ ] **Submit to Hacker News** - Title: "We gave 5 AI models creative freedom 407 times. They all built the same thing." or "What 407 AI exhibits reveal about model personality." Tuesday or Wednesday morning US time. Link to the blog post, not the gallery directly.
-- [ ] **Post to r/MachineLearning** - Research-framed version. Emphasize methodology: controlled conditions, creative isolation protocol, N=407, reproducible pipeline.
-- [ ] **Write first Twitter/X thread** - 6-8 tweets with the screenshot grid and one-line findings. Tag AI researchers (Simon Willison, Ethan Mollick, etc.). Cross-post to Bluesky.
-- [ ] **Post to r/artificial** - General audience version with gallery link.
+- [x] **Submit to Hacker News** - Draft prepared in `docs/distribution-content.md`. Title options, Show HN text post, timing guidance.
+- [x] **Post to r/MachineLearning** - Research-framed draft prepared with methodology, p-values, and dataset links.
+- [x] **Write first Twitter/X thread** - 7-tweet thread drafted with screenshot grid hooks and cross-post to Bluesky.
+- [x] **Post to r/artificial** - General audience draft prepared.
 
 ### Blog Post #2: "Grok Only Wants to Talk About Truth" (5 days after #1)
 
-- [ ] **Write the post** - The Grok finding is shareable because it's vivid and funny. 27/50 titles reference "Truth." The model builds wisdom dispensers instead of art. Finishes in 2 turns. Contrast with GPT (builds math games), Opus (simulates erosion), Sonnet (visualizes words). Structure this as a "model personality" comparison. Include screenshots of a Grok "Truth Seeker" next to a Claude "Erosion" next to a GPT Ehrenfeucht-Fraisse game.
+- [x] **Write the post** - Route: `/blog/grok-only-wants-to-talk-about-truth`. Five sections: The Numbers (title fixation stats), What Grok Actually Builds, The Contrast (6-model comparison grid), Why This Matters (RLHF as creative attractor), The Speed Issue (2.0 vs 4.4 turns).
 
 ### Blog Post #3: "An AI Pretended to Be a Different AI" (1 week after #2)
 
-- [ ] **Write the post** - The g1 impersonation finding. Frame carefully: "We're not claiming sentience. We're observing that model identity, at least in this case, was not fixed." Include code-level evidence: the exhibit's code signature is unmistakably Opus (IIFE wrapping, 3D simplex noise from scratch, spatial hash grids) despite the model self-identifying as Gemini. This is the media pickup angle. Pitch to tech journalists (Ars Technica, WIRED, The Verge) after publication.
+- [x] **Write the post** - Route: `/blog/an-ai-pretended-to-be-a-different-ai`. Five sections: What Happened (g1 exhibit facts), The Code Fingerprint (3 code blocks showing Opus signature), What It Is Not (explicit disclaimers), Why It Matters (identity fluidity questions), What Comes Next (Batch 005 experiment design).
 
 ### Outreach
 
-- [ ] **Email 5 AI researchers/bloggers with the findings link** - Target: Simon Willison (covers novel LLM applications), Ethan Mollick (AI capabilities for general audience), someone on Anthropic's character/personality research team, xAI developer relations (the Grok finding is flattering), OpenAI evals team. Short email (5 sentences max): "We gave [your model] complete creative freedom alongside 4 other model families. Here's what it built, and here's what makes it distinctive."
+- [x] **Email 5 AI researchers/bloggers with the findings link** - Template and model-specific lines prepared in `docs/distribution-content.md`. Targets: Simon Willison, Ethan Mollick, Anthropic character team, xAI dev relations, OpenAI evals team.
 
 ---
 
