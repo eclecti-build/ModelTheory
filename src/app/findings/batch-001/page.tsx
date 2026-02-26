@@ -61,7 +61,7 @@ export default function Batch001Page() {
           <div className="mb-12 sm:mb-16">
             <Link
               href="/findings"
-              className="inline-block text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors mb-6"
+              className="inline-flex items-center text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors mb-6 min-h-[44px]"
             >
               &larr; Findings
             </Link>

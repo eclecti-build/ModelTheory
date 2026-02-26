@@ -114,7 +114,7 @@ export default function AboutPage() {
               href="https://eclecti-build.com"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 py-3 -my-3"
+              className="inline-flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 min-h-[44px]"
             >
               <EclectiBuildMark height={12} />
               Built by eclecti-build

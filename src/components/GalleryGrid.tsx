@@ -18,7 +18,7 @@ function FilterPill({
   return (
     <button
       onClick={onClick}
-      className={`text-[11px] tracking-[0.1em] uppercase font-mono px-3 py-1.5 rounded-sm border transition-colors duration-200 ${
+      className={`text-[11px] tracking-[0.1em] uppercase font-mono px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 rounded-sm border transition-colors duration-200 flex items-center ${
         active
           ? 'border-[#7a7a8e] text-[#e8e8ed] bg-[#0a0a15]'
           : 'border-[#1a1a2e] text-[#4a4a5e] hover:text-[#7a7a8e] hover:border-[#2a2a3e]'
@@ -72,54 +72,57 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
     <div>
       {/* Filter bar */}
       <div className="mb-8 sm:mb-10 space-y-4">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-          {/* Model filter */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono mr-1">
-              Model
-            </span>
-            <FilterPill
-              label="All"
-              active={modelFilter === 'all'}
-              onClick={() => setModelFilter('all')}
-            />
-            {modelOptions.map((model) => (
+        <div className="space-y-3 sm:space-y-4">
+          {/* Model filter — horizontally scrollable on mobile */}
+          <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
+            <div className="flex items-center gap-2 min-w-max sm:min-w-0 sm:flex-wrap">
+              <span className="text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono mr-1 shrink-0">
+                Model
+              </span>
               <FilterPill
-                key={model}
-                label={model}
-                active={modelFilter === model}
-                onClick={() => setModelFilter(model)}
+                label="All"
+                active={modelFilter === 'all'}
+                onClick={() => setModelFilter('all')}
               />
-            ))}
+              {modelOptions.map((model) => (
+                <FilterPill
+                  key={model}
+                  label={model}
+                  active={modelFilter === model}
+                  onClick={() => setModelFilter(model)}
+                />
+              ))}
+            </div>
           </div>
 
-          {/* Tool filter */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono mr-1">
-              Tool
-            </span>
-            <FilterPill
-              label="All"
-              active={toolFilter === 'all'}
-              onClick={() => setToolFilter('all')}
-            />
-            {toolOptions.map((tool) => (
+          {/* Tool filter — horizontally scrollable on mobile */}
+          <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
+            <div className="flex items-center gap-2 min-w-max sm:min-w-0 sm:flex-wrap">
+              <span className="text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono mr-1 shrink-0">
+                Tool
+              </span>
               <FilterPill
-                key={tool}
-                label={toolLabels[tool] ?? tool}
-                active={toolFilter === tool}
-                onClick={() => setToolFilter(tool as ToolFilter)}
+                label="All"
+                active={toolFilter === 'all'}
+                onClick={() => setToolFilter('all')}
               />
-            ))}
-          </div>
+              {toolOptions.map((tool) => (
+                <FilterPill
+                  key={tool}
+                  label={toolLabels[tool] ?? tool}
+                  active={toolFilter === tool}
+                  onClick={() => setToolFilter(tool as ToolFilter)}
+                />
+              ))}
 
-          {/* Metrics toggle */}
-          <div className="flex items-center gap-2">
-            <FilterPill
-              label="Has Metrics"
-              active={metricsOnly}
-              onClick={() => setMetricsOnly((v) => !v)}
-            />
+              {/* Metrics toggle — inline with tool row */}
+              <span className="w-px h-4 bg-[#1a1a2e] mx-1 shrink-0" />
+              <FilterPill
+                label="Has Metrics"
+                active={metricsOnly}
+                onClick={() => setMetricsOnly((v) => !v)}
+              />
+            </div>
           </div>
         </div>
 

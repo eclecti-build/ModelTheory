@@ -1,8 +1,24 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import type { Exhibit } from '@/lib/exhibits';
+
+const MOBILE_QUERY = '(max-width: 767px)';
+
+function subscribeMobileQuery(callback: () => void) {
+  const mq = window.matchMedia(MOBILE_QUERY);
+  mq.addEventListener('change', callback);
+  return () => mq.removeEventListener('change', callback);
+}
+
+function getMobileSnapshot() {
+  return window.matchMedia(MOBILE_QUERY).matches;
+}
+
+function getServerSnapshot() {
+  return false;
+}
 
 interface ExhibitCardProps {
   exhibit: Exhibit;
@@ -11,6 +27,7 @@ interface ExhibitCardProps {
 export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
   const [isVisible, setIsVisible] = useState(false);
   const [iframeLoaded, setIframeLoaded] = useState(false);
+  const isMobile = useSyncExternalStore(subscribeMobileQuery, getMobileSnapshot, getServerSnapshot);
   const cardRef = useRef<HTMLAnchorElement>(null);
 
   // IntersectionObserver to track viewport visibility
@@ -54,8 +71,8 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
             </div>
           )}
 
-          {/* Live iframe layer — renders when card is in viewport */}
-          {isVisible && (
+          {/* Live iframe layer — renders when card is in viewport (desktop only) */}
+          {isVisible && !isMobile && (
             <iframe
               src={exhibit.entryPoint}
               className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-700 ${
