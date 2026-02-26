@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import type { Exhibit } from '@/lib/exhibits';
+import { type Exhibit, getBatchGroup, getBatchLabel } from '@/lib/exhibits';
 
 /* ── Iframe concurrency pool (external store) ──
    Limits live iframes across all ExhibitCard instances to MAX_IFRAMES.
@@ -172,6 +172,14 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
             <span className="text-[10px] tracking-wider text-[#4a4a5e]">
               {exhibit.date}
             </span>
+            {exhibit.batchId && (
+              <>
+                <span className="text-[10px] text-[#2a2a3e]">|</span>
+                <span className="text-[10px] tracking-[0.15em] uppercase text-[#4a4a5e] font-mono">
+                  {getBatchLabel(getBatchGroup(exhibit))}
+                </span>
+              </>
+            )}
           </div>
 
           <h3 className="text-[15px] font-normal tracking-wider text-[#e8e8ed] group-hover:text-white transition-colors duration-300 mb-1.5 sm:mb-2">

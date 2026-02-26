@@ -8621,3 +8621,21 @@ export const exhibits: Exhibit[] = [
     },
   },
 ];
+
+// ─── Batch Group Utilities ─────────────────────────────
+
+export type BatchGroup = 'original' | 'batch-001' | 'mixed';
+
+export function getBatchGroup(exhibit: Exhibit): BatchGroup {
+  if (!exhibit.batchId) return 'original';
+  if (exhibit.batchId.startsWith('multi-')) return 'mixed';
+  return 'batch-001';
+}
+
+export function getBatchLabel(group: BatchGroup): string {
+  switch (group) {
+    case 'original': return 'Original';
+    case 'batch-001': return 'Batch 001';
+    case 'mixed': return 'Mixed';
+  }
+}

@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useRef, useCallback } from 'react';
 import ExhibitCard from './ExhibitCard';
-import type { Exhibit } from '@/lib/exhibits';
+import { type Exhibit, type BatchGroup, getBatchGroup, getBatchLabel } from '@/lib/exhibits';
 
 const PAGE_SIZE = 24;
 
@@ -66,6 +66,8 @@ const toolLabels: Record<string, string> = {
 export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
   const [modelFilter, setModelFilter] = useState<string>('all');
   const [toolFilter, setToolFilter] = useState<ToolFilter>('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | BatchGroup>('all');
+  const [guardrailsOnly, setGuardrailsOnly] = useState(false);
   const [metricsOnly, setMetricsOnly] = useState(false);
   const [page, setPage] = useState(1);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -82,6 +84,16 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
     return [...new Set(exhibits.map((e) => e.tool))].sort();
   }, [exhibits]);
 
+  const sourceCounts = useMemo(() => {
+    const counts: Record<BatchGroup, number> = { original: 0, 'batch-001': 0, mixed: 0 };
+    for (const e of exhibits) counts[getBatchGroup(e)]++;
+    return counts;
+  }, [exhibits]);
+
+  const sourceOptions: BatchGroup[] = useMemo(() => {
+    return (['original', 'batch-001', 'mixed'] as const).filter((g) => sourceCounts[g] > 0);
+  }, [sourceCounts]);
+
   const filtered = useMemo(() => {
     return exhibits.filter((e) => {
       if (modelFilter !== 'all') {
@@ -89,10 +101,12 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
         if (normalizedModel !== modelFilter) return false;
       }
       if (toolFilter !== 'all' && e.tool !== toolFilter) return false;
+      if (sourceFilter !== 'all' && getBatchGroup(e) !== sourceFilter) return false;
+      if (guardrailsOnly && !e.guardrails) return false;
       if (metricsOnly && !e.creation) return false;
       return true;
     });
-  }, [exhibits, modelFilter, toolFilter, metricsOnly]);
+  }, [exhibits, modelFilter, toolFilter, sourceFilter, guardrailsOnly, metricsOnly]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = useMemo(() => {
@@ -110,6 +124,16 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
     setPage(1);
   }, []);
 
+  const setSourceFilterAndReset = useCallback((v: 'all' | BatchGroup) => {
+    setSourceFilter(v);
+    setPage(1);
+  }, []);
+
+  const toggleGuardrailsAndReset = useCallback(() => {
+    setGuardrailsOnly((prev) => !prev);
+    setPage(1);
+  }, []);
+
   const toggleMetricsAndReset = useCallback(() => {
     setMetricsOnly((prev) => !prev);
     setPage(1);
@@ -121,7 +145,7 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
     gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
 
-  const hasActiveFilters = modelFilter !== 'all' || toolFilter !== 'all' || metricsOnly;
+  const hasActiveFilters = modelFilter !== 'all' || toolFilter !== 'all' || sourceFilter !== 'all' || guardrailsOnly || metricsOnly;
 
   return (
     <div ref={gridRef} className="scroll-mt-24">
@@ -176,6 +200,36 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
                 label="Has Metrics"
                 active={metricsOnly}
                 onClick={toggleMetricsAndReset}
+              />
+            </div>
+          </div>
+
+          {/* Source filter — horizontally scrollable on mobile */}
+          <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
+            <div className="flex items-center gap-2 min-w-max sm:min-w-0 sm:flex-wrap">
+              <span className="text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono mr-1 shrink-0">
+                Source
+              </span>
+              <FilterPill
+                label="All"
+                active={sourceFilter === 'all'}
+                onClick={() => setSourceFilterAndReset('all')}
+              />
+              {sourceOptions.map((group) => (
+                <FilterPill
+                  key={group}
+                  label={`${getBatchLabel(group)} (${sourceCounts[group]})`}
+                  active={sourceFilter === group}
+                  onClick={() => setSourceFilterAndReset(group)}
+                />
+              ))}
+
+              {/* Guardrails toggle */}
+              <span className="w-px h-4 bg-[#1a1a2e] mx-1 shrink-0" />
+              <FilterPill
+                label="Guardrails"
+                active={guardrailsOnly}
+                onClick={toggleGuardrailsAndReset}
               />
             </div>
           </div>
