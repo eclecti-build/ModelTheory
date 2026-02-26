@@ -42,6 +42,12 @@ export default function Nav() {
             Log
           </Link>
           <Link
+            href="/findings"
+            className="text-[13px] font-normal tracking-[0.2em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
+          >
+            Findings
+          </Link>
+          <Link
             href="/about"
             className="text-[13px] font-normal tracking-[0.2em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
           >
