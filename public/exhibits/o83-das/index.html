@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drift</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #02020a;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #label {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(180, 180, 220, 0.25);
+      font-size: 10px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      pointer-events: none;
+      user-select: none;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="label">drift &nbsp;/&nbsp; move cursor to disturb</div>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    let W, H;
+    let mx = 0.5, my = 0.5;
+    let targetMx = 0.5, targetMy = 0.5;
+
+    function resize() {
+      W = canvas.width = canvas.offsetWidth * devicePixelRatio;
+      H = canvas.height = canvas.offsetHeight * devicePixelRatio;
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    canvas.addEventListener('mousemove', e => {
+      const r = canvas.getBoundingClientRect();
+      targetMx = (e.clientX - r.left) / r.width;
+      targetMy = (e.clientY - r.top) / r.height;
+    });
+
+    canvas.addEventListener('touchmove', e => {
+      e.preventDefault();
+      const t = e.touches[0];
+      const r = canvas.getBoundingClientRect();
+      targetMx = (t.clientX - r.left) / r.width;
+      targetMy = (t.clientY - r.top) / r.height;
+    }, { passive: false });
+
+    // Each layer is a drifting sinusoidal band
+    const LAYER_COUNT = 9;
+
+    // Layered wave descriptors
+    const layers = Array.from({ length: LAYER_COUNT }, (_, i) => {
+      const frac = i / (LAYER_COUNT - 1);
+      return {
+        // base vertical position (0..1)
+        baseY: 0.15 + frac * 0.70,
+        // primary wave frequency (cycles across width)
+        freq: 1.2 + Math.random() * 3.5,
+        // secondary modulation freq
+        freq2: 0.4 + Math.random() * 1.2,
+        // amplitude (fraction of height)
+        amp: 0.04 + Math.random() * 0.07,
+        // drift speed of phase
+        speed: (0.15 + Math.random() * 0.4) * (Math.random() < 0.5 ? 1 : -1),
+        // modulation speed
+        speed2: (0.05 + Math.random() * 0.15) * (Math.random() < 0.5 ? 1 : -1),
+        // phase accumulator
+        phase: Math.random() * Math.PI * 2,
+        phase2: Math.random() * Math.PI * 2,
+        // line thickness
+        thickness: 0.6 + Math.random() * 1.8,
+        // hue (blue-violet range)
+        hue: 200 + Math.random() * 120,
+        // opacity base
+        alpha: 0.25 + Math.random() * 0.45,
+      };
+    });
+
+    // Interference "nodes" - bright crossing points that float
+    const NODE_COUNT = 14;
+    const nodes = Array.from({ length: NODE_COUNT }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      vx: (Math.random() - 0.5) * 0.0008,
+      vy: (Math.random() - 0.5) * 0.0008,
+      life: Math.random(),
+      maxLife: 0.6 + Math.random() * 0.4,
+      size: 1 + Math.random() * 3,
+      hue: 200 + Math.random() * 140,
+    }));
+
+    let t = 0;
+
+    function easeAlpha(v, min, max) {
+      return min + v * (max - min);
+    }
+
+    function draw() {
+      t += 0.016;
+
+      // Smooth mouse
+      mx += (targetMx - mx) * 0.04;
+      my += (targetMy - my) * 0.04;
+
+      // Update layer phases
+      for (const l of layers) {
+        l.phase += l.speed * 0.016;
+        l.phase2 += l.speed2 * 0.016;
+      }
+
+      // Fade background (trail effect)
+      ctx.fillStyle = 'rgba(2, 2, 10, 0.18)';
+      ctx.fillRect(0, 0, W, H);
+
+      const mxInfluence = (mx - 0.5) * 2; // -1..1
+      const myInfluence = (my - 0.5) * 2;
+
+      // Draw layers
+      for (const l of layers) {
+        const steps = Math.floor(W / 1.5);
+        ctx.beginPath();
+
+        for (let s = 0; s <= steps; s++) {
+          const nx = s / steps;
+          const px = nx * W;
+
+          // Primary wave
+          const primaryY = Math.sin(nx * Math.PI * 2 * l.freq + l.phase);
+          // Secondary modulation
+          const mod = Math.sin(nx * Math.PI * 2 * l.freq2 + l.phase2);
+          // Mouse distortion: push wave toward cursor vicinity
+          const distX = nx - mx;
+          const distY = l.baseY - my;
+          const distR = Math.sqrt(distX * distX + distY * distY);
+          const pull = Math.exp(-distR * distR * 8) * myInfluence * 0.12;
+
+          const waveY = l.baseY + primaryY * l.amp + mod * l.amp * 0.5 + pull;
+          const py = waveY * H;
+
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+
+        // Color modulated by mouse X
+        const hueShift = mxInfluence * 30;
+        const hue = l.hue + hueShift;
+        // Brightness pulse slightly with phase
+        const bright = 55 + 20 * Math.sin(l.phase * 0.5);
+        const alpha = l.alpha * (0.7 + 0.3 * Math.abs(Math.sin(l.phase2)));
+
+        ctx.strokeStyle = `hsla(${hue}, 70%, ${bright}%, ${alpha})`;
+        ctx.lineWidth = l.thickness * devicePixelRatio;
+        ctx.shadowColor = `hsla(${hue}, 80%, 70%, 0.3)`;
+        ctx.shadowBlur = 8 * devicePixelRatio;
+        ctx.stroke();
+      }
+
+      // Draw floating nodes
+      ctx.shadowBlur = 0;
+      for (const n of nodes) {
+        n.x += n.vx;
+        n.y += n.vy;
+        n.life += 0.004;
+
+        // Wrap
+        if (n.x < 0) n.x += 1;
+        if (n.x > 1) n.x -= 1;
+        if (n.y < 0) n.y += 1;
+        if (n.y > 1) n.y -= 1;
+
+        // Pulsing life cycle
+        const lifeFrac = (n.life % n.maxLife) / n.maxLife;
+        const pulse = Math.sin(lifeFrac * Math.PI);
+
+        const px = n.x * W;
+        const py = n.y * H;
+        const r = n.size * pulse * devicePixelRatio;
+
+        if (r > 0.1) {
+          const grd = ctx.createRadialGradient(px, py, 0, px, py, r * 6);
+          const hueShift = mxInfluence * 40;
+          grd.addColorStop(0, `hsla(${n.hue + hueShift}, 90%, 85%, ${0.7 * pulse})`);
+          grd.addColorStop(1, `hsla(${n.hue + hueShift}, 80%, 60%, 0)`);
+          ctx.beginPath();
+          ctx.arc(px, py, r * 6, 0, Math.PI * 2);
+          ctx.fillStyle = grd;
+          ctx.fill();
+        }
+      }
+
+      requestAnimationFrame(draw);
+    }
+
+    draw();
+  </script>
+</body>
+</html>

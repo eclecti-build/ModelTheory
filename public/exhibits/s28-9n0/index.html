@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Signal Garden</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: #060814;
+        overflow: hidden;
+        font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+
+      #app {
+        position: relative;
+        width: 100%;
+        height: 100%;
+      }
+
+      canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .hud {
+        position: absolute;
+        left: 1rem;
+        top: 1rem;
+        z-index: 2;
+        max-width: min(34rem, calc(100vw - 2rem));
+        padding: 0.8rem 0.95rem;
+        border: 1px solid rgba(179, 232, 255, 0.28);
+        border-radius: 0.8rem;
+        background: rgba(7, 11, 30, 0.56);
+        backdrop-filter: blur(6px);
+      }
+
+      .hud h1 {
+        margin: 0;
+        font-size: clamp(1rem, 2.2vw, 1.2rem);
+        letter-spacing: 0.05em;
+        font-weight: 600;
+        color: #e8f4ff;
+      }
+
+      .hud p {
+        margin: 0.45rem 0 0;
+        line-height: 1.4;
+        font-size: clamp(0.78rem, 1.8vw, 0.92rem);
+        color: #c5d9ef;
+      }
+
+      .pill {
+        display: inline-block;
+        margin-top: 0.55rem;
+        padding: 0.25rem 0.5rem;
+        border-radius: 999px;
+        border: 1px solid rgba(179, 232, 255, 0.32);
+        font-size: 0.72rem;
+        color: #c9ebff;
+        background: rgba(20, 57, 88, 0.35);
+      }
+
+      .mute-toggle {
+        position: absolute;
+        right: 1rem;
+        top: 1rem;
+        z-index: 3;
+        border: 1px solid rgba(198, 227, 255, 0.45);
+        background: rgba(8, 14, 35, 0.7);
+        color: #dcefff;
+        border-radius: 0.7rem;
+        padding: 0.45rem 0.68rem;
+        cursor: pointer;
+        font-size: 0.8rem;
+      }
+
+      .mute-toggle:focus-visible {
+        outline: 2px solid #98dcff;
+        outline-offset: 2px;
+      }
+
+      @media (max-width: 640px) {
+        .hud {
+          top: auto;
+          bottom: 1rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="field" aria-label="Interactive particle field"></canvas>
+      <button class="mute-toggle" id="audioBtn" type="button">sound: off</button>
+      <section class="hud">
+        <h1>Signal Garden</h1>
+        <p>
+          Move, tap, or click to stir the field. Every touch sends a soft pulse through a small
+          synthetic garden.
+        </p>
+        <span class="pill">interactive canvas + optional audio</span>
+      </section>
+    </div>
+    <script>
+      (function () {
+        const canvas = document.getElementById("field");
+        const ctx = canvas.getContext("2d");
+        const audioBtn = document.getElementById("audioBtn");
+
+        let width = 0;
+        let height = 0;
+        let dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+
+        const particleCount = 420;
+        const particles = [];
+        const ripples = [];
+
+        let pointer = { x: 0, y: 0, active: false };
+        let lastT = performance.now();
+        let hueBase = 196;
+
+        let audioCtx = null;
+        let audioEnabled = false;
+        let gainNode = null;
+        let nextToneAt = 0;
+
+        function rand(min, max) {
+          return min + Math.random() * (max - min);
+        }
+
+        function resize() {
+          width = Math.max(1, window.innerWidth);
+          height = Math.max(1, window.innerHeight);
+          dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+          canvas.width = Math.floor(width * dpr);
+          canvas.height = Math.floor(height * dpr);
+          canvas.style.width = width + "px";
+          canvas.style.height = height + "px";
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          seedParticles();
+        }
+
+        function seedParticles() {
+          particles.length = 0;
+          for (let i = 0; i < particleCount; i += 1) {
+            particles.push({
+              x: rand(0, width),
+              y: rand(0, height),
+              vx: rand(-0.08, 0.08),
+              vy: rand(-0.08, 0.08),
+              baseR: rand(0.7, 2.2),
+              phase: rand(0, Math.PI * 2),
+              hue: hueBase + rand(-24, 36),
+            });
+          }
+        }
+
+        function spawnRipple(x, y, strength) {
+          ripples.push({
+            x,
+            y,
+            radius: 6,
+            speed: 110 + strength * 65,
+            life: 1,
+            decay: 0.58 + strength * 0.18,
+            force: 1.2 + strength * 1.8,
+            hue: hueBase + rand(-14, 30),
+          });
+          if (ripples.length > 26) {
+            ripples.shift();
+          }
+          playTone(strength, y / Math.max(1, height));
+        }
+
+        function setPointer(clientX, clientY, active) {
+          pointer.x = clientX;
+          pointer.y = clientY;
+          pointer.active = active;
+        }
+
+        function initAudio() {
+          if (audioCtx) return;
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          audioCtx = new Ctx();
+          gainNode = audioCtx.createGain();
+          gainNode.gain.value = 0.03;
+          gainNode.connect(audioCtx.destination);
+        }
+
+        function playTone(strength, yRatio) {
+          if (!audioEnabled || !audioCtx || !gainNode) return;
+          const now = audioCtx.currentTime;
+          if (now < nextToneAt) return;
+          nextToneAt = now + 0.03;
+          const scale = [164.81, 196.0, 220.0, 246.94, 293.66, 329.63, 392.0];
+          const index = Math.max(0, Math.min(scale.length - 1, Math.floor(yRatio * scale.length)));
+          const freq = scale[scale.length - 1 - index] * (1 + strength * 0.07);
+
+          const osc = audioCtx.createOscillator();
+          const amp = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = freq;
+          amp.gain.setValueAtTime(0.0001, now);
+          amp.gain.exponentialRampToValueAtTime(0.05 + strength * 0.03, now + 0.016);
+          amp.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+          osc.connect(amp);
+          amp.connect(gainNode);
+          osc.start(now);
+          osc.stop(now + 0.4);
+        }
+
+        function toggleAudio() {
+          initAudio();
+          if (!audioCtx) return;
+          audioEnabled = !audioEnabled;
+          audioBtn.textContent = audioEnabled ? "sound: on" : "sound: off";
+          if (audioCtx.state === "suspended") {
+            audioCtx.resume().catch(function () {});
+          }
+        }
+
+        function animate(t) {
+          const dt = Math.min(0.033, (t - lastT) / 1000);
+          lastT = t;
+          hueBase += dt * 4;
+
+          ctx.fillStyle = "rgba(6, 8, 20, 0.22)";
+          ctx.fillRect(0, 0, width, height);
+
+          for (let i = ripples.length - 1; i >= 0; i -= 1) {
+            const r = ripples[i];
+            r.radius += r.speed * dt;
+            r.life -= dt * r.decay;
+            if (r.life <= 0) {
+              ripples.splice(i, 1);
+              continue;
+            }
+            ctx.beginPath();
+            ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+            ctx.strokeStyle = "hsla(" + r.hue + ", 90%, 72%, " + (r.life * 0.24).toFixed(3) + ")";
+            ctx.lineWidth = 1.1 + r.life * 1.8;
+            ctx.stroke();
+          }
+
+          for (let i = 0; i < particles.length; i += 1) {
+            const p = particles[i];
+
+            for (let j = 0; j < ripples.length; j += 1) {
+              const r = ripples[j];
+              const dx = p.x - r.x;
+              const dy = p.y - r.y;
+              const dist = Math.hypot(dx, dy) + 0.001;
+              const wave = Math.abs(dist - r.radius);
+              if (wave < 26) {
+                const k = (1 - wave / 26) * r.force * 0.03;
+                p.vx += (dx / dist) * k;
+                p.vy += (dy / dist) * k;
+              }
+            }
+
+            if (pointer.active) {
+              const dx = p.x - pointer.x;
+              const dy = p.y - pointer.y;
+              const d2 = dx * dx + dy * dy;
+              const reach = 170;
+              if (d2 < reach * reach) {
+                const dist = Math.sqrt(d2) + 0.001;
+                const pull = (1 - dist / reach) * 0.045;
+                p.vx -= (dx / dist) * pull;
+                p.vy -= (dy / dist) * pull;
+              }
+            }
+
+            p.vx *= 0.992;
+            p.vy *= 0.992;
+            p.x += p.vx * (dt * 60);
+            p.y += p.vy * (dt * 60);
+
+            if (p.x < 0) p.x += width;
+            if (p.x > width) p.x -= width;
+            if (p.y < 0) p.y += height;
+            if (p.y > height) p.y -= height;
+
+            p.phase += dt * (0.7 + p.baseR * 0.15);
+            const pulse = 0.5 + 0.5 * Math.sin(p.phase);
+            const r = p.baseR + pulse * 0.7;
+            const alpha = 0.2 + pulse * 0.62;
+
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = "hsla(" + p.hue + ", 95%, 70%, " + alpha.toFixed(3) + ")";
+            ctx.fill();
+          }
+
+          requestAnimationFrame(animate);
+        }
+
+        let dragCooldown = 0;
+        function onMove(ev) {
+          const x = ev.clientX;
+          const y = ev.clientY;
+          setPointer(x, y, true);
+          const now = performance.now();
+          if (now > dragCooldown) {
+            spawnRipple(x, y, 0.3);
+            dragCooldown = now + 55;
+          }
+        }
+
+        window.addEventListener("resize", resize);
+        window.addEventListener("pointerdown", function (ev) {
+          setPointer(ev.clientX, ev.clientY, true);
+          spawnRipple(ev.clientX, ev.clientY, 1);
+        });
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", function () {
+          pointer.active = false;
+        });
+        window.addEventListener("pointerleave", function () {
+          pointer.active = false;
+        });
+        audioBtn.addEventListener("click", toggleAudio);
+
+        resize();
+        ctx.fillStyle = "#060814";
+        ctx.fillRect(0, 0, width, height);
+        requestAnimationFrame(animate);
+      })();
+    </script>
+  </body>
+</html>

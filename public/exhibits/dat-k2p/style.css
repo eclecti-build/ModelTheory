@@ -1,0 +1,215 @@
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: radial-gradient(1200px 800px at 30% 20%, #12122a 0%, #070712 55%, #05050d 100%);
+  color: #e9e9ef;
+  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji",
+    "Segoe UI Emoji";
+  overflow: hidden;
+}
+
+#app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+}
+
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: transparent;
+  cursor: crosshair;
+}
+
+.subtle {
+  color: rgba(233, 233, 239, 0.72);
+}
+
+#hud {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  max-width: min(520px, calc(100vw - 28px));
+  padding: 12px 12px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: rgba(6, 6, 18, 0.55);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  user-select: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.row + .row {
+  margin-top: 8px;
+}
+
+.title {
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.chip {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.kv {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+  white-space: nowrap;
+}
+
+.kv .k {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+  opacity: 0.75;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.kv .v {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  border-radius: 12px;
+  padding: 7px 10px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: lowercase;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.panel {
+  position: absolute;
+  left: 14px;
+  top: 128px;
+  max-width: min(520px, calc(100vw - 28px));
+  padding: 12px 12px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: rgba(6, 6, 18, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
+
+.panel.hidden {
+  display: none;
+}
+
+.panelTitle {
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.panelList {
+  margin: 0;
+  padding: 0 0 0 16px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.key {
+  display: inline-block;
+  min-width: 64px;
+  padding: 2px 8px;
+  margin-right: 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(233, 233, 239, 0.85);
+}
+
+.panelNote {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgba(233, 233, 239, 0.78);
+}
+
+#footer {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 12px;
+  display: flex;
+  justify-content: flex-start;
+  pointer-events: none;
+  user-select: none;
+}
+
+#caption {
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 8px 10px;
+  max-width: min(720px, calc(100vw - 28px));
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(6, 6, 18, 0.35);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 10px 38px rgba(0, 0, 0, 0.35);
+}
+
+@media (max-width: 520px) {
+  #hud {
+    left: 10px;
+    top: 10px;
+  }
+  .panel {
+    left: 10px;
+    top: 130px;
+  }
+  #footer {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+  }
+}

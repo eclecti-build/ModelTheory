@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neural Topography</title>
+    <style>
+        :root {
+            --bg-color: #050510;
+            --primary-color: #00f0ff;
+            --secondary-color: #ff00ea;
+            --mesh-color: rgba(0, 240, 255, 0.2);
+            --font-family: 'Geist Mono', monospace;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            color: var(--primary-color);
+            font-family: var(--font-family);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+
+        .ui-overlay {
+            position: absolute;
+            top: 2rem;
+            left: 2rem;
+            pointer-events: none;
+            opacity: 0.7;
+        }
+
+        .title {
+            font-size: 0.8rem;
+            letter-spacing: 0.2rem;
+            text-transform: uppercase;
+            margin-bottom: 0.5rem;
+        }
+
+        .status {
+            font-size: 0.7rem;
+            color: var(--secondary-color);
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.6rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1rem;
+            opacity: 0.5;
+            pointer-events: none;
+        }
+
+        /* Subtle scanline effect */
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%),
+                        linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 2px, 3px 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+    <div class="overlay"></div>
+    <div class="ui-overlay">
+        <div class="title">Neural Topography [RBA-KJB]</div>
+        <div class="status">SIGNAL_STATE: DYNAMIC</div>
+    </div>
+    <div class="instructions">Click to perturb the manifold</div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let rows, cols;
+        const spacing = 30;
+        let terrain = [];
+        let ripples = [];
+        let time = 0;
+
+        const mouse = {
+            x: -1000,
+            y: -1000,
+            active: false
+        };
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            cols = Math.ceil(width / spacing) + 2;
+            rows = Math.ceil(height / spacing) + 2;
+            initTerrain();
+        }
+
+        function initTerrain() {
+            terrain = [];
+            for (let y = 0; y < rows; y++) {
+                terrain[y] = [];
+                for (let x = 0; x < cols; x++) {
+                    terrain[y][x] = {
+                        baseZ: 0,
+                        z: 0,
+                        targetZ: 0,
+                        velocity: 0
+                    };
+                }
+            }
+        }
+
+        function simplexNoise(x, y, t) {
+            // Simplified noise function for performance and zero dependencies
+            return Math.sin(x * 0.1 + t) * Math.cos(y * 0.1 + t) * 20 +
+                   Math.sin(x * 0.05 - t * 0.5) * 10;
+        }
+
+        function update() {
+            time += 0.02;
+
+            // Remove dead ripples
+            ripples = ripples.filter(r => r.life > 0);
+            ripples.forEach(r => r.life -= 0.01);
+
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const node = terrain[y][x];
+                    
+                    // Base movement
+                    node.baseZ = simplexNoise(x, y, time);
+                    
+                    // Ripple effect
+                    let rippleEffect = 0;
+                    ripples.forEach(r => {
+                        const dx = (x * spacing) - r.x;
+                        const dy = (y * spacing) - r.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        const rippleSize = 300 * (1 - r.life);
+                        
+                        if (dist < rippleSize && dist > rippleSize - 100) {
+                            const strength = Math.sin((dist - rippleSize) * 0.1) * r.life * 50;
+                            rippleEffect += strength;
+                        }
+                    });
+
+                    // Mouse pull
+                    const mdx = (x * spacing) - mouse.x;
+                    const mdy = (y * spacing) - mouse.y;
+                    const mdist = Math.sqrt(mdx * mdx + mdy * mdy);
+                    const mousePull = mdist < 200 ? (1 - mdist / 200) * 40 : 0;
+
+                    node.targetZ = node.baseZ + rippleEffect + mousePull;
+                    
+                    // Spring physics for smooth movement
+                    const force = (node.targetZ - node.z) * 0.1;
+                    node.velocity += force;
+                    node.velocity *= 0.85;
+                    node.z += node.velocity;
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = '#050510';
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.lineWidth = 1;
+
+            // Draw horizontal lines
+            for (let y = 0; y < rows; y++) {
+                ctx.beginPath();
+                for (let x = 0; x < cols; x++) {
+                    const node = terrain[y][x];
+                    const px = x * spacing;
+                    const py = y * spacing - node.z;
+                    
+                    if (x === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+                
+                // Color based on height
+                const avgZ = terrain[y].reduce((sum, n) => sum + n.z, 0) / cols;
+                const alpha = Math.max(0.1, Math.min(0.6, 0.3 + avgZ * 0.01));
+                ctx.strokeStyle = `rgba(0, 240, 255, ${alpha})`;
+                ctx.stroke();
+            }
+
+            // Draw vertical lines
+            for (let x = 0; x < cols; x++) {
+                ctx.beginPath();
+                for (let y = 0; y < rows; y++) {
+                    const node = terrain[y][x];
+                    const px = x * spacing;
+                    const py = y * spacing - node.z;
+                    
+                    if (y === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+                const avgZ = terrain.reduce((sum, row) => sum + row[x].z, 0) / rows;
+                const alpha = Math.max(0.1, Math.min(0.6, 0.3 + avgZ * 0.01));
+                ctx.strokeStyle = `rgba(255, 0, 234, ${alpha * 0.5})`;
+                ctx.stroke();
+            }
+        }
+
+        function animate() {
+            update();
+            draw();
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resize);
+        
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+
+        window.addEventListener('mousedown', (e) => {
+            ripples.push({
+                x: e.clientX,
+                y: e.clientY,
+                life: 1.0
+            });
+        });
+
+        resize();
+        animate();
+    </script>
+</body>
+</html>

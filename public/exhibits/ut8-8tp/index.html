@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Latent Resonance</title>
+    <style>
+        :root {
+            --bg: #050510;
+            --fg: #e8e8ed;
+            --accent: #4a4a5e;
+            --highlight: #7a7a8e;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg);
+            color: var(--fg);
+            font-family: 'Geist Mono', monospace, system-ui;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui {
+            position: absolute;
+            bottom: 2rem;
+            left: 2rem;
+            pointer-events: none;
+            max-width: 400px;
+        }
+
+        h1 {
+            font-size: 0.8rem;
+            letter-spacing: 0.3em;
+            text-transform: uppercase;
+            font-weight: 200;
+            margin-bottom: 0.5rem;
+            color: var(--highlight);
+        }
+
+        p {
+            font-size: 0.7rem;
+            line-height: 1.6;
+            color: var(--accent);
+            letter-spacing: 0.05em;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at center, transparent 0%, var(--bg) 90%);
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="overlay"></div>
+    <div id="ui">
+        <h1>Latent Resonance</h1>
+        <p>Interacting with the unseen structures of a high-dimensional space. Move to perturb the underlying field. Watch as particles cluster into stable models.</p>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+        let particles = [];
+        let mouse = { x: -1000, y: -1000, active: false };
+
+        const PARTICLE_COUNT = 800;
+        const MAX_DIST = 100;
+        const MOUSE_RADIUS = 150;
+
+        class Particle {
+            constructor() {
+                this.init();
+            }
+
+            init() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.radius = Math.random() * 1.5 + 0.5;
+                this.baseAlpha = Math.random() * 0.4 + 0.1;
+                this.alpha = this.baseAlpha;
+            }
+
+            update() {
+                // Natural movement
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Mouse interaction
+                if (mouse.active) {
+                    const dx = mouse.x - this.x;
+                    const dy = mouse.y - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (dist < MOUSE_RADIUS) {
+                        const force = (MOUSE_RADIUS - dist) / MOUSE_RADIUS;
+                        this.vx -= dx * force * 0.02;
+                        this.vy -= dy * force * 0.02;
+                        this.alpha = Math.min(1, this.baseAlpha + force * 0.5);
+                    } else {
+                        this.alpha += (this.baseAlpha - this.alpha) * 0.02;
+                    }
+                }
+
+                // Drag
+                this.vx *= 0.98;
+                this.vy *= 0.98;
+
+                // Wrap around
+                if (this.x < 0) this.x = width;
+                if (this.x > width) this.x = 0;
+                if (this.y < 0) this.y = height;
+                if (this.y > height) this.y = 0;
+            }
+
+            draw() {
+                ctx.fillStyle = `rgba(232, 232, 237, ${this.alpha})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            
+            // Re-init if particles are empty or size changes significantly
+            if (particles.length === 0) {
+                for (let i = 0; i < PARTICLE_COUNT; i++) {
+                    particles.push(new Particle());
+                }
+            }
+        }
+
+        function animate() {
+            ctx.fillStyle = '#050510';
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw connections first
+            ctx.lineWidth = 0.5;
+            for (let i = 0; i < particles.length; i++) {
+                const p1 = particles[i];
+                for (let j = i + 1; j < particles.length; j++) {
+                    const p2 = particles[j];
+                    const dx = p1.x - p2.x;
+                    const dy = p1.y - p2.y;
+                    const dist = dx * dx + dy * dy;
+
+                    if (dist < MAX_DIST * MAX_DIST) {
+                        const opacity = (1 - Math.sqrt(dist) / MAX_DIST) * 0.15;
+                        ctx.strokeStyle = `rgba(122, 122, 142, ${opacity})`;
+                        ctx.beginPath();
+                        ctx.moveTo(p1.x, p1.y);
+                        ctx.lineTo(p2.x, p2.y);
+                        ctx.stroke();
+                    }
+                }
+            }
+
+            // Update and draw particles
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('mousemove', e => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+        });
+        window.addEventListener('mousedown', () => mouse.active = true);
+        window.addEventListener('mouseup', () => mouse.active = true);
+        window.addEventListener('mouseleave', () => mouse.active = false);
+        window.addEventListener('touchstart', e => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.active = true;
+        });
+        window.addEventListener('touchmove', e => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        });
+        window.addEventListener('touchend', () => mouse.active = false);
+
+        resize();
+        animate();
+    </script>
+</body>
+</html>

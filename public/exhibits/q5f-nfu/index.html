@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neural Noise Landscape</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050510;
+            overflow: hidden;
+            font-family: monospace;
+        }
+        canvas {
+            display: block;
+        }
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #4a4a5e;
+            pointer-events: none;
+            opacity: 0.7;
+            transition: opacity 1s ease;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="instructions">Move to excite the field. Click to pulse.</div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let particles = [];
+        let rows, cols;
+        const scale = 20; 
+        let zOff = 0; 
+        let mouseX = -1000;
+        let mouseY = -1000;
+        let isMouseDown = false;
+
+        // Permutation table for Perlin noise
+        const permutation = [151,160,137,91,90,15,131,13,201,95,96,53,194,233,7,225,140,36,103,30,69,142,8,99,37,240,21,10,23,190,6,148,247,120,234,75,0,26,197,62,94,252,219,203,117,35,11,32,57,177,33,88,237,149,56,87,174,20,125,136,171,168,68,175,74,165,71,134,139,48,27,166,77,146,158,231,83,111,229,122,60,211,133,230,220,105,92,41,55,46,245,40,244,102,143,54,65,25,63,161,1,216,80,73,209,76,132,187,208,89,18,169,200,196,135,130,116,188,159,86,164,100,109,198,173,186,3,64,52,217,226,250,124,123,5,202,38,147,118,126,255,82,85,212,207,206,59,227,47,16,58,17,182,189,28,42,223,183,170,213,119,248,152,2,44,154,163,70,221,153,101,155,167,43,172,9,129,22,39,253,19,98,108,110,79,113,224,232,178,185,112,104,218,246,97,228,251,34,242,193,238,210,144,12,191,179,162,241,81,51,145,235,249,14,239,107,49,192,214,31,181,199,106,157,184,84,204,176,115,121,50,45,127,4,150,254,138,236,205,93,222,114,67,29,24,72,243,141,128,195,78,66,215,61,156,180];
+        const p = new Uint8Array(512);
+        for (let i=0; i < 256 ; i++) p[256+i] = p[i] = permutation[i];
+
+        function noise(x, y, z) {
+            let X = Math.floor(x) & 255,
+                Y = Math.floor(y) & 255,
+                Z = Math.floor(z) & 255;
+            x -= Math.floor(x);
+            y -= Math.floor(y);
+            z -= Math.floor(z);
+            let u = fade(x),
+                v = fade(y),
+                w = fade(z);
+            let A = p[X]+Y, AA = p[A]+Z, AB = p[A+1]+Z,
+                B = p[X+1]+Y, BA = p[B]+Z, BB = p[B+1]+Z;
+
+            return lerp(w, lerp(v, lerp(u, grad(p[AA], x, y, z),
+                                           grad(p[BA], x-1, y, z)),
+                                   lerp(u, grad(p[AB], x, y-1, z),
+                                           grad(p[BB], x-1, y-1, z))),
+                           lerp(v, lerp(u, grad(p[AA+1], x, y, z-1),
+                                           grad(p[BA+1], x-1, y, z-1)),
+                                   lerp(u, grad(p[AB+1], x, y-1, z-1),
+                                           grad(p[BB+1], x-1, y-1, z-1))));
+        }
+
+        function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+        function lerp(t, a, b) { return a + t * (b - a); }
+        function grad(hash, x, y, z) {
+            let h = hash & 15;
+            let u = h < 8 ? x : y,
+                v = h < 4 ? y : h === 12 || h === 14 ? x : z;
+            return ((h & 1) === 0 ? u : -u) + ((h & 2) === 0 ? v : -v);
+        }
+
+        class Particle {
+            constructor() {
+                this.reset();
+                this.pos = { x: Math.random() * width, y: Math.random() * height };
+                this.prevPos = { x: this.pos.x, y: this.pos.y };
+            }
+
+            reset() {
+                this.pos = { x: Math.random() * width, y: Math.random() * height };
+                this.prevPos = { x: this.pos.x, y: this.pos.y };
+                this.vel = { x: 0, y: 0 };
+                this.acc = { x: 0, y: 0 };
+                this.maxSpeed = 2 + Math.random();
+                this.life = 1.0;
+                this.decay = 0.005 + Math.random() * 0.01;
+            }
+
+            update() {
+                this.prevPos.x = this.pos.x;
+                this.prevPos.y = this.pos.y;
+                
+                let x = Math.floor(this.pos.x / scale);
+                let y = Math.floor(this.pos.y / scale);
+                
+                let angle = noise(x * 0.1, y * 0.1, zOff) * Math.PI * 4;
+                let v = { x: Math.cos(angle), y: Math.sin(angle) };
+                
+                let dx = this.pos.x - mouseX;
+                let dy = this.pos.y - mouseY;
+                let d = Math.sqrt(dx*dx + dy*dy);
+                
+                if (d < 200) {
+                    let angleToMouse = Math.atan2(dy, dx);
+                    let force = (200 - d) / 200;
+                    
+                    if (isMouseDown) {
+                        v.x += Math.cos(angleToMouse) * 10 * force;
+                        v.y += Math.sin(angleToMouse) * 10 * force;
+                        this.life = Math.min(this.life + 0.1, 1.0);
+                    } else {
+                        v.x -= Math.cos(angleToMouse) * 2 * force; // Push away slightly
+                        v.y -= Math.sin(angleToMouse) * 2 * force;
+                        this.life = Math.min(this.life + 0.02, 1.0);
+                    }
+                }
+
+                this.acc.x += v.x * 0.2;
+                this.acc.y += v.y * 0.2;
+
+                this.vel.x += this.acc.x;
+                this.vel.y += this.acc.y;
+                
+                let speed = Math.sqrt(this.vel.x*this.vel.x + this.vel.y*this.vel.y);
+                if (speed > this.maxSpeed) {
+                    this.vel.x = (this.vel.x / speed) * this.maxSpeed;
+                    this.vel.y = (this.vel.y / speed) * this.maxSpeed;
+                }
+                
+                this.pos.x += this.vel.x;
+                this.pos.y += this.vel.y;
+                
+                this.acc.x = 0;
+                this.acc.y = 0;
+                
+                this.life -= this.decay;
+                
+                if (this.pos.x > width) { this.pos.x = 0; this.prevPos.x = 0; }
+                if (this.pos.x < 0) { this.pos.x = width; this.prevPos.x = width; }
+                if (this.pos.y > height) { this.pos.y = 0; this.prevPos.y = 0; }
+                if (this.pos.y < 0) { this.pos.y = height; this.prevPos.y = height; }
+
+                if (this.life <= 0) this.reset();
+            }
+
+            draw() {
+                let r = 50 + (this.pos.x / width) * 100;
+                let g = 50 + (this.pos.y / height) * 100;
+                let b = 150 + Math.sin(zOff) * 50;
+                
+                let dx = this.pos.x - mouseX;
+                let dy = this.pos.y - mouseY;
+                let d = Math.sqrt(dx*dx + dy*dy);
+                
+                let alpha = this.life * 0.3;
+                if (d < 200) alpha = Math.min(alpha + (1 - d/200)*0.7, 1);
+
+                ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(this.prevPos.x, this.prevPos.y);
+                ctx.lineTo(this.pos.x, this.pos.y);
+                ctx.stroke();
+            }
+        }
+
+        function initParticles() {
+            particles = [];
+            let count = Math.floor((width * height) / 250); // Adjust density
+            if (count > 4000) count = 4000;
+            
+            for (let i = 0; i < count; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            cols = Math.floor(width / scale) + 1;
+            rows = Math.floor(height / scale) + 1;
+            initParticles();
+        }
+
+        function animate() {
+            ctx.fillStyle = 'rgba(5, 5, 16, 0.1)'; 
+            ctx.fillRect(0, 0, width, height);
+
+            zOff += 0.005;
+
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('mousemove', e => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+        window.addEventListener('mousedown', () => isMouseDown = true);
+        window.addEventListener('mouseup', () => isMouseDown = false);
+        window.addEventListener('touchstart', e => {
+            e.preventDefault();
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+            isMouseDown = true;
+        }, {passive: false});
+        window.addEventListener('touchend', () => {
+            isMouseDown = false;
+        });
+        window.addEventListener('touchmove', e => {
+            e.preventDefault();
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+        }, {passive: false});
+
+        resize();
+        animate();
+        
+        // Hide instructions
+        setTimeout(() => {
+            const instr = document.getElementById('instructions');
+            if(instr) instr.style.opacity = 0;
+        }, 4000);
+    </script>
+</body>
+</html>

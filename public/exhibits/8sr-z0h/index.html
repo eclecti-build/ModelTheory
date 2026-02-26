@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Living Script</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0a0a0f;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+
+    #app {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    #canvas-container {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+      cursor: crosshair;
+    }
+
+    #ui-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    #title-area {
+      position: absolute;
+      top: 20px;
+      left: 24px;
+      pointer-events: none;
+    }
+
+    #title-area h1 {
+      color: rgba(255,255,255,0.08);
+      font-size: 11px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      font-weight: 400;
+    }
+
+    #controls {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: linear-gradient(to top, rgba(0,0,0,0.7) 0%, transparent 100%);
+      pointer-events: all;
+    }
+
+    #text-input {
+      flex: 1;
+      max-width: 380px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.85);
+      padding: 8px 14px;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      letter-spacing: 0.05em;
+      outline: none;
+      border-radius: 2px;
+      transition: border-color 0.2s;
+    }
+
+    #text-input:focus {
+      border-color: rgba(120,180,255,0.4);
+    }
+
+    #text-input::placeholder {
+      color: rgba(255,255,255,0.2);
+    }
+
+    .btn {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.6);
+      padding: 8px 14px;
+      font-family: 'Courier New', monospace;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      border-radius: 2px;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      background: rgba(255,255,255,0.1);
+      color: rgba(255,255,255,0.9);
+      border-color: rgba(255,255,255,0.25);
+    }
+
+    .btn:active {
+      background: rgba(255,255,255,0.03);
+    }
+
+    #speed-display {
+      color: rgba(255,255,255,0.2);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      min-width: 52px;
+      text-align: right;
+    }
+
+    #info-panel {
+      position: absolute;
+      top: 20px;
+      right: 24px;
+      text-align: right;
+      pointer-events: none;
+    }
+
+    #gen-counter {
+      color: rgba(255,255,255,0.12);
+      font-size: 10px;
+      letter-spacing: 0.2em;
+    }
+
+    #mode-label {
+      color: rgba(120,180,255,0.3);
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      margin-top: 4px;
+    }
+
+    #hint {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      pointer-events: none;
+      transition: opacity 0.8s;
+    }
+
+    #hint p {
+      color: rgba(255,255,255,0.12);
+      font-size: 12px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      line-height: 2;
+    }
+
+    #hint p.sub {
+      font-size: 10px;
+      color: rgba(255,255,255,0.07);
+      letter-spacing: 0.15em;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="canvas-container">
+      <canvas id="main-canvas"></canvas>
+      <div id="ui-overlay">
+        <div id="title-area">
+          <h1>Living Script</h1>
+        </div>
+        <div id="info-panel">
+          <div id="gen-counter">GEN 0</div>
+          <div id="mode-label">DRAWING</div>
+        </div>
+        <div id="hint">
+          <p>type a word below</p>
+          <p>press enter to let it live</p>
+          <p class="sub">or draw directly on the canvas</p>
+        </div>
+      </div>
+    </div>
+    <div id="controls">
+      <input type="text" id="text-input" placeholder="type something..." maxlength="24" autocomplete="off" spellcheck="false">
+      <button class="btn" id="btn-write">Write</button>
+      <button class="btn" id="btn-evolve">Evolve</button>
+      <button class="btn" id="btn-clear">Clear</button>
+      <span id="speed-display">GEN/S: 8</span>
+    </div>
+  </div>
+
+  <script>
+    // ---- Configuration ----
+    const CELL_SIZE = 3; // pixels per cell
+    const FADE_RATE = 0.018;
+    const BIRTH_COLOR = [80, 160, 255];
+    const LIVE_COLOR_A = [40, 100, 220];
+    const LIVE_COLOR_B = [180, 80, 255];
+    const GHOST_COLOR = [30, 30, 60];
+
+    // ---- State ----
+    let cols, rows;
+    let grid, nextGrid, age;
+    let running = false;
+    let generation = 0;
+    let genSpeed = 8; // generations per second
+    let lastGenTime = 0;
+    let drawMode = false;
+    let eraseMode = false;
+    let mouseDown = false;
+    let lastMouseCell = null;
+    let animFrameId = null;
+
+    // ---- Canvas Setup ----
+    const canvas = document.getElementById('main-canvas');
+    const ctx = canvas.getContext('2d');
+    let imageData, pixelData;
+
+    function resize() {
+      const container = document.getElementById('canvas-container');
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+
+      cols = Math.floor(w / CELL_SIZE);
+      rows = Math.floor(h / CELL_SIZE);
+
+      canvas.width = cols;
+      canvas.height = rows;
+
+      // Reinitialize grids
+      grid = new Uint8Array(cols * rows);
+      nextGrid = new Uint8Array(cols * rows);
+      age = new Float32Array(cols * rows);
+
+      imageData = ctx.createImageData(cols, rows);
+      pixelData = imageData.data;
+
+      generation = 0;
+      updateUI();
+
+      // Show hint
+      document.getElementById('hint').style.opacity = '1';
+    }
+
+    // ---- Grid Helpers ----
+    function idx(c, r) {
+      return r * cols + c;
+    }
+
+    function setCell(c, r, alive) {
+      if (c < 0 || c >= cols || r < 0 || r >= rows) return;
+      const i = idx(c, r);
+      grid[i] = alive ? 1 : 0;
+      if (alive) age[i] = 0;
+    }
+
+    function countNeighbors(c, r) {
+      let n = 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const nc = (c + dc + cols) % cols;
+          const nr = (r + dr + rows) % rows;
+          n += grid[idx(nc, nr)];
+        }
+      }
+      return n;
+    }
+
+    // ---- Conway's Game of Life Step ----
+    function step() {
+      nextGrid.fill(0);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const i = idx(c, r);
+          const alive = grid[i];
+          const n = countNeighbors(c, r);
+          if (alive) {
+            nextGrid[i] = (n === 2 || n === 3) ? 1 : 0;
+          } else {
+            nextGrid[i] = (n === 3) ? 1 : 0;
+          }
+        }
+      }
+      // Swap
+      const tmp = grid;
+      grid = nextGrid;
+      nextGrid = tmp;
+      generation++;
+
+      // Update age
+      for (let i = 0; i < cols * rows; i++) {
+        if (grid[i]) {
+          age[i] = Math.min(age[i] + 1, 255);
+        } else {
+          age[i] = Math.max(age[i] - age[i] * FADE_RATE * 4, 0);
+        }
+      }
+    }
+
+    // ---- Rendering ----
+    function render() {
+      const len = cols * rows;
+      for (let i = 0; i < len; i++) {
+        const alive = grid[i];
+        const a = age[i];
+        const px = i * 4;
+
+        if (alive) {
+          // Color shifts from birth color to mature color based on age
+          const t = Math.min(a / 40, 1);
+          const r2 = lerp(BIRTH_COLOR[0], LIVE_COLOR_A[0], t);
+          const g2 = lerp(BIRTH_COLOR[1], LIVE_COLOR_A[1], t);
+          const b2 = lerp(BIRTH_COLOR[2], LIVE_COLOR_A[2], t);
+          pixelData[px]     = r2;
+          pixelData[px + 1] = g2;
+          pixelData[px + 2] = b2;
+          pixelData[px + 3] = 255;
+        } else if (a > 0.5) {
+          // Fading ghost
+          const fade = Math.min(a / 12, 1);
+          pixelData[px]     = GHOST_COLOR[0] + (LIVE_COLOR_A[0] - GHOST_COLOR[0]) * fade * 0.3;
+          pixelData[px + 1] = GHOST_COLOR[1] + (LIVE_COLOR_A[1] - GHOST_COLOR[1]) * fade * 0.3;
+          pixelData[px + 2] = GHOST_COLOR[2] + (LIVE_COLOR_A[2] - GHOST_COLOR[2]) * fade * 0.6;
+          pixelData[px + 3] = Math.floor(fade * 180);
+        } else {
+          pixelData[px]     = 10;
+          pixelData[px + 1] = 10;
+          pixelData[px + 2] = 15;
+          pixelData[px + 3] = 255;
+        }
+      }
+      ctx.putImageData(imageData, 0, 0);
+    }
+
+    function lerp(a, b, t) {
+      return Math.round(a + (b - a) * t);
+    }
+
+    // ---- Animation Loop ----
+    function loop(timestamp) {
+      animFrameId = requestAnimationFrame(loop);
+
+      if (running) {
+        const interval = 1000 / genSpeed;
+        if (timestamp - lastGenTime >= interval) {
+          step();
+          lastGenTime = timestamp;
+          updateUI();
+        }
+      }
+
+      render();
+    }
+
+    function updateUI() {
+      document.getElementById('gen-counter').textContent = `GEN ${generation}`;
+      document.getElementById('mode-label').textContent = running ? 'EVOLVING' : (drawMode ? 'DRAWING' : 'PAUSED');
+      document.getElementById('speed-display').textContent = `GEN/S: ${genSpeed}`;
+    }
+
+    // ---- Pixel Font / Glyph Rasterizer ----
+    // 5x7 bitmap font (minimal, hand-crafted for the 26 uppercase letters + digits + space)
+    const GLYPHS = {
+      ' ': [0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0],
+      'A': [0,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1],
+      'B': [1,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,0],
+      'C': [0,1,1,1,1, 1,0,0,0,0, 1,0,0,0,0, 1,0,0,0,0, 1,0,0,0,0, 1,0,0,0,0, 0,1,1,1,1],
+      'D': [1,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,0],
+      'E': [1,1,1,1,1, 1,0,0,0,0, 1,0,0,0,0, 1,1,1,1,0, 1,0,0,0,0, 1,0,0,0,0, 1,1,1,1,1],
+      'F': [1,1,1,1,1, 1,0,0,0,0, 1,0,0,0,0, 1,1,1,1,0, 1,0,0,0,0, 1,0,0,0,0, 1,0,0,0,0],
+      'G': [0,1,1,1,1, 1,0,0,0,0, 1,0,0,0,0, 1,0,0,1,1, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0],
+      'H': [1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1],
+      'I': [1,1,1,1,1, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 1,1,1,1,1],
+      'J': [0,0,0,0,1, 0,0,0,0,1, 0,0,0,0,1, 0,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0],
+      'K': [1,0,0,0,1, 1,0,0,1,0, 1,0,1,0,0, 1,1,0,0,0, 1,0,1,0,0, 1,0,0,1,0, 1,0,0,0,1],
+      'L': [1,0,0,0,0, 1,0,0,0,0, 1,0,0,0,0, 1,0,0,0,0, 1,0,0,0,0, 1,0,0,0,0, 1,1,1,1,1],
+      'M': [1,0,0,0,1, 1,1,0,1,1, 1,0,1,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1],
+      'N': [1,0,0,0,1, 1,1,0,0,1, 1,0,1,0,1, 1,0,0,1,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1],
+      'O': [0,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0],
+      'P': [1,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,0, 1,0,0,0,0, 1,0,0,0,0, 1,0,0,0,0],
+      'Q': [0,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,1,0,1, 1,0,0,1,0, 0,1,1,0,1],
+      'R': [1,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 1,1,1,1,0, 1,0,1,0,0, 1,0,0,1,0, 1,0,0,0,1],
+      'S': [0,1,1,1,1, 1,0,0,0,0, 1,0,0,0,0, 0,1,1,1,0, 0,0,0,0,1, 0,0,0,0,1, 1,1,1,1,0],
+      'T': [1,1,1,1,1, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0],
+      'U': [1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0],
+      'V': [1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 0,1,0,1,0, 0,1,0,1,0, 0,0,1,0,0],
+      'W': [1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 1,0,1,0,1, 1,1,0,1,1, 1,0,0,0,1],
+      'X': [1,0,0,0,1, 1,0,0,0,1, 0,1,0,1,0, 0,0,1,0,0, 0,1,0,1,0, 1,0,0,0,1, 1,0,0,0,1],
+      'Y': [1,0,0,0,1, 1,0,0,0,1, 0,1,0,1,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0],
+      'Z': [1,1,1,1,1, 0,0,0,0,1, 0,0,0,1,0, 0,0,1,0,0, 0,1,0,0,0, 1,0,0,0,0, 1,1,1,1,1],
+      '0': [0,1,1,1,0, 1,0,0,1,1, 1,0,1,0,1, 1,1,0,0,1, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0],
+      '1': [0,0,1,0,0, 0,1,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,1,1,1,0],
+      '2': [0,1,1,1,0, 1,0,0,0,1, 0,0,0,0,1, 0,0,0,1,0, 0,0,1,0,0, 0,1,0,0,0, 1,1,1,1,1],
+      '3': [1,1,1,1,0, 0,0,0,0,1, 0,0,0,0,1, 0,0,1,1,0, 0,0,0,0,1, 0,0,0,0,1, 1,1,1,1,0],
+      '4': [0,0,0,1,0, 0,0,1,1,0, 0,1,0,1,0, 1,0,0,1,0, 1,1,1,1,1, 0,0,0,1,0, 0,0,0,1,0],
+      '5': [1,1,1,1,1, 1,0,0,0,0, 1,0,0,0,0, 1,1,1,1,0, 0,0,0,0,1, 0,0,0,0,1, 1,1,1,1,0],
+      '6': [0,0,1,1,0, 0,1,0,0,0, 1,0,0,0,0, 1,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0],
+      '7': [1,1,1,1,1, 0,0,0,0,1, 0,0,0,1,0, 0,0,0,1,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0],
+      '8': [0,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,0],
+      '9': [0,1,1,1,0, 1,0,0,0,1, 1,0,0,0,1, 0,1,1,1,1, 0,0,0,0,1, 0,0,0,1,0, 0,1,1,0,0],
+      '?': [0,1,1,1,0, 1,0,0,0,1, 0,0,0,0,1, 0,0,0,1,0, 0,0,1,0,0, 0,0,0,0,0, 0,0,1,0,0],
+      '!': [0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,1,0,0, 0,0,0,0,0, 0,0,1,0,0],
+      '.': [0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,1,0,0],
+    };
+
+    const GLYPH_W = 5;
+    const GLYPH_H = 7;
+    const GLYPH_SPACING = 2; // cols between characters
+    const LINE_SPACING = 4;  // rows between lines (unused for single line)
+    const GLYPH_SCALE = 2;   // scale multiplier
+
+    function drawText(text, startC, startR) {
+      // Draw text onto the grid, scaled up
+      const chars = text.toUpperCase().split('');
+      let col = startC;
+
+      for (const ch of chars) {
+        const glyph = GLYPHS[ch] || GLYPHS[' '];
+        for (let gr = 0; gr < GLYPH_H; gr++) {
+          for (let gc = 0; gc < GLYPH_W; gc++) {
+            if (glyph[gr * GLYPH_W + gc]) {
+              // Scale up
+              for (let dy = 0; dy < GLYPH_SCALE; dy++) {
+                for (let dx = 0; dx < GLYPH_SCALE; dx++) {
+                  setCell(col + gc * GLYPH_SCALE + dx, startR + gr * GLYPH_SCALE + dy, true);
+                }
+              }
+            }
+          }
+        }
+        col += (GLYPH_W + GLYPH_SPACING) * GLYPH_SCALE;
+      }
+    }
+
+    function getTextWidth(text) {
+      return text.length * (GLYPH_W + GLYPH_SPACING) * GLYPH_SCALE;
+    }
+
+    function getTextHeight() {
+      return GLYPH_H * GLYPH_SCALE;
+    }
+
+    function centerText(text) {
+      const tw = getTextWidth(text);
+      const th = getTextHeight();
+      const startC = Math.floor((cols - tw) / 2);
+      const startR = Math.floor((rows - th) / 2);
+      drawText(text, Math.max(0, startC), Math.max(0, startR));
+    }
+
+    // ---- Mouse/Touch Drawing ----
+    function getCellFromEvent(e) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = cols / rect.width;
+      const scaleY = rows / rect.height;
+      let clientX, clientY;
+      if (e.touches) {
+        clientX = e.touches[0].clientX;
+        clientY = e.touches[0].clientY;
+      } else {
+        clientX = e.clientX;
+        clientY = e.clientY;
+      }
+      return {
+        c: Math.floor((clientX - rect.left) * scaleX),
+        r: Math.floor((clientY - rect.top) * scaleY)
+      };
+    }
+
+    function paintAt(c, r, alive) {
+      const brushRadius = 2;
+      for (let dr = -brushRadius; dr <= brushRadius; dr++) {
+        for (let dc = -brushRadius; dc <= brushRadius; dc++) {
+          if (dc * dc + dr * dr <= brushRadius * brushRadius) {
+            setCell(c + dc, r + dr, alive);
+          }
+        }
+      }
+    }
+
+    canvas.addEventListener('mousedown', e => {
+      mouseDown = true;
+      drawMode = true;
+      eraseMode = e.button === 2;
+      const cell = getCellFromEvent(e);
+      paintAt(cell.c, cell.r, !eraseMode);
+      lastMouseCell = cell;
+      hideHint();
+      updateUI();
+    });
+
+    canvas.addEventListener('mousemove', e => {
+      if (!mouseDown) return;
+      const cell = getCellFromEvent(e);
+      if (lastMouseCell && (cell.c !== lastMouseCell.c || cell.r !== lastMouseCell.r)) {
+        // Interpolate for fast movement
+        const steps = Math.max(Math.abs(cell.c - lastMouseCell.c), Math.abs(cell.r - lastMouseCell.r));
+        for (let i = 0; i <= steps; i++) {
+          const t = steps === 0 ? 0 : i / steps;
+          const ic = Math.round(lastMouseCell.c + (cell.c - lastMouseCell.c) * t);
+          const ir = Math.round(lastMouseCell.r + (cell.r - lastMouseCell.r) * t);
+          paintAt(ic, ir, !eraseMode);
+        }
+        lastMouseCell = cell;
+      }
+    });
+
+    canvas.addEventListener('mouseup', () => { mouseDown = false; });
+    canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      mouseDown = true;
+      drawMode = true;
+      eraseMode = false;
+      const cell = getCellFromEvent(e);
+      paintAt(cell.c, cell.r, true);
+      lastMouseCell = cell;
+      hideHint();
+      updateUI();
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', e => {
+      e.preventDefault();
+      if (!mouseDown) return;
+      const cell = getCellFromEvent(e);
+      if (lastMouseCell) {
+        const steps = Math.max(Math.abs(cell.c - lastMouseCell.c), Math.abs(cell.r - lastMouseCell.r));
+        for (let i = 0; i <= steps; i++) {
+          const t = steps === 0 ? 0 : i / steps;
+          const ic = Math.round(lastMouseCell.c + (cell.c - lastMouseCell.c) * t);
+          const ir = Math.round(lastMouseCell.r + (cell.r - lastMouseCell.r) * t);
+          paintAt(ic, ir, true);
+        }
+        lastMouseCell = cell;
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', e => {
+      e.preventDefault();
+      mouseDown = false;
+    }, { passive: false });
+
+    // ---- Button Handlers ----
+    function hideHint() {
+      document.getElementById('hint').style.opacity = '0';
+    }
+
+    document.getElementById('btn-write').addEventListener('click', () => {
+      const text = document.getElementById('text-input').value.trim();
+      if (!text) return;
+      centerText(text);
+      hideHint();
+      drawMode = true;
+      updateUI();
+    });
+
+    document.getElementById('btn-evolve').addEventListener('click', () => {
+      running = !running;
+      if (running) hideHint();
+      document.getElementById('btn-evolve').textContent = running ? 'Pause' : 'Evolve';
+      updateUI();
+    });
+
+    document.getElementById('btn-clear').addEventListener('click', () => {
+      grid.fill(0);
+      nextGrid.fill(0);
+      age.fill(0);
+      generation = 0;
+      running = false;
+      drawMode = false;
+      document.getElementById('btn-evolve').textContent = 'Evolve';
+      document.getElementById('hint').style.opacity = '1';
+      document.getElementById('text-input').value = '';
+      updateUI();
+    });
+
+    document.getElementById('text-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        const text = e.target.value.trim();
+        if (!text) return;
+        centerText(text);
+        hideHint();
+        drawMode = true;
+        running = true;
+        document.getElementById('btn-evolve').textContent = 'Pause';
+        updateUI();
+      }
+    });
+
+    // Speed: scroll wheel adjusts gen/s
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      if (e.deltaY < 0) {
+        genSpeed = Math.min(60, genSpeed + 2);
+      } else {
+        genSpeed = Math.max(1, genSpeed - 2);
+      }
+      updateUI();
+    }, { passive: false });
+
+    // ---- Init ----
+    resize();
+    window.addEventListener('resize', () => {
+      resize();
+    });
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

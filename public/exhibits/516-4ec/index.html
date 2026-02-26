@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>516-4ec | Axiom Tuner</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=IBM+Plex+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="title">
+          <div class="kicker">Finite relation playground</div>
+          <div class="h1">Axiom Tuner</div>
+        </div>
+
+        <div class="status" aria-live="polite">
+          <div class="pill" id="pillState">ready</div>
+          <div class="score">
+            <div class="scoreLabel">violations</div>
+            <div class="scoreValue" id="scoreTotal">0</div>
+          </div>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="panel controls">
+          <div class="sectionLabel">structure</div>
+
+          <div class="row">
+            <label class="label" for="nRange">domain size</label>
+            <div class="rangeWrap">
+              <input id="nRange" type="range" min="2" max="14" step="1" value="7" />
+              <div class="mono" id="nValue">7</div>
+            </div>
+          </div>
+
+          <div class="row">
+            <button class="btn" id="btnRandom" type="button">randomize</button>
+            <button class="btn" id="btnClear" type="button">clear</button>
+          </div>
+
+          <div class="row">
+            <button class="btn primary" id="btnSolve" type="button">solve</button>
+            <button class="btn" id="btnStep" type="button">step</button>
+          </div>
+
+          <div class="row">
+            <button class="btn" id="btnSound" type="button" aria-pressed="false">sound off</button>
+            <div class="hint mono" id="hint">click a cell to toggle R(i,j)</div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="sectionLabel">axioms</div>
+          <div class="checks" id="checks">
+            <label class="check">
+              <input type="checkbox" id="axReflexive" checked />
+              <span>reflexive (∀x Rxx)</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axIrreflexive" />
+              <span>irreflexive (∀x ¬Rxx)</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axSymmetric" />
+              <span>symmetric (∀x∀y Rxy → Ryx)</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axAntisymmetric" />
+              <span>antisymmetric (Rxy &amp; Ryx → x=y)</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axTransitive" checked />
+              <span>transitive (Rxy &amp; Ryz → Rxz)</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axTotal" />
+              <span>total (x≠y → Rxy ∨ Ryx)</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axSuccessor" checked />
+              <span>successor (∀x ∃y Rxy)</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axPredecessor" />
+              <span>predecessor (∀x ∃y Ryx)</span>
+            </label>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="sectionLabel">breakdown</div>
+          <div class="breakdown mono" id="breakdown"></div>
+
+          <div class="divider"></div>
+
+          <div class="footer">
+            <div class="mono small">
+              You are editing one binary relation R on a finite set.
+              The solver is dumb on purpose.
+            </div>
+          </div>
+        </section>
+
+        <section class="panel view">
+          <div class="tabs">
+            <button class="tab active" id="tabMatrix" type="button">matrix</button>
+            <button class="tab" id="tabGraph" type="button">graph</button>
+          </div>
+
+          <div class="canvasWrap" id="matrixWrap">
+            <canvas id="matrix" aria-label="relation matrix"></canvas>
+          </div>
+
+          <div class="canvasWrap hidden" id="graphWrap">
+            <canvas id="graph" aria-label="relation graph"></canvas>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

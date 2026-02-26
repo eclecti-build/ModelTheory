@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resonance</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: #0a0a0f;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .overlay {
+            position: absolute;
+            bottom: 24px;
+            left: 24px;
+            color: rgba(200, 200, 220, 0.5);
+            font-family: system-ui, -apple-system, sans-serif;
+            font-size: 11px;
+            letter-spacing: 0.1em;
+            pointer-events: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="overlay">Move to disturb the field. Click to reset.</div>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let particles = [];
+        let mouseX = 0, mouseY = 0;
+        let mouseActive = false;
+        let time = 0;
+        let oscillators = [];
+
+        const PHI = 1.618033988749895;
+        const NUM_OSCILLATORS = 7;
+        const BASE_SPEED = 0.0003;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        class Oscillator {
+            constructor(index, total) {
+                this.index = index;
+                this.phase = (index / total) * Math.PI * 2;
+                this.baseFreq = BASE_SPEED * (index + 1) * 0.618;
+                this.harmonic = index % 2 === 0 ? 1 : PHI;
+                this.color = this.getColor();
+            }
+
+            getColor() {
+                const hue = 200 + (this.index / NUM_OSCILLATORS) * 80;
+                const saturation = 60 + (this.index % 3) * 15;
+                return { h: hue, s: saturation, l: 55 };
+            }
+
+            update(t) {
+                const freq = this.baseFreq * this.harmonic;
+                return {
+                    x: Math.cos(t * freq + this.phase),
+                    y: Math.sin(t * freq * 0.618 + this.phase),
+                    z: Math.sin(t * freq * PHI + this.phase)
+                };
+            }
+        }
+
+        class Particle {
+            constructor(x, y) {
+                this.originX = x;
+                this.originY = y;
+                this.x = x;
+                this.y = y;
+                this.vx = 0;
+                this.vy = 0;
+                this.history = [];
+                this.maxHistory = 40;
+                this.life = Math.random();
+                this.decay = 0.002 + Math.random() * 0.003;
+            }
+
+            update(oscillators, t) {
+                let forceX = 0;
+                let forceY = 0;
+                let intensity = 0;
+
+                oscillators.forEach((osc, i) => {
+                    const pos = osc.update(t);
+                    const px = (pos.x * 0.5 + 0.5) * width * 0.6 + width * 0.2;
+                    const py = (pos.y * 0.5 + 0.5) * height * 0.6 + height * 0.2;
+
+                    const dx = px - this.x;
+                    const dy = py - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const influence = 20000 / (dist * dist + 100);
+
+                    forceX += dx * influence * 0.001 * (i + 1) / NUM_OSCILLATORS;
+                    forceY += dy * influence * 0.001 * (i + 1) / NUM_OSCILLATORS;
+                    intensity += influence;
+                });
+
+                if (mouseActive) {
+                    const dx = mouseX - this.x;
+                    const dy = mouseY - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const mouseInfluence = dist < 200 ? (200 - dist) / 200 : 0;
+                    forceX += dx * mouseInfluence * 0.001;
+                    forceY += dy * mouseInfluence * 0.001;
+                }
+
+                this.vx += forceX;
+                this.vy += forceY;
+                this.vx *= 0.95;
+                this.vy *= 0.95;
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                this.history.push({ x: this.x, y: this.y, intensity });
+                if (this.history.length > this.maxHistory) {
+                    this.history.shift();
+                }
+
+                this.life -= this.decay;
+                return this.life > 0 && this.onScreen();
+            }
+
+            onScreen() {
+                return this.x > -100 && this.x < width + 100 &&
+                       this.y > -100 && this.y < height + 100;
+            }
+
+            draw(ctx, hue) {
+                if (this.history.length < 2) return;
+
+                const alpha = Math.max(0, this.life * 0.6);
+
+                for (let i = 1; i < this.history.length; i++) {
+                    const p1 = this.history[i - 1];
+                    const p2 = this.history[i];
+                    const segmentAlpha = alpha * (i / this.history.length);
+                    const lightness = 40 + (p2.intensity || 0) * 2;
+
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.strokeStyle = `hsla(${hue}, 70%, ${lightness}%, ${segmentAlpha})`;
+                    ctx.lineWidth = 1.5 * (i / this.history.length);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        function init() {
+            resize();
+            oscillators = [];
+            for (let i = 0; i < NUM_OSCILLATORS; i++) {
+                oscillators.push(new Oscillator(i, NUM_OSCILLATORS));
+            }
+            particles = [];
+        }
+
+        function spawnParticles() {
+            if (particles.length < 400) {
+                const count = Math.floor(Math.random() * 3) + 1;
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const radius = Math.random() * Math.min(width, height) * 0.4;
+                    const x = width / 2 + Math.cos(angle) * radius;
+                    const y = height / 2 + Math.sin(angle) * radius;
+                    particles.push(new Particle(x, y));
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.08)';
+            ctx.fillRect(0, 0, width, height);
+
+            spawnParticles();
+
+            time += 1;
+            const hueBase = 200 + Math.sin(time * 0.001) * 40;
+
+            particles = particles.filter(p => {
+                const alive = p.update(oscillators, time);
+                p.draw(ctx, hueBase + p.life * 20);
+                return alive;
+            });
+
+            requestAnimationFrame(draw);
+        }
+
+        window.addEventListener('resize', resize);
+
+        window.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            mouseActive = true;
+        });
+
+        window.addEventListener('mouseleave', () => {
+            mouseActive = false;
+        });
+
+        window.addEventListener('click', () => {
+            init();
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+            mouseActive = true;
+        }, { passive: false });
+
+        window.addEventListener('touchend', () => {
+            mouseActive = false;
+        });
+
+        init();
+        draw();
+    </script>
+</body>
+</html>

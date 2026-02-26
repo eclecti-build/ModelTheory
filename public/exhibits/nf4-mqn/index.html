@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Waves</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: linear-gradient(135deg, #0a0a0f 0%, #1a1a2a 50%, #2a2a3a 100%);
+            color: #e8e8ed;
+            overflow: hidden;
+            min-height: 100vh;
+        }
+
+        .container {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .header {
+            padding: 20px;
+            text-align: center;
+            background: rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .title {
+            font-size: 2.5rem;
+            font-weight: bold;
+            margin-bottom: 10px;
+            text-shadow: 0 0 20px rgba(138, 43, 226, 0.5);
+        }
+
+        .subtitle {
+            font-size: 1.2rem;
+            opacity: 0.8;
+            font-style: italic;
+        }
+
+        .input-section {
+            padding: 20px;
+            background: rgba(0, 0, 0, 0.2);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .input-group {
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .input-label {
+            display: block;
+            margin-bottom: 10px;
+            font-size: 1.1rem;
+            font-weight: bold;
+        }
+
+        .statement-input {
+            width: 100%;
+            padding: 12px;
+            font-size: 1rem;
+            font-family: inherit;
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            color: #e8e8ed;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+
+        .statement-input:focus {
+            border-color: #8a2be2;
+            box-shadow: 0 0 20px rgba(138, 43, 226, 0.3);
+        }
+
+        .statement-input::placeholder {
+            color: rgba(232, 232, 237, 0.5);
+        }
+
+        .submit-btn {
+            display: block;
+            width: 100%;
+            margin-top: 15px;
+            padding: 12px;
+            font-size: 1rem;
+            font-family: inherit;
+            font-weight: bold;
+            background: linear-gradient(135deg, #8a2be2, #4b0082);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .submit-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(138, 43, 226, 0.4);
+        }
+
+        .canvas-container {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .truth-meter {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            min-width: 200px;
+        }
+
+        .truth-label {
+            font-size: 0.9rem;
+            margin-bottom: 5px;
+            opacity: 0.8;
+        }
+
+        .truth-value {
+            font-size: 1.5rem;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+
+        .truth-bar {
+            width: 100%;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .truth-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff4444, #ffff44, #44ff44);
+            border-radius: 4px;
+            transition: width 0.5s ease;
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            max-width: 300px;
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="title">Truth Waves</div>
+            <div class="subtitle">Visualize the resonance of statements through wave interference</div>
+        </div>
+
+        <div class="input-section">
+            <div class="input-group">
+                <label class="input-label" for="statement">Enter a statement to analyze:</label>
+                <input type="text" id="statement" class="statement-input" placeholder="The sky is blue..." maxlength="100">
+                <button id="analyze-btn" class="submit-btn">Analyze Truth</button>
+            </div>
+        </div>
+
+        <div class="canvas-container">
+            <canvas id="wave-canvas"></canvas>
+        </div>
+
+        <div class="truth-meter">
+            <div class="truth-label">Truth Probability</div>
+            <div id="truth-value" class="truth-value">--</div>
+            <div class="truth-bar">
+                <div id="truth-fill" class="truth-fill" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <div class="instructions">
+            <strong>How it works:</strong><br>
+            Each statement generates waves based on its "truth resonance." Red waves interfere destructively, green waves constructively. Watch the interference patterns emerge.
+        </div>
+    </div>
+
+    <script>
+        class TruthWaveVisualizer {
+            constructor() {
+                this.canvas = document.getElementById('wave-canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.waves = [];
+                this.animationId = null;
+                this.time = 0;
+
+                this.resizeCanvas();
+                window.addEventListener('resize', () => this.resizeCanvas());
+
+                document.getElementById('analyze-btn').addEventListener('click', () => this.analyzeStatement());
+                document.getElementById('statement').addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') this.analyzeStatement();
+                });
+
+                this.animate();
+            }
+
+            resizeCanvas() {
+                this.canvas.width = this.canvas.offsetWidth;
+                this.canvas.height = this.canvas.offsetHeight;
+                this.centerX = this.canvas.width / 2;
+                this.centerY = this.canvas.height / 2;
+            }
+
+            analyzeStatement() {
+                const input = document.getElementById('statement');
+                const statement = input.value.trim();
+
+                if (!statement) return;
+
+                // Simple truth evaluation based on keywords and patterns
+                const truthScore = this.evaluateTruth(statement);
+
+                this.updateTruthMeter(truthScore);
+                this.generateWaves(statement, truthScore);
+                input.value = '';
+            }
+
+            evaluateTruth(statement) {
+                const lowerStatement = statement.toLowerCase();
+
+                // Truth indicators
+                const truthWords = ['is', 'are', 'was', 'were', 'true', 'fact', 'real', 'exists', 'yes'];
+                const lieWords = ['fake', 'false', 'lie', 'deception', 'not true', 'unreal', 'never'];
+                const uncertainWords = ['maybe', 'perhaps', 'possibly', 'might', 'could', 'sometimes'];
+
+                let score = 0.5; // Start neutral
+
+                // Count truth vs lie indicators
+                truthWords.forEach(word => {
+                    if (lowerStatement.includes(word)) score += 0.1;
+                });
+
+                lieWords.forEach(word => {
+                    if (lowerStatement.includes(word)) score -= 0.15;
+                });
+
+                uncertainWords.forEach(word => {
+                    if (lowerStatement.includes(word)) score *= 0.8;
+                });
+
+                // Mathematical statements tend to be more "true"
+                if (lowerStatement.includes('=') || lowerStatement.includes('equals') ||
+                    /\d+\s*[+\-*/]\s*\d+/.test(lowerStatement)) {
+                    score += 0.2;
+                }
+
+                // Questions reduce certainty
+                if (lowerStatement.includes('?') || lowerStatement.startsWith('is ') ||
+                    lowerStatement.startsWith('are ') || lowerStatement.startsWith('do ')) {
+                    score *= 0.7;
+                }
+
+                // Famous true statements
+                const trueFacts = [
+                    'the sky is blue', 'water is wet', 'earth is round', 'sun rises in east',
+                    'humans need oxygen', 'gravity exists', 'fire is hot'
+                ];
+
+                trueFacts.forEach(fact => {
+                    if (lowerStatement.includes(fact.replace('the ', ''))) score = 0.9;
+                });
+
+                // Famous false statements
+                const falseFacts = [
+                    'the earth is flat', 'moon landing was fake', 'vaccines cause autism'
+                ];
+
+                falseFacts.forEach(fact => {
+                    if (lowerStatement.includes(fact.replace('the ', ''))) score = 0.1;
+                });
+
+                return Math.max(0, Math.min(1, score));
+            }
+
+            updateTruthMeter(score) {
+                const valueEl = document.getElementById('truth-value');
+                const fillEl = document.getElementById('truth-fill');
+
+                const percentage = Math.round(score * 100);
+                valueEl.textContent = `${percentage}%`;
+
+                // Color based on truth value
+                if (score < 0.3) {
+                    valueEl.style.color = '#ff4444';
+                } else if (score < 0.7) {
+                    valueEl.style.color = '#ffff44';
+                } else {
+                    valueEl.style.color = '#44ff44';
+                }
+
+                fillEl.style.width = `${percentage}%`;
+                fillEl.style.background = score < 0.3 ? '#ff4444' :
+                                        score < 0.7 ? '#ffff44' : '#44ff44';
+            }
+
+            generateWaves(statement, truthScore) {
+                // Clear existing waves occasionally
+                if (this.waves.length > 10) {
+                    this.waves = this.waves.slice(-5);
+                }
+
+                // Generate multiple waves based on statement characteristics
+                const wordCount = statement.split(' ').length;
+                const hasQuestion = statement.includes('?');
+                const hasNumbers = /\d/.test(statement);
+
+                // Create waves with different frequencies and amplitudes
+                for (let i = 0; i < Math.min(wordCount + 2, 5); i++) {
+                    const wave = {
+                        x: this.centerX + (Math.random() - 0.5) * 200,
+                        y: this.centerY + (Math.random() - 0.5) * 200,
+                        amplitude: (truthScore + Math.random() * 0.5) * 50,
+                        frequency: 0.02 + Math.random() * 0.03,
+                        phase: Math.random() * Math.PI * 2,
+                        speed: 0.5 + Math.random(),
+                        color: truthScore < 0.3 ? [255, 68, 68] :
+                               truthScore < 0.7 ? [255, 255, 68] : [68, 255, 68],
+                        alpha: 0.8,
+                        decay: 0.995
+                    };
+
+                    // Adjust based on statement properties
+                    if (hasQuestion) wave.frequency *= 1.5;
+                    if (hasNumbers) wave.amplitude *= 1.3;
+
+                    this.waves.push(wave);
+                }
+            }
+
+            animate() {
+                this.time += 0.05;
+
+                // Clear canvas with slight trail effect
+                this.ctx.fillStyle = 'rgba(10, 10, 15, 0.05)';
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+                // Draw waves
+                this.waves.forEach((wave, index) => {
+                    this.drawWave(wave, index);
+
+                    // Update wave properties
+                    wave.phase += wave.speed * 0.01;
+                    wave.amplitude *= wave.decay;
+                    wave.alpha *= wave.decay;
+
+                    // Remove dead waves
+                    if (wave.amplitude < 1) {
+                        this.waves.splice(index, 1);
+                    }
+                });
+
+                this.animationId = requestAnimationFrame(() => this.animate());
+            }
+
+            drawWave(wave, index) {
+                this.ctx.beginPath();
+                this.ctx.strokeStyle = `rgba(${wave.color[0]}, ${wave.color[1]}, ${wave.color[2]}, ${wave.alpha})`;
+                this.ctx.lineWidth = 2;
+
+                const points = 100;
+                let prevX = wave.x;
+                let prevY = wave.y;
+
+                for (let i = 0; i <= points; i++) {
+                    const angle = (i / points) * Math.PI * 2;
+                    const distance = 50 + Math.sin(angle * 3 + this.time * wave.frequency) * wave.amplitude;
+                    const interference = Math.sin(angle * 2 + this.time * wave.frequency * 0.5) * wave.amplitude * 0.3;
+
+                    const x = wave.x + Math.cos(angle) * (distance + interference);
+                    const y = wave.y + Math.sin(angle) * (distance + interference);
+
+                    if (i === 0) {
+                        this.ctx.moveTo(x, y);
+                    } else {
+                        this.ctx.lineTo(x, y);
+                    }
+
+                    prevX = x;
+                    prevY = y;
+                }
+
+                this.ctx.closePath();
+                this.ctx.stroke();
+
+                // Draw center point
+                this.ctx.beginPath();
+                this.ctx.fillStyle = `rgba(${wave.color[0]}, ${wave.color[1]}, ${wave.color[2]}, ${wave.alpha * 1.5})`;
+                this.ctx.arc(wave.x, wave.y, 3, 0, Math.PI * 2);
+                this.ctx.fill();
+            }
+        }
+
+        // Initialize when DOM is loaded
+        document.addEventListener('DOMContentLoaded', () => {
+            new TruthWaveVisualizer();
+        });
+    </script>
+</body>
+</html>

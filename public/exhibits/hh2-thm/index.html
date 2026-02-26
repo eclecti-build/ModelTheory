@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  color: #c8b89a;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  padding: 20px 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  z-index: 10;
+}
+
+#era-label {
+  font-size: 11px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  opacity: 0.6;
+  transition: opacity 0.8s;
+}
+
+#time-display {
+  font-size: 13px;
+  letter-spacing: 1px;
+  opacity: 0.5;
+  text-align: right;
+  line-height: 1.6;
+}
+
+#time-display .mya {
+  font-size: 22px;
+  letter-spacing: 2px;
+  opacity: 0.8;
+  display: block;
+  margin-bottom: 2px;
+}
+
+#time-display .unit {
+  font-size: 9px;
+  letter-spacing: 4px;
+  opacity: 0.4;
+}
+
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  opacity: 0;
+  transition: opacity 2s;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#hint.visible {
+  opacity: 0.35;
+}
+
+#event-flash {
+  position: fixed;
+  bottom: 60px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+  z-index: 10;
+  color: #e8a87c;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="overlay">
+  <div id="era-label">Hadean</div>
+  <div id="time-display">
+    <span class="mya">4500</span>
+    <span class="unit">million years ago</span>
+  </div>
+</div>
+<div id="hint" class="visible">click to create geological events</div>
+<div id="event-flash"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const eraLabel = document.getElementById('era-label');
+  const timeDisplay = document.getElementById('time-display');
+  const hint = document.getElementById('hint');
+  const eventFlash = document.getElementById('event-flash');
+
+  let W, H;
+  const COLS = 400;
+  let terrain = [];
+  let sediment = [];
+  let erosionMap = [];
+  let particles = [];
+  let impacts = [];
+  let faults = [];
+
+  // Time tracking: 4500 Mya to 0, each second = ~15 My
+  const TOTAL_MYA = 4500;
+  const MYA_PER_SECOND = 12;
+  let elapsedMs = 0;
+  let currentMya = TOTAL_MYA;
+  let paused = false;
+
+  // Geological eras
+  const ERAS = [
+    { name: 'Hadean', start: 4500, end: 4000, color: '#2a1a1a' },
+    { name: 'Archean', start: 4000, end: 2500, color: '#1a2a1a' },
+    { name: 'Proterozoic', start: 2500, end: 541, color: '#1a1a2a' },
+    { name: 'Paleozoic', start: 541, end: 252, color: '#2a2a1a' },
+    { name: 'Mesozoic', start: 252, end: 66, color: '#1a2a2a' },
+    { name: 'Cenozoic', start: 66, end: 0, color: '#2a1a2a' },
+  ];
+
+  // Layer colors by depth
+  const LAYER_PALETTE = [
+    '#8b7355', '#6b5b45', '#5a4a3a', '#4a3a2a',
+    '#3d2e22', '#7a6a55', '#9b8b6e', '#6d5d4d',
+    '#544838', '#8a7a65', '#a09080', '#706050',
+    '#5e4e3e', '#483828', '#382818', '#927a62',
+  ];
+
+  // Simplex-like noise (lightweight 1D)
+  function noise1D(x, seed) {
+    const s = Math.sin(x * 127.1 + seed * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
+  function fbm(x, octaves, seed) {
+    let val = 0, amp = 1, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += amp * (noise1D(x * freq, seed + i * 17.3) * 2 - 1);
+      max += amp;
+      amp *= 0.5;
+      freq *= 2.1;
+    }
+    return val / max;
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.clientWidth;
+    H = canvas.clientHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function initTerrain() {
+    terrain = new Float32Array(COLS);
+    sediment = new Float32Array(COLS);
+    erosionMap = new Float32Array(COLS);
+
+    const seed = Math.random() * 1000;
+    for (let i = 0; i < COLS; i++) {
+      const x = i / COLS;
+      // Multi-scale terrain: large mountains + medium hills + fine detail
+      const large = fbm(x * 2, 3, seed) * 0.35;
+      const medium = fbm(x * 5, 4, seed + 100) * 0.15;
+      const fine = fbm(x * 12, 2, seed + 200) * 0.05;
+      terrain[i] = 0.3 + large + medium + fine;
+      sediment[i] = 0;
+      erosionMap[i] = 0;
+    }
+  }
+
+  function getCurrentEra() {
+    for (const era of ERAS) {
+      if (currentMya <= era.start && currentMya > era.end) return era;
+    }
+    return ERAS[ERAS.length - 1];
+  }
+
+  function getLayerColor(depth, x) {
+    const idx = Math.floor((depth * 8 + x * 3) % LAYER_PALETTE.length);
+    return LAYER_PALETTE[idx];
+  }
+
+  // Thermal erosion step
+  function erodeThermal(dt) {
+    const rate = 0.0003 * dt;
+    const talusAngle = 0.004;
+
+    for (let i = 1; i < COLS - 1; i++) {
+      const h = terrain[i] + sediment[i];
+      const hL = terrain[i-1] + sediment[i-1];
+      const hR = terrain[i+1] + sediment[i+1];
+
+      const dL = h - hL;
+      const dR = h - hR;
+
+      let moved = 0;
+      if (dL > talusAngle) {
+        const amount = (dL - talusAngle) * rate;
+        moved += amount;
+        sediment[i-1] += amount * 0.3;
+      }
+      if (dR > talusAngle) {
+        const amount = (dR - talusAngle) * rate;
+        moved += amount;
+        sediment[i+1] += amount * 0.3;
+      }
+
+      if (moved > 0) {
+        const erodeFromSediment = Math.min(moved, sediment[i]);
+        sediment[i] -= erodeFromSediment;
+        terrain[i] -= (moved - erodeFromSediment) * 0.7;
+        erosionMap[i] = Math.min(erosionMap[i] + moved * 2, 1);
+      }
+    }
+  }
+
+  // Hydraulic erosion (simplified rain)
+  function erodeHydraulic(dt) {
+    const rate = 0.00008 * dt;
+    // Rain falls, picks up material, flows downhill
+    for (let i = 2; i < COLS - 2; i++) {
+      const h = terrain[i] + sediment[i];
+      // Find steepest downhill neighbor
+      let minH = h;
+      let minIdx = i;
+      for (let d = -2; d <= 2; d++) {
+        const ni = i + d;
+        if (ni >= 0 && ni < COLS) {
+          const nh = terrain[ni] + sediment[ni];
+          if (nh < minH) { minH = nh; minIdx = ni; }
+        }
+      }
+      if (minIdx !== i) {
+        const diff = h - minH;
+        const amount = diff * rate;
+        const erodeFromSediment = Math.min(amount, sediment[i]);
+        sediment[i] -= erodeFromSediment;
+        terrain[i] -= (amount - erodeFromSediment) * 0.5;
+        sediment[minIdx] += amount * 0.4;
+        erosionMap[i] = Math.min(erosionMap[i] + amount * 3, 1);
+
+        // Spawn particle occasionally
+        if (Math.random() < amount * 80) {
+          spawnParticle(i);
+        }
+      }
+    }
+  }
+
+  // Wind erosion (gentle smoothing)
+  function erodeWind(dt) {
+    const rate = 0.00002 * dt;
+    for (let i = 1; i < COLS - 1; i++) {
+      const avg = (terrain[i-1] + terrain[i] + terrain[i+1]) / 3;
+      const diff = terrain[i] - avg;
+      if (diff > 0) {
+        terrain[i] -= diff * rate;
+        // Deposit downwind
+        const windDir = Math.sin(elapsedMs * 0.0001) > 0 ? 1 : -1;
+        const di = i + windDir;
+        if (di >= 0 && di < COLS) {
+          sediment[di] += diff * rate * 0.5;
+        }
+      }
+    }
+  }
+
+  // Uplift (tectonic)
+  function applyUplift(dt) {
+    const era = getCurrentEra();
+    let upliftRate = 0.00001 * dt;
+    // More uplift in earlier eras
+    if (currentMya > 2500) upliftRate *= 2;
+    if (currentMya > 3500) upliftRate *= 1.5;
+
+    const seed = elapsedMs * 0.00003;
+    for (let i = 0; i < COLS; i++) {
+      const x = i / COLS;
+      const localUplift = (fbm(x * 3 + seed, 2, 999) * 0.5 + 0.5) * upliftRate;
+      terrain[i] += localUplift;
+    }
+  }
+
+  // Process impacts
+  function processImpacts(dt) {
+    for (let k = impacts.length - 1; k >= 0; k--) {
+      const imp = impacts[k];
+      imp.age += dt;
+
+      if (imp.age < imp.duration) {
+        const progress = imp.age / imp.duration;
+        const col = imp.col;
+        const radius = imp.radius;
+
+        for (let i = -radius; i <= radius; i++) {
+          const ci = col + i;
+          if (ci >= 0 && ci < COLS) {
+            const dist = Math.abs(i) / radius;
+            const force = (1 - dist * dist) * imp.strength * dt * 0.001;
+
+            if (dist < 0.3) {
+              // Crater center: dig down
+              terrain[ci] -= force * 2;
+              erosionMap[ci] = 1;
+            } else if (dist < 0.7) {
+              // Crater rim: push up
+              terrain[ci] += force * 0.5;
+            }
+            // Ejecta particles
+            if (progress < 0.3 && Math.random() < force * 5) {
+              spawnParticle(ci, -0.5 - Math.random());
+            }
+          }
+        }
+      } else {
+        impacts.splice(k, 1);
+      }
+    }
+  }
+
+  // Process faults
+  function processFaults(dt) {
+    for (let k = faults.length - 1; k >= 0; k--) {
+      const f = faults[k];
+      f.age += dt;
+
+      if (f.age < f.duration) {
+        const progress = f.age / f.duration;
+        const slip = f.slip * dt * 0.0005 * (1 - progress);
+
+        for (let i = 0; i < COLS; i++) {
+          const dist = i - f.col;
+          if (f.type === 'normal') {
+            // Normal fault: one side drops
+            if (dist > 0 && dist < f.width) {
+              terrain[i] -= slip;
+              erosionMap[i] = Math.min(erosionMap[i] + 0.1, 1);
+            } else if (dist >= -3 && dist <= 0) {
+              terrain[i] += slip * 0.3;
+            }
+          } else {
+            // Thrust fault: compression, one side rides up
+            if (dist >= -f.width/2 && dist < 0) {
+              terrain[i] += slip;
+            } else if (dist >= 0 && dist < f.width/2) {
+              terrain[i] -= slip * 0.5;
+            }
+          }
+        }
+
+        if (Math.random() < 0.02) spawnParticle(f.col, -0.3);
+      } else {
+        faults.splice(k, 1);
+      }
+    }
+  }
+
+  function spawnParticle(col, vy) {
+    if (particles.length > 600) return;
+    const x = (col / COLS) * W;
+    const h = terrain[col] + sediment[col];
+    const y = H - h * H * 0.8;
+    particles.push({
+      x: x + (Math.random() - 0.5) * 4,
+      y: y,
+      vx: (Math.random() - 0.5) * 0.8,
+      vy: vy || -(Math.random() * 0.5 + 0.1),
+      life: 1,
+      decay: 0.003 + Math.random() * 0.005,
+      size: 1 + Math.random() * 2,
+      color: LAYER_PALETTE[Math.floor(Math.random() * LAYER_PALETTE.length)],
+    });
+  }
+
+  function updateParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt * 0.06;
+      p.y += p.vy * dt * 0.06;
+      p.vy += 0.0002 * dt; // gravity
+      p.vx += (Math.random() - 0.5) * 0.01 * dt;
+      p.life -= p.decay * dt * 0.06;
+      if (p.life <= 0 || p.y > H + 10 || p.y < -10) {
+        particles.splice(i, 1);
+      }
+    }
+  }
+
+  // Decay erosion map over time
+  function decayErosionMap(dt) {
+    for (let i = 0; i < COLS; i++) {
+      erosionMap[i] *= (1 - 0.0005 * dt);
+    }
+  }
+
+  // Rendering
+  function render() {
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, W, H);
+
+    const era = getCurrentEra();
+    const colWidth = W / COLS;
+    const baseY = H * 0.92;
+    const heightScale = H * 0.75;
+
+    // Sky gradient based on era
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.5);
+    skyGrad.addColorStop(0, era.color);
+    skyGrad.addColorStop(1, 'transparent');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, H * 0.5);
+
+    // Draw strata layers
+    const numLayers = 12;
+    for (let layer = numLayers - 1; layer >= 0; layer--) {
+      const layerDepth = layer / numLayers;
+      const layerOffset = layerDepth * 0.08;
+
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      for (let i = 0; i < COLS; i++) {
+        const x = i * colWidth;
+        const h = terrain[i] + sediment[i];
+        const y = baseY - (h - layerOffset) * heightScale;
+        if (i === 0) ctx.moveTo(x, Math.max(y, baseY));
+        else ctx.lineTo(x, Math.max(y, baseY));
+      }
+      ctx.lineTo(W, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+
+      const baseColor = LAYER_PALETTE[layer % LAYER_PALETTE.length];
+      ctx.fillStyle = baseColor;
+      ctx.fill();
+    }
+
+    // Top terrain surface with erosion highlighting
+    ctx.beginPath();
+    for (let i = 0; i < COLS; i++) {
+      const x = i * colWidth;
+      const h = terrain[i] + sediment[i];
+      const y = baseY - h * heightScale;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+
+    // Surface gradient
+    const surfGrad = ctx.createLinearGradient(0, baseY - 0.5 * heightScale, 0, baseY);
+    surfGrad.addColorStop(0, '#8b7355');
+    surfGrad.addColorStop(0.5, '#6b5b45');
+    surfGrad.addColorStop(1, '#3d2e22');
+    ctx.fillStyle = surfGrad;
+    ctx.fill();
+
+    // Erosion glow on surface
+    for (let i = 0; i < COLS; i++) {
+      if (erosionMap[i] > 0.05) {
+        const x = i * colWidth;
+        const h = terrain[i] + sediment[i];
+        const y = baseY - h * heightScale;
+        ctx.fillStyle = `rgba(200, 120, 60, ${erosionMap[i] * 0.3})`;
+        ctx.fillRect(x - 1, y - 2, colWidth + 2, 4);
+      }
+    }
+
+    // Sediment highlight
+    for (let i = 0; i < COLS; i++) {
+      if (sediment[i] > 0.002) {
+        const x = i * colWidth;
+        const h = terrain[i] + sediment[i];
+        const y = baseY - h * heightScale;
+        const sedH = sediment[i] * heightScale;
+        ctx.fillStyle = `rgba(160, 140, 100, ${Math.min(sediment[i] * 20, 0.4)})`;
+        ctx.fillRect(x, y, colWidth + 0.5, Math.min(sedH, 8));
+      }
+    }
+
+    // Surface line
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(200, 180, 140, 0.15)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < COLS; i++) {
+      const x = i * colWidth;
+      const h = terrain[i] + sediment[i];
+      const y = baseY - h * heightScale;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Fault lines
+    for (const f of faults) {
+      if (f.age < f.duration) {
+        const x = (f.col / COLS) * W;
+        const opacity = 0.4 * (1 - f.age / f.duration);
+        ctx.strokeStyle = `rgba(180, 60, 40, ${opacity})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        const h = terrain[f.col] + sediment[f.col];
+        const y = baseY - h * heightScale;
+        ctx.moveTo(x, y - 10);
+        ctx.lineTo(x + (f.type === 'normal' ? 5 : -5), baseY);
+        ctx.stroke();
+      }
+    }
+
+    // Impact craters glow
+    for (const imp of impacts) {
+      if (imp.age < imp.duration) {
+        const x = (imp.col / COLS) * W;
+        const h = terrain[imp.col] + sediment[imp.col];
+        const y = baseY - h * heightScale;
+        const progress = imp.age / imp.duration;
+        const r = (imp.radius / COLS) * W;
+        const opacity = 0.6 * (1 - progress);
+
+        const glow = ctx.createRadialGradient(x, y, 0, x, y, r);
+        glow.addColorStop(0, `rgba(255, 140, 40, ${opacity})`);
+        glow.addColorStop(0.5, `rgba(200, 80, 20, ${opacity * 0.3})`);
+        glow.addColorStop(1, 'transparent');
+        ctx.fillStyle = glow;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    }
+
+    // Particles
+    for (const p of particles) {
+      ctx.globalAlpha = p.life * 0.7;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+
+    // Subtle scan lines for atmosphere
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.03)';
+    for (let y = 0; y < H; y += 3) {
+      ctx.fillRect(0, y, W, 1);
+    }
+  }
+
+  function updateUI() {
+    const era = getCurrentEra();
+    eraLabel.textContent = era.name;
+    eraLabel.style.color = lerpColor('#c8b89a', era.color, -0.5);
+
+    const mya = Math.max(0, Math.round(currentMya));
+    timeDisplay.innerHTML = `<span class="mya">${mya}</span><span class="unit">million years ago</span>`;
+
+    // Hide hint after first interaction or after 8 seconds
+    if (elapsedMs > 8000) {
+      hint.classList.remove('visible');
+    }
+  }
+
+  function lerpColor(c1, c2, t) {
+    // Just return c1 for simplicity; the era color is used for sky
+    return c1;
+  }
+
+  function flashEvent(text) {
+    eventFlash.textContent = text;
+    eventFlash.style.opacity = '0.7';
+    setTimeout(() => { eventFlash.style.opacity = '0'; }, 2000);
+  }
+
+  // User interaction: click to create geological events
+  function onInteract(clientX, clientY) {
+    hint.classList.remove('visible');
+
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX - rect.left) / rect.width;
+    const col = Math.floor(x * COLS);
+
+    const eventType = Math.random();
+
+    if (eventType < 0.4) {
+      // Impact event
+      const radius = 8 + Math.floor(Math.random() * 25);
+      const strength = 0.3 + Math.random() * 0.7;
+      impacts.push({
+        col: col,
+        radius: radius,
+        strength: strength,
+        age: 0,
+        duration: 3000 + Math.random() * 4000,
+      });
+      flashEvent('bolide impact');
+    } else if (eventType < 0.7) {
+      // Fault
+      const type = Math.random() < 0.5 ? 'normal' : 'thrust';
+      faults.push({
+        col: col,
+        type: type,
+        width: 15 + Math.floor(Math.random() * 30),
+        slip: 0.2 + Math.random() * 0.5,
+        age: 0,
+        duration: 5000 + Math.random() * 8000,
+      });
+      flashEvent(type + ' fault');
+    } else {
+      // Volcanic uplift
+      const radius = 10 + Math.floor(Math.random() * 20);
+      const height = 0.03 + Math.random() * 0.06;
+      for (let i = -radius; i <= radius; i++) {
+        const ci = col + i;
+        if (ci >= 0 && ci < COLS) {
+          const dist = Math.abs(i) / radius;
+          terrain[ci] += height * (1 - dist * dist);
+        }
+      }
+      // Spawn lots of particles for eruption
+      for (let p = 0; p < 30; p++) {
+        const ci = col + Math.floor((Math.random() - 0.5) * radius);
+        if (ci >= 0 && ci < COLS) {
+          spawnParticle(ci, -1 - Math.random() * 2);
+        }
+      }
+      flashEvent('volcanic event');
+    }
+  }
+
+  canvas.addEventListener('click', (e) => onInteract(e.clientX, e.clientY));
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    onInteract(t.clientX, t.clientY);
+  }, { passive: false });
+
+  // Main loop
+  let lastTime = 0;
+
+  function loop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const rawDt = timestamp - lastTime;
+    lastTime = timestamp;
+
+    const dt = Math.min(rawDt, 50); // cap delta
+
+    if (!paused && currentMya > 0) {
+      elapsedMs += dt;
+      currentMya = TOTAL_MYA - (elapsedMs / 1000) * MYA_PER_SECOND;
+      if (currentMya < 0) currentMya = 0;
+
+      // Erosion processes
+      erodeThermal(dt);
+      erodeHydraulic(dt);
+      erodeWind(dt);
+
+      // Tectonic processes
+      applyUplift(dt);
+      processImpacts(dt);
+      processFaults(dt);
+
+      // Ambient particle generation
+      if (Math.random() < 0.03) {
+        const i = Math.floor(Math.random() * COLS);
+        if (erosionMap[i] > 0.1) spawnParticle(i);
+      }
+
+      decayErosionMap(dt);
+    }
+
+    updateParticles(dt);
+    render();
+    updateUI();
+
+    // When time runs out, keep rendering but pause erosion
+    if (currentMya <= 0 && !paused) {
+      paused = true;
+      flashEvent('present day');
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // Initialize
+  window.addEventListener('resize', resize);
+  resize();
+  initTerrain();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

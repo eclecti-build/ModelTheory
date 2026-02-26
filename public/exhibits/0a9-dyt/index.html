@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0c14;
+    font-family: 'Georgia', 'Times New Roman', serif;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  #info {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(140, 160, 190, 0.35);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    pointer-events: none;
+    user-select: none;
+    text-transform: lowercase;
+    font-family: system-ui, sans-serif;
+    transition: opacity 4s;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click to drop a stone</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W, H;
+  let time = 0;
+  let mouseRipples = [];
+  let textFragments = [];
+  let particles = [];
+  let fadeInfo = false;
+
+  const phrases = [
+    'what the tide remembers',
+    'salt and silence',
+    'the shape of forgetting',
+    'once, briefly',
+    'between waves',
+    'a name dissolved',
+    'the pull of elsewhere',
+    'still here still gone',
+    'written in foam',
+    'the hour before',
+    'carrying nothing back',
+    'where the shore was',
+    'almost a word',
+    'the weight of light',
+    'there and not there',
+    'residue of blue',
+    'slow erasure',
+    'what water knows',
+    'further than sound',
+    'the memory of depth',
+    'half-spoken',
+    'before the current turned',
+    'a loose thread of sky',
+    'under everything, motion',
+    'not lost, just elsewhere',
+  ];
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.clientWidth;
+    H = canvas.clientHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Wave system
+  function waveHeight(x, y, t) {
+    let h = 0;
+    // Primary swell
+    h += Math.sin(x * 0.008 + t * 0.4) * 12;
+    h += Math.sin(x * 0.003 - t * 0.25 + y * 0.002) * 18;
+    // Cross waves
+    h += Math.sin((x + y) * 0.005 + t * 0.3) * 6;
+    h += Math.sin(y * 0.006 - t * 0.15) * 8;
+    // High frequency detail
+    h += Math.sin(x * 0.02 + t * 0.8) * 2;
+    h += Math.sin(y * 0.015 + x * 0.01 - t * 0.6) * 3;
+
+    // Mouse ripples
+    for (let r of mouseRipples) {
+      const dx = x - r.x;
+      const dy = y - r.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const age = t - r.t;
+      const speed = 120;
+      const waveFront = age * speed;
+      const spread = 30;
+      const ringDist = Math.abs(dist - waveFront);
+      if (ringDist < spread * 3) {
+        const env = Math.exp(-ringDist * ringDist / (spread * spread * 2));
+        const decay = Math.exp(-age * 0.8);
+        h += Math.sin(dist * 0.08 - age * 6) * r.strength * env * decay * 25;
+      }
+    }
+
+    return h;
+  }
+
+  // Shore line position (where water meets sand)
+  function shoreY(x, t) {
+    return H * 0.72 + Math.sin(x * 0.004 + t * 0.2) * 20 + Math.sin(x * 0.01 + t * 0.5) * 5;
+  }
+
+  // Text fragments that wash in and out
+  class TextFragment {
+    constructor() {
+      this.text = phrases[Math.floor(Math.random() * phrases.length)];
+      this.x = Math.random() * W;
+      this.baseY = H * 0.55 + Math.random() * H * 0.25;
+      this.phase = Math.random() * Math.PI * 2;
+      this.speed = 0.15 + Math.random() * 0.25;
+      this.opacity = 0;
+      this.targetOpacity = 0;
+      this.fadeSpeed = 0.003 + Math.random() * 0.005;
+      this.dissolveMap = new Array(this.text.length).fill(1);
+      this.fontSize = 13 + Math.random() * 10;
+      this.born = time;
+      this.lifespan = 400 + Math.random() * 600;
+      this.driftX = (Math.random() - 0.5) * 0.15;
+      this.letterSpacing = 1 + Math.random() * 3;
+
+      // Stagger the appearance
+      setTimeout(() => { this.targetOpacity = 0.6 + Math.random() * 0.3; }, Math.random() * 2000);
+    }
+
+    update(t) {
+      const age = t - this.born;
+
+      // Drift
+      this.x += this.driftX;
+      const waveOff = waveHeight(this.x, this.baseY, t * 0.02);
+      this.y = this.baseY + waveOff * 0.3 + Math.sin(t * 0.02 * this.speed + this.phase) * 8;
+
+      // Fade lifecycle
+      if (age > this.lifespan * 0.7) {
+        this.targetOpacity = 0;
+      }
+      this.opacity += (this.targetOpacity - this.opacity) * this.fadeSpeed;
+
+      // Dissolve individual letters based on wave interaction
+      for (let i = 0; i < this.dissolveMap.length; i++) {
+        const charX = this.x + i * (this.fontSize * 0.55 + this.letterSpacing);
+        const localWave = waveHeight(charX, this.y, t * 0.02);
+        const dissolveForce = Math.abs(localWave) * 0.002;
+
+        if (age > this.lifespan * 0.5) {
+          this.dissolveMap[i] -= dissolveForce * 0.5 + 0.001;
+        }
+        this.dissolveMap[i] = Math.max(0, Math.min(1, this.dissolveMap[i]));
+      }
+
+      // Check for ripple interactions
+      for (let r of mouseRipples) {
+        const dx = this.x - r.x;
+        const dy = this.y - r.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 150) {
+          const rAge = t * 0.02 - r.t;
+          const impact = Math.exp(-rAge * 2) * (1 - dist / 150) * 0.1;
+          for (let i = 0; i < this.dissolveMap.length; i++) {
+            this.dissolveMap[i] -= impact * Math.random();
+            this.dissolveMap[i] = Math.max(0, this.dissolveMap[i]);
+          }
+        }
+      }
+
+      return age < this.lifespan || this.opacity > 0.01;
+    }
+
+    draw(ctx) {
+      if (this.opacity < 0.01) return;
+
+      ctx.font = `300 ${this.fontSize}px Georgia, serif`;
+      let cursorX = this.x;
+
+      for (let i = 0; i < this.text.length; i++) {
+        const charOpacity = this.opacity * this.dissolveMap[i];
+        if (charOpacity < 0.01) {
+          cursorX += this.fontSize * 0.55 + this.letterSpacing;
+          continue;
+        }
+
+        // Color shifts with depth
+        const depthRatio = this.y / H;
+        const r = Math.floor(120 + depthRatio * 40);
+        const g = Math.floor(155 + depthRatio * 30);
+        const b = Math.floor(185 + depthRatio * 20);
+
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${charOpacity})`;
+
+        // Slight vertical jitter per character from waves
+        const jitter = waveHeight(cursorX, this.y, time * 0.02) * 0.15;
+        ctx.fillText(this.text[i], cursorX, this.y + jitter);
+
+        cursorX += this.fontSize * 0.55 + this.letterSpacing;
+      }
+    }
+  }
+
+  // Foam particles along the shore
+  class FoamParticle {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.size = 1 + Math.random() * 2.5;
+      this.opacity = 0.3 + Math.random() * 0.4;
+      this.life = 1;
+      this.decay = 0.002 + Math.random() * 0.008;
+      this.vx = (Math.random() - 0.5) * 0.3;
+      this.vy = (Math.random() - 0.5) * 0.2;
+    }
+
+    update() {
+      this.x += this.vx + Math.sin(time * 0.03 + this.x * 0.01) * 0.2;
+      this.y += this.vy;
+      this.life -= this.decay;
+      return this.life > 0;
+    }
+
+    draw(ctx) {
+      const a = this.opacity * this.life;
+      if (a < 0.01) return;
+      ctx.fillStyle = `rgba(200, 215, 230, ${a})`;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Spawn text fragments periodically
+  let lastTextSpawn = 0;
+  function maybeSpawnText() {
+    if (time - lastTextSpawn > 120 && textFragments.length < 6) {
+      textFragments.push(new TextFragment());
+      lastTextSpawn = time;
+    }
+  }
+
+  // Spawn foam along the shore
+  function spawnFoam() {
+    if (Math.random() < 0.3) {
+      const x = Math.random() * W;
+      const sy = shoreY(x, time * 0.02);
+      const wh = waveHeight(x, sy, time * 0.02);
+      if (wh > 5) {
+        particles.push(new FoamParticle(x, sy + (Math.random() - 0.5) * 20));
+      }
+    }
+  }
+
+  // Draw the water surface
+  function drawWater(t) {
+    const resolution = 4;
+
+    for (let y = 0; y < H * 0.85; y += resolution) {
+      for (let x = 0; x < W; x += resolution) {
+        const sy = shoreY(x, t);
+        if (y > sy + 30) continue;
+
+        const h = waveHeight(x, y, t);
+        const depthFactor = y / H;
+
+        // Base color: deep ocean blue-black
+        const r = 8 + h * 0.5 + depthFactor * 15;
+        const g = 12 + h * 0.8 + depthFactor * 20;
+        const b = 22 + h * 1.2 + depthFactor * 30;
+
+        // Specular highlights
+        const nx = (waveHeight(x + 1, y, t) - waveHeight(x - 1, y, t)) * 0.5;
+        const ny = (waveHeight(x, y + 1, t) - waveHeight(x, y - 1, t)) * 0.5;
+        const spec = Math.max(0, -ny * 0.1 + nx * 0.05);
+        const specR = r + spec * 80;
+        const specG = g + spec * 90;
+        const specB = b + spec * 100;
+
+        const alpha = y > sy ? Math.max(0, 1 - (y - sy) / 30) : 1;
+
+        ctx.fillStyle = `rgba(${Math.min(255, specR)|0}, ${Math.min(255, specG)|0}, ${Math.min(255, specB)|0}, ${alpha})`;
+        ctx.fillRect(x, y, resolution, resolution);
+      }
+    }
+  }
+
+  // Draw the shore/sand area
+  function drawShore(t) {
+    for (let x = 0; x < W; x += 3) {
+      const sy = shoreY(x, t);
+      const wetness = waveHeight(x, sy, t) * 0.02;
+
+      // Wet sand gradient
+      for (let y = Math.floor(sy) - 10; y < H; y += 3) {
+        const dist = y - sy;
+        const sandBrightness = 18 + dist * 0.08;
+        const wetFactor = Math.max(0, 1 - dist / 80) * Math.max(0, wetness);
+        const r = Math.floor(sandBrightness - wetFactor * 8 + 4);
+        const g = Math.floor(sandBrightness - wetFactor * 5 + 2);
+        const b = Math.floor(sandBrightness + wetFactor * 5 + 6);
+
+        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        ctx.fillRect(x, y, 3, 3);
+      }
+    }
+  }
+
+  // Draw moonlight reflection on water
+  function drawMoonlight(t) {
+    const moonX = W * 0.65;
+    const moonY = H * 0.08;
+    const moonRadius = 25;
+
+    // Moon glow
+    const grad = ctx.createRadialGradient(moonX, moonY, moonRadius * 0.5, moonX, moonY, moonRadius * 8);
+    grad.addColorStop(0, 'rgba(180, 195, 220, 0.15)');
+    grad.addColorStop(0.3, 'rgba(120, 140, 170, 0.06)');
+    grad.addColorStop(1, 'rgba(80, 100, 130, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H * 0.5);
+
+    // Moon disc
+    ctx.fillStyle = 'rgba(200, 210, 225, 0.12)';
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Reflection path on water
+    const reflWidth = 60;
+    ctx.globalAlpha = 0.04;
+    for (let y = H * 0.15; y < H * 0.75; y += 2) {
+      const wh = waveHeight(moonX, y, t);
+      const shimmer = Math.sin(y * 0.05 + t * 2) * 0.5 + 0.5;
+      const spreadFactor = (y - H * 0.15) / (H * 0.6);
+      const localWidth = reflWidth * (0.3 + spreadFactor * 0.7) + wh * 2;
+
+      ctx.fillStyle = `rgba(180, 200, 225, ${shimmer * 0.3})`;
+      ctx.fillRect(moonX - localWidth / 2 + wh, y, localWidth, 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Sky gradient
+  function drawSky() {
+    const grad = ctx.createLinearGradient(0, 0, 0, H * 0.45);
+    grad.addColorStop(0, '#060810');
+    grad.addColorStop(0.4, '#0a0e1a');
+    grad.addColorStop(0.8, '#0e1322');
+    grad.addColorStop(1, '#111828');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H * 0.5);
+  }
+
+  // Stars
+  let stars = [];
+  function initStars() {
+    stars = [];
+    for (let i = 0; i < 120; i++) {
+      stars.push({
+        x: Math.random() * W,
+        y: Math.random() * H * 0.35,
+        size: 0.3 + Math.random() * 1.2,
+        twinkleSpeed: 0.5 + Math.random() * 2,
+        twinklePhase: Math.random() * Math.PI * 2,
+        brightness: 0.3 + Math.random() * 0.5,
+      });
+    }
+  }
+  initStars();
+  window.addEventListener('resize', () => { resize(); initStars(); });
+
+  function drawStars(t) {
+    for (let s of stars) {
+      const twinkle = (Math.sin(t * s.twinkleSpeed + s.twinklePhase) + 1) * 0.5;
+      const a = s.brightness * (0.4 + twinkle * 0.6);
+      ctx.fillStyle = `rgba(200, 210, 230, ${a})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Horizon haze
+  function drawHorizonHaze(t) {
+    const grad = ctx.createLinearGradient(0, H * 0.3, 0, H * 0.55);
+    grad.addColorStop(0, 'rgba(15, 20, 35, 0)');
+    grad.addColorStop(0.5, 'rgba(15, 22, 40, 0.5)');
+    grad.addColorStop(1, 'rgba(12, 18, 32, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, H * 0.3, W, H * 0.25);
+  }
+
+  // Mouse/touch interaction
+  function addRipple(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+
+    mouseRipples.push({
+      x, y,
+      t: time * 0.02,
+      strength: 0.6 + Math.random() * 0.4,
+    });
+
+    // Spawn extra foam at impact
+    for (let i = 0; i < 15; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Math.random() * 30;
+      const p = new FoamParticle(x + Math.cos(angle) * dist, y + Math.sin(angle) * dist);
+      p.size = 1 + Math.random() * 3;
+      p.vx = Math.cos(angle) * 0.5;
+      p.vy = Math.sin(angle) * 0.5;
+      particles.push(p);
+    }
+
+    if (!fadeInfo) {
+      fadeInfo = true;
+      const el = document.getElementById('info');
+      if (el) el.style.opacity = '0';
+    }
+  }
+
+  canvas.addEventListener('click', (e) => addRipple(e.clientX, e.clientY));
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    for (let touch of e.changedTouches) {
+      addRipple(touch.clientX, touch.clientY);
+    }
+  }, { passive: false });
+
+  // Main render loop
+  function render() {
+    time++;
+    const t = time * 0.02;
+
+    ctx.clearRect(0, 0, W, H);
+
+    drawSky();
+    drawStars(t);
+    drawHorizonHaze(t);
+    drawMoonlight(t);
+    drawShore(t);
+    drawWater(t);
+
+    // Update and draw foam
+    spawnFoam();
+    particles = particles.filter(p => p.update());
+    for (let p of particles) p.draw(ctx);
+
+    // Update and draw text
+    maybeSpawnText();
+    textFragments = textFragments.filter(f => f.update(time));
+    for (let f of textFragments) f.draw(ctx);
+
+    // Clean up old ripples
+    mouseRipples = mouseRipples.filter(r => (t - r.t) < 5);
+
+    requestAnimationFrame(render);
+  }
+
+  // Kick off with a slight delay so the canvas is settled
+  requestAnimationFrame(() => {
+    resize();
+    render();
+  });
+})();
+</script>
+</body>
+</html>

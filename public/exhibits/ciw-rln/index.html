@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en" style="background: #0a0a0a; color: #e8e8ed; font-family: 'Courier New', monospace;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Choice Weaver</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0a0a0a;
+            color: #e8e8ed;
+            font-family: 'Courier New', monospace;
+            line-height: 1.6;
+            padding: 20px;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            position: relative;
+        }
+
+        .story-text {
+            font-size: 18px;
+            margin-bottom: 30px;
+            opacity: 0;
+            animation: fadeIn 0.8s ease-in forwards;
+            white-space: pre-wrap;
+        }
+
+        .choices {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+
+        .choice-btn {
+            background: #1a1a2e;
+            border: 1px solid #4a4a5e;
+            color: #e8e8ed;
+            padding: 15px 20px;
+            font-size: 16px;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-align: left;
+            border-radius: 0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .choice-btn:hover {
+            background: #2a2a3e;
+            border-color: #7a7a8e;
+            transform: translateX(5px);
+        }
+
+        .choice-btn:active {
+            transform: translateX(2px);
+        }
+
+        .choice-btn.selected {
+            background: #4a4a5e;
+            border-color: #e8e8ed;
+        }
+
+        .restart-btn {
+            background: #4a4a5e;
+            border: 1px solid #7a7a8e;
+            color: #e8e8ed;
+            padding: 12px 24px;
+            font-size: 14px;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-top: 20px;
+            border-radius: 0;
+        }
+
+        .restart-btn:hover {
+            background: #5a5a6e;
+        }
+
+        .title {
+            font-size: 32px;
+            text-align: center;
+            margin-bottom: 40px;
+            letter-spacing: 2px;
+            color: #7a7a8e;
+        }
+
+        .subtitle {
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 14px;
+            color: #4a4a5e;
+            font-style: italic;
+        }
+
+        .ending {
+            text-align: center;
+            font-size: 24px;
+            margin: 40px 0;
+            color: #7a7a8e;
+        }
+
+        .particle {
+            position: absolute;
+            width: 2px;
+            height: 2px;
+            background: #4a4a5e;
+            border-radius: 50%;
+            pointer-events: none;
+            animation: drift 8s linear infinite;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes drift {
+            from {
+                transform: translateY(100vh) translateX(0);
+                opacity: 0;
+            }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            to {
+                transform: translateY(-10px) translateX(100px);
+                opacity: 0;
+            }
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 15px;
+            }
+
+            .title {
+                font-size: 24px;
+            }
+
+            .story-text {
+                font-size: 16px;
+            }
+
+            .choice-btn {
+                padding: 12px 16px;
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="title">CHOICE WEAVER</div>
+        <div class="subtitle">A branching narrative experiment</div>
+
+        <div id="story-container">
+            <div class="story-text" id="story-text">
+You wake up in a dimly lit room. The air smells of old books and possibility.
+Through the window, you see a city that could be any city, or perhaps every city.
+
+What do you do first?
+            </div>
+
+            <div class="choices" id="choices">
+                <button class="choice-btn" data-choice="explore">Look around the room for clues</button>
+                <button class="choice-btn" data-choice="window">Go to the window and look outside</button>
+                <button class="choice-btn" data-choice="door">Try the door</button>
+                <button class="choice-btn" data-choice="think">Sit and think about how you got here</button>
+            </div>
+        </div>
+
+        <button class="restart-btn" id="restart-btn" style="display: none;">Begin Again</button>
+    </div>
+
+    <script>
+        // Story data structure
+        const story = {
+            start: {
+                text: "You wake up in a dimly lit room. The air smells of old books and possibility.\nThrough the window, you see a city that could be any city, or perhaps every city.\n\nWhat do you do first?",
+                choices: [
+                    { text: "Look around the room for clues", next: "room" },
+                    { text: "Go to the window and look outside", next: "window" },
+                    { text: "Try the door", next: "door" },
+                    { text: "Sit and think about how you got here", next: "think" }
+                ]
+            },
+
+            room: {
+                text: "You examine the room carefully. There's a desk with scattered papers,\na bookshelf filled with unfamiliar titles, and a small table with a single key.\n\nThe papers seem to be notes about parallel lives and choices not taken.",
+                choices: [
+                    { text: "Read the papers more carefully", next: "papers" },
+                    { text: "Take the key", next: "key" },
+                    { text: "Check the bookshelf", next: "bookshelf" },
+                    { text: "Go back to the window", next: "window" }
+                ]
+            },
+
+            window: {
+                text: "You approach the window. The city below pulses with life - people walking,\nlights flickering, stories unfolding. But something feels off.\n\nYou notice your reflection in the glass. It smiles back at you, but you didn't smile.",
+                choices: [
+                    { text: "Wave at your reflection", next: "reflection" },
+                    { text: "Try to open the window", next: "open_window" },
+                    { text: "Go back to exploring the room", next: "room" },
+                    { text: "Touch the glass", next: "touch_glass" }
+                ]
+            },
+
+            door: {
+                text: "The door is unlocked. You step into a hallway that stretches infinitely in both directions.\nDoors line the walls, each with a different symbol. One has your name on it.",
+                choices: [
+                    { text: "Open the door with your name", next: "name_door" },
+                    { text: "Try a random door", next: "random_door" },
+                    { text: "Walk down the hallway", next: "hallway" },
+                    { text: "Go back to the room", next: "start" }
+                ]
+            },
+
+            think: {
+                text: "You sit and think. Memories flood back in fragments.\n\nYou were building something. A machine? A story? A life?\n\nThe fragments don't quite fit together. Maybe they're not supposed to.",
+                choices: [
+                    { text: "Try to piece together the memories", next: "memories" },
+                    { text: "Accept that some things remain unknown", next: "accept" },
+                    { text: "Look for patterns in the fragments", next: "patterns" },
+                    { text: "Get up and explore", next: "room" }
+                ]
+            },
+
+            papers: {
+                text: "\"Every choice creates a new universe,\" the papers read.\n\"But what if the universes are communicating through the spaces between choices?\"\n\nYou feel a strange certainty that you're being watched by versions of yourself.",
+                choices: [
+                    { text: "Write your own note to the future", next: "write_note" },
+                    { text: "Burn the papers", next: "burn_papers" },
+                    { text: "Take the key and leave", next: "key" }
+                ]
+            },
+
+            key: {
+                text: "The key fits the door perfectly. Outside, you find yourself in a garden of crystal flowers.\nEach flower contains a different version of your life.\n\nOne flower shows you as you are. Another shows you as you might have been.\nA third shows you as you wish you were.",
+                choices: [
+                    { text: "Pick the flower of your current life", next: "current_life" },
+                    { text: "Pick the flower of possibilities", next: "possibilities" },
+                    { text: "Pick the flower of wishes", next: "wishes" },
+                    { text: "Leave the garden", next: "garden_exit" }
+                ]
+            },
+
+            reflection: {
+                text: "Your reflection reaches out and touches the glass from the other side.\nFor a moment, you feel connected to every version of yourself that ever existed.\n\nThen the connection breaks, and you're alone again.",
+                choices: [
+                    { text: "Try to reconnect", next: "reconnect" },
+                    { text: "Accept the solitude", next: "solitude" },
+                    { text: "Break the glass", next: "break_glass" }
+                ]
+            },
+
+            name_door: {
+                text: "Behind the door is a room that looks exactly like the one you started in,\nbut everything is backwards. Even your thoughts feel reversed.\n\nA note on the desk reads: \"The truest self is found in the mirror of impossibility.\"",
+                choices: [
+                    { text: "Step through to the reversed room", next: "reversed_room" },
+                    { text: "Close the door and choose another", next: "door" },
+                    { text: "Read the note again", next: "note_again" }
+                ]
+            },
+
+            memories: {
+                text: "The fragments align into a pattern. You were building a choice weaver - \na machine that could explore all possible outcomes of any decision.\n\nBut in building it, you became woven into its threads.",
+                choices: [
+                    { text: "Try to escape the weaving", next: "escape" },
+                    { text: "Embrace being part of the pattern", next: "embrace" },
+                    { text: "Destroy the machine", next: "destroy" }
+                ]
+            },
+
+            current_life: {
+                text: "You pick the flower. As you hold it, you remember everything - \nthe choices you made, the paths you walked, the people you loved.\n\nIt's not perfect, but it's yours.",
+                choices: [],
+                ending: true
+            },
+
+            possibilities: {
+                text: "The flower blooms in your hands, showing you infinite branching paths.\nYou see the life you could have lived as an artist, a scientist, a traveler.\n\nBut seeing them all at once makes choosing any single path impossible.",
+                choices: [],
+                ending: true
+            },
+
+            wishes: {
+                text: "The flower grants your deepest wish. You become exactly who you wanted to be.\n\nBut in becoming that person, you realize you never knew who you truly were.",
+                choices: [],
+                ending: true
+            },
+
+            accept: {
+                text: "Some mysteries are meant to remain mysteries. You stand up, ready to face the unknown.\n\nThe room begins to fade, and you step forward into whatever comes next.",
+                choices: [],
+                ending: true
+            },
+
+            reconnect: {
+                text: "You press your hand against the glass again. This time, it gives way.\nYou step through to the other side, where all your other selves wait.\n\nTogether, you weave a new story from the threads of possibility.",
+                choices: [],
+                ending: true
+            },
+
+            escape: {
+                text: "You fight against the threads, tearing yourself free.\nThe machine shudders and breaks. Reality snaps back into place.\n\nYou wake up in your own bed, wondering if it was all a dream.",
+                choices: [],
+                ending: true
+            },
+
+            embrace: {
+                text: "You let the threads pull you in. You become part of the great weaving,\nseeing how every choice connects to every other choice.\n\nYou are no longer just you. You are the space between all possibilities.",
+                choices: [],
+                ending: true
+            }
+        };
+
+        let currentScene = 'start';
+        const storyText = document.getElementById('story-text');
+        const choicesContainer = document.getElementById('choices');
+        const restartBtn = document.getElementById('restart-btn');
+
+        function createParticles() {
+            for (let i = 0; i < 50; i++) {
+                setTimeout(() => {
+                    const particle = document.createElement('div');
+                    particle.className = 'particle';
+                    particle.style.left = Math.random() * 100 + 'vw';
+                    particle.style.animationDelay = Math.random() * 8 + 's';
+                    particle.style.animationDuration = (Math.random() * 4 + 4) + 's';
+                    document.body.appendChild(particle);
+
+                    setTimeout(() => {
+                        if (particle.parentNode) {
+                            particle.parentNode.removeChild(particle);
+                        }
+                    }, 8000);
+                }, i * 100);
+            }
+        }
+
+        function showScene(sceneKey) {
+            const scene = story[sceneKey];
+            if (!scene) return;
+
+            storyText.style.opacity = '0';
+            setTimeout(() => {
+                storyText.textContent = scene.text;
+                storyText.style.opacity = '1';
+            }, 200);
+
+            choicesContainer.innerHTML = '';
+
+            if (scene.choices && scene.choices.length > 0) {
+                scene.choices.forEach(choice => {
+                    const button = document.createElement('button');
+                    button.className = 'choice-btn';
+                    button.textContent = choice.text;
+                    button.addEventListener('click', () => {
+                        createParticles();
+                        showScene(choice.next);
+                    });
+                    choicesContainer.appendChild(button);
+                });
+                restartBtn.style.display = 'none';
+            } else {
+                if (scene.ending) {
+                    const endingDiv = document.createElement('div');
+                    endingDiv.className = 'ending';
+                    endingDiv.textContent = 'THE END';
+                    choicesContainer.appendChild(endingDiv);
+                }
+                restartBtn.style.display = 'block';
+            }
+        }
+
+        function restart() {
+            currentScene = 'start';
+            showScene('start');
+            restartBtn.style.display = 'none';
+            createParticles();
+        }
+
+        restartBtn.addEventListener('click', restart);
+
+        // Initialize
+        createParticles();
+        showScene('start');
+
+        // Add some ambient particles periodically
+        setInterval(createParticles, 10000);
+    </script>
+</body>
+</html>

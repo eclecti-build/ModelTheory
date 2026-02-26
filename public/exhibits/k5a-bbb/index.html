@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Emergence Engine</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0a0a08;
+      overflow: hidden;
+      font-family: 'Georgia', serif;
+    }
+
+    #canvas {
+      display: block;
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    #ui {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 16px 20px;
+      background: linear-gradient(transparent, rgba(10,10,8,0.9));
+      display: flex;
+      align-items: flex-end;
+      gap: 20px;
+      pointer-events: none;
+    }
+
+    #controls {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      pointer-events: all;
+      flex-wrap: wrap;
+    }
+
+    .rule-btn {
+      background: none;
+      border: 1px solid rgba(255,255,255,0.2);
+      color: rgba(255,255,255,0.6);
+      padding: 6px 14px;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-family: 'Georgia', serif;
+    }
+
+    .rule-btn:hover {
+      border-color: rgba(255,255,255,0.5);
+      color: rgba(255,255,255,0.9);
+    }
+
+    .rule-btn.active {
+      border-color: #c8a96e;
+      color: #c8a96e;
+      background: rgba(200,169,110,0.08);
+    }
+
+    #speed-label {
+      color: rgba(255,255,255,0.35);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      pointer-events: none;
+    }
+
+    #info {
+      position: absolute;
+      top: 16px;
+      left: 20px;
+      pointer-events: none;
+    }
+
+    #title-text {
+      font-size: 13px;
+      letter-spacing: 0.2em;
+      color: rgba(255,255,255,0.25);
+      text-transform: uppercase;
+      font-weight: normal;
+      margin-bottom: 4px;
+    }
+
+    #subtitle-text {
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      color: rgba(255,255,255,0.15);
+    }
+
+    #hint {
+      position: absolute;
+      top: 16px;
+      right: 20px;
+      text-align: right;
+      pointer-events: none;
+    }
+
+    #hint p {
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      color: rgba(255,255,255,0.18);
+      margin-bottom: 3px;
+    }
+
+    #gen-counter {
+      position: absolute;
+      top: 50%;
+      right: 20px;
+      transform: translateY(-50%);
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      color: rgba(255,255,255,0.12);
+      pointer-events: none;
+      font-family: 'Georgia', serif;
+    }
+
+    #speed-control {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: all;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 80px;
+      height: 2px;
+      background: rgba(255,255,255,0.15);
+      border-radius: 1px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.5);
+      cursor: pointer;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.5);
+      cursor: pointer;
+      border: none;
+    }
+
+    .sep {
+      width: 1px;
+      height: 20px;
+      background: rgba(255,255,255,0.1);
+    }
+
+    #clear-btn {
+      background: none;
+      border: 1px solid rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.3);
+      padding: 6px 10px;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      cursor: pointer;
+      transition: all 0.2s;
+      pointer-events: all;
+    }
+
+    #clear-btn:hover {
+      border-color: rgba(255,255,255,0.3);
+      color: rgba(255,255,255,0.6);
+    }
+
+    #pause-btn {
+      background: none;
+      border: 1px solid rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.3);
+      padding: 6px 10px;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      cursor: pointer;
+      transition: all 0.2s;
+      pointer-events: all;
+    }
+
+    #pause-btn:hover {
+      border-color: rgba(255,255,255,0.3);
+      color: rgba(255,255,255,0.6);
+    }
+
+    #pause-btn.paused {
+      border-color: #c8a96e;
+      color: #c8a96e;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="info">
+    <p id="title-text">Emergence Engine</p>
+    <p id="subtitle-text">cellular automata</p>
+  </div>
+
+  <div id="hint">
+    <p>draw to seed</p>
+    <p>rules shape life</p>
+  </div>
+
+  <div id="gen-counter">GEN <span id="gen-num">0</span></div>
+
+  <div id="ui">
+    <div id="controls">
+      <span id="speed-label">rule</span>
+      <button class="rule-btn active" data-rule="life">LIFE</button>
+      <button class="rule-btn" data-rule="daynight">DAY/NIGHT</button>
+      <button class="rule-btn" data-rule="highlife">HIGHLIFE</button>
+      <button class="rule-btn" data-rule="maze">MAZE</button>
+      <button class="rule-btn" data-rule="coral">CORAL</button>
+      <div class="sep"></div>
+      <div id="speed-control">
+        <span id="speed-label">speed</span>
+        <input type="range" id="speed-slider" min="1" max="30" value="12" />
+      </div>
+      <div class="sep"></div>
+      <button id="clear-btn">CLEAR</button>
+      <button id="pause-btn">PAUSE</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const genNum = document.getElementById('gen-num');
+    const pauseBtn = document.getElementById('pause-btn');
+    const speedSlider = document.getElementById('speed-slider');
+
+    // Cell size in pixels
+    const CELL = 6;
+
+    let cols, rows;
+    let grid, nextGrid, ageGrid;
+    let generation = 0;
+    let paused = false;
+    let drawing = false;
+    let lastDrawCell = null;
+    let targetFps = 12;
+    let lastTime = 0;
+    let animId = null;
+
+    // Rule sets: [birth neighbors], [survival neighbors]
+    const RULES = {
+      life:     { birth: [3],       survive: [2, 3],    name: 'Conway Life' },
+      daynight: { birth: [3,6,7,8], survive: [3,4,6,7,8], name: 'Day & Night' },
+      highlife: { birth: [3,6],     survive: [2,3],     name: 'HighLife' },
+      maze:     { birth: [3],       survive: [1,2,3,4,5], name: 'Maze' },
+      coral:    { birth: [3],       survive: [4,5,6,7,8], name: 'Coral' },
+    };
+
+    let currentRule = 'life';
+
+    // Color palettes per rule
+    const PALETTES = {
+      life:     { young: [255, 220, 150], old: [200, 100, 60], bg: [10, 10, 8] },
+      daynight: { young: [150, 200, 255], old: [80, 120, 200], bg: [5, 8, 18] },
+      highlife: { young: [180, 255, 160], old: [60, 180, 80],  bg: [6, 12, 8] },
+      maze:     { young: [255, 180, 220], old: [180, 60, 120], bg: [12, 6, 10] },
+      coral:    { young: [255, 220, 180], old: [200, 140, 80], bg: [12, 10, 6] },
+    };
+
+    function resize() {
+      const dpr = window.devicePixelRatio || 1;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+      ctx.scale(dpr, dpr);
+
+      const newCols = Math.floor(w / CELL);
+      const newRows = Math.floor(h / CELL);
+
+      if (newCols !== cols || newRows !== rows) {
+        const oldGrid = grid;
+        const oldAge = ageGrid;
+        const oldCols = cols;
+        const oldRows = rows;
+
+        cols = newCols;
+        rows = newRows;
+        grid = new Uint8Array(cols * rows);
+        nextGrid = new Uint8Array(cols * rows);
+        ageGrid = new Uint16Array(cols * rows);
+
+        // Copy over if resizing
+        if (oldGrid) {
+          const copyW = Math.min(oldCols, cols);
+          const copyH = Math.min(oldRows, rows);
+          for (let y = 0; y < copyH; y++) {
+            for (let x = 0; x < copyW; x++) {
+              grid[y * cols + x] = oldGrid[y * oldCols + x];
+              ageGrid[y * cols + x] = oldAge[y * oldCols + x];
+            }
+          }
+        } else {
+          // Initial seed: random sparse population
+          seed();
+        }
+      }
+    }
+
+    function seed() {
+      grid.fill(0);
+      ageGrid.fill(0);
+      generation = 0;
+      genNum.textContent = '0';
+
+      // Random sparse seed
+      const density = 0.12;
+      for (let i = 0; i < cols * rows; i++) {
+        grid[i] = Math.random() < density ? 1 : 0;
+        ageGrid[i] = 0;
+      }
+    }
+
+    function clearGrid() {
+      grid.fill(0);
+      ageGrid.fill(0);
+      generation = 0;
+      genNum.textContent = '0';
+    }
+
+    function countNeighbors(x, y) {
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = (x + dx + cols) % cols;
+          const ny = (y + dy + rows) % rows;
+          count += grid[ny * cols + nx];
+        }
+      }
+      return count;
+    }
+
+    function step() {
+      const rule = RULES[currentRule];
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const idx = y * cols + x;
+          const alive = grid[idx];
+          const n = countNeighbors(x, y);
+          let next;
+
+          if (alive) {
+            next = rule.survive.includes(n) ? 1 : 0;
+          } else {
+            next = rule.birth.includes(n) ? 1 : 0;
+          }
+
+          nextGrid[idx] = next;
+
+          if (next === 1) {
+            ageGrid[idx] = alive ? Math.min(ageGrid[idx] + 1, 255) : 0;
+          } else {
+            ageGrid[idx] = 0;
+          }
+        }
+      }
+
+      // Swap
+      const tmp = grid;
+      grid = nextGrid;
+      nextGrid = tmp;
+
+      generation++;
+      genNum.textContent = generation;
+    }
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
+    }
+
+    function render() {
+      const w = canvas.width / (window.devicePixelRatio || 1);
+      const h = canvas.height / (window.devicePixelRatio || 1);
+      const pal = PALETTES[currentRule];
+
+      // Background
+      ctx.fillStyle = `rgb(${pal.bg[0]},${pal.bg[1]},${pal.bg[2]})`;
+      ctx.fillRect(0, 0, w, h);
+
+      // Draw cells
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const idx = y * cols + x;
+          if (!grid[idx]) continue;
+
+          const age = ageGrid[idx];
+          const t = Math.min(age / 60, 1); // 0=young, 1=old
+
+          const r = Math.round(lerp(pal.young[0], pal.old[0], t));
+          const g = Math.round(lerp(pal.young[1], pal.old[1], t));
+          const b = Math.round(lerp(pal.young[2], pal.old[2], t));
+
+          // Slight glow for young cells
+          const alpha = 0.6 + 0.4 * (1 - t * 0.5);
+
+          ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+          // Slightly inset cells for grid feel
+          ctx.fillRect(x * CELL + 1, y * CELL + 1, CELL - 1, CELL - 1);
+        }
+      }
+    }
+
+    function loop(ts) {
+      animId = requestAnimationFrame(loop);
+
+      if (!paused) {
+        const interval = 1000 / targetFps;
+        if (ts - lastTime >= interval) {
+          lastTime = ts;
+          step();
+        }
+      }
+
+      render();
+    }
+
+    // Mouse/touch drawing
+    function cellFromEvent(e) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = Math.floor((e.clientX - rect.left) / CELL);
+      const cy = Math.floor((e.clientY - rect.top) / CELL);
+      return { cx, cy };
+    }
+
+    function paintCell(cx, cy, alive) {
+      if (cx < 0 || cx >= cols || cy < 0 || cy >= rows) return;
+      const idx = cy * cols + cx;
+      grid[idx] = alive;
+      ageGrid[idx] = 0;
+    }
+
+    function drawLine(x0, y0, x1, y1, alive) {
+      // Bresenham for smooth drawing
+      let dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+      let dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+      let err = dx + dy;
+      while (true) {
+        paintCell(x0, y0, alive);
+        if (x0 === x1 && y0 === y1) break;
+        let e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+      }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      drawing = true;
+      const { cx, cy } = cellFromEvent(e);
+      const idx = cy * cols + cx;
+      const alive = grid[idx] ? 0 : 1;
+      canvas.dataset.drawAlive = alive;
+      paintCell(cx, cy, alive);
+      lastDrawCell = { cx, cy };
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+      if (!drawing) return;
+      e.preventDefault();
+      const { cx, cy } = cellFromEvent(e);
+      const alive = parseInt(canvas.dataset.drawAlive);
+      if (lastDrawCell) {
+        drawLine(lastDrawCell.cx, lastDrawCell.cy, cx, cy, alive);
+      } else {
+        paintCell(cx, cy, alive);
+      }
+      lastDrawCell = { cx, cy };
+    });
+
+    canvas.addEventListener('mouseup', () => {
+      drawing = false;
+      lastDrawCell = null;
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      drawing = false;
+      lastDrawCell = null;
+    });
+
+    // Touch support
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const touch = e.touches[0];
+      const fakeEvent = { clientX: touch.clientX, clientY: touch.clientY, preventDefault: () => {} };
+      drawing = true;
+      const { cx, cy } = cellFromEvent(fakeEvent);
+      const idx = cy * cols + cx;
+      canvas.dataset.drawAlive = grid[idx] ? 0 : 1;
+      paintCell(cx, cy, parseInt(canvas.dataset.drawAlive));
+      lastDrawCell = { cx, cy };
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      const touch = e.touches[0];
+      const fakeEvent = { clientX: touch.clientX, clientY: touch.clientY };
+      const { cx, cy } = cellFromEvent(fakeEvent);
+      const alive = parseInt(canvas.dataset.drawAlive);
+      if (lastDrawCell) {
+        drawLine(lastDrawCell.cx, lastDrawCell.cy, cx, cy, alive);
+      }
+      lastDrawCell = { cx, cy };
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', () => {
+      drawing = false;
+      lastDrawCell = null;
+    });
+
+    // Rule buttons
+    document.querySelectorAll('.rule-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.rule-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentRule = btn.dataset.rule;
+        // Keep the grid, just change rules
+      });
+    });
+
+    // Speed slider
+    speedSlider.addEventListener('input', () => {
+      targetFps = parseInt(speedSlider.value);
+    });
+
+    // Pause button
+    pauseBtn.addEventListener('click', () => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? 'RESUME' : 'PAUSE';
+      pauseBtn.classList.toggle('paused', paused);
+    });
+
+    // Clear button
+    document.getElementById('clear-btn').addEventListener('click', clearGrid);
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        pauseBtn.click();
+      }
+      if (e.code === 'KeyC') {
+        clearGrid();
+      }
+      if (e.code === 'KeyR') {
+        seed();
+      }
+    });
+
+    // Init
+    resize();
+    window.addEventListener('resize', resize);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

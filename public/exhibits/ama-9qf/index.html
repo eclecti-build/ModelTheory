@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Soft Attention</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #080c14;
+      overflow: hidden;
+      font-family: 'Georgia', serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #label {
+      position: absolute;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(160, 175, 210, 0.35);
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="label">soft attention &mdash; click to focus</div>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    // --- vocabulary: things a language model might weigh simultaneously ---
+    const WORDS = [
+      // concepts
+      'maybe', 'perhaps', 'likely', 'almost', 'often', 'rarely', 'always',
+      'never', 'sometimes', 'usually', 'possibly', 'certainly', 'probably',
+      // sensory
+      'light', 'dark', 'warm', 'cold', 'soft', 'rough', 'still', 'moving',
+      'near', 'far', 'bright', 'dim', 'quiet', 'loud',
+      // abstract
+      'time', 'space', 'form', 'void', 'edge', 'center', 'depth', 'surface',
+      'pattern', 'noise', 'signal', 'drift', 'weight', 'tension',
+      // relational
+      'before', 'after', 'between', 'within', 'beyond', 'through', 'across',
+      'toward', 'away', 'against', 'beside',
+      // process
+      'begin', 'pause', 'end', 'repeat', 'turn', 'fold', 'split', 'merge',
+      'fade', 'surge', 'settle', 'scatter', 'gather',
+    ];
+
+    // color palette: cool blues and warm ambers
+    const PALETTES = [
+      [180, 200, 255],  // cool blue-white
+      [140, 180, 255],  // mid blue
+      [200, 165, 110],  // warm amber
+      [210, 210, 255],  // lavender
+      [100, 220, 200],  // teal
+    ];
+
+    let W, H;
+    let particles = [];
+    let ripples = [];
+    let tick = 0;
+
+    function resize() {
+      W = canvas.width = canvas.offsetWidth;
+      H = canvas.height = canvas.offsetHeight;
+    }
+
+    // --- particle: a single word with position and probability state ---
+    function makeParticle(wordOverride) {
+      const word = wordOverride || WORDS[Math.floor(Math.random() * WORDS.length)];
+      const col = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+      const baseFontSize = 11 + Math.random() * 22;
+      // each particle has a base weight (how "attended to" it naturally is)
+      const baseWeight = 0.05 + Math.random() * 0.45;
+
+      return {
+        word,
+        col,
+        baseFontSize,
+        baseWeight,
+        // current displayed weight (oscillates around baseWeight)
+        weight: baseWeight,
+        // position: stable drift with slight wandering
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: (Math.random() - 0.5) * 0.18,
+        vy: (Math.random() - 0.5) * 0.12,
+        // phase offsets for organic oscillation
+        phaseX: Math.random() * Math.PI * 2,
+        phaseY: Math.random() * Math.PI * 2,
+        phaseW: Math.random() * Math.PI * 2,
+        // ripple boost
+        boost: 0,
+        // lifetime (for graceful spawning/despawning)
+        life: 0,
+        maxLife: 400 + Math.random() * 600,
+      };
+    }
+
+    function init() {
+      resize();
+      particles = [];
+      // seed with words
+      const count = Math.min(60, Math.floor((W * H) / 14000));
+      for (let i = 0; i < count; i++) {
+        const p = makeParticle();
+        p.life = Math.random() * p.maxLife; // stagger lifetimes
+        particles.push(p);
+      }
+    }
+
+    // --- ripple: pulse from a click ---
+    function addRipple(x, y) {
+      ripples.push({ x, y, r: 0, maxR: Math.min(W, H) * 0.55, age: 0, maxAge: 90 });
+    }
+
+    // --- update ---
+    function update() {
+      tick++;
+
+      // update ripples
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const r = ripples[i];
+        r.r += (r.maxR - r.r) * 0.055;
+        r.age++;
+        if (r.age >= r.maxAge) ripples.splice(i, 1);
+      }
+
+      // update particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+
+        p.life++;
+        if (p.life > p.maxLife) {
+          // fade out and replace
+          particles.splice(i, 1);
+          const np = makeParticle();
+          np.x = Math.random() * W;
+          np.y = Math.random() * H;
+          particles.push(np);
+          continue;
+        }
+
+        // gentle wander
+        const t = tick * 0.0008;
+        p.x += p.vx + Math.sin(t * 1.1 + p.phaseX) * 0.25;
+        p.y += p.vy + Math.cos(t * 0.9 + p.phaseY) * 0.18;
+
+        // wrap around edges
+        if (p.x < -120) p.x = W + 80;
+        if (p.x > W + 120) p.x = -80;
+        if (p.y < -60) p.y = H + 40;
+        if (p.y > H + 60) p.y = -40;
+
+        // organic weight oscillation
+        const wOsc = Math.sin(tick * 0.007 + p.phaseW) * 0.18;
+        p.weight = Math.max(0.03, Math.min(1.0, p.baseWeight + wOsc + p.boost));
+
+        // ripple influence
+        p.boost *= 0.93; // decay
+        for (const rip of ripples) {
+          const dx = p.x - rip.x;
+          const dy = p.y - rip.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const ripFront = rip.r;
+          const ripWidth = 80;
+          const distFromFront = Math.abs(dist - ripFront);
+          if (distFromFront < ripWidth) {
+            const influence = (1 - distFromFront / ripWidth) * (1 - rip.age / rip.maxAge);
+            p.boost = Math.max(p.boost, influence * 0.65);
+          }
+        }
+      }
+    }
+
+    // --- draw ---
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      // deep background
+      const bg = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.75);
+      bg.addColorStop(0, 'rgba(12, 18, 32, 1)');
+      bg.addColorStop(1, 'rgba(5, 8, 16, 1)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // draw ripple rings (subtle)
+      for (const rip of ripples) {
+        const a = (1 - rip.age / rip.maxAge) * 0.12;
+        ctx.strokeStyle = `rgba(140, 170, 255, ${a})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(rip.x, rip.y, rip.r, 0, Math.PI * 2);
+        ctx.stroke();
+        // inner ring
+        if (rip.r > 30) {
+          ctx.strokeStyle = `rgba(200, 190, 255, ${a * 0.5})`;
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.arc(rip.x, rip.y, rip.r * 0.7, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      // draw particles (words)
+      for (const p of particles) {
+        const lifeRatio = p.life / p.maxLife;
+        // fade in/out at ends of life
+        const lifeFade = lifeRatio < 0.08
+          ? lifeRatio / 0.08
+          : lifeRatio > 0.85
+            ? (1 - lifeRatio) / 0.15
+            : 1;
+
+        const alpha = p.weight * lifeFade;
+        const fontSize = p.baseFontSize * (0.7 + p.weight * 0.6);
+        const [r, g, b] = p.col;
+
+        ctx.save();
+        ctx.font = `${fontSize.toFixed(1)}px Georgia, serif`;
+        ctx.globalAlpha = alpha;
+
+        // subtle glow for high-weight words
+        if (p.weight > 0.55) {
+          ctx.shadowColor = `rgba(${r}, ${g}, ${b}, 0.6)`;
+          ctx.shadowBlur = 10 + p.weight * 14;
+        } else {
+          ctx.shadowBlur = 0;
+        }
+
+        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        ctx.fillText(p.word, p.x, p.y);
+        ctx.restore();
+      }
+
+      // subtle vignette
+      const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, Math.max(W, H) * 0.75);
+      vignette.addColorStop(0, 'rgba(0,0,0,0)');
+      vignette.addColorStop(1, 'rgba(0,0,0,0.55)');
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // --- loop ---
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    // --- interaction ---
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * (W / rect.width);
+      const y = (e.clientY - rect.top) * (H / rect.height);
+      addRipple(x, y);
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      for (const touch of e.changedTouches) {
+        const x = (touch.clientX - rect.left) * (W / rect.width);
+        const y = (touch.clientY - rect.top) * (H / rect.height);
+        addRipple(x, y);
+      }
+    }, { passive: false });
+
+    // mouse move: very gentle attractor
+    let mouseX = -1, mouseY = -1;
+    canvas.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      mouseX = (e.clientX - rect.left) * (W / rect.width);
+      mouseY = (e.clientY - rect.top) * (H / rect.height);
+    });
+    canvas.addEventListener('mouseleave', () => { mouseX = -1; mouseY = -1; });
+
+    // pull words gently toward mouse when hovering
+    const origUpdate = update;
+    const updateWithMouse = function() {
+      origUpdate();
+      if (mouseX < 0) return;
+      for (const p of particles) {
+        const dx = mouseX - p.x;
+        const dy = mouseY - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 200 && dist > 1) {
+          const pull = 0.0015 * (1 - dist / 200);
+          p.x += dx * pull;
+          p.y += dy * pull;
+        }
+      }
+    };
+
+    // replace update with the mouse-aware version
+    window.update = updateWithMouse;
+
+    function loop2() {
+      window.update();
+      draw();
+      requestAnimationFrame(loop2);
+    }
+
+    window.addEventListener('resize', () => {
+      resize();
+      // reposition any out-of-bounds particles
+      for (const p of particles) {
+        if (p.x > W) p.x = Math.random() * W;
+        if (p.y > H) p.y = Math.random() * H;
+      }
+    });
+
+    init();
+    loop2();
+  </script>
+</body>
+</html>

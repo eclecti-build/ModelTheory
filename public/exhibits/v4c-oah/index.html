@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resonance Field</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0f;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .info {
+            position: fixed;
+            bottom: 24px;
+            left: 24px;
+            font-family: system-ui, -apple-system, sans-serif;
+            font-size: 11px;
+            color: rgba(200, 200, 220, 0.4);
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            pointer-events: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="info">Move to disturb the field</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let mouseX = 0;
+        let mouseY = 0;
+        let targetMouseX = 0;
+        let targetMouseY = 0;
+        let mouseActive = false;
+
+        // Node system
+        const nodes = [];
+        const nodeCount = 28;
+        const connectionDistance = 180;
+
+        class Node {
+            constructor() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 0.3;
+                this.vy = (Math.random() - 0.5) * 0.3;
+                this.baseX = this.x;
+                this.baseY = this.y;
+                this.phase = Math.random() * Math.PI * 2;
+                this.frequency = 0.0005 + Math.random() * 0.001;
+                this.amplitude = 20 + Math.random() * 40;
+                this.size = 2 + Math.random() * 2;
+            }
+
+            update(time) {
+                // Gentle oscillation
+                this.baseX += this.vx;
+                this.baseY += this.vy;
+
+                // Wrap around edges
+                if (this.baseX < -50) this.baseX = width + 50;
+                if (this.baseX > width + 50) this.baseX = -50;
+                if (this.baseY < -50) this.baseY = height + 50;
+                if (this.baseY > height + 50) this.baseY = -50;
+
+                // Lissajous-like motion
+                const t = time * this.frequency + this.phase;
+                this.x = this.baseX + Math.sin(t) * this.amplitude;
+                this.y = this.baseY + Math.sin(t * 1.3) * this.amplitude * 0.7;
+
+                // Mouse interaction (subtle repulsion)
+                if (mouseActive) {
+                    const dx = this.x - mouseX;
+                    const dy = this.y - mouseY;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const influenceRadius = 200;
+
+                    if (dist < influenceRadius && dist > 0) {
+                        const force = (1 - dist / influenceRadius) * 0.02;
+                        this.x += dx * force;
+                        this.y += dy * force;
+                    }
+                }
+            }
+
+            draw(ctx) {
+                // Subtle glow
+                const gradient = ctx.createRadialGradient(
+                    this.x, this.y, 0,
+                    this.x, this.y, this.size * 3
+                );
+                gradient.addColorStop(0, 'rgba(140, 160, 200, 0.3)');
+                gradient.addColorStop(1, 'rgba(140, 160, 200, 0)');
+
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size * 3, 0, Math.PI * 2);
+                ctx.fillStyle = gradient;
+                ctx.fill();
+
+                // Core
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(180, 190, 220, 0.6)';
+                ctx.fill();
+            }
+        }
+
+        function init() {
+            resize();
+            createNodes();
+            window.addEventListener('resize', resize);
+            window.addEventListener('mousemove', onMouseMove);
+            window.addEventListener('mouseleave', () => { mouseActive = false; });
+            window.addEventListener('touchmove', onTouchMove, { passive: true });
+            requestAnimationFrame(animate);
+        }
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function createNodes() {
+            nodes.length = 0;
+            for (let i = 0; i < nodeCount; i++) {
+                nodes.push(new Node());
+            }
+        }
+
+        function onMouseMove(e) {
+            targetMouseX = e.clientX;
+            targetMouseY = e.clientY;
+            mouseActive = true;
+        }
+
+        function onTouchMove(e) {
+            if (e.touches.length > 0) {
+                targetMouseX = e.touches[0].clientX;
+                targetMouseY = e.touches[0].clientY;
+                mouseActive = true;
+            }
+        }
+
+        function drawConnections() {
+            for (let i = 0; i < nodes.length; i++) {
+                for (let j = i + 1; j < nodes.length; j++) {
+                    const dx = nodes[i].x - nodes[j].x;
+                    const dy = nodes[i].y - nodes[j].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < connectionDistance) {
+                        const alpha = (1 - dist / connectionDistance) * 0.15;
+
+                        ctx.beginPath();
+                        ctx.moveTo(nodes[i].x, nodes[i].y);
+                        ctx.lineTo(nodes[j].x, nodes[j].y);
+                        ctx.strokeStyle = `rgba(130, 150, 190, ${alpha})`;
+                        ctx.lineWidth = 0.5;
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+
+        function drawFieldGradient(time) {
+            // Subtle animated gradient overlay
+            const gradient = ctx.createRadialGradient(
+                width * 0.5 + Math.sin(time * 0.0002) * width * 0.2,
+                height * 0.5 + Math.cos(time * 0.0003) * height * 0.2,
+                0,
+                width * 0.5,
+                height * 0.5,
+                width * 0.8
+            );
+
+            gradient.addColorStop(0, `rgba(20, 25, 40, 0)`);
+            gradient.addColorStop(0.5, `rgba(15, 18, 30, ${0.02 + Math.sin(time * 0.0005) * 0.01})`);
+            gradient.addColorStop(1, `rgba(10, 10, 15, 0)`);
+
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, width, height);
+        }
+
+        function animate(time) {
+            // Smooth mouse following
+            mouseX += (targetMouseX - mouseX) * 0.05;
+            mouseY += (targetMouseY - mouseY) * 0.05;
+
+            // Clear with fade for trails
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw connections first (behind nodes)
+            drawConnections();
+
+            // Update and draw nodes
+            for (const node of nodes) {
+                node.update(time);
+                node.draw(ctx);
+            }
+
+            // Subtle field gradient overlay
+            drawFieldGradient(time);
+
+            requestAnimationFrame(animate);
+        }
+
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resonant Fields</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0f;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 12px;
+            padding: 12px 20px;
+            background: rgba(15, 15, 25, 0.8);
+            border: 1px solid rgba(100, 100, 150, 0.2);
+            border-radius: 8px;
+            backdrop-filter: blur(10px);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-size: 12px;
+            color: #8888a0;
+            user-select: none;
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        button {
+            padding: 6px 14px;
+            background: rgba(60, 60, 100, 0.3);
+            border: 1px solid rgba(100, 100, 150, 0.3);
+            border-radius: 4px;
+            color: #aaaac0;
+            font-size: 11px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        button:hover {
+            background: rgba(80, 80, 120, 0.4);
+            border-color: rgba(120, 120, 170, 0.5);
+            color: #cccce0;
+        }
+
+        .hint {
+            position: absolute;
+            top: 24px;
+            left: 24px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-size: 11px;
+            color: rgba(100, 100, 130, 0.6);
+            letter-spacing: 0.05em;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="hint">MOVE TO DISTURB / CLICK TO RESET FIELD</div>
+    <canvas id="field"></canvas>
+    <div class="controls">
+        <div class="control-group">
+            <button id="harmony1">Flow</button>
+            <button id="harmony2">Pulse</button>
+            <button id="harmony3">Chaos</button>
+        </div>
+        <div class="control-group">
+            <button id="clear">Clear</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('field');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let particles = [];
+        let mouse = { x: 0, y: 0, vx: 0, vy: 0, active: false };
+        let time = 0;
+        let harmonyMode = 'flow';
+        
+        const particleCount = 180;
+        const trails = true;
+        
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        
+        window.addEventListener('resize', resize);
+        resize();
+        
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+            
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = 0;
+                this.vy = 0;
+                this.life = Math.random() * 100 + 50;
+                this.maxLife = this.life;
+                this.hue = Math.random() * 60 + 200;
+                this.size = Math.random() * 1.5 + 0.5;
+                this.phase = Math.random() * Math.PI * 2;
+            }
+            
+            update() {
+                const px = this.x / width;
+                const py = this.y / height;
+                
+                let fx = 0, fy = 0;
+                
+                if (harmonyMode === 'flow') {
+                    const scale = 3;
+                    const angle = Math.sin(px * scale) * Math.cos(py * scale) * Math.PI * 2 + time * 0.3;
+                    fx = Math.cos(angle) * 0.8;
+                    fy = Math.sin(angle) * 0.8;
+                    
+                    const angle2 = Math.cos(px * scale * 1.5 + this.phase) * Math.sin(py * scale * 1.5) * Math.PI;
+                    fx += Math.cos(angle2) * 0.4;
+                    fy += Math.sin(angle2) * 0.4;
+                } else if (harmonyMode === 'pulse') {
+                    const cx = width / 2;
+                    const cy = height / 2;
+                    const dx = this.x - cx;
+                    const dy = this.y - cy;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const wave = Math.sin(dist * 0.02 - time * 2) * Math.cos(dist * 0.01 + time);
+                    
+                    fx = (dx / dist) * wave * 0.5 || 0;
+                    fy = (dy / dist) * wave * 0.5 || 0;
+                    
+                    const tangent = Math.atan2(dy, dx) + Math.PI / 2;
+                    fx += Math.cos(tangent) * 0.3;
+                    fy += Math.sin(tangent) * 0.3;
+                } else {
+                    const scale = 4;
+                    fx = Math.sin(py * scale + time) * Math.cos(px * scale + this.phase) * 0.7;
+                    fy = Math.cos(px * scale - time * 0.7) * Math.sin(py * scale * 1.3) * 0.7;
+                    
+                    fx += (Math.random() - 0.5) * 0.3;
+                    fy += (Math.random() - 0.5) * 0.3;
+                }
+                
+                if (mouse.active) {
+                    const mdx = mouse.x - this.x;
+                    const mdy = mouse.y - this.y;
+                    const mdist = Math.sqrt(mdx * mdx + mdy * mdy);
+                    
+                    if (mdist < 200 && mdist > 0) {
+                        const force = (200 - mdist) / 200;
+                        fx += (mdx / mdist) * force * 2 + mouse.vx * 0.1;
+                        fy += (mdy / mdist) * force * 2 + mouse.vy * 0.1;
+                    }
+                }
+                
+                this.vx += fx * 0.1;
+                this.vy += fy * 0.1;
+                
+                this.vx *= 0.98;
+                this.vy *= 0.98;
+                
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                this.life--;
+                
+                if (this.life <= 0 || this.x < -50 || this.x > width + 50 || 
+                    this.y < -50 || this.y > height + 50) {
+                    this.reset();
+                    this.x = Math.random() * width;
+                    this.y = Math.random() * height;
+                }
+                
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                this.hue = (this.hue + speed * 2) % 360;
+            }
+            
+            draw(ctx) {
+                const alpha = (this.life / this.maxLife) * 0.8;
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                
+                let hue = this.hue;
+                if (harmonyMode === 'flow') hue = 220 + speed * 10;
+                else if (harmonyMode === 'pulse') hue = 280 + Math.sin(time * 2) * 40;
+                else hue = 30 + speed * 15;
+                
+                ctx.fillStyle = `hsla(${hue}, 70%, ${60 + speed * 5}%, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size * (1 + speed * 0.2), 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        
+        for (let i = 0; i < particleCount; i++) {
+            particles.push(new Particle());
+        }
+        
+        let lastMouseX = 0, lastMouseY = 0;
+        
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.clientX - rect.left;
+            mouse.y = e.clientY - rect.top;
+            mouse.vx = mouse.x - lastMouseX;
+            mouse.vy = mouse.y - lastMouseY;
+            lastMouseX = mouse.x;
+            lastMouseY = mouse.y;
+            mouse.active = true;
+        });
+        
+        canvas.addEventListener('mouseleave', () => {
+            mouse.active = false;
+        });
+        
+        canvas.addEventListener('click', () => {
+            particles.forEach(p => p.reset());
+            ctx.fillStyle = '#0a0a0f';
+            ctx.fillRect(0, 0, width, height);
+        });
+        
+        document.getElementById('harmony1').addEventListener('click', () => harmonyMode = 'flow');
+        document.getElementById('harmony2').addEventListener('click', () => harmonyMode = 'pulse');
+        document.getElementById('harmony3').addEventListener('click', () => harmonyMode = 'chaos');
+        document.getElementById('clear').addEventListener('click', () => {
+            ctx.fillStyle = '#0a0a0f';
+            ctx.fillRect(0, 0, width, height);
+        });
+        
+        ctx.fillStyle = '#0a0a0f';
+        ctx.fillRect(0, 0, width, height);
+        
+        function animate() {
+            time += 0.01;
+            
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.08)';
+            ctx.fillRect(0, 0, width, height);
+            
+            particles.forEach(p => {
+                p.update();
+                p.draw(ctx);
+            });
+            
+            requestAnimationFrame(animate);
+        }
+        
+        animate();
+    </script>
+</body>
+</html>

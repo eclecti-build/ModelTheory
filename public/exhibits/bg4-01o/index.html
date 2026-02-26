@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Semantic Drift</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #04040f;
+      overflow: hidden;
+      font-family: 'Georgia', 'Times New Roman', serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #ui {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    #label {
+      position: absolute;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(200, 190, 240, 0.35);
+      font-size: 11px;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    #title {
+      position: absolute;
+      top: 24px;
+      left: 28px;
+      color: rgba(200, 190, 240, 0.2);
+      font-size: 12px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+    }
+
+    #tooltip {
+      position: absolute;
+      pointer-events: none;
+      color: rgba(220, 210, 255, 0.9);
+      font-size: 11px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      background: rgba(4, 4, 15, 0.85);
+      border: 1px solid rgba(140, 100, 220, 0.3);
+      padding: 6px 12px;
+      display: none;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div id="ui">
+    <div id="title">Semantic Drift</div>
+    <div id="label">move cursor to reveal meaning fields</div>
+    <div id="tooltip"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const tooltip = document.getElementById('tooltip');
+
+    // Word clusters - semantic neighborhoods
+    // Each cluster shares conceptual territory
+    const clusters = [
+      {
+        center: [0.2, 0.25],
+        color: [160, 100, 255],
+        words: [
+          { text: 'thought', weight: 1.0 },
+          { text: 'mind', weight: 0.9 },
+          { text: 'idea', weight: 0.85 },
+          { text: 'reason', weight: 0.8 },
+          { text: 'memory', weight: 0.75 },
+          { text: 'dream', weight: 0.7 },
+          { text: 'belief', weight: 0.65 },
+        ]
+      },
+      {
+        center: [0.75, 0.2],
+        color: [100, 180, 255],
+        words: [
+          { text: 'light', weight: 1.0 },
+          { text: 'wave', weight: 0.9 },
+          { text: 'field', weight: 0.85 },
+          { text: 'force', weight: 0.8 },
+          { text: 'void', weight: 0.75 },
+          { text: 'matter', weight: 0.7 },
+          { text: 'particle', weight: 0.65 },
+        ]
+      },
+      {
+        center: [0.5, 0.65],
+        color: [255, 130, 140],
+        words: [
+          { text: 'touch', weight: 1.0 },
+          { text: 'voice', weight: 0.9 },
+          { text: 'face', weight: 0.85 },
+          { text: 'hand', weight: 0.8 },
+          { text: 'breath', weight: 0.75 },
+          { text: 'name', weight: 0.7 },
+          { text: 'skin', weight: 0.65 },
+        ]
+      },
+      {
+        center: [0.15, 0.7],
+        color: [100, 220, 160],
+        words: [
+          { text: 'root', weight: 1.0 },
+          { text: 'soil', weight: 0.9 },
+          { text: 'growth', weight: 0.85 },
+          { text: 'seed', weight: 0.8 },
+          { text: 'branch', weight: 0.75 },
+          { text: 'decay', weight: 0.7 },
+          { text: 'season', weight: 0.65 },
+        ]
+      },
+      {
+        center: [0.82, 0.72],
+        color: [255, 200, 80],
+        words: [
+          { text: 'origin', weight: 1.0 },
+          { text: 'end', weight: 0.9 },
+          { text: 'motion', weight: 0.85 },
+          { text: 'still', weight: 0.8 },
+          { text: 'before', weight: 0.75 },
+          { text: 'after', weight: 0.7 },
+          { text: 'moment', weight: 0.65 },
+        ]
+      },
+    ];
+
+    // Bridge words - exist between clusters, connecting semantic fields
+    const bridgeWords = [
+      { text: 'between', fx: 0.47, fy: 0.4, bridgeColor: [200, 160, 255] },
+      { text: 'through', fx: 0.35, fy: 0.55, bridgeColor: [160, 200, 220] },
+      { text: 'with', fx: 0.6, fy: 0.42, bridgeColor: [220, 180, 200] },
+      { text: 'without', fx: 0.28, fy: 0.45, bridgeColor: [180, 220, 180] },
+      { text: 'like', fx: 0.65, fy: 0.58, bridgeColor: [255, 220, 160] },
+      { text: 'not', fx: 0.52, fy: 0.28, bridgeColor: [200, 200, 255] },
+      { text: 'is', fx: 0.4, fy: 0.3, bridgeColor: [200, 220, 240] },
+    ];
+
+    let W = 0, H = 0;
+    let mouseX = -9999, mouseY = -9999;
+    let time = 0;
+
+    // All word nodes
+    const nodes = [];
+
+    function initNodes() {
+      nodes.length = 0;
+
+      clusters.forEach((cluster, ci) => {
+        const cx = cluster.center[0] * W;
+        const cy = cluster.center[1] * H;
+        const spread = Math.min(W, H) * 0.15;
+
+        cluster.words.forEach((word, wi) => {
+          const angle = (wi / cluster.words.length) * Math.PI * 2;
+          const radius = spread * (0.3 + word.weight * 0.5);
+          const jitter = spread * 0.15;
+
+          nodes.push({
+            text: word.text,
+            weight: word.weight,
+            clusterIndex: ci,
+            color: cluster.color,
+            // base position
+            bx: cx + Math.cos(angle) * radius + (Math.random() - 0.5) * jitter,
+            by: cy + Math.sin(angle) * radius + (Math.random() - 0.5) * jitter,
+            // drift parameters
+            driftAngle: Math.random() * Math.PI * 2,
+            driftSpeed: 0.0003 + Math.random() * 0.0004,
+            driftRadius: 8 + Math.random() * 18,
+            phaseOffset: Math.random() * Math.PI * 2,
+            // computed position
+            x: 0, y: 0,
+            // interaction state
+            hovered: false,
+            highlighted: false,
+            highlightAlpha: 0,
+            isBridge: false,
+          });
+        });
+      });
+
+      bridgeWords.forEach(bw => {
+        nodes.push({
+          text: bw.text,
+          weight: 0.5,
+          clusterIndex: -1,
+          color: bw.bridgeColor,
+          bx: bw.fx * W,
+          by: bw.fy * H,
+          driftAngle: Math.random() * Math.PI * 2,
+          driftSpeed: 0.0002 + Math.random() * 0.0003,
+          driftRadius: 20 + Math.random() * 30,
+          phaseOffset: Math.random() * Math.PI * 2,
+          x: 0, y: 0,
+          hovered: false,
+          highlighted: false,
+          highlightAlpha: 0,
+          isBridge: true,
+        });
+      });
+    }
+
+    function resize() {
+      const dpr = window.devicePixelRatio || 1;
+      W = canvas.parentElement.clientWidth || window.innerWidth;
+      H = canvas.parentElement.clientHeight || window.innerHeight;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      canvas.style.width = W + 'px';
+      canvas.style.height = H + 'px';
+      ctx.scale(dpr, dpr);
+      initNodes();
+    }
+
+    function updatePositions() {
+      nodes.forEach(n => {
+        const drift = time * n.driftSpeed;
+        n.x = n.bx + Math.cos(drift + n.phaseOffset) * n.driftRadius;
+        n.y = n.by + Math.sin(drift * 0.7 + n.phaseOffset + 1.1) * n.driftRadius * 0.6;
+      });
+    }
+
+    function getHoveredNode() {
+      let best = null;
+      let bestDist = Infinity;
+      nodes.forEach(n => {
+        const dx = n.x - mouseX;
+        const dy = n.y - mouseY;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        const radius = 40 + n.weight * 30;
+        if (d < radius && d < bestDist) {
+          bestDist = d;
+          best = n;
+        }
+      });
+      return best;
+    }
+
+    function sameCluster(a, b) {
+      return a.clusterIndex !== -1 && a.clusterIndex === b.clusterIndex;
+    }
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      // Background gradient
+      const bg = ctx.createRadialGradient(W * 0.5, H * 0.5, 0, W * 0.5, H * 0.5, Math.max(W, H) * 0.8);
+      bg.addColorStop(0, '#080818');
+      bg.addColorStop(1, '#04040f');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      const hovered = getHoveredNode();
+
+      // Update highlight states
+      nodes.forEach(n => {
+        n.hovered = (n === hovered);
+        let shouldHighlight = false;
+        if (hovered) {
+          if (n === hovered) shouldHighlight = true;
+          else if (sameCluster(n, hovered)) shouldHighlight = true;
+          else if (n.isBridge || (hovered && hovered.isBridge)) shouldHighlight = true;
+        }
+        n.highlighted = shouldHighlight;
+        const target = shouldHighlight ? 1 : 0;
+        n.highlightAlpha = lerp(n.highlightAlpha, target, 0.08);
+      });
+
+      // Draw cluster aura fields (subtle)
+      clusters.forEach((cluster, ci) => {
+        // Find centroid of cluster nodes
+        const clusterNodes = nodes.filter(n => n.clusterIndex === ci);
+        if (clusterNodes.length === 0) return;
+        const cx = clusterNodes.reduce((s, n) => s + n.x, 0) / clusterNodes.length;
+        const cy = clusterNodes.reduce((s, n) => s + n.y, 0) / clusterNodes.length;
+        const radius = Math.min(W, H) * 0.16;
+
+        const hoveredInCluster = hovered && hovered.clusterIndex === ci;
+        const alpha = hoveredInCluster ? 0.04 : 0.012;
+
+        const aura = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+        aura.addColorStop(0, `rgba(${cluster.color[0]},${cluster.color[1]},${cluster.color[2]},${alpha * 4})`);
+        aura.addColorStop(0.5, `rgba(${cluster.color[0]},${cluster.color[1]},${cluster.color[2]},${alpha})`);
+        aura.addColorStop(1, `rgba(${cluster.color[0]},${cluster.color[1]},${cluster.color[2]},0)`);
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Draw connections within hovered cluster
+      if (hovered && hovered.clusterIndex !== -1) {
+        const clusterNodes = nodes.filter(n => n.clusterIndex === hovered.clusterIndex);
+        for (let i = 0; i < clusterNodes.length; i++) {
+          for (let j = i + 1; j < clusterNodes.length; j++) {
+            const a = clusterNodes[i];
+            const b = clusterNodes[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d > 300) continue;
+
+            const strength = (1 - d / 300) * 0.35;
+            const [r, g, bl] = clusters[hovered.clusterIndex].color;
+            const alpha = strength * Math.min(a.highlightAlpha, b.highlightAlpha);
+
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.strokeStyle = `rgba(${r},${g},${bl},${alpha})`;
+            ctx.lineWidth = 0.5 + strength;
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Draw bridge connections
+      if (hovered) {
+        const bridges = nodes.filter(n => n.isBridge);
+        bridges.forEach(bridge => {
+          const alpha = bridge.highlightAlpha * 0.3;
+          if (alpha < 0.01) return;
+
+          // Draw faint lines from bridge to nearby nodes
+          nodes.forEach(n => {
+            if (n.isBridge) return;
+            const dx = n.x - bridge.x;
+            const dy = n.y - bridge.y;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d > W * 0.35) return;
+
+            const strength = (1 - d / (W * 0.35)) * alpha * 0.5;
+            const [r, g, bl] = bridge.color;
+            ctx.beginPath();
+            ctx.moveTo(bridge.x, bridge.y);
+            ctx.lineTo(n.x, n.y);
+            ctx.strokeStyle = `rgba(${r},${g},${bl},${strength})`;
+            ctx.lineWidth = 0.3;
+            ctx.stroke();
+          });
+        });
+      }
+
+      // Draw word nodes
+      nodes.forEach(n => {
+        const [r, g, b] = n.color;
+        const baseAlpha = n.isBridge ? 0.35 : (0.25 + n.weight * 0.35);
+        const alpha = n.hovered ? 0.95
+          : n.highlighted ? lerp(baseAlpha, 0.85, n.highlightAlpha)
+          : baseAlpha * (1 - n.highlightAlpha * 0.4);
+
+        const fontSize = n.isBridge
+          ? 10 + n.weight * 4
+          : 11 + n.weight * 10;
+
+        ctx.save();
+        ctx.font = `${n.hovered ? 'italic ' : ''}${fontSize}px Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Glow for highlighted words
+        if (n.hovered || n.highlightAlpha > 0.1) {
+          const glowStrength = n.hovered ? 18 : 8 * n.highlightAlpha;
+          ctx.shadowColor = `rgba(${r},${g},${b},0.8)`;
+          ctx.shadowBlur = glowStrength;
+        }
+
+        ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+        ctx.fillText(n.text, n.x, n.y);
+        ctx.restore();
+
+        // Dot accent
+        const dotAlpha = n.hovered ? 0.9 : alpha * 0.6;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y - fontSize * 0.7, 2, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${r},${g},${b},${dotAlpha * 0.5})`;
+        ctx.fill();
+      });
+
+      // Tooltip for hovered word
+      if (hovered) {
+        const clusterName = hovered.isBridge ? 'connector' : `field ${hovered.clusterIndex + 1}`;
+        tooltip.style.display = 'block';
+        tooltip.style.left = (hovered.x + 20) + 'px';
+        tooltip.style.top = (hovered.y - 14) + 'px';
+        tooltip.textContent = hovered.text;
+      } else {
+        tooltip.style.display = 'none';
+      }
+    }
+
+    function animate(ts) {
+      time = ts;
+      updatePositions();
+      draw();
+      requestAnimationFrame(animate);
+    }
+
+    canvas.addEventListener('mousemove', e => {
+      const rect = canvas.getBoundingClientRect();
+      mouseX = e.clientX - rect.left;
+      mouseY = e.clientY - rect.top;
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      mouseX = -9999;
+      mouseY = -9999;
+    });
+
+    // Touch support
+    canvas.addEventListener('touchmove', e => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      mouseX = e.touches[0].clientX - rect.left;
+      mouseY = e.touches[0].clientY - rect.top;
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', () => {
+      mouseX = -9999;
+      mouseY = -9999;
+    });
+
+    window.addEventListener('resize', resize);
+    resize();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

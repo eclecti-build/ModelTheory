@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="title">
+          <h1>Back-and-Forth</h1>
+          <p class="sub">
+            A tiny back-and-forth game on two finite graphs. You play Spoiler, the
+            page plays Duplicator.
+          </p>
+        </div>
+
+        <div class="controls" role="group" aria-label="Game controls">
+          <div class="row">
+            <label class="field">
+              <span class="label">Nodes</span>
+              <input id="nodes" type="range" min="4" max="14" step="1" value="9" />
+              <span id="nodesVal" class="value" aria-hidden="true">9</span>
+            </label>
+
+            <label class="field">
+              <span class="label">Edge density</span>
+              <input id="density" type="range" min="0" max="100" step="1" value="28" />
+              <span id="densityVal" class="value" aria-hidden="true">0.28</span>
+            </label>
+
+            <label class="field">
+              <span class="label">Rounds</span>
+              <input id="rounds" type="range" min="1" max="12" step="1" value="6" />
+              <span id="roundsVal" class="value" aria-hidden="true">6</span>
+            </label>
+          </div>
+
+          <div class="row">
+            <button id="newGame" class="btn primary" type="button">New pair</button>
+            <button id="restart" class="btn" type="button">Restart rounds</button>
+            <button id="undo" class="btn" type="button">Undo</button>
+
+            <label class="toggle">
+              <input id="labels" type="checkbox" checked />
+              <span>Labels</span>
+            </label>
+
+            <label class="toggle">
+              <input id="editMode" type="checkbox" />
+              <span>Edit edges</span>
+            </label>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="board" aria-label="Graph board">
+          <div class="boardTop">
+            <div class="panelLabel">
+              <span class="pill">Left graph</span>
+              <span class="hint">Click a node to play.</span>
+            </div>
+            <div class="panelLabel">
+              <span class="pill">Right graph</span>
+              <span class="hint">Duplicator responds automatically.</span>
+            </div>
+          </div>
+
+          <canvas id="canvas" aria-label="Two graphs"></canvas>
+        </section>
+
+        <aside class="side">
+          <div class="card">
+            <h2>Status</h2>
+            <div id="status" class="statusLine">Ready.</div>
+            <div class="small">
+              Spoiler can pick in either graph each round. Duplicator tries to keep
+              the chosen nodes looking the same, relative to the nodes already chosen.
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Mapping</h2>
+            <div id="mapping" class="mapping" aria-live="polite"></div>
+          </div>
+
+          <div class="card">
+            <h2>How to use</h2>
+            <ul class="list">
+              <li><b>Play:</b> click a node in either graph.</li>
+              <li><b>Undo:</b> step back one round.</li>
+              <li>
+                <b>Edit edges:</b> turn it on, then click two nodes in the same graph
+                to toggle the edge between them.
+              </li>
+              <li>
+                <b>Win condition:</b> if Duplicator survives all rounds, the graphs
+                looked the same to depth k under this game.
+              </li>
+            </ul>
+          </div>
+        </aside>
+      </main>
+
+      <footer class="foot">
+        <div class="small">
+          Note: Duplicator here is a heuristic. Sometimes it will lose even when a
+          perfect Duplicator strategy exists.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

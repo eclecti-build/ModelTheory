@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Soft Orbit Choir</title>
+  <style>
+    :root {
+      --bg: #090b14;
+      --fg: #e8ecff;
+      --muted: #9aa3c7;
+      --accent: #8cb6ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+
+    body {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 0.75rem;
+      padding: 1rem;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(1rem, 1.8vw, 1.35rem);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+
+    .hint {
+      margin: 0;
+      color: var(--muted);
+      font-size: clamp(0.78rem, 1.5vw, 0.95rem);
+    }
+
+    .stage {
+      position: relative;
+      width: 100%;
+      min-height: clamp(420px, 72vh, 900px);
+      border: 1px solid rgba(140, 182, 255, 0.25);
+      border-radius: 16px;
+      overflow: hidden;
+      background:
+        radial-gradient(1100px 520px at 10% -8%, rgba(117, 165, 255, 0.15), transparent 70%),
+        radial-gradient(900px 460px at 115% 110%, rgba(170, 138, 255, 0.11), transparent 65%),
+        #070912;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .footer {
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.4;
+    }
+
+    .pill {
+      display: inline-block;
+      border: 1px solid rgba(140, 182, 255, 0.35);
+      border-radius: 999px;
+      padding: 0.2rem 0.55rem;
+      margin-right: 0.35rem;
+      color: var(--accent);
+      background: rgba(70, 108, 174, 0.13);
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <h1>Soft Orbit Choir</h1>
+    <p class="hint">Move cursor to bend the flow. Click to seed a new orbit.</p>
+  </header>
+
+  <main class="stage">
+    <canvas id="c"></canvas>
+  </main>
+
+  <footer class="footer">
+    <span class="pill">interactive</span>
+    <span class="pill">generative</span>
+    <span>Every refresh starts a new sky.</span>
+  </footer>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById("c");
+      const ctx = canvas.getContext("2d");
+
+      const state = {
+        w: 0,
+        h: 0,
+        dpr: Math.max(1, Math.min(2, window.devicePixelRatio || 1)),
+        points: [],
+        attractors: [],
+        pointer: { x: 0, y: 0, active: false }
+      };
+
+      const config = {
+        count: 180,
+        maxTrail: 55,
+        friction: 0.987,
+        jitter: 0.018
+      };
+
+      function random(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function seedPoint() {
+        return {
+          x: random(0, state.w),
+          y: random(0, state.h),
+          vx: random(-0.55, 0.55),
+          vy: random(-0.55, 0.55),
+          hue: random(205, 285),
+          life: random(0.35, 1),
+          trail: []
+        };
+      }
+
+      function seedAttractor(x, y, force) {
+        state.attractors.push({
+          x,
+          y,
+          force,
+          age: 0,
+          ttl: random(520, 980)
+        });
+      }
+
+      function setup() {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        state.w = Math.max(320, Math.floor(rect.width));
+        state.h = Math.max(320, Math.floor(rect.height));
+        canvas.width = Math.floor(state.w * state.dpr);
+        canvas.height = Math.floor(state.h * state.dpr);
+        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+        state.points = [];
+        for (let i = 0; i < config.count; i += 1) {
+          state.points.push(seedPoint());
+        }
+
+        state.attractors = [];
+        const centerCount = 3;
+        for (let i = 0; i < centerCount; i += 1) {
+          const a = (Math.PI * 2 * i) / centerCount;
+          seedAttractor(
+            state.w * 0.5 + Math.cos(a) * state.w * 0.2,
+            state.h * 0.5 + Math.sin(a) * state.h * 0.15,
+            random(0.11, 0.2)
+          );
+        }
+      }
+
+      function stepPoint(p) {
+        for (let i = state.attractors.length - 1; i >= 0; i -= 1) {
+          const a = state.attractors[i];
+          const dx = a.x - p.x;
+          const dy = a.y - p.y;
+          const distSq = dx * dx + dy * dy + 80;
+          const pull = a.force * 120 / distSq;
+          p.vx += dx * pull;
+          p.vy += dy * pull;
+        }
+
+        if (state.pointer.active) {
+          const dx = state.pointer.x - p.x;
+          const dy = state.pointer.y - p.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) + 0.001;
+          const influence = Math.max(0, 1 - dist / Math.min(state.w, state.h) * 1.2);
+          p.vx += (dx / dist) * influence * 0.015;
+          p.vy += (dy / dist) * influence * 0.015;
+        }
+
+        p.vx += random(-config.jitter, config.jitter);
+        p.vy += random(-config.jitter, config.jitter);
+        p.vx *= config.friction;
+        p.vy *= config.friction;
+        p.x += p.vx;
+        p.y += p.vy;
+
+        if (p.x < 0 || p.x > state.w) p.vx *= -0.92;
+        if (p.y < 0 || p.y > state.h) p.vy *= -0.92;
+        p.x = Math.max(0, Math.min(state.w, p.x));
+        p.y = Math.max(0, Math.min(state.h, p.y));
+
+        p.trail.push({ x: p.x, y: p.y });
+        if (p.trail.length > config.maxTrail) p.trail.shift();
+      }
+
+      function drawPoint(p) {
+        if (p.trail.length < 2) return;
+        ctx.beginPath();
+        ctx.moveTo(p.trail[0].x, p.trail[0].y);
+        for (let i = 1; i < p.trail.length; i += 1) {
+          const q = p.trail[i];
+          ctx.lineTo(q.x, q.y);
+        }
+        const alpha = 0.045 + p.life * 0.14;
+        ctx.strokeStyle = "hsla(" + p.hue.toFixed(1) + ", 85%, 72%, " + alpha.toFixed(3) + ")";
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+      }
+
+      function drawAttractors() {
+        for (let i = 0; i < state.attractors.length; i += 1) {
+          const a = state.attractors[i];
+          const pulse = 6 + Math.sin(a.age * 0.055) * 3;
+          ctx.beginPath();
+          ctx.arc(a.x, a.y, pulse, 0, Math.PI * 2);
+          const alpha = Math.max(0.05, 1 - a.age / a.ttl) * 0.2;
+          ctx.fillStyle = "rgba(150, 190, 255, " + alpha.toFixed(3) + ")";
+          ctx.fill();
+        }
+      }
+
+      function tick() {
+        ctx.fillStyle = "rgba(7, 9, 18, 0.22)";
+        ctx.fillRect(0, 0, state.w, state.h);
+
+        for (let i = state.attractors.length - 1; i >= 0; i -= 1) {
+          state.attractors[i].age += 1;
+          if (state.attractors[i].age > state.attractors[i].ttl) {
+            state.attractors.splice(i, 1);
+          }
+        }
+
+        if (state.attractors.length < 3 && Math.random() < 0.025) {
+          seedAttractor(
+            random(state.w * 0.08, state.w * 0.92),
+            random(state.h * 0.08, state.h * 0.92),
+            random(0.09, 0.22)
+          );
+        }
+
+        for (let i = 0; i < state.points.length; i += 1) {
+          const p = state.points[i];
+          stepPoint(p);
+          drawPoint(p);
+        }
+
+        drawAttractors();
+        requestAnimationFrame(tick);
+      }
+
+      function pointerPos(e) {
+        const r = canvas.getBoundingClientRect();
+        return {
+          x: e.clientX - r.left,
+          y: e.clientY - r.top
+        };
+      }
+
+      canvas.addEventListener("pointermove", function (e) {
+        const p = pointerPos(e);
+        state.pointer.x = p.x;
+        state.pointer.y = p.y;
+        state.pointer.active = true;
+      });
+
+      canvas.addEventListener("pointerleave", function () {
+        state.pointer.active = false;
+      });
+
+      canvas.addEventListener("pointerdown", function (e) {
+        const p = pointerPos(e);
+        seedAttractor(p.x, p.y, random(0.15, 0.3));
+      });
+
+      window.addEventListener("resize", setup);
+      setup();
+      ctx.fillStyle = "#070912";
+      ctx.fillRect(0, 0, state.w, state.h);
+      tick();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Self-Describing Diagram</title>
+    <meta
+      name="description"
+      content="A finite structure you can poke. Toggle axioms, generate sentences, and watch truth values change."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="c" aria-label="Graph canvas" role="img"></canvas>
+
+      <div id="hud" role="region" aria-label="Controls">
+        <div class="row">
+          <div class="title">Self-Describing Diagram</div>
+          <div class="spacer"></div>
+          <button id="btnHelp" class="ghost" type="button" aria-expanded="false">
+            Help
+          </button>
+        </div>
+
+        <div class="row compact">
+          <label class="chip">
+            <span>Mode</span>
+            <select id="mode">
+              <option value="graph">Graph</option>
+              <option value="sentences">Sentences</option>
+            </select>
+          </label>
+
+          <label class="chip">
+            <span>Size</span>
+            <input id="size" type="range" min="2" max="16" step="1" value="8" />
+            <span id="sizeVal" class="mono">8</span>
+          </label>
+
+          <label class="chip">
+            <span>Density</span>
+            <input id="density" type="range" min="0" max="100" step="1" value="22" />
+            <span id="densityVal" class="mono">22%</span>
+          </label>
+        </div>
+
+        <div class="row compact">
+          <label class="toggle">
+            <input id="axRefl" type="checkbox" />
+            <span>Reflexive</span>
+          </label>
+          <label class="toggle">
+            <input id="axSym" type="checkbox" />
+            <span>Symmetric</span>
+          </label>
+          <label class="toggle">
+            <input id="axTrans" type="checkbox" />
+            <span>Transitive</span>
+          </label>
+
+          <div class="spacer"></div>
+
+          <button id="btnResample" type="button">Resample</button>
+          <button id="btnClear" type="button" class="ghost">Clear</button>
+        </div>
+
+        <div class="row compact">
+          <div id="stats" class="mono">Loading…</div>
+          <div class="spacer"></div>
+          <button id="btnNewSentences" type="button" class="ghost" hidden>
+            New sentences
+          </button>
+        </div>
+
+        <div id="panel">
+          <div id="panelGraph">
+            <div class="hint">
+              Click a node to arm it. Click another node to toggle an arrow.
+              Shift-click toggles both directions.
+            </div>
+          </div>
+
+          <div id="panelSentences" hidden>
+            <div class="hint">
+              These are tiny first-order sentences about the relation <span class="mono">R</span>.
+              Their truth values update live.
+            </div>
+            <div id="sentList" class="sentList" role="list"></div>
+            <div id="sentDetails" class="sentDetails" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div id="help" hidden>
+          <div class="helpCard" role="dialog" aria-label="Help">
+            <div class="row">
+              <div class="subtitle">How to use this</div>
+              <div class="spacer"></div>
+              <button id="btnCloseHelp" class="ghost" type="button">Close</button>
+            </div>
+            <ul class="helpList">
+              <li>
+                <span class="mono">Graph</span> mode lets you edit a finite structure:
+                a set of elements and one binary relation <span class="mono">R</span>.
+              </li>
+              <li>
+                Toggle axioms to force the relation to satisfy them by adding edges.
+              </li>
+              <li>
+                <span class="mono">Sentences</span> mode shows small formulas and whether they are true in the current structure.
+              </li>
+              <li>
+                Nothing is saved remotely. Your structure lives only in this page.
+              </li>
+            </ul>
+          </div>
+          <div class="helpBackdrop" aria-hidden="true"></div>
+        </div>
+      </div>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

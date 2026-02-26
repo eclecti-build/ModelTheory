@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quiet Field Recorder</title>
+  <style>
+    :root {
+      --bg: #060912;
+      --ink: #e7f2ff;
+      --muted: #98a8bf;
+      --accent: #78ffd8;
+      --accent2: #88a9ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    #scene {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .hud {
+      position: fixed;
+      top: 1rem;
+      left: 1rem;
+      z-index: 10;
+      width: min(34rem, calc(100vw - 2rem));
+      padding: 0.9rem 1rem;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 0.8rem;
+      background: rgba(6, 9, 18, 0.58);
+      backdrop-filter: blur(8px);
+      line-height: 1.35;
+    }
+
+    .title {
+      margin: 0;
+      font-size: clamp(1rem, 2.3vw, 1.2rem);
+      letter-spacing: 0.06em;
+      font-weight: 600;
+      color: var(--accent);
+      text-transform: uppercase;
+    }
+
+    .desc {
+      margin: 0.45rem 0 0;
+      color: var(--muted);
+      font-size: clamp(0.82rem, 1.8vw, 0.93rem);
+    }
+
+    .note {
+      margin-top: 0.45rem;
+      color: var(--ink);
+      font-size: 0.8rem;
+      opacity: 0.88;
+    }
+
+    .chip {
+      display: inline-block;
+      margin-right: 0.4rem;
+      margin-top: 0.35rem;
+      padding: 0.18rem 0.45rem;
+      border-radius: 999px;
+      border: 1px solid rgba(120, 255, 216, 0.35);
+      font-size: 0.72rem;
+      color: #d9fff4;
+      background: rgba(120, 255, 216, 0.08);
+      letter-spacing: 0.03em;
+    }
+
+    @media (max-width: 640px) {
+      .hud {
+        top: 0.7rem;
+        left: 0.7rem;
+        width: calc(100vw - 1.4rem);
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene" aria-label="Interactive particle field"></canvas>
+
+  <section class="hud">
+    <h1 class="title">Quiet Field Recorder</h1>
+    <p class="desc">
+      A drifting field that listens to your cursor. Click to send pulses. Type to drop short thoughts into the current.
+    </p>
+    <div>
+      <span class="chip">move</span>
+      <span class="chip">click</span>
+      <span class="chip">type</span>
+      <span class="chip">space clears words</span>
+    </div>
+    <div class="note">The system keeps traces for a while, then lets them fade.</div>
+  </section>
+
+  <script>
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+
+    let w = 0;
+    let h = 0;
+    let dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+
+    const pointer = { x: 0, y: 0, active: false };
+    const particles = [];
+    const pulses = [];
+    const words = [];
+
+    const baseCount = 640;
+    let lastFrame = performance.now();
+
+    function resize() {
+      dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+      w = window.innerWidth;
+      h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      canvas.style.width = w + "px";
+      canvas.style.height = h + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ensureParticles();
+    }
+
+    function rand(min, max) {
+      return Math.random() * (max - min) + min;
+    }
+
+    function makeParticle() {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = rand(0.08, 0.55);
+      return {
+        x: rand(0, w),
+        y: rand(0, h),
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: rand(0.7, 2.2),
+        hue: rand(165, 236),
+        glow: rand(0.25, 0.9)
+      };
+    }
+
+    function ensureParticles() {
+      const target = Math.round(baseCount * Math.max(0.68, Math.min(1.15, (w * h) / (1280 * 720))));
+      while (particles.length < target) particles.push(makeParticle());
+      while (particles.length > target) particles.pop();
+    }
+
+    function spawnPulse(x, y, power = 1) {
+      pulses.push({
+        x,
+        y,
+        r: 2,
+        life: 1,
+        speed: rand(140, 230) * power
+      });
+    }
+
+    function addWord(text) {
+      if (!text.trim()) return;
+      words.push({
+        text: text.slice(0, 20),
+        x: rand(w * 0.2, w * 0.8),
+        y: rand(h * 0.25, h * 0.75),
+        vx: rand(-0.26, 0.26),
+        vy: rand(-0.16, 0.16),
+        life: 1
+      });
+      if (words.length > 16) words.shift();
+    }
+
+    function clearWords() {
+      words.length = 0;
+    }
+
+    function update(dt) {
+      const damp = Math.pow(0.996, dt * 60);
+
+      for (let i = pulses.length - 1; i >= 0; i--) {
+        const p = pulses[i];
+        p.r += p.speed * dt;
+        p.life -= 0.52 * dt;
+        if (p.life <= 0) pulses.splice(i, 1);
+      }
+
+      for (const p of particles) {
+        p.x += p.vx * dt * 60;
+        p.y += p.vy * dt * 60;
+
+        if (pointer.active) {
+          const dx = pointer.x - p.x;
+          const dy = pointer.y - p.y;
+          const dist2 = dx * dx + dy * dy + 1;
+          const pull = 28 / dist2;
+          p.vx += dx * pull * dt * 60;
+          p.vy += dy * pull * dt * 60;
+        }
+
+        for (let i = 0; i < pulses.length; i++) {
+          const pulse = pulses[i];
+          const dx = p.x - pulse.x;
+          const dy = p.y - pulse.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) + 0.001;
+          const band = Math.abs(dist - pulse.r);
+          if (band < 34) {
+            const force = (1 - band / 34) * 0.085 * pulse.life;
+            p.vx += (dx / dist) * force * dt * 60;
+            p.vy += (dy / dist) * force * dt * 60;
+          }
+        }
+
+        p.vx *= damp;
+        p.vy *= damp;
+
+        if (p.x < -20) p.x = w + 20;
+        if (p.x > w + 20) p.x = -20;
+        if (p.y < -20) p.y = h + 20;
+        if (p.y > h + 20) p.y = -20;
+      }
+
+      for (let i = words.length - 1; i >= 0; i--) {
+        const word = words[i];
+        word.x += word.vx * dt * 60;
+        word.y += word.vy * dt * 60;
+        word.vy -= 0.0024 * dt * 60;
+        word.life -= 0.055 * dt;
+        if (word.life <= 0) words.splice(i, 1);
+      }
+    }
+
+    function drawBackdrop() {
+      const g = ctx.createRadialGradient(w * 0.5, h * 0.45, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+      g.addColorStop(0, "rgba(18, 24, 44, 0.65)");
+      g.addColorStop(1, "rgba(4, 7, 15, 1)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    function draw() {
+      drawBackdrop();
+
+      ctx.globalCompositeOperation = "lighter";
+      for (const p of particles) {
+        const alpha = 0.34 + p.glow * 0.38;
+        ctx.fillStyle = `hsla(${p.hue}, 92%, 72%, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const pulse of pulses) {
+        ctx.strokeStyle = `hsla(${190 + pulse.life * 50}, 100%, 76%, ${0.18 + pulse.life * 0.4})`;
+        ctx.lineWidth = 1.4 + pulse.life * 1.8;
+        ctx.beginPath();
+        ctx.arc(pulse.x, pulse.y, pulse.r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.globalCompositeOperation = "source-over";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const word of words) {
+        const opacity = Math.max(0, Math.min(1, word.life));
+        ctx.font = "600 16px Inter, Segoe UI, sans-serif";
+        ctx.fillStyle = `rgba(231, 242, 255, ${opacity * 0.86})`;
+        ctx.fillText(word.text, word.x, word.y);
+        ctx.font = "400 16px Inter, Segoe UI, sans-serif";
+        ctx.strokeStyle = `rgba(120, 255, 216, ${opacity * 0.22})`;
+        ctx.lineWidth = 1;
+        ctx.strokeText(word.text, word.x, word.y);
+      }
+    }
+
+    function frame(now) {
+      const dt = Math.min(0.033, (now - lastFrame) / 1000);
+      lastFrame = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(frame);
+    }
+
+    window.addEventListener("pointermove", (e) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.active = true;
+    });
+
+    window.addEventListener("pointerdown", (e) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.active = true;
+      spawnPulse(pointer.x, pointer.y, 1.2);
+    });
+
+    window.addEventListener("pointerleave", () => {
+      pointer.active = false;
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === " ") {
+        clearWords();
+        return;
+      }
+
+      if (e.key === "Enter") {
+        spawnPulse(rand(w * 0.2, w * 0.8), rand(h * 0.2, h * 0.8), 0.95);
+        return;
+      }
+
+      if (/^[\w.,!?'"-]$/i.test(e.key)) {
+        addWord(e.key);
+      }
+    });
+
+    resize();
+    pointer.x = w * 0.5;
+    pointer.y = h * 0.5;
+    for (let i = 0; i < 3; i++) {
+      spawnPulse(rand(w * 0.3, w * 0.7), rand(h * 0.3, h * 0.7), 0.75);
+    }
+    requestAnimationFrame((t) => {
+      lastFrame = t;
+      frame(t);
+    });
+
+    window.addEventListener("resize", resize);
+  </script>
+</body>
+</html>

@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en" style="background: #000011;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stellar Drift</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #000011;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+            color: #ffffff;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100vh;
+        }
+
+        .controls {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 14px;
+            line-height: 1.4;
+            max-width: 250px;
+        }
+
+        .control-group {
+            margin-bottom: 10px;
+        }
+
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            color: #88ccff;
+        }
+
+        .control-group input {
+            width: 100%;
+            background: #001122;
+            border: 1px solid #445566;
+            color: #ffffff;
+            padding: 5px;
+            border-radius: 4px;
+        }
+
+        .control-group input:focus {
+            outline: none;
+            border-color: #88ccff;
+        }
+
+        .info {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            color: #cccccc;
+            max-width: 200px;
+        }
+
+        .title {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 48px;
+            color: rgba(255, 255, 255, 0.1);
+            pointer-events: none;
+            text-align: center;
+            z-index: -1;
+        }
+
+        @media (max-width: 600px) {
+            .controls {
+                top: 10px;
+                left: 10px;
+                right: 10px;
+                max-width: none;
+            }
+
+            .info {
+                bottom: 10px;
+                right: 10px;
+                left: 10px;
+                max-width: none;
+            }
+
+            .title {
+                font-size: 24px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="title">STELLAR DRIFT</div>
+
+    <div class="controls">
+        <div class="control-group">
+            <label for="speed">Speed</label>
+            <input type="range" id="speed" min="0.1" max="5" step="0.1" value="1">
+        </div>
+        <div class="control-group">
+            <label for="density">Star Density</label>
+            <input type="range" id="density" min="50" max="500" step="10" value="200">
+        </div>
+        <div class="control-group">
+            <label for="spread">Spread</label>
+            <input type="range" id="spread" min="0.1" max="3" step="0.1" value="1">
+        </div>
+        <div class="control-group">
+            <label for="brightness">Brightness</label>
+            <input type="range" id="brightness" min="0.1" max="2" step="0.1" value="1">
+        </div>
+    </div>
+
+    <div class="info">
+        Click and drag to steer<br>
+        Scroll to zoom<br>
+        Space to reset
+    </div>
+
+    <canvas id="starfield"></canvas>
+
+    <script>
+        class Star {
+            constructor(x, y, z) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+                this.prevX = x;
+                this.prevY = y;
+                this.color = this.getRandomColor();
+            }
+
+            getRandomColor() {
+                const colors = [
+                    '#ffffff', '#ffeeee', '#eeeeff', '#ffffee',
+                    '#ffdddd', '#ddddff', '#ffffdd', '#88ccff'
+                ];
+                return colors[Math.floor(Math.random() * colors.length)];
+            }
+
+            update(speed, centerX, centerY, mouseX, mouseY, mouseInfluence) {
+                this.prevX = this.x;
+                this.prevY = this.y;
+
+                // Apply mouse influence
+                const dx = mouseX - centerX;
+                const dy = mouseY - centerY;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                if (distance > 0) {
+                    const influence = mouseInfluence / (distance + 50);
+                    this.x += dx * influence * 0.1;
+                    this.y += dy * influence * 0.1;
+                }
+
+                // Move stars toward center (perspective effect)
+                this.z -= speed;
+
+                // Reset star when it gets too close
+                if (this.z <= 0) {
+                    this.z = 1000;
+                    this.x = (Math.random() - 0.5) * 2000;
+                    this.y = (Math.random() - 0.5) * 2000;
+                }
+            }
+
+            draw(ctx, centerX, centerY, spread, brightness) {
+                const x = centerX + (this.x / this.z) * spread * 100;
+                const y = centerY + (this.y / this.z) * spread * 100;
+                const size = Math.max(0.5, (1 - this.z / 1000) * 3 * brightness);
+
+                // Draw star trail
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = size;
+                ctx.beginPath();
+                ctx.moveTo(this.prevX, this.prevY);
+                ctx.lineTo(x, y);
+                ctx.stroke();
+
+                // Draw star dot
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(x, y, size * 0.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        class Starfield {
+            constructor(canvas) {
+                this.canvas = canvas;
+                this.ctx = canvas.getContext('2d');
+                this.stars = [];
+                this.centerX = canvas.width / 2;
+                this.centerY = canvas.height / 2;
+                this.mouseX = this.centerX;
+                this.mouseY = this.centerY;
+                this.mouseInfluence = 0;
+                this.speed = 1;
+                this.density = 200;
+                this.spread = 1;
+                this.brightness = 1;
+
+                this.resize();
+                this.createStars();
+                this.bindEvents();
+                this.animate();
+            }
+
+            resize() {
+                this.canvas.width = window.innerWidth;
+                this.canvas.height = window.innerHeight;
+                this.centerX = this.canvas.width / 2;
+                this.centerY = this.canvas.height / 2;
+            }
+
+            createStars() {
+                this.stars = [];
+                for (let i = 0; i < this.density; i++) {
+                    const x = (Math.random() - 0.5) * 2000;
+                    const y = (Math.random() - 0.5) * 2000;
+                    const z = Math.random() * 1000;
+                    this.stars.push(new Star(x, y, z));
+                }
+            }
+
+            bindEvents() {
+                // Mouse movement
+                this.canvas.addEventListener('mousemove', (e) => {
+                    this.mouseX = e.clientX;
+                    this.mouseY = e.clientY;
+                    this.mouseInfluence = Math.min(50, this.mouseInfluence + 1);
+                });
+
+                // Mouse wheel for zoom
+                this.canvas.addEventListener('wheel', (e) => {
+                    e.preventDefault();
+                    this.spread = Math.max(0.1, Math.min(3, this.spread - e.deltaY * 0.001));
+                });
+
+                // Click and drag
+                let isDragging = false;
+                this.canvas.addEventListener('mousedown', () => {
+                    isDragging = true;
+                    this.mouseInfluence = 100;
+                });
+
+                this.canvas.addEventListener('mouseup', () => {
+                    isDragging = false;
+                });
+
+                this.canvas.addEventListener('mousemove', (e) => {
+                    if (isDragging) {
+                        this.mouseInfluence = 100;
+                    } else {
+                        this.mouseInfluence = Math.max(0, this.mouseInfluence - 2);
+                    }
+                });
+
+                // Keyboard controls
+                document.addEventListener('keydown', (e) => {
+                    if (e.code === 'Space') {
+                        e.preventDefault();
+                        this.reset();
+                    }
+                });
+
+                // Resize
+                window.addEventListener('resize', () => this.resize());
+
+                // Control inputs
+                document.getElementById('speed').addEventListener('input', (e) => {
+                    this.speed = parseFloat(e.target.value);
+                });
+
+                document.getElementById('density').addEventListener('input', (e) => {
+                    this.density = parseInt(e.target.value);
+                    this.createStars();
+                });
+
+                document.getElementById('spread').addEventListener('input', (e) => {
+                    this.spread = parseFloat(e.target.value);
+                });
+
+                document.getElementById('brightness').addEventListener('input', (e) => {
+                    this.brightness = parseFloat(e.target.value);
+                });
+            }
+
+            reset() {
+                this.speed = 1;
+                this.density = 200;
+                this.spread = 1;
+                this.brightness = 1;
+                this.mouseX = this.centerX;
+                this.mouseY = this.centerY;
+                this.mouseInfluence = 0;
+
+                document.getElementById('speed').value = this.speed;
+                document.getElementById('density').value = this.density;
+                document.getElementById('spread').value = this.spread;
+                document.getElementById('brightness').value = this.brightness;
+
+                this.createStars();
+            }
+
+            animate() {
+                // Clear canvas with slight fade effect
+                this.ctx.fillStyle = 'rgba(0, 0, 17, 0.1)';
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+                // Update and draw stars
+                this.stars.forEach(star => {
+                    star.update(this.speed, this.centerX, this.centerY,
+                               this.mouseX, this.mouseY, this.mouseInfluence);
+                    star.draw(this.ctx, this.centerX, this.centerY,
+                             this.spread, this.brightness);
+                });
+
+                requestAnimationFrame(() => this.animate());
+            }
+        }
+
+        // Initialize when DOM is loaded
+        document.addEventListener('DOMContentLoaded', () => {
+            const canvas = document.getElementById('starfield');
+            new Starfield(canvas);
+        });
+
+        // Fallback for immediate execution
+        if (document.readyState === 'loading') {
+            // DOM not ready yet
+        } else {
+            const canvas = document.getElementById('starfield');
+            if (canvas) {
+                new Starfield(canvas);
+            }
+        }
+    </script>
+</body>
+</html>

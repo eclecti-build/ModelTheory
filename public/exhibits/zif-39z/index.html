@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Web</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2a 50%, #0a0a0a 100%);
+            color: #e8e8ed;
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            min-height: 100vh;
+        }
+
+        #canvas {
+            display: block;
+            width: 100%;
+            height: 100vh;
+            cursor: crosshair;
+        }
+
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(10, 10, 15, 0.9);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #2a2a3a;
+            max-width: 300px;
+        }
+
+        #input {
+            width: 100%;
+            padding: 8px;
+            background: #1a1a2a;
+            border: 1px solid #3a3a4a;
+            border-radius: 4px;
+            color: #e8e8ed;
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+
+        #input::placeholder {
+            color: #7a7a8e;
+        }
+
+        button {
+            padding: 8px 16px;
+            background: #2a2a3a;
+            border: 1px solid #3a3a4a;
+            border-radius: 4px;
+            color: #e8e8ed;
+            cursor: pointer;
+            font-size: 14px;
+            margin-right: 5px;
+            margin-bottom: 5px;
+        }
+
+        button:hover {
+            background: #3a3a4a;
+        }
+
+        #instructions {
+            font-size: 12px;
+            color: #7a7a8e;
+            margin-top: 10px;
+            line-height: 1.4;
+        }
+
+        #stats {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(10, 10, 15, 0.9);
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #2a2a3a;
+            font-size: 12px;
+            color: #7a7a8e;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div id="controls">
+        <input type="text" id="input" placeholder="Enter a concept..." maxlength="20">
+        <button id="addBtn">Add Concept</button>
+        <button id="clearBtn">Clear All</button>
+        <button id="randomBtn">Add Random</button>
+        <div id="instructions">
+            Click and drag to explore. Add concepts to build your truth web.
+        </div>
+    </div>
+
+    <div id="stats">
+        Concepts: <span id="conceptCount">0</span> |
+        Connections: <span id="connectionCount">0</span>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const input = document.getElementById('input');
+        const addBtn = document.getElementById('addBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const randomBtn = document.getElementById('randomBtn');
+        const conceptCount = document.getElementById('conceptCount');
+        const connectionCount = document.getElementById('connectionCount');
+
+        let concepts = [];
+        let connections = [];
+        let isDragging = false;
+        let draggedConcept = null;
+        let offsetX = 0;
+        let offsetY = 0;
+
+        // Resize canvas
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            draw();
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Concept class
+        class Concept {
+            constructor(text, x, y) {
+                this.text = text;
+                this.x = x;
+                this.y = y;
+                this.radius = Math.max(25, text.length * 3);
+                this.color = `hsl(${Math.random() * 360}, 70%, 60%)`;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '14px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(this.text, this.x, this.y);
+            }
+
+            contains(x, y) {
+                const dx = x - this.x;
+                const dy = y - this.y;
+                return Math.sqrt(dx * dx + dy * dy) < this.radius;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Bounce off edges
+                if (this.x - this.radius < 0 || this.x + this.radius > canvas.width) {
+                    this.vx *= -1;
+                }
+                if (this.y - this.radius < 0 || this.y + this.radius > canvas.height) {
+                    this.vy *= -1;
+                }
+            }
+        }
+
+        // Draw everything
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw connections
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.lineWidth = 1;
+            connections.forEach(([i, j]) => {
+                const c1 = concepts[i];
+                const c2 = concepts[j];
+                ctx.beginPath();
+                ctx.moveTo(c1.x, c1.y);
+                ctx.lineTo(c2.x, c2.y);
+                ctx.stroke();
+            });
+
+            // Draw concepts
+            concepts.forEach(concept => concept.draw());
+        }
+
+        // Animation loop
+        function animate() {
+            concepts.forEach(concept => concept.update());
+            draw();
+            requestAnimationFrame(animate);
+        }
+        animate();
+
+        // Add concept
+        function addConcept(text) {
+            if (!text.trim()) return;
+
+            const x = Math.random() * (canvas.width - 100) + 50;
+            const y = Math.random() * (canvas.height - 100) + 50;
+            concepts.push(new Concept(text.trim(), x, y));
+
+            // Create connections based on word similarity
+            const newIndex = concepts.length - 1;
+            concepts.slice(0, -1).forEach((concept, index) => {
+                if (hasCommonWords(concept.text, text)) {
+                    connections.push([index, newIndex]);
+                }
+            });
+
+            updateStats();
+            input.value = '';
+        }
+
+        // Check if concepts share common words
+        function hasCommonWords(text1, text2) {
+            const words1 = text1.toLowerCase().split(/\s+/);
+            const words2 = text2.toLowerCase().split(/\s+/);
+            return words1.some(word => words2.includes(word));
+        }
+
+        // Update statistics
+        function updateStats() {
+            conceptCount.textContent = concepts.length;
+            connectionCount.textContent = connections.length;
+        }
+
+        // Random concepts
+        const randomWords = [
+            'truth', 'knowledge', 'understanding', 'reality', 'consciousness',
+            'learning', 'discovery', 'wisdom', 'reason', 'logic',
+            'curiosity', 'exploration', 'connection', 'pattern', 'system',
+            'complexity', 'simplicity', 'beauty', 'harmony', 'chaos'
+        ];
+
+        // Event listeners
+        addBtn.addEventListener('click', () => addConcept(input.value));
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') addConcept(input.value);
+        });
+
+        clearBtn.addEventListener('click', () => {
+            concepts = [];
+            connections = [];
+            updateStats();
+        });
+
+        randomBtn.addEventListener('click', () => {
+            const randomText = randomWords[Math.floor(Math.random() * randomWords.length)];
+            addConcept(randomText);
+        });
+
+        // Mouse events
+        canvas.addEventListener('mousedown', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            for (let i = 0; i < concepts.length; i++) {
+                if (concepts[i].contains(x, y)) {
+                    isDragging = true;
+                    draggedConcept = i;
+                    offsetX = x - concepts[i].x;
+                    offsetY = y - concepts[i].y;
+                    break;
+                }
+            }
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (isDragging && draggedConcept !== null) {
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                concepts[draggedConcept].x = x - offsetX;
+                concepts[draggedConcept].y = y - offsetY;
+            }
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            isDragging = false;
+            draggedConcept = null;
+        });
+    </script>
+</body>
+</html>

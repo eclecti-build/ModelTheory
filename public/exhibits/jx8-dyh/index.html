@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Semantic Field</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0c0c14;
+      overflow: hidden;
+      font-family: 'Georgia', serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #ui {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      z-index: 10;
+    }
+
+    #word-input {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e8ed;
+      font-family: 'Georgia', serif;
+      font-size: 14px;
+      padding: 8px 14px;
+      border-radius: 4px;
+      outline: none;
+      width: 180px;
+      transition: border-color 0.2s;
+    }
+
+    #word-input::placeholder {
+      color: rgba(255,255,255,0.25);
+    }
+
+    #word-input:focus {
+      border-color: rgba(255,255,255,0.35);
+    }
+
+    #add-btn {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #e8e8ed;
+      font-family: 'Georgia', serif;
+      font-size: 13px;
+      padding: 8px 16px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    #add-btn:hover {
+      background: rgba(255,255,255,0.14);
+    }
+
+    #hint {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,0.18);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      font-family: 'Georgia', serif;
+      white-space: nowrap;
+      pointer-events: none;
+      text-transform: uppercase;
+    }
+
+    #title-label {
+      position: absolute;
+      top: 44px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,0.07);
+      font-size: 10px;
+      letter-spacing: 0.25em;
+      font-family: 'Georgia', serif;
+      white-space: nowrap;
+      pointer-events: none;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div id="hint">drag words · drop new ones below</div>
+  <div id="title-label">semantic field</div>
+  <div id="ui">
+    <input id="word-input" type="text" placeholder="add a word..." maxlength="20" autocomplete="off" spellcheck="false">
+    <button id="add-btn">place</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    // Resize canvas to actual pixel size
+    function resize() {
+      canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+      canvas.height = canvas.offsetHeight * window.devicePixelRatio;
+      ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    }
+    resize();
+    window.addEventListener('resize', () => {
+      resize();
+      nodes.forEach(n => {
+        n.x = Math.min(Math.max(n.x, 60), W());
+        n.y = Math.min(Math.max(n.y, 60), H());
+      });
+    });
+
+    function W() { return canvas.offsetWidth; }
+    function H() { return canvas.offsetHeight; }
+
+    // Semantic clusters: words grouped by loose conceptual territory
+    // Each word has a "color family" index and initial proximity biases
+    const SEED_WORDS = [
+      { word: "light",    hue: 50,  cluster: 0 },
+      { word: "shadow",   hue: 220, cluster: 1 },
+      { word: "memory",   hue: 270, cluster: 2 },
+      { word: "stone",    hue: 30,  cluster: 3 },
+      { word: "silence",  hue: 200, cluster: 1 },
+      { word: "heat",     hue: 15,  cluster: 0 },
+      { word: "dream",    hue: 280, cluster: 2 },
+      { word: "water",    hue: 195, cluster: 4 },
+      { word: "hunger",   hue: 10,  cluster: 3 },
+      { word: "voice",    hue: 160, cluster: 4 },
+      { word: "wound",    hue: 355, cluster: 3 },
+      { word: "bloom",    hue: 120, cluster: 0 },
+      { word: "rust",     hue: 20,  cluster: 3 },
+      { word: "echo",     hue: 185, cluster: 4 },
+      { word: "drift",    hue: 210, cluster: 1 },
+      { word: "ash",      hue: 240, cluster: 1 },
+      { word: "tender",   hue: 340, cluster: 2 },
+      { word: "ancient",  hue: 35,  cluster: 3 },
+      { word: "pulse",    hue: 350, cluster: 4 },
+      { word: "hollow",   hue: 230, cluster: 1 },
+    ];
+
+    // Attraction matrix between clusters (0-4)
+    // Higher = more attracted, negative = repelled
+    const CLUSTER_AFFINITY = [
+      // 0     1     2     3     4
+      [ 1.0, -0.4,  0.3, -0.2,  0.5], // 0: bright/warm
+      [-0.4,  1.0,  0.6, -0.1, -0.3], // 1: dark/cool
+      [ 0.3,  0.6,  1.0, -0.2,  0.4], // 2: inner/mind
+      [-0.2, -0.1, -0.2,  1.0, -0.3], // 3: earth/body
+      [ 0.5, -0.3,  0.4, -0.3,  1.0], // 4: fluid/sound
+    ];
+
+    class Node {
+      constructor(word, hue, cluster, x, y) {
+        this.word = word;
+        this.hue = hue;
+        this.cluster = cluster;
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 0.5;
+        this.vy = (Math.random() - 0.5) * 0.5;
+        this.radius = 0;
+        this.targetRadius = 28 + word.length * 2.5;
+        this.alpha = 0;
+        this.dragging = false;
+        this.hovered = false;
+        this.age = 0; // frames alive
+        this.connectionAlpha = 0;
+        this.pulsePhase = Math.random() * Math.PI * 2;
+      }
+    }
+
+    const nodes = [];
+
+    function spawnNode(word, hue, cluster) {
+      const margin = 80;
+      const x = margin + Math.random() * (W() - margin * 2);
+      const y = margin + Math.random() * (H() - margin * 2);
+      nodes.push(new Node(word, hue, cluster, x, y));
+    }
+
+    // Spawn seed words staggered
+    SEED_WORDS.forEach((w, i) => {
+      setTimeout(() => spawnNode(w.word, w.hue, w.cluster), i * 120);
+    });
+
+    // Physics constants
+    const DAMPING = 0.88;
+    const REPEL_DIST = 95;
+    const REPEL_FORCE = 180;
+    const ATTRACT_DIST = 220;
+    const ATTRACT_FORCE = 0.018;
+    const CENTER_PULL = 0.0008;
+
+    let mouse = { x: -9999, y: -9999, down: false };
+    let dragNode = null;
+    let dragOffX = 0, dragOffY = 0;
+
+    function getNodeAt(mx, my) {
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const n = nodes[i];
+        const dx = mx - n.x;
+        const dy = my - n.y;
+        if (Math.sqrt(dx*dx + dy*dy) < n.targetRadius + 4) return n;
+      }
+      return null;
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+      const r = canvas.getBoundingClientRect();
+      mouse.x = e.clientX - r.left;
+      mouse.y = e.clientY - r.top;
+
+      nodes.forEach(n => n.hovered = false);
+      const h = getNodeAt(mouse.x, mouse.y);
+      if (h) h.hovered = true;
+
+      if (dragNode) {
+        dragNode.x = mouse.x - dragOffX;
+        dragNode.y = mouse.y - dragOffY;
+        dragNode.vx = 0;
+        dragNode.vy = 0;
+      }
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      const r = canvas.getBoundingClientRect();
+      const mx = e.clientX - r.left;
+      const my = e.clientY - r.top;
+      const hit = getNodeAt(mx, my);
+      if (hit) {
+        dragNode = hit;
+        dragOffX = mx - hit.x;
+        dragOffY = my - hit.y;
+        hit.dragging = true;
+      }
+    });
+
+    canvas.addEventListener('mouseup', () => {
+      if (dragNode) {
+        dragNode.dragging = false;
+        dragNode = null;
+      }
+    });
+
+    // Touch support
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      const t = e.touches[0];
+      const mx = t.clientX - r.left;
+      const my = t.clientY - r.top;
+      const hit = getNodeAt(mx, my);
+      if (hit) {
+        dragNode = hit;
+        dragOffX = mx - hit.x;
+        dragOffY = my - hit.y;
+        hit.dragging = true;
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (!dragNode) return;
+      const r = canvas.getBoundingClientRect();
+      const t = e.touches[0];
+      dragNode.x = t.clientX - r.left - dragOffX;
+      dragNode.y = t.clientY - r.top - dragOffY;
+      dragNode.vx = 0;
+      dragNode.vy = 0;
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', () => {
+      if (dragNode) {
+        dragNode.dragging = false;
+        dragNode = null;
+      }
+    });
+
+    // UI
+    const input = document.getElementById('word-input');
+    const addBtn = document.getElementById('add-btn');
+
+    function addWord() {
+      const raw = input.value.trim().toLowerCase().replace(/[^a-z\-']/g, '');
+      if (!raw || raw.length < 1) return;
+      // Assign a random hue and cluster
+      const hue = Math.random() * 360;
+      const cluster = Math.floor(Math.random() * 5);
+      spawnNode(raw, hue, cluster);
+      input.value = '';
+    }
+
+    addBtn.addEventListener('click', addWord);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') addWord();
+    });
+
+    // Connection strength between two nodes
+    function connectionStrength(a, b) {
+      const affinity = CLUSTER_AFFINITY[a.cluster][b.cluster];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (dist > 280) return 0;
+      return affinity * (1 - dist / 280);
+    }
+
+    let frame = 0;
+
+    function tick() {
+      frame++;
+      const w = W(), h = H();
+      const cx = w / 2, cy = h / 2;
+
+      // Update nodes
+      nodes.forEach(n => {
+        n.age++;
+        n.radius += (n.targetRadius - n.radius) * 0.06;
+        n.alpha += (1 - n.alpha) * 0.04;
+        n.connectionAlpha += (1 - n.connectionAlpha) * 0.02;
+      });
+
+      // Physics
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        if (a.dragging) continue;
+
+        // Gentle pull toward center
+        a.vx += (cx - a.x) * CENTER_PULL;
+        a.vy += (cy - a.y) * CENTER_PULL;
+
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 0.01;
+          const nx = dx / dist;
+          const ny = dy / dist;
+
+          // Repulsion when too close
+          if (dist < REPEL_DIST) {
+            const f = REPEL_FORCE / (dist * dist);
+            a.vx -= nx * f;
+            a.vy -= ny * f;
+            if (!b.dragging) {
+              b.vx += nx * f;
+              b.vy += ny * f;
+            }
+          }
+
+          // Cluster-based attraction
+          if (dist < ATTRACT_DIST && dist > REPEL_DIST) {
+            const affinity = CLUSTER_AFFINITY[a.cluster][b.cluster];
+            if (affinity > 0) {
+              const f = affinity * ATTRACT_FORCE * (1 - dist / ATTRACT_DIST);
+              a.vx += nx * f * dist * 0.3;
+              a.vy += ny * f * dist * 0.3;
+              if (!b.dragging) {
+                b.vx -= nx * f * dist * 0.3;
+                b.vy -= ny * f * dist * 0.3;
+              }
+            }
+          }
+        }
+
+        a.vx *= DAMPING;
+        a.vy *= DAMPING;
+        a.x += a.vx;
+        a.y += a.vy;
+
+        // Boundary bounce
+        const margin = 50;
+        if (a.x < margin) { a.x = margin; a.vx = Math.abs(a.vx) * 0.5; }
+        if (a.x > w - margin) { a.x = w - margin; a.vx = -Math.abs(a.vx) * 0.5; }
+        if (a.y < margin) { a.y = margin; a.vy = Math.abs(a.vy) * 0.5; }
+        if (a.y > h - margin) { a.y = h - margin; a.vy = -Math.abs(a.vy) * 0.5; }
+      }
+
+      draw(w, h);
+      requestAnimationFrame(tick);
+    }
+
+    function draw(w, h) {
+      ctx.clearRect(0, 0, w, h);
+
+      // Background
+      ctx.fillStyle = '#0c0c14';
+      ctx.fillRect(0, 0, w, h);
+
+      // Draw connections first (behind nodes)
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        if (a.alpha < 0.1) continue;
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j];
+          if (b.alpha < 0.1) continue;
+
+          const strength = connectionStrength(a, b);
+          if (strength <= 0) continue;
+
+          const minAlpha = Math.min(a.connectionAlpha, b.connectionAlpha);
+          const lineAlpha = strength * 0.55 * minAlpha;
+          if (lineAlpha < 0.01) continue;
+
+          // Blend hue between two nodes
+          const blendHue = a.hue + (b.hue - a.hue) * 0.5;
+          const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+          grad.addColorStop(0, `hsla(${a.hue}, 55%, 65%, ${lineAlpha})`);
+          grad.addColorStop(1, `hsla(${b.hue}, 55%, 65%, ${lineAlpha})`);
+
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = strength * 1.8;
+          ctx.stroke();
+        }
+      }
+
+      // Draw nodes
+      nodes.forEach(n => {
+        if (n.alpha < 0.01) return;
+
+        const pulse = Math.sin(frame * 0.018 + n.pulsePhase) * 0.5 + 0.5;
+        const glowSize = n.radius + pulse * 6 + (n.hovered ? 8 : 0);
+
+        // Outer glow
+        const glow = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, glowSize * 2.2);
+        glow.addColorStop(0, `hsla(${n.hue}, 60%, 70%, ${0.12 * n.alpha})`);
+        glow.addColorStop(1, `hsla(${n.hue}, 60%, 70%, 0)`);
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, glowSize * 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = glow;
+        ctx.fill();
+
+        // Word text
+        const fontSize = 13 + (n.hovered ? 1 : 0);
+        ctx.font = `${n.hovered ? 'italic' : 'normal'} ${fontSize}px Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const brightness = n.hovered ? 95 : 80;
+        const sat = n.hovered ? 70 : 50;
+        ctx.fillStyle = `hsla(${n.hue}, ${sat}%, ${brightness}%, ${n.alpha})`;
+
+        // Subtle drop shadow
+        ctx.shadowColor = `hsla(${n.hue}, 60%, 50%, ${0.4 * n.alpha})`;
+        ctx.shadowBlur = n.hovered ? 12 : 6;
+        ctx.fillText(n.word, n.x, n.y);
+        ctx.shadowBlur = 0;
+
+        // Small dot marker
+        ctx.beginPath();
+        ctx.arc(n.x, n.y + n.radius * 0.55, 2, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${n.hue}, 60%, 65%, ${0.35 * n.alpha})`;
+        ctx.fill();
+      });
+
+      // Very faint grid dots in background for depth
+      if (frame % 1 === 0) { // draw every frame but cheap
+        ctx.fillStyle = 'rgba(255,255,255,0.018)';
+        const spacing = 48;
+        const cols = Math.ceil(w / spacing);
+        const rows = Math.ceil(h / spacing);
+        for (let r = 0; r <= rows; r++) {
+          for (let c = 0; c <= cols; c++) {
+            ctx.beginPath();
+            ctx.arc(c * spacing, r * spacing, 1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    tick();
+  </script>
+</body>
+</html>

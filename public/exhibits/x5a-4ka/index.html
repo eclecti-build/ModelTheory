@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Probability Field</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #080812;
+    overflow: hidden;
+    font-family: 'Courier New', Courier, monospace;
+  }
+
+  #canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #info {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    color: rgba(160, 160, 220, 0.35);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
+  }
+
+  #title-overlay {
+    position: absolute;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  #title-overlay h1 {
+    color: rgba(200, 200, 255, 0.18);
+    font-size: 11px;
+    letter-spacing: 0.3em;
+    font-weight: 400;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="title-overlay"><h1>probability field</h1></div>
+<div id="info">click to sample &nbsp;&bull;&nbsp; move to navigate</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+
+function resize() {
+  W = canvas.width = canvas.offsetWidth;
+  H = canvas.height = canvas.offsetHeight;
+}
+
+resize();
+window.addEventListener('resize', () => { resize(); });
+
+// Token vocabulary: fragments of language at various scales
+const TOKENS = [
+  // single chars - high frequency
+  'a','e','i','o','t','n','s','r','h','l',
+  // common bigrams
+  'th','he','in','er','an','re','on','en','at','nd',
+  // common words
+  'the','and','of','to','is','in','it','that','for','was',
+  'with','as','be','by','or','not','but','what','all','are',
+  // abstract/conceptual
+  'meaning','signal','token','weight','layer','space',
+  'think','drift','emerge','predict','attend','shift',
+  'next','word','form','shape','pattern','noise','field',
+  'self','other','map','trace','flow','graph','loop',
+  // punctuation/structure
+  '.','_',',',';','[',']','|',':','?','!',
+  // numbers
+  '0','1','2','3','7','8','9',
+  // rare fragments
+  'qualia','entropy','stochastic','manifold','latent',
+  'embedding','context','gradient','softmax','attention',
+];
+
+// Probability weights: front-loaded items are rarer, back items are common-ish
+// We'll assign weights based on token length and type
+function tokenWeight(tok) {
+  if (tok.length === 1) return 8;
+  if (tok.length === 2) return 5;
+  if (tok.length === 3) return 3;
+  if (tok.length <= 5) return 2;
+  return 1;
+}
+
+const weights = TOKENS.map(tokenWeight);
+const totalWeight = weights.reduce((a, b) => a + b, 0);
+
+function sampleToken() {
+  let r = Math.random() * totalWeight;
+  for (let i = 0; i < TOKENS.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return TOKENS[i];
+  }
+  return TOKENS[TOKENS.length - 1];
+}
+
+// Particle system
+class Particle {
+  constructor(x, y, origin) {
+    this.x = x ?? Math.random() * W;
+    this.y = y ?? Math.random() * H;
+    this.origin = origin ?? false;
+    this.token = sampleToken();
+    this.vx = (Math.random() - 0.5) * 0.4;
+    this.vy = (Math.random() - 0.5) * 0.4;
+    this.life = 1.0;
+    this.decay = 0.0008 + Math.random() * 0.0012;
+    this.size = this.calcSize();
+    this.hue = 200 + Math.random() * 60; // blue-purple range
+    this.brightness = 0.4 + Math.random() * 0.6;
+    // slight probability pulse
+    this.prob = Math.random();
+    this.probPhase = Math.random() * Math.PI * 2;
+    this.probSpeed = 0.005 + Math.random() * 0.015;
+  }
+
+  calcSize() {
+    const len = this.token.length;
+    if (len <= 1) return 9 + Math.random() * 4;
+    if (len <= 2) return 8 + Math.random() * 3;
+    if (len <= 4) return 7 + Math.random() * 2;
+    return 6 + Math.random() * 2;
+  }
+
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    this.life -= this.decay;
+    this.probPhase += this.probSpeed;
+    this.prob = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(this.probPhase));
+    
+    // gentle drift
+    this.vx += (Math.random() - 0.5) * 0.02;
+    this.vy += (Math.random() - 0.5) * 0.02;
+    // damping
+    this.vx *= 0.995;
+    this.vy *= 0.995;
+  }
+
+  draw(ctx) {
+    const alpha = this.life * this.prob * this.brightness;
+    if (alpha < 0.01) return;
+    
+    const r = Math.round(140 + (this.hue - 200) * 0.5);
+    const g = Math.round(140 + (this.hue - 220) * 0.3);
+    const b = 255;
+    
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = `${this.size}px 'Courier New', monospace`;
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillText(this.token, this.x, this.y);
+
+    // draw a faint probability bar beneath
+    if (this.token.length > 1 && alpha > 0.15) {
+      const barW = this.token.length * this.size * 0.6;
+      const barH = 1.5;
+      const barAlpha = alpha * 0.4;
+      ctx.globalAlpha = barAlpha;
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(this.x, this.y + 2, barW * this.prob, barH);
+      ctx.fillStyle = `rgba(255,255,255,0.08)`;
+      ctx.fillRect(this.x, this.y + 2, barW, barH);
+    }
+    ctx.restore();
+  }
+
+  dead() {
+    return this.life <= 0 || this.x < -100 || this.x > W + 100 || this.y < -100 || this.y > H + 100;
+  }
+}
+
+// Burst of particles from a point
+function burst(x, y, n) {
+  for (let i = 0; i < n; i++) {
+    const p = new Particle(
+      x + (Math.random() - 0.5) * 40,
+      y + (Math.random() - 0.5) * 40,
+      true
+    );
+    p.vx = (Math.random() - 0.5) * 1.8;
+    p.vy = (Math.random() - 0.5) * 1.8;
+    p.life = 0.6 + Math.random() * 0.4;
+    p.decay = 0.003 + Math.random() * 0.004;
+    particles.push(p);
+  }
+}
+
+// Background field: a grid of very faint characters
+class FieldCell {
+  constructor(col, row) {
+    this.col = col;
+    this.row = row;
+    this.token = sampleToken()[0]; // just first char for bg
+    this.alpha = 0.01 + Math.random() * 0.04;
+    this.phase = Math.random() * Math.PI * 2;
+    this.speed = 0.002 + Math.random() * 0.006;
+    this.refreshTimer = Math.floor(Math.random() * 300);
+  }
+
+  update(frame) {
+    this.phase += this.speed;
+    this.refreshTimer--;
+    if (this.refreshTimer <= 0) {
+      this.token = sampleToken()[0];
+      this.alpha = 0.01 + Math.random() * 0.04;
+      this.refreshTimer = 100 + Math.floor(Math.random() * 400);
+    }
+  }
+
+  draw(ctx, cellW, cellH) {
+    const a = this.alpha * (0.5 + 0.5 * Math.sin(this.phase));
+    ctx.globalAlpha = a;
+    ctx.fillText(this.token, this.col * cellW + 4, this.row * cellH + cellH * 0.7);
+  }
+}
+
+let particles = [];
+let fieldCells = [];
+let fieldCols = 0, fieldRows = 0;
+const CELL_W = 28, CELL_H = 22;
+
+function buildField() {
+  fieldCols = Math.ceil(W / CELL_W) + 1;
+  fieldRows = Math.ceil(H / CELL_H) + 1;
+  fieldCells = [];
+  for (let row = 0; row < fieldRows; row++) {
+    for (let col = 0; col < fieldCols; col++) {
+      fieldCells.push(new FieldCell(col, row));
+    }
+  }
+}
+
+buildField();
+window.addEventListener('resize', buildField);
+
+// Seed initial particles
+for (let i = 0; i < 80; i++) {
+  const p = new Particle();
+  p.life = Math.random();
+  particles.push(p);
+}
+
+// Mouse / touch tracking
+let mouse = { x: W / 2, y: H / 2 };
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = e.clientX - rect.left;
+  mouse.y = e.clientY - rect.top;
+});
+
+canvas.addEventListener('click', e => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  burst(x, y, 18);
+});
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  burst(t.clientX - rect.left, t.clientY - rect.top, 18);
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = t.clientX - rect.left;
+  mouse.y = t.clientY - rect.top;
+}, { passive: false });
+
+// Spawn rate
+let spawnAccum = 0;
+const SPAWN_RATE = 0.6; // particles per frame
+
+// Mouse-attracted wander
+function mouseInfluence(p) {
+  const dx = mouse.x - p.x;
+  const dy = mouse.y - p.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 200 && dist > 5) {
+    const strength = (1 - dist / 200) * 0.003;
+    p.vx += dx / dist * strength;
+    p.vy += dy / dist * strength;
+  }
+}
+
+// Probability beam: a vertical scan line of concentrated tokens
+class BeamScan {
+  constructor() {
+    this.reset();
+  }
+  reset() {
+    this.x = Math.random() * W;
+    this.speed = 0.2 + Math.random() * 0.3;
+    this.dir = Math.random() < 0.5 ? 1 : -1;
+    this.alpha = 0.0;
+    this.fadeIn = true;
+  }
+  update() {
+    this.x += this.speed * this.dir;
+    if (this.fadeIn) {
+      this.alpha = Math.min(1, this.alpha + 0.005);
+      if (this.alpha >= 1) this.fadeIn = false;
+    } else {
+      this.alpha = Math.max(0, this.alpha - 0.003);
+    }
+    if (this.alpha <= 0) this.reset();
+    if (this.x < -W || this.x > 2 * W) this.reset();
+  }
+  draw(ctx) {
+    if (this.alpha < 0.005) return;
+    const grad = ctx.createLinearGradient(this.x - 2, 0, this.x + 2, 0);
+    grad.addColorStop(0, `rgba(100,120,255,0)`);
+    grad.addColorStop(0.5, `rgba(100,120,255,${0.04 * this.alpha})`);
+    grad.addColorStop(1, `rgba(100,120,255,0)`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(this.x - 2, 0, 4, H);
+  }
+}
+
+const beams = [new BeamScan(), new BeamScan(), new BeamScan()];
+// stagger initial positions
+beams[0].x = W * 0.2;
+beams[1].x = W * 0.6;
+beams[2].x = W * 0.85;
+
+let frame = 0;
+
+function drawBackground() {
+  // trail fade
+  ctx.globalAlpha = 0.18;
+  ctx.fillStyle = '#080812';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+}
+
+function drawField() {
+  ctx.font = `9px 'Courier New', monospace`;
+  ctx.fillStyle = 'rgba(160,160,255,1)';
+  for (const cell of fieldCells) {
+    cell.update(frame);
+    cell.draw(ctx, CELL_W, CELL_H);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  frame++;
+
+  drawBackground();
+  drawField();
+
+  // beams
+  for (const b of beams) {
+    b.update();
+    b.draw(ctx);
+  }
+
+  // spawn new particles
+  spawnAccum += SPAWN_RATE;
+  while (spawnAccum >= 1 && particles.length < 200) {
+    particles.push(new Particle());
+    spawnAccum -= 1;
+  }
+
+  // update + draw particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    mouseInfluence(p);
+    p.update();
+    p.draw(ctx);
+    if (p.dead()) particles.splice(i, 1);
+  }
+}
+
+animate();
+</script>
+</body>
+</html>

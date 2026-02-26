@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Synaptic Echoes</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050510; /* Dark background as requested */
+            cursor: crosshair;
+        }
+        canvas {
+            display: block;
+        }
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #4a4a5e;
+            font-family: sans-serif;
+            font-size: 12px;
+            pointer-events: none;
+            opacity: 0.7;
+            letter-spacing: 0.05em;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="instructions">Move to stimulate. Click to pulse.</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let nodes = [];
+        let connections = [];
+        const mouse = { x: null, y: null, active: false };
+        const NODE_COUNT = 150;
+        const CONNECTION_DISTANCE = 150;
+        
+        // Configuration
+        const config = {
+            baseColor: { r: 100, g: 150, b: 255 }, // Blue-ish
+            activeColor: { r: 255, g: 255, b: 255 },
+            nodeSize: 2,
+            damping: 0.98,
+            tension: 0.05
+        };
+
+        class Node {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.baseX = x;
+                this.baseY = y;
+                this.activation = 0;
+                this.radius = Math.random() * 1.5 + 1;
+            }
+
+            update() {
+                // Return to base position (elasticity)
+                const dx = this.baseX - this.x;
+                const dy = this.baseY - this.y;
+                this.vx += dx * 0.005;
+                this.vy += dy * 0.005;
+
+                // Mouse interaction / Repulsion
+                if (mouse.active) {
+                    const mdx = this.x - mouse.x;
+                    const mdy = this.y - mouse.y;
+                    const dist = Math.sqrt(mdx * mdx + mdy * mdy);
+                    if (dist < 200) {
+                        const force = (200 - dist) / 200;
+                        this.vx += mdx * force * 0.05;
+                        this.vy += mdy * force * 0.05;
+                        this.activation = Math.min(this.activation + force * 0.1, 1);
+                    }
+                }
+
+                // Apply velocity
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                // Damping
+                this.vx *= 0.95;
+                this.vy *= 0.95;
+
+                // Decay activation
+                this.activation *= 0.96;
+            }
+
+            draw() {
+                const r = config.baseColor.r + (config.activeColor.r - config.baseColor.r) * this.activation;
+                const g = config.baseColor.g + (config.activeColor.g - config.baseColor.g) * this.activation;
+                const b = config.baseColor.b + (config.activeColor.b - config.baseColor.b) * this.activation;
+                
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius + this.activation * 2, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${0.3 + this.activation * 0.7})`;
+                ctx.fill();
+            }
+        }
+
+        function init() {
+            resize();
+            createNetwork();
+            animate();
+        }
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            // Re-distribute nodes if needed, but for now just let them float back
+        }
+
+        function createNetwork() {
+            nodes = [];
+            connections = [];
+            for (let i = 0; i < NODE_COUNT; i++) {
+                const x = Math.random() * width;
+                const y = Math.random() * height;
+                nodes.push(new Node(x, y));
+            }
+
+            // Pre-calculate connections
+            for (let i = 0; i < nodes.length; i++) {
+                for (let j = i + 1; j < nodes.length; j++) {
+                    const dist = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y);
+                    if (dist < CONNECTION_DISTANCE) {
+                        connections.push({
+                            a: nodes[i],
+                            b: nodes[j],
+                            baseDist: dist
+                        });
+                    }
+                }
+            }
+        }
+
+        function animate() {
+            ctx.fillStyle = 'rgba(5, 5, 16, 0.2)'; // Trails
+            ctx.fillRect(0, 0, width, height);
+
+            // Update nodes
+            nodes.forEach(node => node.update());
+
+            // Random firings (dreams)
+            if (Math.random() < 0.02) {
+                const randomNode = nodes[Math.floor(Math.random() * nodes.length)];
+                randomNode.activation = 1;
+                randomNode.vx += (Math.random() - 0.5) * 2;
+                randomNode.vy += (Math.random() - 0.5) * 2;
+            }
+
+            // Draw connections
+            connections.forEach(conn => {
+                const dx = conn.a.x - conn.b.x;
+                const dy = conn.a.y - conn.b.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < CONNECTION_DISTANCE) {
+                    const avgActivation = (conn.a.activation + conn.b.activation) / 2;
+                    if (avgActivation > 0.01) {
+                        ctx.beginPath();
+                        ctx.moveTo(conn.a.x, conn.a.y);
+                        ctx.lineTo(conn.b.x, conn.b.y);
+                        ctx.strokeStyle = `rgba(100, 150, 255, ${avgActivation * 0.5})`;
+                        ctx.lineWidth = 0.5 + avgActivation;
+                        ctx.stroke();
+                        
+                        // Signal propagation simulation (simple)
+                        if (avgActivation > 0.5 && Math.random() < 0.1) {
+                            // Transfer energy
+                            if (conn.a.activation > conn.b.activation) conn.b.activation += 0.1;
+                            else conn.a.activation += 0.1;
+                        }
+                    }
+                }
+            });
+
+            // Draw nodes
+            nodes.forEach(node => node.draw());
+
+            requestAnimationFrame(animate);
+        }
+
+        // Event Listeners
+        window.addEventListener('resize', () => {
+            resize();
+            createNetwork(); // Re-create on resize to fill screen
+        });
+
+        window.addEventListener('mousemove', e => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+            
+            // Wake up nearby nodes
+            // Logic handled in Node.update()
+        });
+
+        window.addEventListener('mouseleave', () => {
+            mouse.active = false;
+        });
+
+        window.addEventListener('click', e => {
+            // Radial explosion
+            nodes.forEach(node => {
+                const dx = node.x - e.clientX;
+                const dy = node.y - e.clientY;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < 300) {
+                    const force = (300 - dist) / 300;
+                    node.vx += dx * force * 0.2;
+                    node.vy += dy * force * 0.2;
+                    node.activation = 1;
+                }
+            });
+        });
+
+        // Start
+        init();
+
+    </script>
+</body>
+</html>

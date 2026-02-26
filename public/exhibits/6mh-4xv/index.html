@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Modal Weather</title>
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Modal Weather</div>
+          <div class="subtitle">Build a frame. Paint it with a formula.</div>
+        </div>
+
+        <div class="controls">
+          <label class="field">
+            <span class="label">Formula</span>
+            <input
+              id="formula"
+              spellcheck="false"
+              autocomplete="off"
+              inputmode="text"
+              value="[] (p -> <>q) & <>p"
+            />
+          </label>
+
+          <div class="row">
+            <button id="apply" class="btn primary" type="button">Apply</button>
+            <button id="randomize" class="btn" type="button">Random</button>
+            <button id="clear" class="btn" type="button">Clear</button>
+            <button id="help" class="btn" type="button">Help</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="stage">
+        <canvas id="c"></canvas>
+        <aside class="panel" id="panel">
+          <div class="panel-section">
+            <div class="panel-title">Selected</div>
+            <div class="panel-body">
+              <div class="kv">
+                <div class="k">World</div>
+                <div class="v" id="selId">none</div>
+              </div>
+              <div class="kv">
+                <div class="k">Holds</div>
+                <div class="v" id="selHolds">-</div>
+              </div>
+              <div class="chips" id="chips"></div>
+              <div class="hint" id="selHint">
+                Click a world to select it.
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="panel-title">Gestures</div>
+            <div class="panel-body small">
+              <div class="list">
+                <div><span class="key">Click</span> empty space, add world</div>
+                <div><span class="key">Drag</span> world, move</div>
+                <div><span class="key">Shift-drag</span> world to world, add arrow</div>
+                <div><span class="key">P/Q/R</span> toggle on selected world</div>
+                <div><span class="key">Backspace</span> delete selected world</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="panel-title">Atoms</div>
+            <div class="panel-body small">
+              <div class="list">
+                <div><span class="key">p</span> warm</div>
+                <div><span class="key">q</span> wet</div>
+                <div><span class="key">r</span> loud</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="panel-title">Syntax</div>
+            <div class="panel-body small">
+              <div class="mono">
+                !, &amp;, |, -&gt;, [], &lt;&gt;, (, )
+              </div>
+              <div class="mono">atoms: p q r true false</div>
+            </div>
+          </div>
+
+          <div class="panel-footer">
+            <div class="mono" id="status">Ready.</div>
+          </div>
+        </aside>
+
+        <div class="overlay" id="overlay" hidden>
+          <div class="card">
+            <div class="card-title">Help</div>
+            <div class="card-body">
+              <p>
+                A frame is a set of worlds plus arrows. Each world has a small
+                weather, the truth of p, q, r.
+              </p>
+              <p>
+                Type a modal formula and hit Apply. Worlds where it holds will
+                brighten. The rest fade.
+              </p>
+              <div class="examples">
+                <div class="ex-title">Examples</div>
+                <button class="ex" data-ex="<>p"> &lt;&gt;p </button>
+                <button class="ex" data-ex="[] (p -> <>p)"> [] (p -&gt; &lt;&gt;p) </button>
+                <button class="ex" data-ex="[] (p | q) -> ([]p | []q)"> [] (p | q) -&gt; ([]p | []q) </button>
+                <button class="ex" data-ex="<>[]p & &lt;&gt;!p"> &lt;&gt;[]p &amp; &lt;&gt;!p </button>
+                <button class="ex" data-ex="[]<>p -> <>[]p"> []&lt;&gt;p -&gt; &lt;&gt;[]p </button>
+              </div>
+              <p class="small">
+                Tip: Random makes a small frame. Keep clicking to add more
+                worlds, then wire them with shift-drag.
+              </p>
+            </div>
+            <div class="card-actions">
+              <button id="closeHelp" class="btn primary" type="button">Close</button>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

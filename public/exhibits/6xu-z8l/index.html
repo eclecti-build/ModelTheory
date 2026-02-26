@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth</title>
+    <meta
+      name="description"
+      content="A small back-and-forth game on finite graphs. Try to keep a partial isomorphism for k rounds."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Back-and-Forth</div>
+          <div class="subtitle">
+            Pick a node on either side (Spoiler). Then respond on the other side (Duplicator).
+          </div>
+        </div>
+        <div class="status" id="status" aria-live="polite"></div>
+      </header>
+
+      <main class="main">
+        <section class="panel" aria-label="Controls">
+          <div class="panelBlock">
+            <div class="panelTitle">Setup</div>
+
+            <label class="row">
+              <span class="rowLabel">Nodes</span>
+              <input id="n" type="range" min="4" max="18" step="1" value="10" />
+              <span class="rowValue mono" id="nVal">10</span>
+            </label>
+
+            <label class="row">
+              <span class="rowLabel">Edges (left)</span>
+              <input id="pA" type="range" min="0" max="100" step="1" value="35" />
+              <span class="rowValue mono" id="pAVal">0.35</span>
+            </label>
+
+            <label class="row">
+              <span class="rowLabel">Edges (right)</span>
+              <input id="pB" type="range" min="0" max="100" step="1" value="35" />
+              <span class="rowValue mono" id="pBVal">0.35</span>
+            </label>
+
+            <label class="row">
+              <span class="rowLabel">Rounds (k)</span>
+              <input id="k" type="range" min="1" max="10" step="1" value="5" />
+              <span class="rowValue mono" id="kVal">5</span>
+            </label>
+
+            <div class="btnRow">
+              <button id="new" class="btn primary" type="button">New structures</button>
+              <button id="reset" class="btn" type="button">Reset round</button>
+            </div>
+          </div>
+
+          <div class="panelBlock">
+            <div class="panelTitle">Play</div>
+
+            <label class="check">
+              <input id="autoDup" type="checkbox" />
+              <span>Auto duplicator</span>
+            </label>
+
+            <label class="check">
+              <input id="sound" type="checkbox" checked />
+              <span>Sound</span>
+            </label>
+
+            <div class="help">
+              This is a partial isomorphism test on the chosen nodes. If your picks preserve adjacency and
+              equality patterns, Duplicator is still alive.
+            </div>
+          </div>
+
+          <div class="panelBlock">
+            <div class="panelTitle">Rounds</div>
+            <ol class="rounds mono" id="rounds"></ol>
+            <div class="micro mono" id="micro"></div>
+          </div>
+
+          <div class="panelBlock">
+            <details class="details">
+              <summary>What is this?</summary>
+              <div class="detailsBody">
+                <p>
+                  This is the idea behind the Ehrenfeucht-Fraisse game, played on two finite graphs. Spoiler
+                  tries to expose a difference using only k rounds. Duplicator tries to respond so that the
+                  chosen nodes still look the same as a little structure.
+                </p>
+                <p class="micro">
+                  If you want an easy win as Spoiler, set different edge probabilities. If you want a puzzle,
+                  keep them close, and raise k.
+                </p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Graphs">
+          <div class="board">
+            <div class="boardHead">
+              <div class="boardTitle">Left structure</div>
+              <div class="boardHint mono" id="hintA"></div>
+            </div>
+            <canvas id="canvasA" class="canvas" role="img" aria-label="Left graph"></canvas>
+          </div>
+
+          <div class="divider" aria-hidden="true"></div>
+
+          <div class="board">
+            <div class="boardHead">
+              <div class="boardTitle">Right structure</div>
+              <div class="boardHint mono" id="hintB"></div>
+            </div>
+            <canvas id="canvasB" class="canvas" role="img" aria-label="Right graph"></canvas>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <noscript>
+      <div class="noscript">
+        This exhibit needs JavaScript.
+      </div>
+    </noscript>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

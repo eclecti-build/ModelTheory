@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phase Chorus</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0a0a0f;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    .controls {
+      position: absolute;
+      bottom: 24px;
+      left: 24px;
+      color: #6a6a7e;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 12px;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .title {
+      position: absolute;
+      top: 24px;
+      left: 24px;
+      color: #8a8a9e;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 11px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      pointer-events: none;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="title">Phase Chorus</div>
+  <div class="controls">Move cursor to disturb the flow. Click to reset.</div>
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    let width, height;
+    let particles = [];
+    let mouse = { x: -1000, y: -1000, active: false };
+    let time = 0;
+
+    const PARTICLE_COUNT = 3000;
+    const FLOW_SCALE = 0.003;
+    const SPEED = 0.8;
+    const TRAIL_ALPHA = 0.08;
+
+    function resize() {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    }
+
+    function noise(x, y, t) {
+      const sin1 = Math.sin(x * 1.5 + t * 0.3);
+      const sin2 = Math.sin(y * 1.2 - t * 0.2);
+      const sin3 = Math.sin((x + y) * 0.8 + t * 0.4);
+      const sin4 = Math.sin((x - y) * 0.5 - t * 0.15);
+      return (sin1 + sin2 + sin3 + sin4) * 0.25;
+    }
+
+    function getFlowAngle(x, y, t) {
+      const n = noise(x * FLOW_SCALE, y * FLOW_SCALE, t);
+      return n * Math.PI * 4;
+    }
+
+    class Particle {
+      constructor() {
+        this.reset();
+        this.x = Math.random() * width;
+        this.y = Math.random() * height;
+      }
+
+      reset() {
+        this.x = Math.random() * width;
+        this.y = Math.random() * height;
+        this.vx = 0;
+        this.vy = 0;
+        this.age = Math.random() * 1000;
+        this.life = 500 + Math.random() * 1000;
+        this.hue = 220 + Math.random() * 60;
+        this.size = 0.5 + Math.random() * 1.5;
+        this.alpha = 0;
+        this.maxAlpha = 0.3 + Math.random() * 0.4;
+      }
+
+      update() {
+        this.age++;
+
+        if (this.age > this.life) {
+          this.reset();
+          return;
+        }
+
+        const flowAngle = getFlowAngle(this.x, this.y, time);
+        const flowVx = Math.cos(flowAngle) * SPEED;
+        const flowVy = Math.sin(flowAngle) * SPEED;
+
+        this.vx += (flowVx - this.vx) * 0.1;
+        this.vy += (flowVy - this.vy) * 0.1;
+
+        if (mouse.active) {
+          const dx = this.x - mouse.x;
+          const dy = this.y - mouse.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const influenceRadius = 150;
+
+          if (dist < influenceRadius && dist > 0) {
+            const force = (1 - dist / influenceRadius) * 2;
+            const angle = Math.atan2(dy, dx);
+            this.vx += Math.cos(angle) * force;
+            this.vy += Math.sin(angle) * force;
+          }
+        }
+
+        this.x += this.vx;
+        this.y += this.vy;
+
+        if (this.x < 0) this.x = width;
+        if (this.x > width) this.x = 0;
+        if (this.y < 0) this.y = height;
+        if (this.y > height) this.y = 0;
+
+        const fadeIn = Math.min(this.age / 100, 1);
+        const fadeOut = this.age > this.life - 200 ? (this.life - this.age) / 200 : 1;
+        this.alpha = this.maxAlpha * fadeIn * fadeOut;
+
+        this.hue += 0.1;
+        if (this.hue > 280) this.hue = 220;
+      }
+
+      draw() {
+        if (this.alpha < 0.01) return;
+        
+        const r = Math.floor(100 + (this.hue - 220) * 0.5);
+        const g = Math.floor(150 + (this.hue - 220) * 0.8);
+        const b = 255;
+        
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${this.alpha})`;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function init() {
+      resize();
+      particles = [];
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        particles.push(new Particle());
+      }
+    }
+
+    function animate() {
+      time += 0.01;
+
+      ctx.fillStyle = `rgba(10, 10, 15, ${TRAIL_ALPHA})`;
+      ctx.fillRect(0, 0, width, height);
+
+      for (const p of particles) {
+        p.update();
+        p.draw();
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+      mouse.active = true;
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      mouse.active = false;
+    });
+
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      mouse.x = e.touches[0].clientX;
+      mouse.y = e.touches[0].clientY;
+      mouse.active = true;
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', () => {
+      mouse.active = false;
+    });
+
+    canvas.addEventListener('click', () => {
+      particles.forEach(p => p.reset());
+    });
+
+    window.addEventListener('resize', () => {
+      resize();
+    });
+
+    init();
+    animate();
+  </script>
+</body>
+</html>

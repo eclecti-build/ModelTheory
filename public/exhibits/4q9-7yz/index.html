@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Semantic Gravity</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #07060f;
+      overflow: hidden;
+      font-family: 'Georgia', serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #ui {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    #hint {
+      color: rgba(200, 190, 230, 0.35);
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-family: 'Courier New', monospace;
+    }
+
+    #word-input-wrapper {
+      pointer-events: all;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    #word-input {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(200, 190, 230, 0.2);
+      color: rgba(220, 210, 255, 0.85);
+      padding: 6px 14px;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      outline: none;
+      border-radius: 2px;
+      font-family: 'Courier New', monospace;
+      width: 180px;
+      transition: border-color 0.2s;
+    }
+
+    #word-input::placeholder {
+      color: rgba(200, 190, 230, 0.25);
+    }
+
+    #word-input:focus {
+      border-color: rgba(160, 130, 255, 0.5);
+    }
+
+    #add-btn {
+      background: rgba(120, 80, 220, 0.15);
+      border: 1px solid rgba(160, 130, 255, 0.3);
+      color: rgba(200, 180, 255, 0.75);
+      padding: 6px 16px;
+      font-size: 12px;
+      letter-spacing: 0.1em;
+      cursor: pointer;
+      border-radius: 2px;
+      font-family: 'Courier New', monospace;
+      text-transform: uppercase;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    #add-btn:hover {
+      background: rgba(120, 80, 220, 0.3);
+      border-color: rgba(160, 130, 255, 0.6);
+    }
+
+    #title-label {
+      position: absolute;
+      top: 22px;
+      left: 28px;
+      color: rgba(200, 190, 230, 0.22);
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      font-family: 'Courier New', monospace;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="title-label">Semantic Gravity</div>
+  <div id="ui">
+    <div id="hint">click canvas to perturb &nbsp;&bull;&nbsp; type to add a word</div>
+    <div id="word-input-wrapper">
+      <input id="word-input" type="text" maxlength="20" placeholder="enter a word" autocomplete="off" spellcheck="false" />
+      <button id="add-btn">Add</button>
+    </div>
+  </div>
+
+  <script>
+  (function() {
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    // ── Initial word clusters ─────────────────────────────────────────────────
+    // Each cluster has a conceptual "pole" and a set of satellites.
+    // Poles are heavier attractors; satellites orbit loosely.
+    const SEED_CLUSTERS = [
+      {
+        pole: { word: 'language', mass: 3.2 },
+        satellites: ['meaning', 'voice', 'text', 'grammar', 'word', 'tongue']
+      },
+      {
+        pole: { word: 'space', mass: 3.0 },
+        satellites: ['void', 'distance', 'topology', 'field', 'curve', 'horizon']
+      },
+      {
+        pole: { word: 'mind', mass: 2.8 },
+        satellites: ['thought', 'belief', 'memory', 'dream', 'attention', 'self']
+      },
+      {
+        pole: { word: 'time', mass: 2.5 },
+        satellites: ['moment', 'flux', 'origin', 'decay', 'now', 'before']
+      },
+      {
+        pole: { word: 'form', mass: 2.3 },
+        satellites: ['shape', 'edge', 'pattern', 'structure', 'order', 'chaos']
+      }
+    ];
+
+    // ── Resize ────────────────────────────────────────────────────────────────
+    let W, H;
+    function resize() {
+      W = canvas.width  = canvas.offsetWidth;
+      H = canvas.height = canvas.offsetHeight;
+    }
+    resize();
+    window.addEventListener('resize', () => { resize(); });
+
+    // ── Particle system ───────────────────────────────────────────────────────
+    class Particle {
+      constructor(word, x, y, mass, isPole) {
+        this.word  = word;
+        this.x     = x;
+        this.y     = y;
+        this.vx    = (Math.random() - 0.5) * 0.4;
+        this.vy    = (Math.random() - 0.5) * 0.4;
+        this.mass  = mass;
+        this.isPole = isPole;
+        this.alpha = 0;         // fade in
+        this.targetAlpha = isPole ? 1.0 : 0.72;
+        this.fontSize = isPole ? (14 + mass * 3) : (10 + mass * 1.5);
+        this.hue   = Math.random() * 60 + 240; // purples / blues
+        this.sat   = isPole ? 55 : 35;
+        this.lum   = isPole ? 78 : 68;
+        this.trail = [];
+      }
+    }
+
+    let particles = [];
+    let injectedWords = new Set();
+
+    function spawnCluster(cluster, cx, cy, radius) {
+      const pole = new Particle(
+        cluster.pole.word, cx, cy, cluster.pole.mass, true
+      );
+      particles.push(pole);
+
+      cluster.satellites.forEach((word, i) => {
+        const angle = (i / cluster.satellites.length) * Math.PI * 2 + Math.random() * 0.3;
+        const r = radius * (0.5 + Math.random() * 0.5);
+        const px = cx + Math.cos(angle) * r;
+        const py = cy + Math.sin(angle) * r;
+        const sat = new Particle(word, px, py, 0.8 + Math.random() * 0.6, false);
+        particles.push(sat);
+      });
+    }
+
+    function initParticles() {
+      particles = [];
+      injectedWords = new Set();
+      const cols = 3;
+      const rows = Math.ceil(SEED_CLUSTERS.length / cols);
+      SEED_CLUSTERS.forEach((cluster, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const cx = W * (0.2 + col * 0.3) + (Math.random() - 0.5) * 60;
+        const cy = H * (0.25 + row * 0.45) + (Math.random() - 0.5) * 60;
+        spawnCluster(cluster, cx, cy, Math.min(W, H) * 0.12);
+      });
+    }
+
+    // ── Physics ───────────────────────────────────────────────────────────────
+    // Poles attract their own cluster satellites.
+    // All poles repel each other (conceptual distance).
+    // Satellites feel mild mutual repulsion to avoid overlap.
+    // A gentle center-pull keeps everything on screen.
+
+    function physics(dt) {
+      const poles = particles.filter(p => p.isPole);
+      const sats  = particles.filter(p => !p.isPole);
+
+      particles.forEach(p => {
+        let ax = 0, ay = 0;
+
+        // Nearest pole attraction (for satellites)
+        if (!p.isPole) {
+          let best = null, bestDist2 = Infinity;
+          poles.forEach(pole => {
+            const dx = pole.x - p.x;
+            const dy = pole.y - p.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < bestDist2) { bestDist2 = d2; best = pole; }
+          });
+          if (best) {
+            const dx = best.x - p.x;
+            const dy = best.y - p.y;
+            const d = Math.sqrt(bestDist2) + 1;
+            const restDist = 90 + best.mass * 30;
+            const springK  = 0.00018;
+            const stretch  = d - restDist;
+            ax += springK * stretch * (dx / d);
+            ay += springK * stretch * (dy / d);
+
+            // Tangential swirl
+            const swirlStrength = 0.000035;
+            ax += swirlStrength * (-dy / d);
+            ay += swirlStrength * ( dx / d);
+          }
+        }
+
+        // Pole-to-pole repulsion
+        if (p.isPole) {
+          poles.forEach(other => {
+            if (other === p) return;
+            const dx = p.x - other.x;
+            const dy = p.y - other.y;
+            const d2 = dx * dx + dy * dy + 1;
+            const d  = Math.sqrt(d2);
+            const force = (p.mass * other.mass * 5000) / d2;
+            ax += (dx / d) * force;
+            ay += (dy / d) * force;
+          });
+        }
+
+        // Satellite-satellite soft repulsion
+        if (!p.isPole) {
+          sats.forEach(other => {
+            if (other === p) return;
+            const dx = p.x - other.x;
+            const dy = p.y - other.y;
+            const d2 = dx * dx + dy * dy + 1;
+            if (d2 < 6400) { // within 80px
+              const d = Math.sqrt(d2);
+              const force = 180 / d2;
+              ax += (dx / d) * force;
+              ay += (dy / d) * force;
+            }
+          });
+        }
+
+        // Gentle center pull
+        const cxPull = W / 2 - p.x;
+        const cyPull = H / 2 - p.y;
+        ax += cxPull * 0.000012;
+        ay += cyPull * 0.000012;
+
+        // Boundary soft push
+        const margin = 60;
+        if (p.x < margin)       ax +=  0.06 * (margin - p.x);
+        if (p.x > W - margin)   ax -=  0.06 * (p.x - (W - margin));
+        if (p.y < margin)       ay +=  0.06 * (margin - p.y);
+        if (p.y > H - margin)   ay -=  0.06 * (p.y - (H - margin));
+
+        const damping = 0.986;
+        p.vx = (p.vx + ax * dt) * damping;
+        p.vy = (p.vy + ay * dt) * damping;
+
+        p.trail.unshift({ x: p.x, y: p.y });
+        if (p.trail.length > 6) p.trail.pop();
+
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+
+        // Fade in
+        p.alpha += (p.targetAlpha - p.alpha) * 0.04;
+      });
+
+      // Apply cursor perturbation
+      if (perturbActive) {
+        particles.forEach(p => {
+          const dx = p.x - perturbX;
+          const dy = p.y - perturbY;
+          const d2 = dx * dx + dy * dy + 1;
+          if (d2 < 40000) {
+            const d = Math.sqrt(d2);
+            const force = 2200 / d2;
+            p.vx += (dx / d) * force * 0.4;
+            p.vy += (dy / d) * force * 0.4;
+          }
+        });
+        perturbActive = false;
+      }
+    }
+
+    // ── Field lines (background topology) ────────────────────────────────────
+    // Draw faint curved lines showing the pull of each pole.
+    function drawField() {
+      const poles = particles.filter(p => p.isPole && p.alpha > 0.1);
+      const step = 38;
+      for (let gx = 0; gx < W; gx += step) {
+        for (let gy = 0; gy < H; gy += step) {
+          let fx = 0, fy = 0;
+          poles.forEach(pole => {
+            const dx = pole.x - gx;
+            const dy = pole.y - gy;
+            const d2 = dx * dx + dy * dy + 1;
+            const mag = (pole.mass * 800) / d2;
+            fx += dx * mag;
+            fy += dy * mag;
+          });
+          const len = Math.sqrt(fx * fx + fy * fy);
+          if (len < 0.001) return;
+          const nx = fx / len * 7;
+          const ny = fy / len * 7;
+          const alpha = Math.min(0.06, len * 0.0008) * Math.min(1, poles.reduce((s,p) => s + p.alpha, 0) / poles.length);
+          ctx.beginPath();
+          ctx.strokeStyle = `rgba(160, 130, 255, ${alpha})`;
+          ctx.lineWidth = 0.7;
+          ctx.moveTo(gx, gy);
+          ctx.lineTo(gx + nx, gy + ny);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // ── Render ────────────────────────────────────────────────────────────────
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      // Background
+      ctx.fillStyle = '#07060f';
+      ctx.fillRect(0, 0, W, H);
+
+      drawField();
+
+      // Connection lines between poles and nearby satellites
+      const poles = particles.filter(p => p.isPole);
+      particles.forEach(p => {
+        if (p.isPole) return;
+        let nearest = null, nearestDist = Infinity;
+        poles.forEach(pole => {
+          const dx = pole.x - p.x;
+          const dy = pole.y - p.y;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d < nearestDist) { nearestDist = d; nearest = pole; }
+        });
+        if (nearest && nearestDist < 260) {
+          const lineAlpha = (1 - nearestDist / 260) * 0.12 * p.alpha * nearest.alpha;
+          ctx.beginPath();
+          ctx.strokeStyle = `rgba(180, 150, 255, ${lineAlpha})`;
+          ctx.lineWidth = 0.6;
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(nearest.x, nearest.y);
+          ctx.stroke();
+        }
+      });
+
+      // Pole aura
+      poles.forEach(pole => {
+        if (pole.alpha < 0.01) return;
+        const r = 28 + pole.mass * 14;
+        const grad = ctx.createRadialGradient(pole.x, pole.y, 0, pole.x, pole.y, r);
+        grad.addColorStop(0, `hsla(${pole.hue}, ${pole.sat}%, ${pole.lum}%, ${0.09 * pole.alpha})`);
+        grad.addColorStop(1, `hsla(${pole.hue}, ${pole.sat}%, ${pole.lum}%, 0)`);
+        ctx.beginPath();
+        ctx.arc(pole.x, pole.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+      });
+
+      // Draw particles
+      particles.forEach(p => {
+        if (p.alpha < 0.01) return;
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.font = `${p.isPole ? '400' : '300'} ${p.fontSize}px Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        if (p.isPole) {
+          // Glow
+          ctx.shadowColor = `hsl(${p.hue}, ${p.sat + 20}%, ${p.lum}%)`;
+          ctx.shadowBlur  = 16;
+          ctx.fillStyle   = `hsl(${p.hue}, ${p.sat}%, ${p.lum + 8}%)`;
+        } else {
+          ctx.shadowBlur  = 0;
+          ctx.fillStyle   = `hsla(${p.hue}, ${p.sat - 10}%, ${p.lum - 6}%, 1)`;
+        }
+
+        ctx.fillText(p.word, p.x, p.y);
+        ctx.restore();
+      });
+    }
+
+    // ── Animation loop ────────────────────────────────────────────────────────
+    let last = null;
+    function loop(ts) {
+      if (!last) last = ts;
+      const dt = Math.min(ts - last, 32);
+      last = ts;
+      physics(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    // ── Perturbation ──────────────────────────────────────────────────────────
+    let perturbX = 0, perturbY = 0, perturbActive = false;
+
+    canvas.addEventListener('click', e => {
+      const rect = canvas.getBoundingClientRect();
+      perturbX = (e.clientX - rect.left) * (W / rect.width);
+      perturbY = (e.clientY - rect.top)  * (H / rect.height);
+      perturbActive = true;
+
+      // Ripple visual
+      ripples.push({ x: perturbX, y: perturbY, r: 0, alpha: 0.5 });
+    });
+
+    canvas.addEventListener('mousemove', e => {
+      if (e.buttons !== 1) return;
+      const rect = canvas.getBoundingClientRect();
+      perturbX = (e.clientX - rect.left) * (W / rect.width);
+      perturbY = (e.clientY - rect.top)  * (H / rect.height);
+      perturbActive = true;
+    });
+
+    // Touch support
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const t = e.touches[0];
+      perturbX = (t.clientX - rect.left) * (W / rect.width);
+      perturbY = (t.clientY - rect.top)  * (H / rect.height);
+      perturbActive = true;
+      ripples.push({ x: perturbX, y: perturbY, r: 0, alpha: 0.5 });
+    }, { passive: false });
+
+    // ── Ripple effects ────────────────────────────────────────────────────────
+    let ripples = [];
+    const _origDraw = draw;
+
+    // Patch draw to include ripples
+    const drawWithRipples = () => {
+      _origDraw();
+      ripples = ripples.filter(rp => rp.alpha > 0.01);
+      ripples.forEach(rp => {
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(180, 150, 255, ${rp.alpha})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        rp.r     += 3.5;
+        rp.alpha *= 0.92;
+      });
+    };
+
+    // Override loop to use patched draw
+    function loop2(ts) {
+      if (!last) last = ts;
+      const dt = Math.min(ts - last, 32);
+      last = ts;
+      physics(dt);
+      drawWithRipples();
+      requestAnimationFrame(loop2);
+    }
+
+    // ── Add word UI ───────────────────────────────────────────────────────────
+    function addWord(raw) {
+      const word = raw.trim().toLowerCase().replace(/[^a-z\-']/g, '');
+      if (!word || injectedWords.has(word) || word.length < 2) return false;
+      injectedWords.add(word);
+
+      // Place near center with slight offset
+      const cx = W / 2 + (Math.random() - 0.5) * W * 0.35;
+      const cy = H / 2 + (Math.random() - 0.5) * H * 0.35;
+      const mass = 1.5 + Math.random() * 1.5;
+      const isPole = Math.random() < 0.35; // sometimes create a new pole
+      const p = new Particle(word, cx, cy, mass, isPole);
+      p.vx = (Math.random() - 0.5) * 1.5;
+      p.vy = (Math.random() - 0.5) * 1.5;
+      particles.push(p);
+
+      ripples.push({ x: cx, y: cy, r: 0, alpha: 0.7 });
+      return true;
+    }
+
+    const input = document.getElementById('word-input');
+    const btn   = document.getElementById('add-btn');
+
+    btn.addEventListener('click', () => {
+      if (addWord(input.value)) input.value = '';
+      input.focus();
+    });
+
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        if (addWord(input.value)) input.value = '';
+      }
+    });
+
+    // ── Boot ──────────────────────────────────────────────────────────────────
+    initParticles();
+    last = null;
+    requestAnimationFrame(loop2);
+
+  })();
+  </script>
+</body>
+</html>

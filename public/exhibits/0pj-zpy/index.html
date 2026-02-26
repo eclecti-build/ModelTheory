@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resonant Fields</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0f;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .overlay {
+            position: fixed;
+            top: 24px;
+            left: 24px;
+            color: #6a6a7a;
+            font-size: 12px;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .overlay h1 {
+            color: #a0a0b0;
+            font-weight: 400;
+            margin-bottom: 4px;
+            font-size: 14px;
+        }
+
+        .hint {
+            position: fixed;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #4a4a5a;
+            font-size: 11px;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            pointer-events: none;
+            opacity: 0.7;
+            transition: opacity 0.5s ease;
+        }
+
+        .hint.fade {
+            opacity: 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="overlay">
+        <h1>Resonant Fields</h1>
+        <span>Move to disturb / Rest to settle</span>
+    </div>
+    <div class="hint" id="hint">Touch or move to interact</div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const hint = document.getElementById('hint');
+
+        let width, height;
+        let particles = [];
+        let attractors = [];
+        let time = 0;
+        let hasInteracted = false;
+
+        // Configuration
+        const PARTICLE_COUNT = 800;
+        const ATTRACTOR_COUNT = 5;
+        const CONNECTION_DISTANCE = 80;
+        const MAX_CONNECTIONS = 3;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function randomRange(min, max) {
+            return Math.random() * (max - min) + min;
+        }
+
+        class Attractor {
+            constructor() {
+                this.x = randomRange(width * 0.2, width * 0.8);
+                this.y = randomRange(height * 0.2, height * 0.8);
+                this.vx = randomRange(-0.3, 0.3);
+                this.vy = randomRange(-0.3, 0.3);
+                this.radius = randomRange(80, 150);
+                this.strength = randomRange(0.5, 1.5);
+                this.phase = randomRange(0, Math.PI * 2);
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.phase += 0.01;
+
+                // Bounce off edges softly
+                if (this.x < this.radius || this.x > width - this.radius) {
+                    this.vx *= -0.8;
+                    this.x = Math.max(this.radius, Math.min(width - this.radius, this.x));
+                }
+                if (this.y < this.radius || this.y > height - this.radius) {
+                    this.vy *= -0.8;
+                    this.y = Math.max(this.radius, Math.min(height - this.radius, this.y));
+                }
+            }
+
+            getForce(x, y) {
+                const dx = this.x - x;
+                const dy = this.y - y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist < this.radius) {
+                    const force = (1 - dist / this.radius) * this.strength * 0.5;
+                    return {
+                        x: (dx / dist) * force,
+                        y: (dy / dist) * force
+                    };
+                }
+                return { x: 0, y: 0 };
+            }
+        }
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = randomRange(0, width);
+                this.y = randomRange(0, height);
+                this.vx = randomRange(-0.5, 0.5);
+                this.vy = randomRange(-0.5, 0.5);
+                this.baseVx = this.vx;
+                this.baseVy = this.vy;
+                this.life = randomRange(0, 1);
+                this.decay = randomRange(0.001, 0.003);
+                this.size = randomRange(1, 3);
+                this.hue = randomRange(200, 280);
+                this.connections = 0;
+            }
+
+            update() {
+                // Apply attractor forces
+                for (const attractor of attractors) {
+                    const force = attractor.getForce(this.x, this.y);
+                    this.vx += force.x;
+                    this.vy += force.y;
+                }
+
+                // Natural drift
+                this.vx += (this.baseVx - this.vx) * 0.01;
+                this.vy += (this.baseVy - this.vy) * 0.01;
+
+                // Damping
+                this.vx *= 0.98;
+                this.vy *= 0.98;
+
+                // Move
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Life cycle
+                this.life -= this.decay;
+                if (this.life <= 0) {
+                    this.reset();
+                }
+
+                // Wrap around
+                if (this.x < 0) this.x = width;
+                if (this.x > width) this.x = 0;
+                if (this.y < 0) this.y = height;
+                if (this.y > height) this.y = 0;
+            }
+
+            draw() {
+                const alpha = Math.sin(this.life * Math.PI);
+                ctx.fillStyle = `hsla(${this.hue}, 60%, 70%, ${alpha * 0.6})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size * alpha, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function init() {
+            resize();
+            
+            particles = [];
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                particles.push(new Particle());
+            }
+
+            attractors = [];
+            for (let i = 0; i < ATTRACTOR_COUNT; i++) {
+                attractors.push(new Attractor());
+            }
+        }
+
+        function drawConnections() {
+            ctx.strokeStyle = 'rgba(120, 140, 180, 0.08)';
+            ctx.lineWidth = 0.5;
+
+            // Spatial grid for efficiency
+            const grid = new Map();
+            const cellSize = CONNECTION_DISTANCE;
+
+            for (const p of particles) {
+                const cellX = Math.floor(p.x / cellSize);
+                const cellY = Math.floor(p.y / cellSize);
+                const key = `${cellX},${cellY}`;
+                if (!grid.has(key)) grid.set(key, []);
+                grid.get(key).push(p);
+            }
+
+            for (const p of particles) {
+                const cellX = Math.floor(p.x / cellSize);
+                const cellY = Math.floor(p.y / cellSize);
+
+                // Check neighboring cells
+                for (let dx = -1; dx <= 1; dx++) {
+                    for (let dy = -1; dy <= 1; dy++) {
+                        const key = `${cellX + dx},${cellY + dy}`;
+                        const cellParticles = grid.get(key);
+                        if (!cellParticles) continue;
+
+                        for (const other of cellParticles) {
+                            if (p === other || p.connections >= MAX_CONNECTIONS) continue;
+
+                            const distX = p.x - other.x;
+                            const distY = p.y - other.y;
+                            const distSq = distX * distX + distY * distY;
+
+                            if (distSq < CONNECTION_DISTANCE * CONNECTION_DISTANCE) {
+                                const dist = Math.sqrt(distSq);
+                                const alpha = (1 - dist / CONNECTION_DISTANCE) * 0.15;
+                                ctx.strokeStyle = `rgba(140, 160, 200, ${alpha})`;
+                                ctx.beginPath();
+                                ctx.moveTo(p.x, p.y);
+                                ctx.lineTo(other.x, other.y);
+                                ctx.stroke();
+                                p.connections++;
+                                other.connections++;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Reset connections
+            for (const p of particles) {
+                p.connections = 0;
+            }
+        }
+
+        function drawField() {
+            // Subtle background gradient shift
+            const t = time * 0.0005;
+            const hue1 = 230 + Math.sin(t) * 10;
+            const hue2 = 250 + Math.cos(t * 0.7) * 15;
+
+            // Create radial gradient that shifts
+            const cx = width * 0.5 + Math.sin(t * 0.3) * width * 0.1;
+            const cy = height * 0.5 + Math.cos(t * 0.4) * height * 0.1;
+
+            const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(width, height));
+            gradient.addColorStop(0, `hsla(${hue1}, 30%, 8%, 1)`);
+            gradient.addColorStop(0.5, `hsla(${hue2}, 25%, 5%, 1)`);
+            gradient.addColorStop(1, `hsla(240, 20%, 3%, 1)`);
+
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, width, height);
+        }
+
+        function animate() {
+            time++;
+
+            drawField();
+
+            // Update attractors
+            for (const attractor of attractors) {
+                attractor.update();
+            }
+
+            // Draw connections first (behind particles)
+            drawConnections();
+
+            // Update and draw particles
+            for (const p of particles) {
+                p.update();
+                p.draw();
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // Mouse/touch interaction
+        function addInteraction(x, y) {
+            hasInteracted = true;
+            hint.classList.add('fade');
+
+            // Create temporary attractor at interaction point
+            const temp = new Attractor();
+            temp.x = x;
+            temp.y = y;
+            temp.vx = 0;
+            temp.vy = 0;
+            temp.radius = 200;
+            temp.strength = 3;
+            attractors.push(temp);
+
+            // Remove after short time
+            setTimeout(() => {
+                const idx = attractors.indexOf(temp);
+                if (idx > -1) attractors.splice(idx, 1);
+            }, 500);
+        }
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (Math.random() > 0.7) { // Throttle
+                addInteraction(e.clientX, e.clientY);
+            }
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            for (const touch of e.touches) {
+                addInteraction(touch.clientX, touch.clientY);
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            for (const touch of e.touches) {
+                addInteraction(touch.clientX, touch.clientY);
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('click', (e) => {
+            // Strong pulse on click
+            hasInteracted = true;
+            hint.classList.add('fade');
+
+            const pulse = new Attractor();
+            pulse.x = e.clientX;
+            pulse.y = e.clientY;
+            pulse.vx = 0;
+            pulse.vy = 0;
+            pulse.radius = 300;
+            pulse.strength = 8;
+            attractors.push(pulse);
+
+            setTimeout(() => {
+                const idx = attractors.indexOf(pulse);
+                if (idx > -1) attractors.splice(idx, 1);
+            }, 800);
+
+            // Also nudge nearby particles outward
+            for (const p of particles) {
+                const dx = p.x - e.clientX;
+                const dy = p.y - e.clientY;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < 200) {
+                    const force = (200 - dist) / 200 * 5;
+                    p.vx += (dx / dist) * force;
+                    p.vy += (dy / dist) * force;
+                }
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            resize();
+            init();
+        });
+
+        // Hide hint after 5 seconds
+        setTimeout(() => {
+            if (!hasInteracted) {
+                hint.classList.add('fade');
+            }
+        }, 5000);
+
+        // Start
+        init();
+        animate();
+    </script>
+</body>
+</html>

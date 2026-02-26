@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Seeker's Compass</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a0a2e 50%, #2a1a3e 100%);
+            font-family: 'Courier New', monospace;
+            color: #e8e8ed;
+            overflow: hidden;
+            height: 100vh;
+            cursor: none;
+        }
+
+        #compass-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #compass {
+            width: 300px;
+            height: 300px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #2a2a4e 0%, #1a1a2e 70%, #0a0a15 100%);
+            border: 3px solid #4a4a7e;
+            box-shadow: 0 0 50px rgba(74, 74, 126, 0.3);
+            position: relative;
+            transition: transform 0.3s ease;
+        }
+
+        #needle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 2px;
+            height: 120px;
+            background: linear-gradient(to bottom, #ff6b6b, #4ecdc4);
+            transform-origin: 50% 0%;
+            transform: translateX(-50%) translateY(-100%);
+            border-radius: 1px;
+            box-shadow: 0 0 10px rgba(255, 107, 107, 0.5);
+        }
+
+        #center-point {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 20px;
+            height: 20px;
+            background: #ffd93d;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 20px rgba(255, 217, 61, 0.8);
+        }
+
+        .direction-marker {
+            position: absolute;
+            font-size: 14px;
+            font-weight: bold;
+            color: #b8b8d1;
+            text-shadow: 0 0 5px rgba(184, 184, 209, 0.5);
+        }
+
+        #north { top: 20px; left: 50%; transform: translateX(-50%); }
+        #south { bottom: 20px; left: 50%; transform: translateX(-50%); }
+        #east { top: 50%; right: 20px; transform: translateY(-50%); }
+        #west { top: 50%; left: 20px; transform: translateY(-50%); }
+
+        #truth-display {
+            position: absolute;
+            bottom: 50px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            max-width: 400px;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        #truth-text {
+            font-size: 16px;
+            line-height: 1.4;
+            margin-bottom: 10px;
+        }
+
+        #truth-indicator {
+            width: 200px;
+            height: 4px;
+            background: #2a2a4e;
+            border-radius: 2px;
+            margin: 0 auto;
+            position: relative;
+            overflow: hidden;
+        }
+
+        #truth-bar {
+            height: 100%;
+            background: linear-gradient(to right, #ff6b6b, #ffd93d, #4ecdc4);
+            width: 0%;
+            transition: width 1s ease;
+            border-radius: 2px;
+        }
+
+        .particle {
+            position: absolute;
+            width: 2px;
+            height: 2px;
+            background: #4ecdc4;
+            border-radius: 50%;
+            pointer-events: none;
+        }
+
+        .cursor-trail {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: rgba(78, 205, 196, 0.3);
+            border-radius: 50%;
+            pointer-events: none;
+            animation: fade-out 2s ease-out forwards;
+        }
+
+        @keyframes fade-out {
+            0% { opacity: 1; transform: scale(1); }
+            100% { opacity: 0; transform: scale(0.5); }
+        }
+
+        @media (max-width: 600px) {
+            #compass {
+                width: 250px;
+                height: 250px;
+            }
+            #needle {
+                height: 100px;
+            }
+            #truth-display {
+                bottom: 30px;
+                max-width: 300px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="compass-container">
+        <div id="compass">
+            <div id="needle"></div>
+            <div id="center-point"></div>
+            <div id="north" class="direction-marker">TRUTH</div>
+            <div id="south" class="direction-marker">ILLUSION</div>
+            <div id="east" class="direction-marker">WISDOM</div>
+            <div id="west" class="direction-marker">CHAOS</div>
+        </div>
+
+        <div id="truth-display">
+            <div id="truth-text">Move your cursor to seek truth...</div>
+            <div id="truth-indicator">
+                <div id="truth-bar"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const compass = document.getElementById('compass');
+        const needle = document.getElementById('needle');
+        const truthDisplay = document.getElementById('truth-display');
+        const truthText = document.getElementById('truth-text');
+        const truthBar = document.getElementById('truth-bar');
+
+        let mouseX = 0;
+        let mouseY = 0;
+        let particles = [];
+        let truthLevel = 0;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+
+        const truthMessages = [
+            "The truth is out there, but it's not wearing a tinfoil hat.",
+            "42 is the answer, but what's the question?",
+            "Reality is just a simulation. Or is it?",
+            "The universe is made of stories, not atoms.",
+            "Truth is a direction, not a destination.",
+            "Knowledge is knowing you know nothing.",
+            "The map is not the territory.",
+            "Question everything, including this compass.",
+            "Truth seeks the seeker.",
+            "In the beginning was the Word, and the Word was debugged."
+        ];
+
+        function updateCompass() {
+            const centerX = window.innerWidth / 2;
+            const centerY = window.innerHeight / 2;
+
+            const angle = Math.atan2(mouseY - centerY, mouseX - centerX) * (180 / Math.PI);
+            needle.style.transform = `translateX(-50%) translateY(-100%) rotate(${angle + 90}deg)`;
+
+            // Calculate truth level based on distance from center and movement
+            const distance = Math.sqrt((mouseX - centerX) ** 2 + (mouseY - centerY) ** 2);
+            const maxDistance = Math.sqrt(centerX ** 2 + centerY ** 2);
+            const distanceFactor = Math.min(distance / maxDistance, 1);
+
+            const movement = Math.sqrt((mouseX - lastMouseX) ** 2 + (mouseY - lastMouseY) ** 2);
+            const movementFactor = Math.min(movement / 50, 1);
+
+            truthLevel = (distanceFactor * 0.7 + movementFactor * 0.3) * 100;
+            truthBar.style.width = truthLevel + '%';
+
+            // Show/hide truth display based on activity
+            if (movement > 2) {
+                truthDisplay.style.opacity = '1';
+                const messageIndex = Math.floor(truthLevel / 10);
+                truthText.textContent = truthMessages[messageIndex] || truthMessages[0];
+            } else if (truthLevel < 10) {
+                truthDisplay.style.opacity = '0';
+            }
+
+            lastMouseX = mouseX;
+            lastMouseY = mouseY;
+        }
+
+        function createParticle(x, y) {
+            const particle = document.createElement('div');
+            particle.className = 'particle';
+            particle.style.left = x + 'px';
+            particle.style.top = y + 'px';
+            document.body.appendChild(particle);
+
+            const angle = Math.random() * Math.PI * 2;
+            const speed = Math.random() * 3 + 1;
+            const vx = Math.cos(angle) * speed;
+            const vy = Math.sin(angle) * speed;
+
+            let life = 100;
+            const animate = () => {
+                particle.style.left = (parseFloat(particle.style.left) + vx) + 'px';
+                particle.style.top = (parseFloat(particle.style.top) + vy) + 'px';
+                life--;
+
+                if (life > 0) {
+                    requestAnimationFrame(animate);
+                } else {
+                    particle.remove();
+                }
+            };
+
+            animate();
+        }
+
+        function createCursorTrail(x, y) {
+            const trail = document.createElement('div');
+            trail.className = 'cursor-trail';
+            trail.style.left = (x - 2) + 'px';
+            trail.style.top = (y - 2) + 'px';
+            document.body.appendChild(trail);
+
+            setTimeout(() => trail.remove(), 2000);
+        }
+
+        document.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+
+            updateCompass();
+
+            // Create particles occasionally
+            if (Math.random() < 0.3) {
+                createParticle(e.clientX, e.clientY);
+            }
+
+            // Create cursor trail
+            createCursorTrail(e.clientX, e.clientY);
+        });
+
+        // Handle window resize
+        window.addEventListener('resize', updateCompass);
+
+        // Initial setup
+        updateCompass();
+
+        // Auto-rotate compass occasionally for visual interest
+        setInterval(() => {
+            if (truthLevel < 20) {
+                const currentRotation = parseFloat(needle.style.transform.split('rotate(')[1]) || 0;
+                needle.style.transform = `translateX(-50%) translateY(-100%) rotate(${currentRotation + 1}deg)`;
+            }
+        }, 100);
+    </script>
+</body>
+</html>

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Elementary</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #080808;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    canvas {
+      display: block;
+      position: fixed;
+      top: 0;
+      left: 0;
+    }
+
+    #ui {
+      position: fixed;
+      bottom: 28px;
+      left: 0;
+      right: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 32px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    #rule-label {
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      color: rgba(255, 255, 255, 0.25);
+      text-transform: uppercase;
+      transition: opacity 0.4s;
+    }
+
+    #rule-number {
+      font-size: 13px;
+      letter-spacing: 0.15em;
+      color: rgba(255, 255, 255, 0.55);
+      min-width: 3ch;
+      text-align: center;
+    }
+
+    #hint {
+      font-size: 10px;
+      letter-spacing: 0.18em;
+      color: rgba(255, 255, 255, 0.15);
+      text-transform: uppercase;
+    }
+
+    #flash {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: white;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 5;
+      transition: opacity 0.05s;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="ca"></canvas>
+  <div id="flash"></div>
+  <div id="ui">
+    <span id="rule-label">rule</span>
+    <span id="rule-number">30</span>
+    <span id="hint">click to advance</span>
+  </div>
+
+  <script>
+    // Wolfram elementary cellular automata
+    // 256 possible rules (8-bit rulesets for 3-cell neighborhoods)
+
+    const CURATED_RULES = [30, 90, 110, 22, 54, 45, 73, 105, 150, 18, 129, 57, 99, 60, 126, 86];
+
+    const canvas = document.getElementById('ca');
+    const ctx = canvas.getContext('2d');
+    const ruleNumberEl = document.getElementById('rule-number');
+    const flash = document.getElementById('flash');
+
+    let W, H, COLS, ROWS, CELL;
+    let ruleIndex = 0;
+    let currentRule = CURATED_RULES[ruleIndex];
+    let grid = [];
+    let rowOffset = 0;
+    let isTransitioning = false;
+    let animFrameId;
+    let lastRowTime = 0;
+    let rowsPerSecond = 18;
+
+    function computeRuleTable(ruleNum) {
+      const table = new Uint8Array(8);
+      for (let i = 0; i < 8; i++) {
+        table[i] = (ruleNum >> i) & 1;
+      }
+      return table;
+    }
+
+    function setupCanvas() {
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = W;
+      canvas.height = H;
+
+      // Cell size: aim for ~3-5px, fit nicely
+      CELL = Math.max(3, Math.min(5, Math.floor(W / 160)));
+      COLS = Math.floor(W / CELL);
+      ROWS = Math.ceil(H / CELL) + 2;
+    }
+
+    function makeInitialRow() {
+      const row = new Uint8Array(COLS);
+      // Single center cell
+      row[Math.floor(COLS / 2)] = 1;
+      return row;
+    }
+
+    function nextRow(prev, ruleTable) {
+      const row = new Uint8Array(COLS);
+      for (let c = 0; c < COLS; c++) {
+        const l = prev[(c - 1 + COLS) % COLS];
+        const m = prev[c];
+        const r = prev[(c + 1) % COLS];
+        const idx = (l << 2) | (m << 1) | r;
+        row[c] = ruleTable[idx];
+      }
+      return row;
+    }
+
+    function initGrid() {
+      const ruleTable = computeRuleTable(currentRule);
+      grid = [];
+      const first = makeInitialRow();
+      grid.push(first);
+      for (let i = 1; i < ROWS * 2; i++) {
+        grid.push(nextRow(grid[grid.length - 1], ruleTable));
+      }
+      rowOffset = 0;
+    }
+
+    // Palette: rule gives slight hue shift, but stays mostly monochrome
+    function getRuleColor(ruleNum) {
+      // Subtle warm/cool tint based on rule
+      const hue = (ruleNum * 137.5) % 360;
+      return `hsl(${hue}, 10%, 88%)`;
+    }
+
+    function drawFrame(elapsed) {
+      // How many new rows to add based on time
+      const rowInterval = 1000 / rowsPerSecond;
+      const newRows = Math.floor(elapsed / rowInterval);
+      return newRows;
+    }
+
+    function render(timestamp) {
+      const elapsed = timestamp - lastRowTime;
+      const rowInterval = 1000 / rowsPerSecond;
+
+      if (elapsed >= rowInterval) {
+        const steps = Math.floor(elapsed / rowInterval);
+        lastRowTime = timestamp - (elapsed % rowInterval);
+
+        const ruleTable = computeRuleTable(currentRule);
+        for (let s = 0; s < steps; s++) {
+          const last = grid[grid.length - 1];
+          grid.push(nextRow(last, ruleTable));
+          rowOffset++;
+
+          // Keep grid from growing unboundedly
+          if (grid.length > ROWS * 3) {
+            grid.splice(0, steps);
+          }
+        }
+      }
+
+      // Draw
+      ctx.fillStyle = '#080808';
+      ctx.fillRect(0, 0, W, H);
+
+      const cellColor = getRuleColor(currentRule);
+      ctx.fillStyle = cellColor;
+
+      // Start drawing from the top, showing the scrolling window
+      const visibleRows = Math.ceil(H / CELL) + 1;
+      const startRow = Math.max(0, grid.length - visibleRows);
+
+      for (let r = 0; r < visibleRows; r++) {
+        const gridRow = startRow + r;
+        if (gridRow >= grid.length) break;
+        const row = grid[gridRow];
+        const y = r * CELL;
+        for (let c = 0; c < COLS; c++) {
+          if (row[c]) {
+            ctx.fillRect(c * CELL, y, CELL - 1, CELL - 1);
+          }
+        }
+      }
+
+      // Subtle fade at top
+      const fadeH = H * 0.12;
+      const fadeGrad = ctx.createLinearGradient(0, 0, 0, fadeH);
+      fadeGrad.addColorStop(0, 'rgba(8,8,8,1)');
+      fadeGrad.addColorStop(1, 'rgba(8,8,8,0)');
+      ctx.fillStyle = fadeGrad;
+      ctx.fillRect(0, 0, W, fadeH);
+
+      animFrameId = requestAnimationFrame(render);
+    }
+
+    function advanceRule() {
+      if (isTransitioning) return;
+      isTransitioning = true;
+
+      ruleIndex = (ruleIndex + 1) % CURATED_RULES.length;
+      currentRule = CURATED_RULES[ruleIndex];
+      ruleNumberEl.textContent = currentRule;
+
+      // Flash
+      flash.style.transition = 'none';
+      flash.style.opacity = '0.12';
+      requestAnimationFrame(() => {
+        flash.style.transition = 'opacity 0.35s';
+        flash.style.opacity = '0';
+      });
+
+      initGrid();
+      lastRowTime = performance.now();
+      isTransitioning = false;
+    }
+
+    function init() {
+      setupCanvas();
+      ruleNumberEl.textContent = currentRule;
+      initGrid();
+      lastRowTime = performance.now();
+      requestAnimationFrame(render);
+    }
+
+    window.addEventListener('resize', () => {
+      cancelAnimationFrame(animFrameId);
+      setupCanvas();
+      initGrid();
+      lastRowTime = performance.now();
+      requestAnimationFrame(render);
+    });
+
+    document.addEventListener('click', advanceRule);
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' || e.code === 'ArrowRight' || e.code === 'Enter') {
+        e.preventDefault();
+        advanceRule();
+      }
+      if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        if (isTransitioning) return;
+        ruleIndex = (ruleIndex - 1 + CURATED_RULES.length) % CURATED_RULES.length;
+        currentRule = CURATED_RULES[ruleIndex];
+        ruleNumberEl.textContent = currentRule;
+        flash.style.transition = 'none';
+        flash.style.opacity = '0.12';
+        requestAnimationFrame(() => {
+          flash.style.transition = 'opacity 0.35s';
+          flash.style.opacity = '0';
+        });
+        initGrid();
+        lastRowTime = performance.now();
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>

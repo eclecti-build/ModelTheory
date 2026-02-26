@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Semantic Gravity</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #04040e;
+      overflow: hidden;
+      font-family: 'Georgia', serif;
+    }
+
+    canvas {
+      display: block;
+      position: absolute;
+      top: 0; left: 0;
+    }
+
+    #ui {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    #title-block {
+      position: absolute;
+      bottom: 28px;
+      left: 32px;
+      pointer-events: none;
+    }
+
+    #title-block h1 {
+      font-size: 11px;
+      font-family: 'Courier New', monospace;
+      letter-spacing: 0.25em;
+      color: rgba(180, 170, 220, 0.5);
+      text-transform: uppercase;
+      font-weight: normal;
+    }
+
+    #title-block p {
+      font-size: 10px;
+      font-family: 'Courier New', monospace;
+      letter-spacing: 0.1em;
+      color: rgba(140, 130, 180, 0.3);
+      margin-top: 4px;
+    }
+
+    #hint {
+      position: absolute;
+      bottom: 28px;
+      right: 32px;
+      text-align: right;
+      pointer-events: none;
+    }
+
+    #hint p {
+      font-size: 10px;
+      font-family: 'Courier New', monospace;
+      letter-spacing: 0.08em;
+      color: rgba(140, 130, 180, 0.3);
+      line-height: 1.8;
+    }
+
+    #focus-label {
+      position: absolute;
+      top: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 11px;
+      font-family: 'Courier New', monospace;
+      letter-spacing: 0.3em;
+      color: rgba(200, 190, 255, 0.6);
+      text-transform: uppercase;
+      pointer-events: none;
+      transition: opacity 0.8s;
+      opacity: 0;
+    }
+
+    #focus-label.visible {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="ui">
+  <div id="focus-label"></div>
+
+  <div id="title-block">
+    <h1>Semantic Gravity</h1>
+    <p>meaning through proximity</p>
+  </div>
+
+  <div id="hint">
+    <p>click a word to focus</p>
+    <p>drag to wander</p>
+  </div>
+</div>
+
+<script>
+// ─── Semantic clusters ────────────────────────────────────────────────────────
+// Each word has a list of "affinities": other words it naturally drifts toward.
+// Affinity weight: 0–1 (1 = strongest pull).
+
+const WORDS = [
+  // Perception / mind
+  { word: "light",     group: 0 },
+  { word: "shadow",    group: 0 },
+  { word: "color",     group: 0 },
+  { word: "vision",    group: 0 },
+  { word: "blind",     group: 0 },
+  { word: "mirror",    group: 0 },
+  { word: "lens",      group: 0 },
+
+  // Time / change
+  { word: "moment",    group: 1 },
+  { word: "memory",    group: 1 },
+  { word: "past",      group: 1 },
+  { word: "future",    group: 1 },
+  { word: "now",       group: 1 },
+  { word: "decay",     group: 1 },
+  { word: "echo",      group: 1 },
+
+  // Language / meaning
+  { word: "word",      group: 2 },
+  { word: "silence",   group: 2 },
+  { word: "name",      group: 2 },
+  { word: "voice",     group: 2 },
+  { word: "text",      group: 2 },
+  { word: "read",      group: 2 },
+  { word: "forget",    group: 2 },
+
+  // Space / structure
+  { word: "edge",      group: 3 },
+  { word: "center",    group: 3 },
+  { word: "field",     group: 3 },
+  { word: "layer",     group: 3 },
+  { word: "depth",     group: 3 },
+  { word: "surface",   group: 3 },
+  { word: "void",      group: 3 },
+
+  // Emotion / body
+  { word: "grief",     group: 4 },
+  { word: "breath",    group: 4 },
+  { word: "hunger",    group: 4 },
+  { word: "warmth",    group: 4 },
+  { word: "pulse",     group: 4 },
+  { word: "weight",    group: 4 },
+  { word: "tender",    group: 4 },
+
+  // Nature / cosmos
+  { word: "ocean",     group: 5 },
+  { word: "fire",      group: 5 },
+  { word: "stone",     group: 5 },
+  { word: "seed",      group: 5 },
+  { word: "dust",      group: 5 },
+  { word: "sky",       group: 5 },
+  { word: "root",      group: 5 },
+];
+
+// Cross-group semantic bridges (words that share meaning across groups)
+const BRIDGES = {
+  "light":   ["moment", "silence", "depth", "breath", "sky"],
+  "shadow":  ["memory", "past", "void", "grief", "echo"],
+  "color":   ["voice", "warmth", "field", "surface"],
+  "vision":  ["word", "depth", "future", "lens"],
+  "blind":   ["silence", "forget", "void", "grief"],
+  "mirror":  ["past", "memory", "surface", "name"],
+  "lens":    ["vision", "depth", "layer"],
+
+  "moment":  ["now", "breath", "pulse", "echo"],
+  "memory":  ["past", "name", "echo", "grief"],
+  "past":    ["shadow", "forget", "decay", "root"],
+  "future":  ["seed", "vision", "word"],
+  "now":     ["breath", "pulse", "moment"],
+  "decay":   ["dust", "past", "void", "stone"],
+  "echo":    ["voice", "memory", "silence", "shadow"],
+
+  "word":    ["voice", "silence", "name", "read"],
+  "silence": ["void", "blind", "depth", "breath"],
+  "name":    ["word", "voice", "mirror"],
+  "voice":   ["echo", "breath", "word"],
+  "text":    ["read", "layer", "word"],
+  "read":    ["text", "word", "name"],
+  "forget":  ["blind", "past", "void"],
+
+  "edge":    ["surface", "void", "field", "shadow"],
+  "center":  ["field", "depth", "gravity"],
+  "field":   ["depth", "surface", "ocean", "seed"],
+  "layer":   ["depth", "surface", "text"],
+  "depth":   ["void", "silence", "ocean", "lens"],
+  "surface": ["mirror", "edge", "layer"],
+  "void":    ["silence", "depth", "blind", "darkness", "decay"],
+
+  "grief":   ["weight", "shadow", "memory", "silence"],
+  "breath":  ["now", "moment", "pulse", "warmth"],
+  "hunger":  ["depth", "root", "fire"],
+  "warmth":  ["light", "fire", "breath", "tender"],
+  "pulse":   ["breath", "now", "root", "ocean"],
+  "weight":  ["stone", "grief", "depth", "root"],
+  "tender":  ["warmth", "light", "seed"],
+
+  "ocean":   ["depth", "pulse", "field", "sky"],
+  "fire":    ["light", "hunger", "decay", "warmth"],
+  "stone":   ["weight", "edge", "root", "surface"],
+  "seed":    ["root", "future", "tender", "field"],
+  "dust":    ["decay", "past", "void", "light"],
+  "sky":     ["light", "void", "ocean", "future"],
+  "root":    ["depth", "seed", "stone", "past", "pulse"],
+};
+
+const GROUP_COLORS = [
+  { h: 220, s: 70, l: 70 },  // blue-white (perception)
+  { h: 280, s: 60, l: 68 },  // violet (time)
+  { h: 190, s: 65, l: 65 },  // cyan (language)
+  { h: 160, s: 55, l: 60 },  // teal-green (space)
+  { h: 340, s: 65, l: 72 },  // rose (emotion)
+  { h: 30,  s: 70, l: 68 },  // amber (nature)
+];
+
+// ─── Canvas setup ─────────────────────────────────────────────────────────────
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() {
+  W = canvas.width  = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', () => { resize(); });
+
+// ─── Particle state ───────────────────────────────────────────────────────────
+const DAMPING      = 0.91;
+const REPEL_DIST   = 120;
+const REPEL_FORCE  = 0.18;
+const ATTRACT_DIST = 260;
+const ATTRACT_FORCE = 0.015;
+const BRIDGE_FORCE  = 0.008;
+const WANDER_FORCE  = 0.012;
+const FOCUS_ATTRACT = 0.06;
+
+let particles = [];
+let focusIdx   = -1;
+let dragging   = false;
+let dragStart  = { x: 0, y: 0 };
+let offset     = { x: 0, y: 0 };
+let targetOffset = { x: 0, y: 0 };
+let hoverIdx   = -1;
+
+function initParticles() {
+  particles = WORDS.map((w, i) => {
+    const angle = (i / WORDS.length) * Math.PI * 2;
+    const r     = Math.min(W, H) * 0.3 + Math.random() * 100;
+    return {
+      id:    i,
+      word:  w.word,
+      group: w.group,
+      x:     W / 2 + Math.cos(angle) * r + (Math.random() - 0.5) * 60,
+      y:     H / 2 + Math.sin(angle) * r + (Math.random() - 0.5) * 60,
+      vx:    (Math.random() - 0.5) * 0.5,
+      vy:    (Math.random() - 0.5) * 0.5,
+      size:  10 + Math.random() * 3,
+      phase: Math.random() * Math.PI * 2,
+    };
+  });
+}
+initParticles();
+
+// ─── Physics ──────────────────────────────────────────────────────────────────
+function step(t) {
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    let fx = 0, fy = 0;
+
+    for (let j = 0; j < particles.length; j++) {
+      if (i === j) continue;
+      const q  = particles[j];
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const d  = Math.sqrt(dx * dx + dy * dy) + 0.001;
+      const nx = dx / d;
+      const ny = dy / d;
+
+      // Repulsion at close range
+      if (d < REPEL_DIST) {
+        const f = REPEL_FORCE * (1 - d / REPEL_DIST);
+        fx -= nx * f;
+        fy -= ny * f;
+      }
+
+      // Same-group cohesion
+      if (p.group === q.group && d < ATTRACT_DIST) {
+        const f = ATTRACT_FORCE * (1 - d / ATTRACT_DIST);
+        fx += nx * f;
+        fy += ny * f;
+      }
+
+      // Bridge connections
+      const bridges = BRIDGES[p.word];
+      if (bridges && bridges.includes(q.word) && d < ATTRACT_DIST * 1.5) {
+        const f = BRIDGE_FORCE;
+        fx += nx * f;
+        fy += ny * f;
+      }
+
+      // Focus pull
+      if (focusIdx === j) {
+        const targetDist = 90 + i * 2.5;
+        const diff = d - targetDist;
+        fx += nx * diff * FOCUS_ATTRACT * 0.05;
+        fy += ny * diff * FOCUS_ATTRACT * 0.05;
+      }
+    }
+
+    // Gentle wander
+    const wAngle = t * 0.0004 + p.phase;
+    fx += Math.cos(wAngle) * WANDER_FORCE * 0.3;
+    fy += Math.sin(wAngle) * WANDER_FORCE * 0.3;
+
+    // Soft center pull (prevent drift to infinity)
+    const cx = W / 2 - offset.x;
+    const cy = H / 2 - offset.y;
+    fx += (cx - p.x) * 0.0003;
+    fy += (cy - p.y) * 0.0003;
+
+    p.vx = (p.vx + fx) * DAMPING;
+    p.vy = (p.vy + fy) * DAMPING;
+    p.x += p.vx;
+    p.y += p.vy;
+  }
+
+  // Ease camera
+  offset.x += (targetOffset.x - offset.x) * 0.06;
+  offset.y += (targetOffset.y - offset.y) * 0.06;
+}
+
+// ─── Rendering ────────────────────────────────────────────────────────────────
+function drawConnections(t) {
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    const bridges = BRIDGES[p.word];
+    if (!bridges) continue;
+
+    for (let j = i + 1; j < particles.length; j++) {
+      const q = particles[j];
+      if (!bridges.includes(q.word) && p.group !== q.group) continue;
+
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const d  = Math.sqrt(dx * dx + dy * dy);
+      const maxDist = p.group === q.group ? ATTRACT_DIST : ATTRACT_DIST * 1.4;
+      if (d > maxDist) continue;
+
+      let alpha = (1 - d / maxDist) * 0.18;
+      const isFocusConn = (focusIdx === i || focusIdx === j);
+      if (isFocusConn) alpha = Math.min(0.55, alpha * 3.5);
+
+      const gc  = GROUP_COLORS[p.group];
+      const gc2 = GROUP_COLORS[q.group];
+      const gradient = ctx.createLinearGradient(p.x, p.y, q.x, q.y);
+      gradient.addColorStop(0, `hsla(${gc.h},${gc.s}%,${gc.l}%,${alpha})`);
+      gradient.addColorStop(1, `hsla(${gc2.h},${gc2.s}%,${gc2.l}%,${alpha})`);
+
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.strokeStyle = gradient;
+      ctx.lineWidth   = isFocusConn ? 0.8 : 0.4;
+      ctx.stroke();
+    }
+  }
+}
+
+function drawParticles(t) {
+  for (let i = 0; i < particles.length; i++) {
+    const p   = particles[i];
+    const gc  = GROUP_COLORS[p.group];
+    const pulse = 0.7 + 0.3 * Math.sin(t * 0.001 + p.phase);
+    const isFocused = focusIdx === i;
+    const isHovered = hoverIdx === i;
+    const isConnected = focusIdx >= 0 && (
+      particles[focusIdx].group === p.group ||
+      (BRIDGES[particles[focusIdx].word] || []).includes(p.word) ||
+      (BRIDGES[p.word] || []).includes(particles[focusIdx].word)
+    );
+
+    let baseAlpha = 0.55;
+    let glowRadius = 18;
+    let textAlpha  = 0.65;
+
+    if (focusIdx >= 0) {
+      if (isFocused)    { baseAlpha = 1;    glowRadius = 32; textAlpha = 1; }
+      else if (isConnected) { baseAlpha = 0.75; glowRadius = 22; textAlpha = 0.8; }
+      else              { baseAlpha = 0.15; glowRadius = 10; textAlpha = 0.2; }
+    }
+
+    if (isHovered && !isFocused) {
+      baseAlpha  = Math.max(baseAlpha, 0.85);
+      glowRadius = Math.max(glowRadius, 26);
+      textAlpha  = Math.max(textAlpha, 0.9);
+    }
+
+    const alpha = baseAlpha * pulse;
+
+    // Glow halo
+    const grd = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowRadius);
+    grd.addColorStop(0,   `hsla(${gc.h},${gc.s}%,${gc.l}%,${alpha * 0.25})`);
+    grd.addColorStop(0.5, `hsla(${gc.h},${gc.s}%,${gc.l}%,${alpha * 0.08})`);
+    grd.addColorStop(1,   `hsla(${gc.h},${gc.s}%,${gc.l}%,0)`);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, glowRadius, 0, Math.PI * 2);
+    ctx.fillStyle = grd;
+    ctx.fill();
+
+    // Dot
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, isFocused ? 3 : 2, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${gc.h},${gc.s}%,${gc.l + 15}%,${alpha * 0.9})`;
+    ctx.fill();
+
+    // Text
+    const fontSize = isFocused ? 13 : (isConnected && focusIdx >= 0 ? 11 : 10);
+    ctx.font      = `${fontSize}px 'Georgia', serif`;
+    ctx.fillStyle = `hsla(${gc.h},${gc.s - 10}%,${gc.l + 10}%,${textAlpha})`;
+    ctx.textAlign = 'center';
+    ctx.fillText(p.word, p.x, p.y - 10);
+  }
+}
+
+function drawBackground() {
+  ctx.fillStyle = '#04040e';
+  ctx.fillRect(0, 0, W, H);
+
+  // Very faint star field
+  ctx.fillStyle = 'rgba(200,195,255,0.12)';
+  for (let i = 0; i < 60; i++) {
+    const x = ((i * 137 + 31) % W);
+    const y = ((i * 97  + 17) % H);
+    ctx.fillRect(x, y, 1, 1);
+  }
+}
+
+// ─── Render loop ──────────────────────────────────────────────────────────────
+function render(t) {
+  ctx.save();
+  drawBackground();
+  ctx.translate(offset.x, offset.y);
+  step(t);
+  drawConnections(t);
+  drawParticles(t);
+  ctx.restore();
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+
+// ─── Interaction ──────────────────────────────────────────────────────────────
+function worldPos(clientX, clientY) {
+  return {
+    x: clientX - offset.x,
+    y: clientY - offset.y,
+  };
+}
+
+function nearestParticle(wx, wy, threshold) {
+  let best = -1, bestD = Infinity;
+  for (let i = 0; i < particles.length; i++) {
+    const p  = particles[i];
+    const dx = p.x - wx;
+    const dy = p.y - wy;
+    const d  = Math.sqrt(dx * dx + dy * dy);
+    if (d < bestD && d < threshold) { best = i; bestD = d; }
+  }
+  return best;
+}
+
+const focusLabel = document.getElementById('focus-label');
+function setFocus(idx) {
+  focusIdx = idx;
+  if (idx >= 0) {
+    focusLabel.textContent = particles[idx].word;
+    focusLabel.classList.add('visible');
+    // Center camera on that particle
+    targetOffset.x = W / 2 - particles[idx].x;
+    targetOffset.y = H / 2 - particles[idx].y;
+  } else {
+    focusLabel.classList.remove('visible');
+    targetOffset.x = 0;
+    targetOffset.y = 0;
+  }
+}
+
+let mouseDown = false;
+let mouseDownPos = { x: 0, y: 0 };
+let mouseDownOffset = { x: 0, y: 0 };
+let didDrag = false;
+
+canvas.addEventListener('mousedown', e => {
+  mouseDown       = true;
+  mouseDownPos    = { x: e.clientX, y: e.clientY };
+  mouseDownOffset = { x: targetOffset.x, y: targetOffset.y };
+  didDrag         = false;
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (mouseDown) {
+    const dx = e.clientX - mouseDownPos.x;
+    const dy = e.clientY - mouseDownPos.y;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+      didDrag = true;
+      targetOffset.x = mouseDownOffset.x + dx;
+      targetOffset.y = mouseDownOffset.y + dy;
+    }
+  } else {
+    const wp = worldPos(e.clientX, e.clientY);
+    hoverIdx = nearestParticle(wp.x, wp.y, 40);
+    canvas.style.cursor = hoverIdx >= 0 ? 'pointer' : 'default';
+  }
+});
+
+canvas.addEventListener('mouseup', e => {
+  if (!didDrag) {
+    const wp  = worldPos(e.clientX, e.clientY);
+    const idx = nearestParticle(wp.x, wp.y, 50);
+    if (idx >= 0 && idx === focusIdx) {
+      setFocus(-1);
+    } else if (idx >= 0) {
+      setFocus(idx);
+    } else {
+      setFocus(-1);
+    }
+  }
+  mouseDown = false;
+  didDrag   = false;
+});
+
+canvas.addEventListener('mouseleave', () => {
+  mouseDown = false;
+  hoverIdx  = -1;
+});
+
+// Touch support
+let touchStart = null;
+let touchOffsetStart = null;
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  touchStart       = { x: t.clientX, y: t.clientY };
+  touchOffsetStart = { x: targetOffset.x, y: targetOffset.y };
+  didDrag = false;
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t  = e.touches[0];
+  const dx = t.clientX - touchStart.x;
+  const dy = t.clientY - touchStart.y;
+  if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+    didDrag = true;
+    targetOffset.x = touchOffsetStart.x + dx;
+    targetOffset.y = touchOffsetStart.y + dy;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  if (!didDrag) {
+    const t  = e.changedTouches[0];
+    const wp = worldPos(t.clientX, t.clientY);
+    const idx = nearestParticle(wp.x, wp.y, 60);
+    if (idx >= 0 && idx === focusIdx) {
+      setFocus(-1);
+    } else if (idx >= 0) {
+      setFocus(idx);
+    } else {
+      setFocus(-1);
+    }
+  }
+  didDrag = false;
+}, { passive: false });
+</script>
+</body>
+</html>

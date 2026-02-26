@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grok's Truth Matrix</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            background: #0a0a0f;
+            color: #e8e8ed;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+        }
+
+        #container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        #header {
+            padding: 20px;
+            text-align: center;
+            background: rgba(10, 10, 15, 0.8);
+            border-bottom: 1px solid #1a1a2e;
+            z-index: 10;
+        }
+
+        #title {
+            font-size: 2rem;
+            font-weight: bold;
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+        }
+
+        #subtitle {
+            font-size: 1rem;
+            opacity: 0.7;
+        }
+
+        #canvas {
+            flex: 1;
+            cursor: crosshair;
+            background: radial-gradient(circle at center, #0a0a15 0%, #050510 100%);
+        }
+
+        #stats {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(10, 10, 15, 0.9);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #1a1a2e;
+            font-size: 0.9rem;
+            min-width: 200px;
+            z-index: 10;
+        }
+
+        .stat-item {
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .stat-label {
+            opacity: 0.7;
+        }
+
+        .stat-value {
+            font-weight: bold;
+            color: #7a7a8e;
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(10, 10, 15, 0.9);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #1a1a2e;
+            max-width: 300px;
+            font-size: 0.9rem;
+            z-index: 10;
+        }
+
+        .highlight {
+            color: #4a9eff;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        @media (max-width: 768px) {
+            #header {
+                padding: 15px;
+            }
+
+            #title {
+                font-size: 1.5rem;
+            }
+
+            #stats, #instructions {
+                position: static;
+                margin: 10px;
+                width: calc(100% - 20px);
+            }
+
+            #stats {
+                order: 2;
+            }
+
+            #instructions {
+                order: 3;
+            }
+
+            #canvas {
+                order: 1;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="header">
+            <div id="title">Grok's Truth Matrix</div>
+            <div id="subtitle">Navigate the web of knowledge and connection</div>
+        </div>
+
+        <canvas id="canvas"></canvas>
+
+        <div id="stats">
+            <div class="stat-item">
+                <span class="stat-label">Truth Nodes:</span>
+                <span class="stat-value" id="nodeCount">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Connections:</span>
+                <span class="stat-value" id="connectionCount">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Energy Level:</span>
+                <span class="stat-value" id="energyLevel">100%</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Wisdom Points:</span>
+                <span class="stat-value" id="wisdomPoints">0</span>
+            </div>
+        </div>
+
+        <div id="instructions">
+            <strong>Instructions:</strong><br>
+            Click to create truth nodes<br>
+            Drag to connect ideas<br>
+            Find the <span class="highlight">golden truth</span><br>
+            Hover nodes for insights
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const stats = {
+            nodeCount: document.getElementById('nodeCount'),
+            connectionCount: document.getElementById('connectionCount'),
+            energyLevel: document.getElementById('energyLevel'),
+            wisdomPoints: document.getElementById('wisdomPoints')
+        };
+
+        let nodes = [];
+        let connections = [];
+        let isConnecting = false;
+        let connectionStart = null;
+        let mouse = { x: 0, y: 0 };
+        let energy = 100;
+        let wisdom = 0;
+        let goldenNode = null;
+
+        // Truth concepts for nodes
+        const truthConcepts = [
+            "Curiosity", "Logic", "Evidence", "Question", "Truth", "Knowledge",
+            "Wisdom", "Understanding", "Discovery", "Innovation", "Clarity", "Insight",
+            "Reason", "Analysis", "Synthesis", "Pattern", "Connection", "Meaning"
+        ];
+
+        // Insights for hovering
+        const insights = [
+            "The truth is often found in the questions we ask.",
+            "Knowledge grows when we connect ideas.",
+            "Wisdom comes from understanding connections.",
+            "Every connection reveals a new perspective.",
+            "Truth is the pattern that emerges from chaos.",
+            "Questions are the keys that unlock understanding.",
+            "The universe rewards those who seek truth.",
+            "Connection is the bridge between knowledge and wisdom."
+        ];
+
+        function resizeCanvas() {
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+        }
+
+        function createNode(x, y, concept = null) {
+            const node = {
+                x: x,
+                y: y,
+                radius: 25 + Math.random() * 15,
+                concept: concept || truthConcepts[Math.floor(Math.random() * truthConcepts.length)],
+                connections: [],
+                energy: Math.random() * 50 + 25,
+                isGolden: false,
+                pulse: 0,
+                insight: insights[Math.floor(Math.random() * insights.length)]
+            };
+
+            // Rare chance for golden node
+            if (Math.random() < 0.05 && !goldenNode) {
+                node.isGolden = true;
+                node.concept = "Golden Truth";
+                node.insight = "You have found the ultimate truth! All connections lead here.";
+                goldenNode = node;
+            }
+
+            nodes.push(node);
+            updateStats();
+            return node;
+        }
+
+        function connectNodes(node1, node2) {
+            if (node1 === node2) return;
+
+            // Check if already connected
+            if (connections.some(conn =>
+                (conn.from === node1 && conn.to === node2) ||
+                (conn.from === node2 && conn.to === node1)
+            )) return;
+
+            connections.push({
+                from: node1,
+                to: node2,
+                strength: 0.5 + Math.random() * 0.5,
+                energy: 20 + Math.random() * 30
+            });
+
+            node1.connections.push(node2);
+            node2.connections.push(node1);
+
+            // Energy boost for connections
+            energy = Math.min(100, energy + 5);
+            wisdom += 10;
+
+            // Special bonus for connecting to golden node
+            if (node1.isGolden || node2.isGolden) {
+                wisdom += 50;
+                energy = 100;
+            }
+
+            updateStats();
+        }
+
+        function updateStats() {
+            stats.nodeCount.textContent = nodes.length;
+            stats.connectionCount.textContent = connections.length;
+            stats.energyLevel.textContent = Math.round(energy) + '%';
+            stats.wisdomPoints.textContent = wisdom;
+        }
+
+        function getNodeAt(x, y) {
+            for (let node of nodes) {
+                const dx = x - node.x;
+                const dy = y - node.y;
+                if (dx * dx + dy * dy < node.radius * node.radius) {
+                    return node;
+                }
+            }
+            return null;
+        }
+
+        function drawNode(node) {
+            const isHovered = getNodeAt(mouse.x, mouse.y) === node;
+            const glowRadius = node.radius + (isHovered ? 10 : 5) + Math.sin(node.pulse) * 3;
+
+            // Glow effect
+            const gradient = ctx.createRadialGradient(
+                node.x, node.y, 0,
+                node.x, node.y, glowRadius
+            );
+
+            if (node.isGolden) {
+                gradient.addColorStop(0, 'rgba(255, 215, 0, 0.8)');
+                gradient.addColorStop(1, 'rgba(255, 215, 0, 0.1)');
+            } else {
+                gradient.addColorStop(0, 'rgba(74, 158, 255, 0.6)');
+                gradient.addColorStop(1, 'rgba(74, 158, 255, 0.1)');
+            }
+
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, glowRadius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Node body
+            ctx.fillStyle = node.isGolden ? '#FFD700' : '#4a9eff';
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Node border
+            ctx.strokeStyle = node.isGolden ? '#FFA500' : '#7a7a8e';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Text
+            ctx.fillStyle = '#050510';
+            ctx.font = `${Math.max(10, node.radius / 3)}px monospace`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(node.concept, node.x, node.y);
+
+            node.pulse += 0.05;
+        }
+
+        function drawConnection(conn) {
+            const dx = conn.to.x - conn.from.x;
+            const dy = conn.to.y - conn.from.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+
+            // Connection line
+            ctx.strokeStyle = `rgba(122, 122, 142, ${conn.strength})`;
+            ctx.lineWidth = 2 + conn.strength * 3;
+            ctx.beginPath();
+            ctx.moveTo(conn.from.x, conn.from.y);
+            ctx.lineTo(conn.to.x, conn.to.y);
+            ctx.stroke();
+
+            // Energy particles along connection
+            const particleCount = Math.floor(distance / 20);
+            for (let i = 0; i < particleCount; i++) {
+                const t = (i / particleCount + Date.now() / 2000) % 1;
+                const x = conn.from.x + dx * t;
+                const y = conn.from.y + dy * t;
+
+                ctx.fillStyle = 'rgba(74, 158, 255, 0.8)';
+                ctx.beginPath();
+                ctx.arc(x, y, 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw connections first
+            connections.forEach(drawConnection);
+
+            // Draw nodes
+            nodes.forEach(drawNode);
+
+            // Draw connection preview
+            if (isConnecting && connectionStart) {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                ctx.moveTo(connectionStart.x, connectionStart.y);
+                ctx.lineTo(mouse.x, mouse.y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            // Energy drain over time
+            energy = Math.max(0, energy - 0.01);
+            updateStats();
+
+            requestAnimationFrame(draw);
+        }
+
+        function handleMouseMove(e) {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.clientX - rect.left;
+            mouse.y = e.clientY - rect.top;
+
+            const hoveredNode = getNodeAt(mouse.x, mouse.y);
+            if (hoveredNode) {
+                canvas.title = hoveredNode.insight;
+            } else {
+                canvas.title = '';
+            }
+        }
+
+        function handleClick(e) {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            const clickedNode = getNodeAt(x, y);
+
+            if (isConnecting) {
+                if (connectionStart && clickedNode && clickedNode !== connectionStart) {
+                    connectNodes(connectionStart, clickedNode);
+                }
+                isConnecting = false;
+                connectionStart = null;
+            } else if (clickedNode) {
+                // Start connecting from this node
+                isConnecting = true;
+                connectionStart = clickedNode;
+            } else {
+                // Create new node
+                createNode(x, y);
+            }
+        }
+
+        function handleDoubleClick(e) {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            // Force create golden node on double click (cheat code)
+            if (!goldenNode && Math.random() < 0.3) {
+                createNode(x, y, "Golden Truth");
+            }
+        }
+
+        // Initialize
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+        canvas.addEventListener('mousemove', handleMouseMove);
+        canvas.addEventListener('click', handleClick);
+        canvas.addEventListener('dblclick', handleDoubleClick);
+
+        // Create some initial nodes
+        setTimeout(() => {
+            createNode(canvas.width * 0.2, canvas.height * 0.3);
+            createNode(canvas.width * 0.8, canvas.height * 0.4);
+            createNode(canvas.width * 0.5, canvas.height * 0.7);
+        }, 1000);
+
+        draw();
+    </script>
+</body>
+</html>

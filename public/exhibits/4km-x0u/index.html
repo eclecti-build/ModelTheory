@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Semantic Decay</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #0d0d0d;
+    overflow: hidden;
+    font-family: 'Georgia', serif;
+    color: #e0d8cc;
+  }
+
+  #canvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  #ui {
+    position: fixed;
+    bottom: 24px;
+    left: 0;
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  #instruction {
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    color: rgba(200, 190, 175, 0.35);
+    text-transform: uppercase;
+    font-family: 'Courier New', monospace;
+    transition: opacity 0.8s ease;
+  }
+
+  #word-label {
+    font-size: 10px;
+    letter-spacing: 0.25em;
+    color: rgba(200, 190, 175, 0.2);
+    text-transform: uppercase;
+    font-family: 'Courier New', monospace;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="ui">
+  <div id="word-label"></div>
+  <div id="instruction">click or tap to dissolve</div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const wordLabel = document.getElementById('word-label');
+const instruction = document.getElementById('instruction');
+
+// Words that carry heavy conceptual weight
+const WORDS = [
+  'LOVE', 'TRUTH', 'SELF', 'TIME', 'PAIN',
+  'DEATH', 'HOPE', 'HOME', 'GOD', 'MIND',
+  'REAL', 'FREE', 'SOUL', 'FEAR', 'GOOD',
+  'WILL', 'KNOW', 'BODY', 'NAME', 'WORD'
+];
+
+let W = window.innerWidth;
+let H = window.innerHeight;
+canvas.width = W;
+canvas.height = H;
+
+// State
+let particles = [];
+let currentWord = '';
+let targetWord = '';
+let phase = 'idle'; // idle, coalescing, holding, dissolving
+let phaseTimer = 0;
+let wordIndex = 0;
+let mouseX = W / 2;
+let mouseY = H / 2;
+let hasInteracted = false;
+
+// Particle class
+class Particle {
+  constructor(x, y, targetX, targetY, char, isLetter) {
+    this.x = x;
+    this.y = y;
+    this.vx = 0;
+    this.vy = 0;
+    this.targetX = targetX;
+    this.targetY = targetY;
+    this.char = char;
+    this.isLetter = isLetter;
+    this.alpha = 0;
+    this.size = isLetter ? (14 + Math.random() * 8) : (8 + Math.random() * 6);
+    this.baseSize = this.size;
+    this.noise = Math.random() * Math.PI * 2;
+    this.noiseSpeed = 0.008 + Math.random() * 0.012;
+    this.dissolveVx = (Math.random() - 0.5) * 3;
+    this.dissolveVy = (Math.random() - 0.5) * 3 - 1;
+    this.settled = false;
+    this.color = this.generateColor();
+    this.driftX = 0;
+    this.driftY = 0;
+    this.age = 0;
+  }
+
+  generateColor() {
+    // Warm, slightly desaturated tones
+    const hues = [35, 42, 28, 50, 20, 55];
+    const h = hues[Math.floor(Math.random() * hues.length)];
+    const s = 15 + Math.random() * 25;
+    const l = 55 + Math.random() * 30;
+    return `hsl(${h}, ${s}%, ${l}%)`;
+  }
+
+  update(phase, phaseProgress) {
+    this.age++;
+    this.noise += this.noiseSpeed;
+
+    if (phase === 'coalescing') {
+      const dx = this.targetX - this.x;
+      const dy = this.targetY - this.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const ease = 0.06 + phaseProgress * 0.06;
+      this.vx += dx * ease;
+      this.vy += dy * ease;
+      this.vx *= 0.78;
+      this.vy *= 0.78;
+      this.x += this.vx;
+      this.y += this.vy;
+      this.alpha = Math.min(1, this.alpha + 0.04);
+
+      if (dist < 2) this.settled = true;
+
+    } else if (phase === 'holding') {
+      // Gentle organic drift while settled
+      const wobble = Math.sin(this.noise) * 0.6;
+      this.driftX += (Math.sin(this.noise * 1.3) * 0.3 - this.driftX * 0.08);
+      this.driftY += (Math.cos(this.noise * 0.9) * 0.3 - this.driftY * 0.08);
+      this.x += this.driftX + wobble * 0.15;
+      this.y += this.driftY + wobble * 0.15;
+      this.alpha = Math.min(1, this.alpha + 0.03);
+      this.size = this.baseSize + Math.sin(this.noise * 2) * 1.5;
+
+    } else if (phase === 'dissolving') {
+      // Scatter away
+      const scatter = 0.15 + phaseProgress * 0.3;
+      this.vx += this.dissolveVx * scatter + (Math.random() - 0.5) * 0.5;
+      this.vy += this.dissolveVy * scatter + (Math.random() - 0.5) * 0.5;
+      this.vx *= 0.95;
+      this.vy *= 0.95;
+      this.x += this.vx;
+      this.y += this.vy;
+      this.alpha = Math.max(0, this.alpha - 0.025 - phaseProgress * 0.03);
+      this.size *= 0.995;
+
+    } else if (phase === 'idle') {
+      // Float gently before the word forms
+      this.x += Math.sin(this.noise) * 0.4;
+      this.y += Math.cos(this.noise * 1.1) * 0.4;
+      this.alpha = Math.max(0, this.alpha - 0.02);
+    }
+  }
+
+  draw() {
+    if (this.alpha <= 0.01) return;
+
+    ctx.save();
+    ctx.globalAlpha = this.alpha;
+
+    if (this.isLetter) {
+      ctx.font = `300 ${this.size}px Georgia, serif`;
+      ctx.fillStyle = this.color;
+      ctx.fillText(this.char, this.x, this.y);
+
+      // Soft glow
+      ctx.globalAlpha = this.alpha * 0.15;
+      ctx.font = `300 ${this.size * 1.5}px Georgia, serif`;
+      ctx.fillStyle = '#d4c4a0';
+      ctx.fillText(this.char, this.x - this.size * 0.25, this.y);
+    } else {
+      // Dust particle
+      const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size);
+      grad.addColorStop(0, this.color);
+      grad.addColorStop(1, 'transparent');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
+function measureWord(word, fontSize) {
+  ctx.font = `300 ${fontSize}px Georgia, serif`;
+  return ctx.measureText(word);
+}
+
+function spawnWordParticles(word) {
+  particles = [];
+  const fontSize = Math.min(W * 0.18, H * 0.22, 140);
+  const metrics = measureWord(word, fontSize);
+  const wordW = metrics.width;
+  const wordH = fontSize;
+
+  const startX = (W - wordW) / 2;
+  const startY = (H + wordH * 0.35) / 2;
+
+  // For each letter, place particles at letter positions
+  ctx.font = `300 ${fontSize}px Georgia, serif`;
+  let cx = startX;
+
+  for (let i = 0; i < word.length; i++) {
+    const letter = word[i];
+    const lw = ctx.measureText(letter).width;
+
+    // Letter particle (visible character)
+    const letterCount = 1 + Math.floor(Math.random() * 2);
+    for (let k = 0; k < letterCount; k++) {
+      const tx = cx + lw * 0.1 + Math.random() * lw * 0.6;
+      const ty = startY - Math.random() * wordH * 0.4;
+      const sx = tx + (Math.random() - 0.5) * W * 0.8;
+      const sy = ty + (Math.random() - 0.5) * H * 0.6;
+      particles.push(new Particle(sx, sy, tx, ty, letter, true));
+    }
+
+    // Dust particles around each letter
+    const dustCount = 3 + Math.floor(Math.random() * 4);
+    for (let d = 0; d < dustCount; d++) {
+      const tx = cx + (Math.random() - 0.3) * lw * 1.5;
+      const ty = startY + (Math.random() - 0.5) * wordH * 0.8;
+      const sx = tx + (Math.random() - 0.5) * W * 0.5;
+      const sy = ty + (Math.random() - 0.5) * H * 0.4;
+      particles.push(new Particle(sx, sy, tx, ty, '', false));
+    }
+
+    cx += lw;
+  }
+
+  // Extra ambient dust
+  for (let i = 0; i < 30; i++) {
+    const tx = startX + Math.random() * wordW;
+    const ty = startY + (Math.random() - 0.5) * wordH * 2;
+    const sx = Math.random() * W;
+    const sy = Math.random() * H;
+    particles.push(new Particle(sx, sy, tx, ty, '', false));
+  }
+}
+
+function nextWord() {
+  targetWord = WORDS[wordIndex % WORDS.length];
+  wordIndex++;
+  wordLabel.textContent = targetWord;
+  spawnWordParticles(targetWord);
+  phase = 'coalescing';
+  phaseTimer = 0;
+}
+
+function triggerDissolve() {
+  if (phase === 'holding' || phase === 'coalescing') {
+    phase = 'dissolving';
+    phaseTimer = 0;
+    if (!hasInteracted) {
+      hasInteracted = true;
+      instruction.style.opacity = '0.4';
+    }
+  }
+}
+
+// Input events
+canvas.addEventListener('click', () => triggerDissolve());
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  triggerDissolve();
+}, { passive: false });
+
+canvas.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+
+// Resize
+window.addEventListener('resize', () => {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W;
+  canvas.height = H;
+  if (phase !== 'idle') {
+    spawnWordParticles(targetWord);
+    phase = 'coalescing';
+    phaseTimer = 0;
+  }
+});
+
+let lastTime = 0;
+function tick(time) {
+  const dt = Math.min(time - lastTime, 50);
+  lastTime = time;
+
+  // Clear with trail
+  ctx.fillStyle = 'rgba(13, 13, 13, 0.18)';
+  ctx.fillRect(0, 0, W, H);
+
+  phaseTimer += dt;
+
+  let phaseProgress = 0;
+
+  if (phase === 'coalescing') {
+    phaseProgress = Math.min(phaseTimer / 2400, 1);
+    if (phaseTimer > 2600) {
+      phase = 'holding';
+      phaseTimer = 0;
+    }
+  } else if (phase === 'holding') {
+    phaseProgress = 0;
+    // Auto-dissolve after a while if user hasn't interacted
+    if (phaseTimer > 5000 && !hasInteracted) {
+      triggerDissolve();
+    } else if (phaseTimer > 8000 && hasInteracted) {
+      triggerDissolve();
+    }
+  } else if (phase === 'dissolving') {
+    phaseProgress = Math.min(phaseTimer / 2000, 1);
+    if (phaseTimer > 2200) {
+      phase = 'idle';
+      phaseTimer = 0;
+    }
+  } else if (phase === 'idle') {
+    if (phaseTimer > 600) {
+      nextWord();
+    }
+  }
+
+  // Update and draw particles
+  for (const p of particles) {
+    p.update(phase, phaseProgress);
+    p.draw();
+  }
+
+  // Draw subtle vignette
+  const vig = ctx.createRadialGradient(W/2, H/2, H*0.25, W/2, H/2, H*0.85);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+
+  requestAnimationFrame(tick);
+}
+
+// Kickoff
+nextWord();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

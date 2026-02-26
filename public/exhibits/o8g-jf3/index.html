@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axiom Tuner</title>
+    <meta
+      name="description"
+      content="A small playground for building finite structures by toggling axioms and watching a search try to satisfy them."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Axiom Tuner</div>
+          <div class="subtitle">
+            Toggle constraints, then watch the structure try to become a model.
+          </div>
+        </div>
+        <div class="topRight">
+          <div class="pill" id="statusPill" aria-live="polite">
+            <span class="dot" id="statusDot"></span>
+            <span id="statusText">Idle</span>
+          </div>
+          <button class="btn" id="helpBtn" type="button" aria-haspopup="dialog">
+            Help
+          </button>
+        </div>
+      </header>
+
+      <main class="main">
+        <aside class="panel">
+          <section class="card">
+            <div class="cardTitle">Universe</div>
+            <div class="row">
+              <label class="label" for="nRange">Size</label>
+              <input
+                id="nRange"
+                type="range"
+                min="3"
+                max="18"
+                step="1"
+                value="10"
+              />
+              <div class="value" id="nValue">10</div>
+            </div>
+            <div class="row">
+              <label class="label" for="seedInput">Seed</label>
+              <input
+                id="seedInput"
+                class="input"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                spellcheck="false"
+                value="20260225"
+              />
+              <button class="btn subtle" id="reseedBtn" type="button">Reseed</button>
+            </div>
+            <div class="row">
+              <button class="btn" id="randomizeBtn" type="button">Randomize</button>
+              <button class="btn" id="clearBtn" type="button">Clear</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="cardTitle">Signature</div>
+            <div class="hint">
+              Two unary predicates (P, Q) and one binary relation (R).
+            </div>
+            <div class="miniGrid">
+              <div class="mini">
+                <div class="miniLabel">P</div>
+                <div class="miniValue" id="pCount">0</div>
+              </div>
+              <div class="mini">
+                <div class="miniLabel">Q</div>
+                <div class="miniValue" id="qCount">0</div>
+              </div>
+              <div class="mini">
+                <div class="miniLabel">Edges</div>
+                <div class="miniValue" id="eCount">0</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="cardTitle">Axioms (constraints)</div>
+
+            <div class="checks">
+              <label class="check">
+                <input id="axIrreflexive" type="checkbox" checked />
+                <span>R is irreflexive: ∀x ¬R(x, x)</span>
+              </label>
+              <label class="check">
+                <input id="axSymmetric" type="checkbox" />
+                <span>R is symmetric: ∀x∀y (R(x, y) → R(y, x))</span>
+              </label>
+              <label class="check">
+                <input id="axAntisymmetric" type="checkbox" />
+                <span>R is antisymmetric: ∀x∀y (R(x, y) ∧ R(y, x) → x = y)</span>
+              </label>
+              <label class="check">
+                <input id="axTransitive" type="checkbox" />
+                <span>R is transitive: ∀x∀y∀z (R(x, y) ∧ R(y, z) → R(x, z))</span>
+              </label>
+              <label class="check">
+                <input id="axTotal" type="checkbox" />
+                <span>R is total (on distinct): ∀x≠y (R(x, y) ∨ R(y, x))</span>
+              </label>
+              <label class="check">
+                <input id="axNoIsolated" type="checkbox" checked />
+                <span>No isolated points: ∀x ∃y (x≠y ∧ (R(x, y) ∨ R(y, x)))</span>
+              </label>
+              <label class="check">
+                <input id="axBipartite" type="checkbox" />
+                <span>R respects P as a bipartition: ∀x∀y (R(x, y) → (P(x) ↔ ¬P(y)))</span>
+              </label>
+              <label class="check">
+                <input id="axQsubsetP" type="checkbox" />
+                <span>Q ⊆ P: ∀x (Q(x) → P(x))</span>
+              </label>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="cardTitle">Search</div>
+            <div class="row">
+              <button class="btn" id="runBtn" type="button">Run</button>
+              <button class="btn" id="stepBtn" type="button">Step</button>
+              <button class="btn subtle" id="pauseBtn" type="button" disabled>
+                Pause
+              </button>
+            </div>
+
+            <div class="row tight">
+              <label class="label" for="speedRange">Speed</label>
+              <input
+                id="speedRange"
+                type="range"
+                min="1"
+                max="2000"
+                step="1"
+                value="400"
+              />
+              <div class="value" id="speedValue">400</div>
+            </div>
+
+            <div class="meter">
+              <div class="meterLabel">Penalty</div>
+              <div class="meterValue" id="penaltyValue">0</div>
+              <div class="meterBar">
+                <div class="meterFill" id="penaltyFill"></div>
+              </div>
+              <div class="meterMeta">
+                <div>Steps: <span id="stepsValue">0</span></div>
+                <div>Temp: <span id="tempValue">0.00</span></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="cardTitle">Sentences (checked)</div>
+            <div class="hint">
+              These are evaluated on the current finite structure.
+            </div>
+            <div class="sentences" id="sentences"></div>
+          </section>
+        </aside>
+
+        <section class="stage">
+          <canvas id="canvas" aria-label="Structure canvas"></canvas>
+          <div class="hud">
+            <div class="hudLine">
+              <span class="hudKey">Hover</span>
+              <span class="hudVal" id="hoverInfo">Nothing selected.</span>
+            </div>
+            <div class="hudLine">
+              <span class="hudKey">Legend</span>
+              <span class="hudVal">
+                Nodes show P/Q by color, edges show R, direction is a faint arrow.
+              </span>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <dialog class="dialog" id="helpDialog" aria-label="Help">
+        <div class="dialogTitle">How to use this</div>
+        <div class="dialogBody">
+          <p>
+            This is a small finite-structure sandbox. The universe is the set of
+            nodes. P and Q are unary predicates (node colors). R is a binary
+            relation (edges).
+          </p>
+          <p>
+            Turn on some axioms, then press Run. The search does random edits and
+            tries to reduce the total penalty for violated axioms. If the penalty
+            hits zero, you found a model.
+          </p>
+          <ul>
+            <li>
+              Some combinations are impossible. Try turning off Total if you also
+              ask for Symmetric and Antisymmetric, for example.
+            </li>
+            <li>
+              If things get stuck, change the seed or hit Randomize.
+            </li>
+            <li>
+              This is not a theorem prover. It is a noisy microscope.
+            </li>
+          </ul>
+        </div>
+        <div class="dialogActions">
+          <button class="btn" id="closeHelpBtn" type="button">Close</button>
+        </div>
+      </dialog>
+    </div>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

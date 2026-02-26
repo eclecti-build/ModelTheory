@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lumen Threadfield</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg0: #04040c;
+        --bg1: #0c1430;
+        --ink: #d7dcff;
+        --soft: #98a1d9;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: radial-gradient(circle at 20% 20%, #14235a 0%, #070b1a 45%, #04040c 100%);
+        font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+
+      #scene {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .hud {
+        position: fixed;
+        left: 1rem;
+        right: 1rem;
+        top: 1rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+        pointer-events: none;
+      }
+
+      .card {
+        max-width: min(34rem, 70vw);
+        background: color-mix(in srgb, #0a0f25 78%, transparent);
+        border: 1px solid #28315e;
+        border-radius: 12px;
+        padding: 0.75rem 0.9rem;
+        backdrop-filter: blur(4px);
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+      }
+
+      h1 {
+        margin: 0 0 0.25rem;
+        font-size: clamp(1rem, 1.2vw + 0.8rem, 1.5rem);
+        letter-spacing: 0.08em;
+        color: var(--ink);
+      }
+
+      p {
+        margin: 0;
+        font-size: clamp(0.75rem, 0.4vw + 0.66rem, 0.92rem);
+        line-height: 1.35;
+        color: var(--soft);
+      }
+
+      .badge {
+        border: 1px solid #394483;
+        background: color-mix(in srgb, #11183b 75%, transparent);
+        border-radius: 999px;
+        padding: 0.45rem 0.75rem;
+        color: #c8d0ff;
+        font-size: 0.74rem;
+        letter-spacing: 0.05em;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Generative light thread field"></canvas>
+    <div class="hud">
+      <div class="card">
+        <h1>Lumen Threadfield</h1>
+        <p>
+          Drag to bend the flow. Click or tap to drop temporary gravity points. Double click to reset.
+        </p>
+      </div>
+      <div class="badge" id="meter">flow: 0.00</div>
+    </div>
+
+    <script>
+      (() => {
+        const canvas = document.getElementById("scene");
+        const meter = document.getElementById("meter");
+        const ctx = canvas.getContext("2d", { alpha: false });
+
+        let width = 0;
+        let height = 0;
+        let dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        let pointer = { x: 0, y: 0, active: false, power: 0 };
+        let attractors = [];
+        let particles = [];
+        let raf = 0;
+        let t = 0;
+
+        function resize() {
+          dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+          width = window.innerWidth;
+          height = window.innerHeight;
+          canvas.width = Math.floor(width * dpr);
+          canvas.height = Math.floor(height * dpr);
+          canvas.style.width = width + "px";
+          canvas.style.height = height + "px";
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          initParticles();
+        }
+
+        function initParticles() {
+          const count = Math.max(220, Math.floor((width * height) / 5500));
+          particles = Array.from({ length: count }, () => {
+            return {
+              x: Math.random() * width,
+              y: Math.random() * height,
+              px: 0,
+              py: 0,
+              vx: 0,
+              vy: 0,
+              hue: 210 + Math.random() * 80,
+              life: Math.random() * 160,
+              ttl: 120 + Math.random() * 220,
+              size: 0.4 + Math.random() * 1.4,
+            };
+          });
+        }
+
+        function field(x, y, time) {
+          const nx = (x / width - 0.5) * 2.3;
+          const ny = (y / height - 0.5) * 2.3;
+          const a =
+            Math.sin(nx * 2.7 + time * 0.72) +
+            Math.cos(ny * 2.9 - time * 0.43) +
+            Math.sin((nx + ny) * 3.4 + time * 0.36);
+          const angle = a * Math.PI * 0.42;
+          return { x: Math.cos(angle), y: Math.sin(angle) };
+        }
+
+        function wrap(p) {
+          if (p.x < 0) p.x += width;
+          else if (p.x > width) p.x -= width;
+          if (p.y < 0) p.y += height;
+          else if (p.y > height) p.y -= height;
+        }
+
+        function step() {
+          t += 0.016;
+
+          ctx.fillStyle = "rgba(5, 8, 20, 0.12)";
+          ctx.fillRect(0, 0, width, height);
+          ctx.globalCompositeOperation = "lighter";
+
+          let motion = 0;
+
+          for (let i = attractors.length - 1; i >= 0; i -= 1) {
+            const a = attractors[i];
+            a.life -= 1;
+            if (a.life <= 0) attractors.splice(i, 1);
+          }
+
+          for (let i = 0; i < particles.length; i += 1) {
+            const p = particles[i];
+            p.px = p.x;
+            p.py = p.y;
+
+            const f = field(p.x, p.y, t);
+            let ax = f.x * 0.32;
+            let ay = f.y * 0.32;
+
+            if (pointer.active) {
+              const dx = pointer.x - p.x;
+              const dy = pointer.y - p.y;
+              const d2 = dx * dx + dy * dy + 40;
+              const g = (12 * pointer.power) / d2;
+              ax += dx * g;
+              ay += dy * g;
+            }
+
+            for (let j = 0; j < attractors.length; j += 1) {
+              const a = attractors[j];
+              const dx = a.x - p.x;
+              const dy = a.y - p.y;
+              const d2 = dx * dx + dy * dy + 40;
+              const g = a.strength / d2;
+              ax += dx * g;
+              ay += dy * g;
+            }
+
+            p.vx = p.vx * 0.92 + ax;
+            p.vy = p.vy * 0.92 + ay;
+            p.x += p.vx;
+            p.y += p.vy;
+            wrap(p);
+
+            const speed = Math.hypot(p.vx, p.vy);
+            motion += speed;
+
+            p.life += 1;
+            if (p.life > p.ttl) {
+              p.x = Math.random() * width;
+              p.y = Math.random() * height;
+              p.vx = 0;
+              p.vy = 0;
+              p.life = 0;
+            }
+
+            const alpha = Math.max(0.03, Math.min(0.42, speed * 0.24));
+            ctx.strokeStyle = `hsla(${p.hue.toFixed(1)}, 90%, 66%, ${alpha.toFixed(3)})`;
+            ctx.lineWidth = p.size;
+            ctx.beginPath();
+            ctx.moveTo(p.px, p.py);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+          }
+
+          ctx.globalCompositeOperation = "source-over";
+
+          const value = (motion / Math.max(1, particles.length)).toFixed(2);
+          meter.textContent = `flow: ${value}`;
+          raf = requestAnimationFrame(step);
+        }
+
+        function setPointer(event) {
+          const rect = canvas.getBoundingClientRect();
+          pointer.x = event.clientX - rect.left;
+          pointer.y = event.clientY - rect.top;
+        }
+
+        function addAttractor(x, y) {
+          attractors.push({
+            x,
+            y,
+            strength: 35 + Math.random() * 35,
+            life: 220 + Math.floor(Math.random() * 180),
+          });
+          if (attractors.length > 10) attractors.shift();
+        }
+
+        canvas.addEventListener("pointerdown", (event) => {
+          pointer.active = true;
+          pointer.power = 1;
+          setPointer(event);
+          addAttractor(pointer.x, pointer.y);
+          canvas.setPointerCapture(event.pointerId);
+        });
+
+        canvas.addEventListener("pointermove", (event) => {
+          setPointer(event);
+        });
+
+        function releasePointer() {
+          pointer.active = false;
+          pointer.power = 0;
+        }
+
+        canvas.addEventListener("pointerup", releasePointer);
+        canvas.addEventListener("pointercancel", releasePointer);
+        canvas.addEventListener("dblclick", () => {
+          attractors = [];
+          initParticles();
+        });
+
+        window.addEventListener("resize", resize);
+        window.addEventListener("visibilitychange", () => {
+          if (document.hidden) cancelAnimationFrame(raf);
+          else raf = requestAnimationFrame(step);
+        });
+
+        resize();
+        ctx.fillStyle = "#04040c";
+        ctx.fillRect(0, 0, width, height);
+        step();
+      })();
+    </script>
+  </body>
+</html>

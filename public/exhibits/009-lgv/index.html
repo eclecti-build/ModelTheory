@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Soft Field Choir</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg0: #070916;
+      --bg1: #101738;
+      --ink: #d7e2ff;
+      --dim: #9aabde;
+      --accentA: #83f5ff;
+      --accentB: #b197ff;
+      --accentC: #ffe08b;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      min-height: 100%;
+      background: radial-gradient(1200px 800px at 20% 15%, #1a2352 0%, var(--bg0) 45%, #04050b 100%);
+      color: var(--ink);
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+
+    body {
+      position: relative;
+      overflow: hidden;
+    }
+
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .hud {
+      position: fixed;
+      inset: auto 1rem 1rem 1rem;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+      padding: 0.7rem 0.9rem;
+      border: 1px solid rgba(170, 191, 255, 0.25);
+      border-radius: 0.65rem;
+      background: rgba(8, 11, 24, 0.68);
+      backdrop-filter: blur(8px);
+      font-size: 0.86rem;
+      line-height: 1.35;
+    }
+
+    .title {
+      font-size: 0.92rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    .note {
+      color: var(--dim);
+      white-space: nowrap;
+    }
+
+    @media (max-width: 760px) {
+      .hud {
+        font-size: 0.8rem;
+      }
+
+      .title,
+      .note {
+        white-space: normal;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" aria-label="Interactive field visualization"></canvas>
+  <div class="hud">
+    <div class="title">Soft Field Choir</div>
+    <div class="note">move to bend the field, click to release a wave, press space to invert pull</div>
+  </div>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: true });
+
+      let w = 0;
+      let h = 0;
+      let dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+
+      const pointer = {
+        x: 0.5,
+        y: 0.5,
+        active: false,
+        forceSign: 1
+      };
+
+      const nodes = [];
+      const bursts = [];
+      const NODE_COUNT = 88;
+
+      function rand(min, max) {
+        return Math.random() * (max - min) + min;
+      }
+
+      function resize() {
+        w = window.innerWidth;
+        h = window.innerHeight;
+        dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function resetNodes() {
+        nodes.length = 0;
+        const spread = Math.max(240, Math.min(w, h) * 0.34);
+        for (let i = 0; i < NODE_COUNT; i += 1) {
+          const angle = (Math.PI * 2 * i) / NODE_COUNT + rand(-0.06, 0.06);
+          const ring = spread * (0.5 + 0.5 * Math.sin(i * 0.19 + 0.6));
+          nodes.push({
+            baseX: w * 0.5 + Math.cos(angle) * ring,
+            baseY: h * 0.5 + Math.sin(angle) * ring,
+            x: 0,
+            y: 0,
+            phase: rand(0, Math.PI * 2),
+            drift: rand(0.15, 0.6),
+            size: rand(1.2, 3.8),
+            hueMix: rand(0, 1)
+          });
+        }
+      }
+
+      function pushBurst(x, y, intensity) {
+        bursts.push({
+          x,
+          y,
+          r: 8,
+          speed: 50 + intensity * 140,
+          life: 1
+        });
+      }
+
+      function updateBursts(dt) {
+        for (let i = bursts.length - 1; i >= 0; i -= 1) {
+          const b = bursts[i];
+          b.r += b.speed * dt;
+          b.life -= dt * 0.35;
+          if (b.life <= 0) bursts.splice(i, 1);
+        }
+      }
+
+      function fieldAt(x, y, t) {
+        const nx = x / w - 0.5;
+        const ny = y / h - 0.5;
+        const swirl = Math.sin((nx * 7.0) + t * 0.7) * 0.6 + Math.cos((ny * 5.0) - t * 0.8) * 0.6;
+        return swirl;
+      }
+
+      function updateNodes(t, dt) {
+        const px = pointer.x * w;
+        const py = pointer.y * h;
+
+        for (let i = 0; i < nodes.length; i += 1) {
+          const n = nodes[i];
+          const wave = fieldAt(n.baseX, n.baseY, t + n.phase) * 30;
+          const pulseX = Math.cos(t * (0.4 + n.drift) + n.phase) * wave;
+          const pulseY = Math.sin(t * (0.35 + n.drift) + n.phase * 0.7) * wave;
+
+          n.x = n.baseX + pulseX;
+          n.y = n.baseY + pulseY;
+
+          const dx = px - n.x;
+          const dy = py - n.y;
+          const dist2 = dx * dx + dy * dy + 24;
+          const dist = Math.sqrt(dist2);
+          const influence = pointer.active ? Math.min(1, 220 / dist) : 0.35;
+          const force = pointer.forceSign * influence * 180 / dist2;
+          n.x += dx * force * 800;
+          n.y += dy * force * 800;
+
+          for (let b = 0; b < bursts.length; b += 1) {
+            const burst = bursts[b];
+            const bx = n.x - burst.x;
+            const by = n.y - burst.y;
+            const d = Math.sqrt(bx * bx + by * by) + 1;
+            const ring = Math.exp(-Math.pow((d - burst.r) / 28, 2));
+            n.x += (bx / d) * ring * 85 * burst.life * dt;
+            n.y += (by / d) * ring * 85 * burst.life * dt;
+          }
+        }
+      }
+
+      function drawLinks(t) {
+        ctx.lineWidth = 1;
+        for (let i = 0; i < nodes.length; i += 1) {
+          const a = nodes[i];
+          for (let step = 1; step <= 3; step += 1) {
+            const b = nodes[(i + step * 7) % nodes.length];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const d = Math.hypot(dx, dy);
+            const alpha = Math.max(0, 0.24 - d / 820);
+            if (alpha <= 0.01) continue;
+            const shimmer = 0.4 + 0.6 * Math.sin(t * 1.8 + i * 0.13 + step);
+            const hue = 210 + 90 * ((a.hueMix + b.hueMix) * 0.5);
+            ctx.strokeStyle = "hsla(" + hue.toFixed(0) + ", 95%, 72%, " + (alpha * shimmer).toFixed(3) + ")";
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      function drawNodes(t) {
+        for (let i = 0; i < nodes.length; i += 1) {
+          const n = nodes[i];
+          const breath = 0.75 + 0.45 * Math.sin(t * 2.2 + n.phase);
+          const radius = n.size * breath;
+          const hue = 190 + 130 * n.hueMix;
+          ctx.fillStyle = "hsla(" + hue.toFixed(0) + ", 100%, 78%, 0.9)";
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          const glow = radius * 3.6;
+          const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, glow);
+          g.addColorStop(0, "hsla(" + hue.toFixed(0) + ", 100%, 75%, 0.18)");
+          g.addColorStop(1, "hsla(" + hue.toFixed(0) + ", 100%, 70%, 0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, glow, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function drawBursts() {
+        for (let i = 0; i < bursts.length; i += 1) {
+          const b = bursts[i];
+          ctx.strokeStyle = "rgba(255, 224, 139, " + (0.35 * b.life).toFixed(3) + ")";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      let last = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        const t = now / 1000;
+
+        ctx.clearRect(0, 0, w, h);
+
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, "rgba(14, 24, 66, 0.13)");
+        bg.addColorStop(1, "rgba(4, 5, 11, 0.45)");
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        updateBursts(dt);
+        updateNodes(t, dt);
+        drawLinks(t);
+        drawBursts();
+        drawNodes(t);
+
+        requestAnimationFrame(frame);
+      }
+
+      function setPointer(clientX, clientY) {
+        pointer.x = clientX / Math.max(1, w);
+        pointer.y = clientY / Math.max(1, h);
+      }
+
+      window.addEventListener("pointermove", (e) => {
+        pointer.active = true;
+        setPointer(e.clientX, e.clientY);
+      }, { passive: true });
+
+      window.addEventListener("pointerdown", (e) => {
+        pointer.active = true;
+        setPointer(e.clientX, e.clientY);
+        pushBurst(e.clientX, e.clientY, 1);
+      });
+
+      window.addEventListener("pointerleave", () => {
+        pointer.active = false;
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          pointer.forceSign *= -1;
+        }
+      });
+
+      window.addEventListener("resize", () => {
+        resize();
+        resetNodes();
+      });
+
+      resize();
+      resetNodes();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

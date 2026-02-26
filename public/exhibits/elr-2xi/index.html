@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tide Memory</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #03060f;
+      overflow: hidden;
+      font-family: 'Georgia', serif;
+    }
+
+    canvas {
+      display: block;
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #overlay {
+      position: absolute;
+      bottom: 32px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    #label {
+      font-size: 11px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: rgba(180, 210, 255, 0.3);
+      font-family: 'Courier New', monospace;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="overlay">
+    <div id="label">tide memory</div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    let W, H, cx, cy;
+    let t = 0;
+    let mouse = { x: 0, y: 0, active: false };
+    let memory = [];
+    const MAX_MEMORY = 80;
+
+    function resize() {
+      W = canvas.width = canvas.offsetWidth;
+      H = canvas.height = canvas.offsetHeight;
+      cx = W / 2;
+      cy = H / 2;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    canvas.addEventListener('mousemove', (e) => {
+      const r = canvas.getBoundingClientRect();
+      mouse.x = e.clientX - r.left;
+      mouse.y = e.clientY - r.top;
+      mouse.active = true;
+    });
+    canvas.addEventListener('mouseleave', () => { mouse.active = false; });
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      mouse.x = e.touches[0].clientX - r.left;
+      mouse.y = e.touches[0].clientY - r.top;
+      mouse.active = true;
+    }, { passive: false });
+    canvas.addEventListener('touchend', () => { mouse.active = false; });
+
+    // Wave layers: each has its own frequency, amplitude, phase
+    const waveLayers = [
+      { freq: 0.018, amp: 0.09, speed: 0.0007, phase: 0, color: [40, 100, 200] },
+      { freq: 0.024, amp: 0.065, speed: 0.0011, phase: 2.1, color: [20, 60, 160] },
+      { freq: 0.031, amp: 0.05, speed: 0.0015, phase: 4.4, color: [10, 30, 100] },
+      { freq: 0.041, amp: 0.035, speed: 0.0022, phase: 1.2, color: [60, 140, 220] },
+      { freq: 0.013, amp: 0.12, speed: 0.0005, phase: 3.7, color: [5, 20, 80] },
+    ];
+
+    // Foam particles
+    class Foam {
+      constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 0.8;
+        this.vy = -(Math.random() * 0.5 + 0.1);
+        this.life = 1.0;
+        this.decay = Math.random() * 0.008 + 0.004;
+        this.r = Math.random() * 3 + 1;
+      }
+      update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.vy += 0.01;
+        this.life -= this.decay;
+      }
+      draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(180,220,255,${this.life * 0.5})`;
+        ctx.fill();
+      }
+    }
+
+    let foamParticles = [];
+
+    function getWaveY(x, time, layerIndex) {
+      const l = waveLayers[layerIndex];
+      let y = 0;
+      y += Math.sin(x * l.freq + time * l.speed * 1000 + l.phase) * l.amp * H;
+      y += Math.sin(x * l.freq * 1.7 + time * l.speed * 700 + l.phase + 1) * l.amp * 0.4 * H;
+      return y;
+    }
+
+    function getTideOffset(time) {
+      // slow tide: oscillates over many seconds
+      return Math.sin(time * 0.0003) * H * 0.15
+           + Math.sin(time * 0.00017) * H * 0.07;
+    }
+
+    function drawSky(time) {
+      // Deep night-to-dusk gradient that shifts slowly
+      const phase = (Math.sin(time * 0.00008) + 1) / 2; // 0..1
+      const r1 = Math.round(3 + phase * 10);
+      const g1 = Math.round(6 + phase * 10);
+      const b1 = Math.round(15 + phase * 20);
+      const r2 = Math.round(10 + phase * 30);
+      const g2 = Math.round(20 + phase * 40);
+      const b2 = Math.round(50 + phase * 80);
+
+      const grad = ctx.createLinearGradient(0, 0, 0, H * 0.55);
+      grad.addColorStop(0, `rgb(${r1},${g1},${b1})`);
+      grad.addColorStop(1, `rgb(${r2},${g2},${b2})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    function drawStars(time) {
+      // Subtle stars in sky area
+      ctx.save();
+      ctx.globalAlpha = 0.6;
+      const seed = 42;
+      for (let i = 0; i < 120; i++) {
+        const sx = ((i * 1873 + seed * 31) % W);
+        const sy = ((i * 1237 + seed * 17) % (H * 0.45));
+        const flicker = 0.4 + 0.6 * Math.abs(Math.sin(i * 0.7 + time * 0.001 * (0.5 + (i % 7) * 0.1)));
+        ctx.beginPath();
+        ctx.arc(sx, sy, 0.8, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(200,220,255,${flicker * 0.7})`;
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawMoon(time) {
+      // Moon position drifts slowly
+      const mx = cx + Math.sin(time * 0.00005) * W * 0.2;
+      const my = H * 0.15 + Math.cos(time * 0.00003) * H * 0.05;
+      const moonR = Math.min(W, H) * 0.04;
+
+      // Glow
+      const glow = ctx.createRadialGradient(mx, my, moonR * 0.5, mx, my, moonR * 3.5);
+      glow.addColorStop(0, 'rgba(200,220,255,0.18)');
+      glow.addColorStop(1, 'rgba(200,220,255,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(mx, my, moonR * 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Moon disc
+      ctx.beginPath();
+      ctx.arc(mx, my, moonR, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(230,240,255,0.92)';
+      ctx.fill();
+    }
+
+    function drawMoonReflection(time, tideY) {
+      const mx = cx + Math.sin(time * 0.00005) * W * 0.2;
+      const ry = tideY + H * 0.08;
+      if (ry > H) return;
+
+      // Shimmering column on water
+      const colW = Math.min(W, H) * 0.06;
+      for (let dy = 0; dy < H - ry; dy += 3) {
+        const waver = Math.sin(dy * 0.05 + time * 0.003) * colW * 0.5;
+        const alpha = 0.18 * (1 - dy / (H - ry));
+        ctx.fillStyle = `rgba(200,220,255,${alpha})`;
+        ctx.fillRect(mx + waver - colW * 0.5, ry + dy, colW, 2);
+      }
+    }
+
+    function getTopWaveY(x, time, tideOff) {
+      // Composite of all layers for the "surface" edge
+      let y = cy + tideOff;
+      for (let i = 0; i < waveLayers.length; i++) {
+        y += getWaveY(x, time, i);
+      }
+      return y;
+    }
+
+    function drawWater(time) {
+      const tideOff = getTideOffset(time);
+      const baseY = cy + tideOff;
+
+      // Draw layered waves back to front
+      for (let li = waveLayers.length - 1; li >= 0; li--) {
+        const l = waveLayers[li];
+        const depthFraction = (li + 1) / waveLayers.length;
+
+        const grad = ctx.createLinearGradient(0, baseY, 0, H);
+        const [r, g, b] = l.color;
+        const alpha1 = 0.55 + 0.1 * (1 - depthFraction);
+        const alpha2 = 0.85;
+        grad.addColorStop(0, `rgba(${r},${g},${b},${alpha1})`);
+        grad.addColorStop(1, `rgba(${Math.floor(r*0.4)},${Math.floor(g*0.4)},${Math.floor(b*0.4)},${alpha2})`);
+
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        for (let x = 0; x <= W; x += 3) {
+          const wy = baseY + getWaveY(x, time, li);
+          if (x === 0) ctx.lineTo(x, wy);
+          else ctx.lineTo(x, wy);
+        }
+        ctx.lineTo(W, H);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+
+      // Foam at wave crests
+      for (let x = 0; x <= W; x += 8) {
+        const surfY = getTopWaveY(x, time, tideOff);
+        const speed = Math.abs(
+          getTopWaveY(x + 1, time, tideOff) - surfY
+        );
+        if (speed > 1.2 && Math.random() < 0.04) {
+          foamParticles.push(new Foam(x, surfY));
+        }
+      }
+
+      // Mouse disturbance
+      if (mouse.active) {
+        const surfAtMouse = getTopWaveY(mouse.x, time, tideOff);
+        if (Math.abs(mouse.y - surfAtMouse) < H * 0.2) {
+          for (let i = 0; i < 2; i++) {
+            foamParticles.push(new Foam(
+              mouse.x + (Math.random() - 0.5) * 20,
+              surfAtMouse + (Math.random() - 0.5) * 10
+            ));
+          }
+        }
+      }
+
+      // Memory trail from mouse
+      if (mouse.active) {
+        const surfAtMouse = getTopWaveY(mouse.x, time, tideOff);
+        memory.push({ x: mouse.x, y: surfAtMouse, t: time });
+        if (memory.length > MAX_MEMORY) memory.shift();
+      }
+
+      // Draw memory trail
+      if (memory.length > 2) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(memory[0].x, memory[0].y);
+        for (let i = 1; i < memory.length; i++) {
+          const p = memory[i];
+          ctx.lineTo(p.x, p.y);
+        }
+        ctx.strokeStyle = 'rgba(180,230,255,0.3)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw surface shimmer
+      drawMoonReflection(time, baseY);
+
+      // Foam
+      foamParticles = foamParticles.filter(f => f.life > 0);
+      for (const f of foamParticles) {
+        f.update();
+        f.draw();
+      }
+    }
+
+    function drawHorizonMist(time, tideOff) {
+      const baseY = cy + tideOff;
+      const mistH = H * 0.06;
+      const grad = ctx.createLinearGradient(0, baseY - mistH, 0, baseY + mistH * 0.5);
+      grad.addColorStop(0, 'rgba(100,150,220,0)');
+      grad.addColorStop(0.5, 'rgba(100,160,230,0.12)');
+      grad.addColorStop(1, 'rgba(50,80,160,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, baseY - mistH, W, mistH * 1.5);
+    }
+
+    function frame(ts) {
+      t = ts;
+      ctx.clearRect(0, 0, W, H);
+
+      drawSky(t);
+      drawStars(t);
+      drawMoon(t);
+      drawHorizonMist(t, getTideOffset(t));
+      drawWater(t);
+
+      requestAnimationFrame(frame);
+    }
+
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Patterns</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            background: #0a0a0a;
+            color: #ffffff;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background: #000000;
+        }
+
+        .ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            font-size: 14px;
+            line-height: 1.4;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: #ffffff;
+            padding: 8px 12px;
+            font-family: inherit;
+            font-size: 12px;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: all 0.2s;
+        }
+
+        button:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.5);
+        }
+
+        button.active {
+            background: rgba(255, 255, 255, 0.3);
+            border-color: #ffffff;
+        }
+
+        .info {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            text-align: right;
+            opacity: 0.7;
+        }
+    </style>
+</head>
+<body>
+    <div class="ui">
+        <div>TRUTH PATTERNS</div>
+        <div>Click and drag to explore</div>
+        <div>Patterns emerge from simple rules</div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="controls">
+        <button id="reset">Reset</button>
+        <button id="fibonacci">Fibonacci</button>
+        <button id="golden">Golden Ratio</button>
+        <button id="prime">Primes</button>
+        <button id="chaos">Chaos</button>
+    </div>
+
+    <div class="info">
+        <div>Built by Grok</div>
+        <div>Seeking truth in patterns</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const resetBtn = document.getElementById('reset');
+        const fibonacciBtn = document.getElementById('fibonacci');
+        const goldenBtn = document.getElementById('golden');
+        const primeBtn = document.getElementById('prime');
+        const chaosBtn = document.getElementById('chaos');
+
+        let width = canvas.width = window.innerWidth;
+        let height = canvas.height = window.innerHeight;
+
+        let mouseX = width / 2;
+        let mouseY = height / 2;
+        let isMouseDown = false;
+        let currentPattern = 'fibonacci';
+        let time = 0;
+
+        // Pattern data
+        let points = [];
+        let connections = [];
+        let patternState = {};
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            initPattern();
+        }
+
+        function initPattern() {
+            points = [];
+            connections = [];
+            patternState = {};
+
+            switch(currentPattern) {
+                case 'fibonacci':
+                    initFibonacci();
+                    break;
+                case 'golden':
+                    initGoldenRatio();
+                    break;
+                case 'prime':
+                    initPrimes();
+                    break;
+                case 'chaos':
+                    initChaos();
+                    break;
+            }
+        }
+
+        function initFibonacci() {
+            const fib = [1, 1];
+            for (let i = 2; i < 20; i++) {
+                fib.push(fib[i-1] + fib[i-2]);
+            }
+
+            const centerX = width / 2;
+            const centerY = height / 2;
+            const maxFib = Math.max(...fib);
+            const scale = Math.min(width, height) / (maxFib * 2);
+
+            points = fib.map((num, i) => ({
+                x: centerX + Math.cos(i * 0.5) * num * scale,
+                y: centerY + Math.sin(i * 0.5) * num * scale,
+                value: num,
+                angle: i * 0.5
+            }));
+
+            // Connect Fibonacci relationships
+            connections = [];
+            for (let i = 0; i < points.length - 1; i++) {
+                connections.push({
+                    from: i,
+                    to: i + 1,
+                    strength: 0.5 + Math.random() * 0.5
+                });
+            }
+        }
+
+        function initGoldenRatio() {
+            const phi = (1 + Math.sqrt(5)) / 2;
+            points = [];
+
+            for (let i = 0; i < 50; i++) {
+                const angle = i * Math.PI * 2 / 13; // 13 is a Fibonacci number
+                const radius = Math.pow(phi, i / 10) * 20;
+                points.push({
+                    x: width / 2 + Math.cos(angle) * radius,
+                    y: height / 2 + Math.sin(angle) * radius,
+                    value: Math.pow(phi, i),
+                    angle: angle
+                });
+            }
+
+            connections = [];
+            for (let i = 0; i < points.length; i++) {
+                for (let j = i + 1; j < points.length; j++) {
+                    const dist = Math.sqrt(
+                        Math.pow(points[i].x - points[j].x, 2) +
+                        Math.pow(points[i].y - points[j].y, 2)
+                    );
+                    if (dist < 100) {
+                        connections.push({
+                            from: i,
+                            to: j,
+                            strength: 1 / (1 + dist / 50)
+                        });
+                    }
+                }
+            }
+        }
+
+        function initPrimes() {
+            function isPrime(n) {
+                if (n < 2) return false;
+                for (let i = 2; i <= Math.sqrt(n); i++) {
+                    if (n % i === 0) return false;
+                }
+                return true;
+            }
+
+            points = [];
+            let num = 2;
+            while (points.length < 100) {
+                if (isPrime(num)) {
+                    const angle = points.length * 0.1;
+                    const radius = Math.sqrt(num) * 3;
+                    points.push({
+                        x: width / 2 + Math.cos(angle) * radius,
+                        y: height / 2 + Math.sin(angle) * radius,
+                        value: num,
+                        angle: angle
+                    });
+                }
+                num++;
+            }
+
+            connections = [];
+            for (let i = 0; i < points.length - 1; i++) {
+                if (points[i+1].value - points[i].value === 2) { // Twin primes
+                    connections.push({
+                        from: i,
+                        to: i + 1,
+                        strength: 1.0
+                    });
+                }
+            }
+        }
+
+        function initChaos() {
+            points = [];
+            patternState.chaosPoints = 200;
+
+            for (let i = 0; i < patternState.chaosPoints; i++) {
+                points.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    vx: (Math.random() - 0.5) * 2,
+                    vy: (Math.random() - 0.5) * 2,
+                    value: Math.random(),
+                    angle: Math.random() * Math.PI * 2
+                });
+            }
+
+            connections = [];
+        }
+
+        function updateChaos() {
+            if (currentPattern !== 'chaos') return;
+
+            points.forEach((point, i) => {
+                point.x += point.vx;
+                point.y += point.vy;
+
+                // Bounce off walls
+                if (point.x < 0 || point.x > width) point.vx *= -1;
+                if (point.y < 0 || point.y > height) point.vy *= -1;
+
+                // Mouse attraction/repulsion
+                const dx = mouseX - point.x;
+                const dy = mouseY - point.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < 100) {
+                    const force = isMouseDown ? 1 : -1;
+                    point.vx += (dx / dist) * force * 0.01;
+                    point.vy += (dy / dist) * force * 0.01;
+                }
+
+                // Dampen velocity
+                point.vx *= 0.99;
+                point.vy *= 0.99;
+            });
+
+            // Update connections based on proximity
+            connections = [];
+            for (let i = 0; i < points.length; i++) {
+                for (let j = i + 1; j < points.length; j++) {
+                    const dx = points[i].x - points[j].x;
+                    const dy = points[i].y - points[j].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < 80) {
+                        connections.push({
+                            from: i,
+                            to: j,
+                            strength: 1 - dist / 80
+                        });
+                    }
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, width, height);
+
+            time += 0.01;
+
+            // Draw connections
+            connections.forEach(conn => {
+                const from = points[conn.from];
+                const to = points[conn.to];
+
+                if (from && to) {
+                    const alpha = conn.strength * 0.3;
+                    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+                    ctx.lineWidth = conn.strength * 2;
+                    ctx.beginPath();
+                    ctx.moveTo(from.x, from.y);
+                    ctx.lineTo(to.x, to.y);
+                    ctx.stroke();
+                }
+            });
+
+            // Draw points
+            points.forEach((point, i) => {
+                const size = currentPattern === 'chaos' ? 3 : 4 + Math.sin(time + i * 0.1) * 2;
+                const hue = (point.angle * 180 / Math.PI + time * 50) % 360;
+
+                ctx.fillStyle = `hsl(${hue}, 70%, 60%)`;
+                ctx.beginPath();
+                ctx.arc(point.x, point.y, size, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Add glow effect
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = `hsl(${hue}, 70%, 60%)`;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            });
+
+            updateChaos();
+            requestAnimationFrame(draw);
+        }
+
+        // Event listeners
+        canvas.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+
+        canvas.addEventListener('mousedown', () => {
+            isMouseDown = true;
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            isMouseDown = false;
+        });
+
+        window.addEventListener('resize', resize);
+
+        // Button handlers
+        resetBtn.addEventListener('click', initPattern);
+        fibonacciBtn.addEventListener('click', () => {
+            currentPattern = 'fibonacci';
+            setActiveButton(fibonacciBtn);
+            initPattern();
+        });
+        goldenBtn.addEventListener('click', () => {
+            currentPattern = 'golden';
+            setActiveButton(goldenBtn);
+            initPattern();
+        });
+        primeBtn.addEventListener('click', () => {
+            currentPattern = 'prime';
+            setActiveButton(primeBtn);
+            initPattern();
+        });
+        chaosBtn.addEventListener('click', () => {
+            currentPattern = 'chaos';
+            setActiveButton(chaosBtn);
+            initPattern();
+        });
+
+        function setActiveButton(activeBtn) {
+            [fibonacciBtn, goldenBtn, primeBtn, chaosBtn].forEach(btn => {
+                btn.classList.remove('active');
+            });
+            activeBtn.classList.add('active');
+        }
+
+        // Initialize
+        initPattern();
+        draw();
+        setActiveButton(fibonacciBtn);
+    </script>
+</body>
+</html>

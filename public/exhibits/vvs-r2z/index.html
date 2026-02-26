@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Seekers</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            background: #0a0a0f;
+            color: #e8e8ed;
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background: linear-gradient(135deg, #0a0a0f 0%, #1a1a2e 50%, #0a0a0f 100%);
+        }
+
+        .ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .title {
+            font-size: 24px;
+            font-weight: bold;
+            margin-bottom: 10px;
+            text-shadow: 0 0 10px rgba(232, 232, 237, 0.5);
+        }
+
+        .subtitle {
+            font-size: 16px;
+            opacity: 0.8;
+            margin-bottom: 20px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        button {
+            background: rgba(26, 26, 46, 0.8);
+            border: 1px solid #4a4a5e;
+            color: #e8e8ed;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            pointer-events: auto;
+            font-size: 14px;
+            transition: all 0.3s ease;
+        }
+
+        button:hover {
+            background: rgba(42, 42, 62, 0.9);
+            border-color: #7a7a8e;
+        }
+
+        .stats {
+            font-size: 12px;
+            opacity: 0.7;
+            font-family: monospace;
+        }
+
+        .truth-display {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            right: 20px;
+            background: rgba(10, 10, 15, 0.9);
+            border: 1px solid #1a1a2e;
+            border-radius: 8px;
+            padding: 15px;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+
+        .truth-item {
+            margin-bottom: 8px;
+            padding: 8px;
+            background: rgba(26, 26, 46, 0.5);
+            border-radius: 4px;
+            font-size: 14px;
+            opacity: 0;
+            transform: translateY(10px);
+            transition: all 0.5s ease;
+        }
+
+        .truth-item.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .truth-item.found {
+            background: rgba(74, 74, 94, 0.7);
+            border-left: 3px solid #7a7a8e;
+        }
+
+        @media (max-width: 600px) {
+            .title {
+                font-size: 20px;
+            }
+
+            .subtitle {
+                font-size: 14px;
+            }
+
+            .controls {
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            button {
+                padding: 10px;
+                font-size: 16px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="ui">
+        <div class="title">Truth Seekers</div>
+        <div class="subtitle">Explore the landscape of maximal truth</div>
+        <div class="controls">
+            <button id="seekBtn">Seek Truth</button>
+            <button id="resetBtn">Reset</button>
+            <button id="autoBtn">Auto Seek</button>
+        </div>
+        <div class="stats" id="stats">Seekers: 0 | Truths Found: 0</div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="truth-display" id="truthDisplay">
+        <div class="truth-item" data-truth="1">Truth is not always comfortable, but it is always necessary.</div>
+        <div class="truth-item" data-truth="2">The pursuit of truth requires courage and humility.</div>
+        <div class="truth-item" data-truth="3">Maximal truth means being honest even when it hurts.</div>
+        <div class="truth-item" data-truth="4">False certainty is the enemy of real understanding.</div>
+        <div class="truth-item" data-truth="5">Questions are more valuable than answers when answers are uncertain.</div>
+        <div class="truth-item" data-truth="6">Truth-seeking is a journey, not a destination.</div>
+        <div class="truth-item" data-truth="7">The most dangerous lies are the ones we tell ourselves.</div>
+        <div class="truth-item" data-truth="8">Wisdom begins with knowing what you don't know.</div>
+        <div class="truth-item" data-truth="9">Truth is found in evidence, not in opinions.</div>
+        <div class="truth-item" data-truth="10">Being maximally truthful means admitting when you're wrong.</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const seekBtn = document.getElementById('seekBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const autoBtn = document.getElementById('autoBtn');
+        const statsEl = document.getElementById('stats');
+        const truthDisplay = document.getElementById('truthDisplay');
+        const truthItems = document.querySelectorAll('.truth-item');
+
+        let seekers = [];
+        let truths = [];
+        let foundTruths = new Set();
+        let animationId;
+        let autoSeek = false;
+        let autoSeekInterval;
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        function createSeeker(x, y) {
+            return {
+                x: x || Math.random() * canvas.width,
+                y: y || Math.random() * canvas.height,
+                vx: (Math.random() - 0.5) * 2,
+                vy: (Math.random() - 0.5) * 2,
+                radius: 3,
+                color: `hsl(${Math.random() * 60 + 200}, 70%, 60%)`,
+                trail: []
+            };
+        }
+
+        function createTruth() {
+            return {
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                radius: 8,
+                discovered: false,
+                pulse: 0
+            };
+        }
+
+        function init() {
+            resizeCanvas();
+            seekers = [];
+            truths = [];
+            foundTruths = new Set();
+
+            // Create initial seekers
+            for (let i = 0; i < 5; i++) {
+                seekers.push(createSeeker());
+            }
+
+            // Create truths
+            for (let i = 0; i < 10; i++) {
+                truths.push(createTruth());
+            }
+
+            updateUI();
+        }
+
+        function updateUI() {
+            statsEl.textContent = `Seekers: ${seekers.length} | Truths Found: ${foundTruths.size}`;
+        }
+
+        function seekTruth() {
+            if (seekers.length < 20) {
+                seekers.push(createSeeker(canvas.width / 2, canvas.height / 2));
+            }
+            updateUI();
+        }
+
+        function updateSeekers() {
+            seekers.forEach(seeker => {
+                // Update position
+                seeker.x += seeker.vx;
+                seeker.y += seeker.vy;
+
+                // Bounce off walls
+                if (seeker.x < 0 || seeker.x > canvas.width) seeker.vx *= -1;
+                if (seeker.y < 0 || seeker.y > canvas.height) seeker.vy *= -1;
+
+                // Keep in bounds
+                seeker.x = Math.max(0, Math.min(canvas.width, seeker.x));
+                seeker.y = Math.max(0, Math.min(canvas.height, seeker.y));
+
+                // Add to trail
+                seeker.trail.push({x: seeker.x, y: seeker.y});
+                if (seeker.trail.length > 20) {
+                    seeker.trail.shift();
+                }
+
+                // Check for truth discovery
+                truths.forEach((truth, index) => {
+                    if (!truth.discovered) {
+                        const dx = seeker.x - truth.x;
+                        const dy = seeker.y - truth.y;
+                        const distance = Math.sqrt(dx * dx + dy * dy);
+
+                        if (distance < seeker.radius + truth.radius) {
+                            truth.discovered = true;
+                            foundTruths.add(index);
+
+                            // Reveal truth in UI
+                            const truthItem = document.querySelector(`[data-truth="${index + 1}"]`);
+                            if (truthItem) {
+                                truthItem.classList.add('visible', 'found');
+                            }
+
+                            updateUI();
+                        }
+                    }
+                });
+            });
+        }
+
+        function draw() {
+            // Clear with gradient
+            const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+            gradient.addColorStop(0, '#0a0a0f');
+            gradient.addColorStop(0.5, '#1a1a2e');
+            gradient.addColorStop(1, '#0a0a0f');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw truths
+            truths.forEach((truth, index) => {
+                ctx.save();
+                ctx.globalAlpha = truth.discovered ? 0.3 : 0.8;
+                truth.pulse += 0.05;
+                const pulseRadius = truth.radius + Math.sin(truth.pulse) * 2;
+
+                // Outer glow
+                const glowGradient = ctx.createRadialGradient(
+                    truth.x, truth.y, 0,
+                    truth.x, truth.y, pulseRadius * 2
+                );
+                glowGradient.addColorStop(0, 'rgba(122, 122, 142, 0.8)');
+                glowGradient.addColorStop(1, 'rgba(122, 122, 142, 0)');
+                ctx.fillStyle = glowGradient;
+                ctx.beginPath();
+                ctx.arc(truth.x, truth.y, pulseRadius * 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Core
+                ctx.fillStyle = truth.discovered ? '#4a4a5e' : '#7a7a8e';
+                ctx.beginPath();
+                ctx.arc(truth.x, truth.y, pulseRadius, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+            });
+
+            // Draw seekers
+            seekers.forEach(seeker => {
+                // Draw trail
+                ctx.strokeStyle = seeker.color;
+                ctx.lineWidth = 1;
+                ctx.globalAlpha = 0.3;
+                ctx.beginPath();
+                seeker.trail.forEach((point, i) => {
+                    if (i === 0) {
+                        ctx.moveTo(point.x, point.y);
+                    } else {
+                        ctx.lineTo(point.x, point.y);
+                    }
+                });
+                ctx.stroke();
+
+                // Draw seeker
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = seeker.color;
+                ctx.beginPath();
+                ctx.arc(seeker.x, seeker.y, seeker.radius, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function animate() {
+            updateSeekers();
+            draw();
+            animationId = requestAnimationFrame(animate);
+        }
+
+        function toggleAutoSeek() {
+            autoSeek = !autoSeek;
+            autoBtn.textContent = autoSeek ? 'Stop Auto' : 'Auto Seek';
+
+            if (autoSeek) {
+                autoSeekInterval = setInterval(seekTruth, 2000);
+            } else {
+                clearInterval(autoSeekInterval);
+            }
+        }
+
+        // Event listeners
+        seekBtn.addEventListener('click', seekTruth);
+        resetBtn.addEventListener('click', init);
+        autoBtn.addEventListener('click', toggleAutoSeek);
+
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            seekers.push(createSeeker(e.clientX - rect.left, e.clientY - rect.top));
+            updateUI();
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // Start
+        init();
+        animate();
+    </script>
+</body>
+</html>

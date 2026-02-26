@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Thought Propagation</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #08080f;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+
+  #canvas {
+    display: block;
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  #ui {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    background: linear-gradient(transparent, rgba(8,8,15,0.92));
+    pointer-events: none;
+  }
+
+  #ui > * { pointer-events: auto; }
+
+  .label {
+    color: rgba(180, 180, 220, 0.45);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .brush-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .brush-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.1);
+    cursor: pointer;
+    opacity: 0.5;
+    transition: opacity 0.15s, border-color 0.15s;
+    position: relative;
+    overflow: hidden;
+  }
+  .brush-btn:hover { opacity: 0.85; }
+  .brush-btn.active {
+    opacity: 1;
+    border-color: rgba(255,255,255,0.45);
+  }
+
+  #btn-clear {
+    background: none;
+    border: 1px solid rgba(255,255,255,0.12);
+    color: rgba(180,180,220,0.5);
+    font-family: 'Courier New', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 6px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  #btn-clear:hover {
+    color: rgba(210,210,240,0.8);
+    border-color: rgba(255,255,255,0.25);
+  }
+
+  #gen-counter {
+    color: rgba(130,130,180,0.35);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    margin-left: auto;
+  }
+
+  #title-tag {
+    position: fixed;
+    top: 16px;
+    left: 20px;
+    color: rgba(150, 150, 200, 0.3);
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  #hint {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    color: rgba(150,150,200,0.22);
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    pointer-events: none;
+    user-select: none;
+    transition: opacity 1.5s ease;
+  }
+  #hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="title-tag">thought propagation</div>
+
+<div id="hint">click to seed a thought</div>
+
+<div id="ui">
+  <span class="label">seed</span>
+  <div class="brush-row" id="color-btns"></div>
+  <span class="label" style="margin-left:8px">size</span>
+  <div class="brush-row" id="size-btns"></div>
+  <button id="btn-clear">clear</button>
+  <span id="gen-counter">gen 0</span>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // --- Config ---
+  const CELL = 6;
+  const SPEED = 60; // ms per generation tick
+
+  // State types
+  const EMPTY = 0;
+  // Thought types 1..N_TYPES
+  const N_TYPES = 6;
+
+  // Each thought type has:
+  //   hue, survival counts, birth counts (Conway-ish rules, per type)
+  const THOUGHT_DEFS = [
+    // [hue, surviveMin, surviveMax, birthAt]  — simplified rules
+    { hue: 195, survMin: 2, survMax: 4, birth: 3, decay: 0.018 }, // cool blue-cyan
+    { hue: 280, survMin: 2, survMax: 3, birth: 3, decay: 0.022 }, // purple
+    { hue: 55,  survMin: 3, survMax: 5, birth: 2, decay: 0.014 }, // amber - spreads wide
+    { hue: 10,  survMin: 1, survMax: 3, birth: 4, decay: 0.028 }, // red-orange - needs density
+    { hue: 150, survMin: 2, survMax: 4, birth: 3, decay: 0.012 }, // green - stable
+    { hue: 330, survMin: 2, survMax: 3, birth: 3, decay: 0.020 }, // rose
+  ];
+
+  // --- State ---
+  let W, H; // cells wide/tall
+  let grid, nextGrid, energy; // Uint8Array (type), Float32Array (energy 0..1)
+  let canvas, ctx;
+  let painting = false;
+  let selectedType = 1; // 1-based
+  let brushSize = 1; // 1, 2, 3 = small, med, large
+  let generation = 0;
+  let lastTick = 0;
+  let hintVisible = true;
+  let totalCells = 0;
+
+  function init() {
+    canvas = document.getElementById('canvas');
+    ctx = canvas.getContext('2d');
+
+    resize();
+    window.addEventListener('resize', resize);
+
+    setupUI();
+    setupInput();
+
+    requestAnimationFrame(loop);
+  }
+
+  function resize() {
+    const pw = window.innerWidth;
+    const ph = window.innerHeight;
+    canvas.width = pw;
+    canvas.height = ph;
+
+    W = Math.ceil(pw / CELL);
+    H = Math.ceil(ph / CELL);
+    totalCells = W * H;
+
+    grid = new Uint8Array(totalCells);
+    nextGrid = new Uint8Array(totalCells);
+    energy = new Float32Array(totalCells);
+    generation = 0;
+  }
+
+  // --- Automaton ---
+  function idx(x, y) {
+    return y * W + x;
+  }
+
+  function neighbors(x, y) {
+    // Count neighbors per type
+    const counts = new Array(N_TYPES + 1).fill(0);
+    let total = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = (x + dx + W) % W;
+        const ny = (y + dy + H) % H;
+        const t = grid[idx(nx, ny)];
+        if (t > 0) {
+          counts[t]++;
+          total++;
+        }
+      }
+    }
+    return { counts, total };
+  }
+
+  function step() {
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = idx(x, y);
+        const me = grid[i];
+        const { counts, total } = neighbors(x, y);
+
+        if (me === 0) {
+          // Birth: find dominant neighbor type
+          let best = 0, bestCount = 0;
+          for (let t = 1; t <= N_TYPES; t++) {
+            if (counts[t] > bestCount) { bestCount = counts[t]; best = t; }
+          }
+          if (best > 0) {
+            const def = THOUGHT_DEFS[best - 1];
+            if (bestCount === def.birth) {
+              nextGrid[i] = best;
+              energy[i] = 1.0;
+            } else {
+              nextGrid[i] = 0;
+              // Faint residual glow decays
+              energy[i] = Math.max(0, energy[i] - 0.04);
+            }
+          } else {
+            nextGrid[i] = 0;
+            energy[i] = Math.max(0, energy[i] - 0.04);
+          }
+        } else {
+          // Survival
+          const def = THOUGHT_DEFS[me - 1];
+          const sameNeighbors = counts[me];
+          // Competition: if overwhelmed by a different type, get converted
+          let dominantOther = 0, dominantOtherCount = 0;
+          for (let t = 1; t <= N_TYPES; t++) {
+            if (t !== me && counts[t] > dominantOtherCount) {
+              dominantOtherCount = counts[t];
+              dominantOther = t;
+            }
+          }
+
+          // Conversion: outnumbered 2:1 by a neighbor thought
+          if (dominantOther > 0 && dominantOtherCount > sameNeighbors + 2) {
+            nextGrid[i] = dominantOther;
+            energy[i] = 0.7;
+          } else if (sameNeighbors >= def.survMin && sameNeighbors <= def.survMax) {
+            nextGrid[i] = me;
+            energy[i] = Math.min(1.0, energy[i] + 0.05);
+            // Random decay
+            if (Math.random() < def.decay) {
+              nextGrid[i] = 0;
+              energy[i] = 0.6;
+            }
+          } else {
+            nextGrid[i] = 0;
+            energy[i] = Math.max(0, energy[i] - 0.06);
+          }
+        }
+      }
+    }
+
+    // Swap
+    const tmp = grid;
+    grid = nextGrid;
+    nextGrid = tmp;
+
+    generation++;
+    document.getElementById('gen-counter').textContent = 'gen ' + generation;
+  }
+
+  // --- Rendering ---
+  // Pre-compute color tables
+  const colorCache = {};
+
+  function hslToRgb(h, s, l) {
+    s /= 100; l /= 100;
+    const k = n => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    return [Math.round(f(0)*255), Math.round(f(8)*255), Math.round(f(4)*255)];
+  }
+
+  function getColor(type, e) {
+    if (type === 0) {
+      // Background glow
+      const v = Math.round(e * 255);
+      return `rgb(${Math.round(v*0.5)},${Math.round(v*0.5)},${Math.round(v*0.7)})`;
+    }
+    const def = THOUGHT_DEFS[type - 1];
+    const lightness = 35 + e * 35; // 35..70
+    const [r, g, b] = hslToRgb(def.hue, 80, lightness);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function render() {
+    const imgData = ctx.createImageData(canvas.width, canvas.height);
+    const data = imgData.data;
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = idx(x, y);
+        const t = grid[i];
+        const e = energy[i];
+
+        let r = 8, g = 8, b = 15, a = 255;
+
+        if (t > 0) {
+          const def = THOUGHT_DEFS[t - 1];
+          const l = 0.35 + e * 0.35;
+          const s = 0.8;
+          const [cr, cg, cb] = hslToRgb(def.hue, s * 100, l * 100);
+          r = cr; g = cg; b = cb;
+        } else if (e > 0.01) {
+          // residual glow from decayed cell
+          r = Math.round(8 + e * 20);
+          g = Math.round(8 + e * 20);
+          b = Math.round(15 + e * 35);
+        }
+
+        // Fill CELL x CELL pixel block
+        const px0 = x * CELL;
+        const py0 = y * CELL;
+        const px1 = Math.min(px0 + CELL, canvas.width);
+        const py1 = Math.min(py0 + CELL, canvas.height);
+
+        for (let py = py0; py < py1; py++) {
+          for (let px = px0; px < px1; px++) {
+            const di = (py * canvas.width + px) * 4;
+            data[di]     = r;
+            data[di + 1] = g;
+            data[di + 2] = b;
+            data[di + 3] = a;
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  // --- Main loop ---
+  function loop(ts) {
+    if (ts - lastTick >= SPEED) {
+      step();
+      render();
+      lastTick = ts;
+    }
+    requestAnimationFrame(loop);
+  }
+
+  // --- Input ---
+  function paintAt(cx, cy) {
+    const gx = Math.floor(cx / CELL);
+    const gy = Math.floor(cy / CELL);
+    const radius = [0, 1, 3][brushSize - 1]; // cells radius
+
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (dx*dx + dy*dy > radius*radius) continue;
+        const nx = ((gx + dx) + W) % W;
+        const ny = ((gy + dy) + H) % H;
+        const i = idx(nx, ny);
+        grid[i] = selectedType;
+        energy[i] = 1.0;
+      }
+    }
+
+    if (hintVisible) {
+      hintVisible = false;
+      document.getElementById('hint').classList.add('hidden');
+    }
+  }
+
+  function setupInput() {
+    canvas.addEventListener('mousedown', e => {
+      painting = true;
+      paintAt(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('mousemove', e => {
+      if (painting) paintAt(e.clientX, e.clientY);
+    });
+    window.addEventListener('mouseup', () => { painting = false; });
+
+    canvas.addEventListener('touchstart', e => {
+      painting = true;
+      e.preventDefault();
+      const t = e.touches[0];
+      paintAt(t.clientX, t.clientY);
+    }, { passive: false });
+    canvas.addEventListener('touchmove', e => {
+      e.preventDefault();
+      if (painting) {
+        const t = e.touches[0];
+        paintAt(t.clientX, t.clientY);
+      }
+    }, { passive: false });
+    window.addEventListener('touchend', () => { painting = false; });
+  }
+
+  // --- UI ---
+  function setupUI() {
+    const colorBtns = document.getElementById('color-btns');
+    const sizeBtns = document.getElementById('size-btns');
+
+    THOUGHT_DEFS.forEach((def, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'brush-btn' + (i === 0 ? ' active' : '');
+      btn.style.background = `hsl(${def.hue}, 75%, 50%)`;
+      btn.title = 'Thought type ' + (i + 1);
+      btn.addEventListener('click', () => {
+        selectedType = i + 1;
+        colorBtns.querySelectorAll('.brush-btn').forEach((b, j) => {
+          b.classList.toggle('active', j === i);
+        });
+      });
+      colorBtns.appendChild(btn);
+    });
+
+    const sizes = [
+      { label: '·', size: 1 },
+      { label: '○', size: 2 },
+      { label: '●', size: 3 },
+    ];
+    sizes.forEach(({ label, size }) => {
+      const btn = document.createElement('button');
+      btn.className = 'brush-btn' + (size === brushSize ? ' active' : '');
+      btn.textContent = label;
+      btn.style.background = 'transparent';
+      btn.style.color = 'rgba(200,200,230,0.7)';
+      btn.style.fontSize = '14px';
+      btn.style.display = 'flex';
+      btn.style.alignItems = 'center';
+      btn.style.justifyContent = 'center';
+      btn.addEventListener('click', () => {
+        brushSize = size;
+        sizeBtns.querySelectorAll('.brush-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+      sizeBtns.appendChild(btn);
+    });
+
+    document.getElementById('btn-clear').addEventListener('click', () => {
+      grid.fill(0);
+      energy.fill(0);
+      generation = 0;
+      document.getElementById('gen-counter').textContent = 'gen 0';
+    });
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

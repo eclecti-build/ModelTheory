@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Kripke Sketchpad</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <noscript>
+      <div class="noscript">
+        This exhibit needs JavaScript enabled.
+      </div>
+    </noscript>
+
+    <div class="app">
+      <header class="header">
+        <div class="title">
+          <div class="h1">Kripke Sketchpad</div>
+          <div class="sub">
+            Draw a tiny world graph, toggle facts, and watch a modal formula light up.
+          </div>
+        </div>
+
+        <div class="controls">
+          <label class="field">
+            <span class="label">Formula</span>
+            <input id="formula" class="input" spellcheck="false" autocomplete="off" />
+          </label>
+
+          <div class="row">
+            <label class="field grow">
+              <span class="label">Examples</span>
+              <select id="examples" class="select">
+                <option value="<>p">◇p</option>
+                <option value="[]p">□p</option>
+                <option value="[](p -> <>p)">□(p → ◇p)</option>
+                <option value="<>(p & <>q)">◇(p ∧ ◇q)</option>
+                <option value="[]<>p -> <>[]p">□◇p → ◇□p</option>
+              </select>
+            </label>
+
+            <button id="randomize" class="btn">Randomize</button>
+            <button id="reset" class="btn btnGhost">Reset</button>
+          </div>
+
+          <div class="row">
+            <button id="help" class="btn btnGhost">Help</button>
+            <div id="status" class="status" aria-live="polite"></div>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <div class="stage">
+          <canvas id="canvas"></canvas>
+          <div class="hud">
+            <div class="hudRow">
+              <div class="chip"><span class="k">Drag</span> move worlds</div>
+              <div class="chip"><span class="k">Click</span> cycle facts</div>
+              <div class="chip"><span class="k">Shift+click</span> toggle arrow</div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="side">
+          <div class="card">
+            <div class="cardTitle">Satisfaction</div>
+            <div id="sat" class="mono small"></div>
+          </div>
+
+          <div class="card">
+            <div class="cardTitle">Selected</div>
+            <div id="sel" class="mono small"></div>
+          </div>
+
+          <div class="card">
+            <div class="cardTitle">Notes</div>
+            <div class="small">
+              Operators: <span class="mono">!</span> not, <span class="mono">&amp;</span> and, <span class="mono">|</span> or, <span class="mono">-&gt;</span> implies, <span class="mono">[]</span> box, <span class="mono">&lt;&gt;</span> diamond.
+              Use parentheses when in doubt.
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <dialog id="helpDialog" class="dialog">
+      <div class="dialogInner">
+        <div class="dialogTitle">How to use this</div>
+        <div class="dialogText">
+          <div class="p">
+            A world is a circle. Each world carries truth values for <span class="mono">p</span>, <span class="mono">q</span>, <span class="mono">r</span>.
+          </div>
+          <ul class="list">
+            <li><span class="mono">Drag</span> a world to rearrange the frame.</li>
+            <li><span class="mono">Click</span> a world to cycle its facts.</li>
+            <li><span class="mono">Shift+click</span> a world to pick an arrow source, then shift+click a target to toggle the arrow.</li>
+          </ul>
+          <div class="p">
+            Parsing is strict but forgiving about spaces. Implication is right associative.
+            Box is vacuously true at a dead end, diamond is false there.
+          </div>
+          <div class="p mono small">
+            Grammar: atom | T | F | (! φ) | (φ &amp; ψ) | (φ | ψ) | (φ -&gt; ψ) | ([] φ) | (&lt;&gt; φ)
+          </div>
+        </div>
+        <div class="dialogActions">
+          <button id="closeHelp" class="btn">Close</button>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>

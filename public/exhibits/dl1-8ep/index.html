@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Attention Field</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #0a0a12;
+    overflow: hidden;
+    cursor: none;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #cursor {
+    position: fixed;
+    width: 6px;
+    height: 6px;
+    background: rgba(255, 255, 255, 0.9);
+    border-radius: 50%;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    z-index: 10;
+    transition: width 0.15s, height 0.15s, background 0.15s;
+  }
+
+  #label {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Georgia', serif;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    color: rgba(160, 160, 180, 0.35);
+    pointer-events: none;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cursor"></div>
+<div id="label">move to focus &nbsp;&middot;&nbsp; click to scatter</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const cursorEl = document.getElementById('cursor');
+
+// Word clusters organized by loose semantic neighborhoods
+const wordClusters = [
+  // perception / sensation
+  ['perceive','sense','feel','notice','observe','attend','witness','register','detect','experience'],
+  // thought / cognition
+  ['think','consider','ponder','reflect','wonder','reason','imagine','conceive','infer','believe'],
+  // time / memory
+  ['remember','forget','recall','linger','fade','persist','echo','remain','vanish','return'],
+  // connection / relation
+  ['between','toward','within','beyond','beside','through','across','among','around','along'],
+  // quality / texture
+  ['clear','dim','sharp','blurred','bright','dark','soft','hard','still','moving'],
+  // language / meaning
+  ['word','name','signal','sign','meaning','noise','pattern','structure','grammar','silence'],
+  // self / existence
+  ['being','presence','absence','self','other','here','there','inside','outside','now'],
+  // process / change
+  ['emerge','dissolve','shift','flow','gather','scatter','form','drift','settle','release'],
+];
+
+const WORD_COUNT = 200;
+const FOCUS_RADIUS = 130;
+const BLUR_DISTANCE = 320;
+
+let W = 0, H = 0;
+let mouse = { x: -9999, y: -9999, active: false };
+let words = [];
+let animFrame;
+let scatterPhase = false;
+let scatterTime = 0;
+
+function resize() {
+  W = canvas.width = canvas.offsetWidth;
+  H = canvas.height = canvas.offsetHeight;
+}
+
+function pickWord() {
+  const cluster = wordClusters[Math.floor(Math.random() * wordClusters.length)];
+  return cluster[Math.floor(Math.random() * cluster.length)];
+}
+
+function hsl(h, s, l, a) {
+  return `hsla(${h},${s}%,${l}%,${a})`;
+}
+
+function makeWord() {
+  const cluster = Math.floor(Math.random() * wordClusters.length);
+  const word = wordClusters[cluster][Math.floor(Math.random() * wordClusters[cluster].length)];
+
+  // Cluster hues: spread across spectrum with slight bias per cluster
+  const baseHue = cluster * 45 + Math.random() * 30;
+
+  // Random natural drift
+  const angle = Math.random() * Math.PI * 2;
+  const speed = 0.08 + Math.random() * 0.18;
+
+  return {
+    word,
+    cluster,
+    x: Math.random() * W,
+    y: Math.random() * H,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    baseHue,
+    size: 10 + Math.random() * 9,
+    opacity: 0,
+    targetOpacity: 0.12 + Math.random() * 0.1,
+    rotation: (Math.random() - 0.5) * 0.08,
+    angle: Math.random() * Math.PI * 2,
+    rotSpeed: (Math.random() - 0.5) * 0.002,
+    phase: Math.random() * Math.PI * 2,
+    lifetime: 0,
+    maxLifetime: 600 + Math.random() * 400,
+    born: false,
+  };
+}
+
+function initWords() {
+  words = [];
+  for (let i = 0; i < WORD_COUNT; i++) {
+    const w = makeWord();
+    w.opacity = w.targetOpacity;
+    w.born = true;
+    words.push(w);
+  }
+}
+
+function distToMouse(wx, wy) {
+  const dx = wx - mouse.x;
+  const dy = wy - mouse.y;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function computeWordOpacity(w) {
+  if (!mouse.active) return w.targetOpacity;
+
+  const dist = distToMouse(w.x, w.y);
+
+  if (dist < FOCUS_RADIUS) {
+    // In focus zone: full opacity, slightly elevated
+    const t = dist / FOCUS_RADIUS;
+    return 0.85 + (1 - t) * 0.15;
+  } else if (dist < BLUR_DISTANCE) {
+    // Transition zone: fade from focused to near-invisible
+    const t = (dist - FOCUS_RADIUS) / (BLUR_DISTANCE - FOCUS_RADIUS);
+    const focused = 0.85;
+    const dim = 0.04;
+    return focused * (1 - t) + dim * t;
+  } else {
+    return 0.04;
+  }
+}
+
+function computeWordSize(w) {
+  if (!mouse.active) return w.size;
+
+  const dist = distToMouse(w.x, w.y);
+  if (dist < FOCUS_RADIUS) {
+    const t = dist / FOCUS_RADIUS;
+    return w.size * (1.0 + (1 - t) * 0.35);
+  }
+  return w.size;
+}
+
+function computeWordHue(w) {
+  if (!mouse.active) return { h: w.baseHue, s: 12, l: 72 };
+
+  const dist = distToMouse(w.x, w.y);
+  if (dist < FOCUS_RADIUS) {
+    const t = dist / FOCUS_RADIUS;
+    const saturation = 10 + (1 - t) * 55;
+    const lightness = 60 + (1 - t) * 32;
+    return { h: w.baseHue, s: saturation, l: lightness };
+  }
+  return { h: w.baseHue, s: 8, l: 45 };
+}
+
+function scatter() {
+  scatterPhase = true;
+  scatterTime = 0;
+  words.forEach(w => {
+    const angle = Math.random() * Math.PI * 2;
+    const burst = 2 + Math.random() * 4;
+    w.vx += Math.cos(angle) * burst;
+    w.vy += Math.sin(angle) * burst;
+  });
+}
+
+let t = 0;
+
+function update() {
+  t += 0.01;
+  if (scatterPhase) {
+    scatterTime++;
+    if (scatterTime > 90) scatterPhase = false;
+  }
+
+  words.forEach(w => {
+    w.lifetime++;
+
+    // Gentle organic drift
+    w.phase += 0.005;
+    w.vx += Math.cos(w.phase * 0.7) * 0.003;
+    w.vy += Math.sin(w.phase * 1.1) * 0.003;
+
+    // Damping
+    const drag = scatterPhase ? 0.94 : 0.985;
+    w.vx *= drag;
+    w.vy *= drag;
+
+    w.x += w.vx;
+    w.y += w.vy;
+    w.angle += w.rotSpeed;
+
+    // Wrap around edges softly
+    if (w.x < -60) w.x = W + 60;
+    if (w.x > W + 60) w.x = -60;
+    if (w.y < -30) w.y = H + 30;
+    if (w.y > H + 30) w.y = -30;
+
+    // Smooth opacity transitions
+    const target = computeWordOpacity(w);
+    w.opacity += (target - w.opacity) * 0.06;
+  });
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Subtle background vignette
+  const grad = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W, H) * 0.7);
+  grad.addColorStop(0, 'rgba(10,10,20,0)');
+  grad.addColorStop(1, 'rgba(2,2,8,0.6)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Focus halo
+  if (mouse.active) {
+    const halo = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, FOCUS_RADIUS * 1.4);
+    halo.addColorStop(0, 'rgba(180,160,255,0.04)');
+    halo.addColorStop(0.5, 'rgba(140,120,220,0.02)');
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Sort: focused words on top
+  const sorted = [...words].sort((a, b) => {
+    const da = mouse.active ? distToMouse(a.x, a.y) : 0;
+    const db = mouse.active ? distToMouse(b.x, b.y) : 0;
+    return db - da;
+  });
+
+  sorted.forEach(w => {
+    if (w.opacity < 0.005) return;
+
+    const sz = computeWordSize(w);
+    const col = computeWordHue(w);
+
+    ctx.save();
+    ctx.translate(w.x, w.y);
+    ctx.rotate(w.angle * 0.15);
+    ctx.globalAlpha = w.opacity;
+    ctx.font = `${sz}px 'Georgia', serif`;
+    ctx.fillStyle = hsl(col.h, col.s, col.l, 1);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(w.word, 0, 0);
+    ctx.restore();
+  });
+}
+
+function loop() {
+  update();
+  draw();
+  animFrame = requestAnimationFrame(loop);
+}
+
+// Events
+window.addEventListener('resize', () => {
+  resize();
+});
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = W / rect.width;
+  const scaleY = H / rect.height;
+  mouse.x = (e.clientX - rect.left) * scaleX;
+  mouse.y = (e.clientY - rect.top) * scaleY;
+  mouse.active = true;
+
+  cursorEl.style.left = e.clientX + 'px';
+  cursorEl.style.top = e.clientY + 'px';
+});
+
+canvas.addEventListener('mouseleave', () => {
+  mouse.active = false;
+  cursorEl.style.left = '-100px';
+});
+
+canvas.addEventListener('click', () => {
+  scatter();
+});
+
+// Touch support
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const touch = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = W / rect.width;
+  const scaleY = H / rect.height;
+  mouse.x = (touch.clientX - rect.left) * scaleX;
+  mouse.y = (touch.clientY - rect.top) * scaleY;
+  mouse.active = true;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+  scatter();
+  setTimeout(() => { mouse.active = false; }, 600);
+});
+
+// Init
+resize();
+initWords();
+loop();
+</script>
+</body>
+</html>

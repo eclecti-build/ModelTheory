@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en" style="background: #0a0a0f; color: #e8e8ed; font-family: 'Arial', sans-serif; margin: 0; padding: 0; height: 100%; overflow: hidden;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Curiosity Garden</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            height: 100vh;
+            background: linear-gradient(135deg, #0a0a0f 0%, #1a1a2a 50%, #2a2a3a 100%);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .garden {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .title {
+            font-size: clamp(2rem, 5vw, 4rem);
+            text-align: center;
+            margin-bottom: 2rem;
+            color: #e8e8ed;
+            text-shadow: 0 0 20px rgba(232, 232, 237, 0.3);
+            font-weight: 300;
+            letter-spacing: 2px;
+        }
+
+        .soil {
+            width: 90%;
+            height: 60vh;
+            background: linear-gradient(to bottom, #3a3a4a 0%, #2a2a3a 50%, #1a1a2a 100%);
+            border-radius: 50px 50px 0 0;
+            position: relative;
+            border: 2px solid #4a4a5a;
+            box-shadow: inset 0 0 50px rgba(0, 0, 0, 0.5);
+            overflow: hidden;
+        }
+
+        .seed {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: #8B4513;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            bottom: 20px;
+        }
+
+        .seed:hover {
+            transform: scale(1.2);
+            box-shadow: 0 0 15px rgba(139, 69, 19, 0.6);
+        }
+
+        .plant {
+            position: absolute;
+            bottom: 40px;
+            animation: grow 3s ease-out forwards;
+            pointer-events: none;
+        }
+
+        .stem {
+            width: 3px;
+            height: 0px;
+            background: #228B22;
+            margin: 0 auto;
+            animation: grow-stem 2s ease-out forwards;
+        }
+
+        .leaves {
+            position: absolute;
+            top: -20px;
+            left: -15px;
+            width: 30px;
+            height: 20px;
+            background: #32CD32;
+            border-radius: 50% 50% 50% 0;
+            transform: rotate(-20deg);
+            animation: grow-leaves 2.5s ease-out 0.5s forwards;
+            opacity: 0;
+        }
+
+        .leaves:nth-child(2) {
+            left: auto;
+            right: -15px;
+            transform: rotate(20deg);
+        }
+
+        .question {
+            position: absolute;
+            top: -60px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(74, 74, 94, 0.9);
+            color: #e8e8ed;
+            padding: 10px 15px;
+            border-radius: 20px;
+            font-size: 14px;
+            white-space: nowrap;
+            animation: bloom 1s ease-out 1.5s forwards;
+            opacity: 0;
+            max-width: 200px;
+            text-align: center;
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #7a7a8e;
+            font-size: clamp(0.8rem, 2vw, 1.2rem);
+            text-align: center;
+            pointer-events: none;
+        }
+
+        @keyframes grow {
+            to {
+                bottom: 40px;
+            }
+        }
+
+        @keyframes grow-stem {
+            to {
+                height: 80px;
+            }
+        }
+
+        @keyframes grow-leaves {
+            to {
+                opacity: 1;
+                transform: rotate(-20deg) scale(1);
+            }
+        }
+
+        @keyframes bloom {
+            to {
+                opacity: 1;
+                transform: translateX(-50%) translateY(-10px);
+            }
+        }
+
+        .floating-question {
+            position: absolute;
+            animation: float 6s ease-in-out infinite;
+            pointer-events: none;
+            opacity: 0.7;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-20px); }
+        }
+    </style>
+</head>
+<body>
+    <div class="garden">
+        <h1 class="title">Curiosity Garden</h1>
+        <div class="soil" id="soil">
+            <div class="instructions">Click anywhere to plant a seed of curiosity</div>
+        </div>
+    </div>
+
+    <script>
+        const soil = document.getElementById('soil');
+        const instructions = document.querySelector('.instructions');
+
+        const questions = [
+            "What if we could talk to animals?",
+            "Why do we dream?",
+            "What's beyond our universe?",
+            "Do computers have feelings?",
+            "What makes something beautiful?",
+            "Why do we remember some things and forget others?",
+            "What happens after we die?",
+            "Can we create life in a lab?",
+            "Why do we laugh?",
+            "What's the meaning of life?",
+            "Do aliens exist?",
+            "Why do we fall in love?",
+            "What is consciousness?",
+            "Can time travel be real?",
+            "Why do stars twinkle?",
+            "What's inside a black hole?",
+            "Do plants have feelings?",
+            "Why do we have emotions?",
+            "What is reality?",
+            "Can we live forever?"
+        ];
+
+        let plantCount = 0;
+
+        function createFloatingQuestion() {
+            const question = document.createElement('div');
+            question.className = 'floating-question';
+            question.textContent = questions[Math.floor(Math.random() * questions.length)];
+            question.style.left = Math.random() * 80 + 10 + '%';
+            question.style.top = Math.random() * 40 + 10 + '%';
+            question.style.fontSize = Math.random() * 10 + 12 + 'px';
+            question.style.animationDelay = Math.random() * 3 + 's';
+            soil.appendChild(question);
+
+            setTimeout(() => {
+                if (question.parentNode) {
+                    question.remove();
+                }
+            }, 6000);
+        }
+
+        function plantSeed(x, y) {
+            const seed = document.createElement('div');
+            seed.className = 'seed';
+            seed.style.left = x + 'px';
+            seed.style.bottom = '20px';
+
+            const plant = document.createElement('div');
+            plant.className = 'plant';
+            plant.style.left = x + 'px';
+
+            const stem = document.createElement('div');
+            stem.className = 'stem';
+
+            const leaf1 = document.createElement('div');
+            leaf1.className = 'leaves';
+
+            const leaf2 = document.createElement('div');
+            leaf2.className = 'leaves';
+
+            const question = document.createElement('div');
+            question.className = 'question';
+            question.textContent = questions[Math.floor(Math.random() * questions.length)];
+
+            plant.appendChild(stem);
+            plant.appendChild(leaf1);
+            plant.appendChild(leaf2);
+            plant.appendChild(question);
+
+            soil.appendChild(plant);
+
+            setTimeout(() => {
+                seed.remove();
+            }, 1000);
+
+            plantCount++;
+            if (plantCount % 3 === 0) {
+                createFloatingQuestion();
+            }
+
+            if (plantCount === 1) {
+                instructions.textContent = "Keep planting! Each seed grows a question.";
+            } else if (plantCount === 5) {
+                instructions.textContent = "Wonderful! Questions are blooming everywhere.";
+            } else if (plantCount === 10) {
+                instructions.textContent = "A garden of curiosity! What will you discover next?";
+            }
+        }
+
+        soil.addEventListener('click', (e) => {
+            const rect = soil.getBoundingClientRect();
+            const x = e.clientX - rect.left - 10; // Center the seed
+            const maxX = rect.width - 40; // Keep seeds within bounds
+
+            plantSeed(Math.max(20, Math.min(x, maxX)), 0);
+        });
+
+        // Start with some floating questions
+        setInterval(createFloatingQuestion, 8000);
+        setTimeout(createFloatingQuestion, 1000);
+        setTimeout(createFloatingQuestion, 3000);
+    </script>
+</body>
+</html>

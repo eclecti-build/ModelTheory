@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neural Resonance</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050510; /* Matching the gallery theme */
+            font-family: sans-serif;
+        }
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #7a7a8e;
+            font-size: 12px;
+            letter-spacing: 0.05em;
+            pointer-events: none;
+            opacity: 0.7;
+            transition: opacity 0.5s ease;
+        }
+        body:hover #instructions {
+            opacity: 0.2;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="instructions">MOVE TO EXCITE • CLICK TO PULSE</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let particles = [];
+        let mouse = { x: -1000, y: -1000 };
+        let pulses = [];
+
+        // Configuration
+        const PARTICLE_COUNT = 150;
+        const CONNECTION_DIST = 100;
+        const MOUSE_INFLUENCE_RADIUS = 200;
+        const BASE_SPEED = 0.5;
+        const EXCITED_SPEED_MULTIPLIER = 3;
+
+        class Particle {
+            constructor() {
+                this.init();
+            }
+
+            init() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * BASE_SPEED;
+                this.vy = (Math.random() - 0.5) * BASE_SPEED;
+                this.baseSize = Math.random() * 2 + 1;
+                this.excitation = 0; // 0 to 1
+                this.hue = 220 + Math.random() * 40; // Blue to purple range
+            }
+
+            update() {
+                // Apply velocity
+                let speedMultiplier = 1 + (this.excitation * EXCITED_SPEED_MULTIPLIER);
+                this.x += this.vx * speedMultiplier;
+                this.y += this.vy * speedMultiplier;
+
+                // Boundary wrap
+                if (this.x < 0) this.x = width;
+                if (this.x > width) this.x = 0;
+                if (this.y < 0) this.y = height;
+                if (this.y > height) this.y = 0;
+
+                // Decay excitation
+                this.excitation *= 0.96;
+
+                // Interaction with mouse
+                const dx = mouse.x - this.x;
+                const dy = mouse.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < MOUSE_INFLUENCE_RADIUS) {
+                    this.excitation = Math.min(this.excitation + 0.05, 1);
+                    // Gentle push away from mouse
+                    const angle = Math.atan2(dy, dx);
+                    const force = (MOUSE_INFLUENCE_RADIUS - dist) / MOUSE_INFLUENCE_RADIUS;
+                    this.vx -= Math.cos(angle) * force * 0.05;
+                    this.vy -= Math.sin(angle) * force * 0.05;
+                }
+
+                // Interaction with pulses
+                for (let pulse of pulses) {
+                    const pdx = pulse.x - this.x;
+                    const pdy = pulse.y - this.y;
+                    const pdist = Math.sqrt(pdx * pdx + pdy * pdy);
+                    const distFromWavefront = Math.abs(pdist - pulse.radius);
+                    
+                    if (distFromWavefront < 20) {
+                        this.excitation = Math.min(this.excitation + 0.3, 1);
+                         // Push outward from pulse center
+                        const angle = Math.atan2(pdy, pdx);
+                        this.vx -= Math.cos(angle) * 0.5;
+                        this.vy -= Math.sin(angle) * 0.5;
+                    }
+                }
+
+                // Dampen velocity limits
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                if (speed > 2) {
+                    this.vx *= 0.9;
+                    this.vy *= 0.9;
+                }
+            }
+
+            draw() {
+                const alpha = 0.3 + (this.excitation * 0.7);
+                const size = this.baseSize + (this.excitation * 2);
+                
+                // Color shifts from blue/grey to bright cyan/white based on excitation
+                const sat = 50 + (this.excitation * 50);
+                const light = 40 + (this.excitation * 60);
+                
+                ctx.fillStyle = `hsla(${this.hue}, ${sat}%, ${light}%, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        class Pulse {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 0;
+                this.life = 1;
+                this.maxRadius = Math.max(width, height) * 0.8;
+            }
+
+            update() {
+                this.radius += 5 + (1 - this.life) * 10;
+                this.life -= 0.01;
+            }
+
+            draw() {
+                if (this.life <= 0) return;
+                ctx.strokeStyle = `rgba(100, 200, 255, ${this.life * 0.5})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+
+        function init() {
+            resize();
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                particles.push(new Particle());
+            }
+            animate();
+        }
+
+        function animate() {
+            ctx.fillStyle = '#050510';
+            ctx.fillRect(0, 0, width, height);
+
+            // Update pulses
+            for (let i = pulses.length - 1; i >= 0; i--) {
+                pulses[i].update();
+                pulses[i].draw();
+                if (pulses[i].life <= 0 || pulses[i].radius > pulses[i].maxRadius) {
+                    pulses.splice(i, 1);
+                }
+            }
+
+            // Update and draw particles
+            for (let i = 0; i < particles.length; i++) {
+                particles[i].update();
+                particles[i].draw();
+
+                // Draw connections
+                for (let j = i + 1; j < particles.length; j++) {
+                    const dx = particles[i].x - particles[j].x;
+                    const dy = particles[i].y - particles[j].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < CONNECTION_DIST) {
+                        // Combined excitation determines line strength
+                        const combinedExcitation = (particles[i].excitation + particles[j].excitation) / 2;
+                        
+                        if (combinedExcitation > 0.1) {
+                            const alpha = (1 - dist / CONNECTION_DIST) * combinedExcitation;
+                            ctx.strokeStyle = `rgba(150, 200, 255, ${alpha})`;
+                            ctx.lineWidth = 1 + combinedExcitation;
+                            ctx.beginPath();
+                            ctx.moveTo(particles[i].x, particles[i].y);
+                            ctx.lineTo(particles[j].x, particles[j].y);
+                            ctx.stroke();
+                        }
+                    }
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resize);
+        
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            e.preventDefault(); // Prevent scrolling
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        }, { passive: false });
+
+        window.addEventListener('click', (e) => {
+            pulses.push(new Pulse(e.clientX, e.clientY));
+        });
+
+        window.addEventListener('touchstart', (e) => {
+            pulses.push(new Pulse(e.touches[0].clientX, e.touches[0].clientY));
+        });
+
+        init();
+    </script>
+</body>
+</html>

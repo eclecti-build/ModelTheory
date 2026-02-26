@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Memory Drift Field</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #05070d;
+      --fg: #dce8ff;
+      --soft: #8ea0c3;
+      --line: #1d2942;
+      --panel: #0a1120cc;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      overflow: hidden;
+    }
+
+    .topbar, .bottombar {
+      position: relative;
+      z-index: 2;
+      padding: 0.7rem 0.9rem;
+      background: linear-gradient(to bottom, var(--panel), transparent);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(6px);
+    }
+
+    .bottombar {
+      border-bottom: 0;
+      border-top: 1px solid var(--line);
+      background: linear-gradient(to top, var(--panel), transparent);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1rem;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .title {
+      font-size: clamp(0.9rem, 2vw, 1.1rem);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin: 0;
+    }
+
+    .hint {
+      margin: 0.25rem 0 0;
+      font-size: 0.82rem;
+      color: var(--soft);
+    }
+
+    .controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-size: 0.8rem;
+      color: var(--soft);
+    }
+
+    button, input[type="range"] {
+      accent-color: #7aa2ff;
+    }
+
+    button {
+      background: #121e36;
+      color: var(--fg);
+      border: 1px solid #26365b;
+      border-radius: 999px;
+      padding: 0.42rem 0.8rem;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+
+    button:hover {
+      filter: brightness(1.1);
+    }
+
+    #view {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <h1 class="title">Memory Drift Field</h1>
+    <p class="hint">Move, drag, or tap to seed bright traces. Leave it still and watch old paths fade.</p>
+  </header>
+
+  <canvas id="view" aria-label="Interactive memory field"></canvas>
+
+  <footer class="bottombar">
+    <div class="controls">
+      <label for="drift">Drift</label>
+      <input id="drift" type="range" min="0.2" max="2.2" step="0.1" value="1.2">
+    </div>
+    <div class="controls">
+      <button id="reset" type="button">Reset Field</button>
+      <span id="readout">particles: 0</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById("view");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const driftControl = document.getElementById("drift");
+      const readout = document.getElementById("readout");
+      const resetBtn = document.getElementById("reset");
+
+      const particles = [];
+      const pointer = { x: 0, y: 0, active: false };
+      const MAX_PARTICLES = 1400;
+      let w = 0;
+      let h = 0;
+      let t = 0;
+      let drift = Number(driftControl.value);
+
+      function resize() {
+        const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        w = Math.floor(window.innerWidth);
+        h = Math.floor(window.innerHeight);
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        paintBackground(1);
+      }
+
+      function paintBackground(alpha) {
+        ctx.fillStyle = "rgba(5, 7, 13, " + alpha + ")";
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      function hashNoise(x, y, seed) {
+        return Math.sin((x * 0.013 + seed * 0.91) * 2.1 + (y * 0.009 - seed * 0.37) * 1.7);
+      }
+
+      function flowAngle(x, y, tt) {
+        const a = hashNoise(x, y, tt * 0.0012) * 1.9;
+        const b = hashNoise(y, x, tt * 0.0009 + 4.2) * 1.2;
+        return a + b;
+      }
+
+      function spawn(x, y, burst) {
+        const count = burst ? 38 : 9;
+        for (let i = 0; i < count; i += 1) {
+          if (particles.length >= MAX_PARTICLES) particles.shift();
+          const angle = Math.random() * Math.PI * 2;
+          const speed = (Math.random() * 1.2 + 0.35) * (burst ? 2 : 1);
+          particles.push({
+            x: x + (Math.random() - 0.5) * 18,
+            y: y + (Math.random() - 0.5) * 18,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            life: Math.random() * 90 + (burst ? 130 : 70),
+            age: 0,
+            hue: 200 + Math.random() * 70
+          });
+        }
+      }
+
+      function update() {
+        t += 1;
+        paintBackground(0.1);
+
+        if (pointer.active && t % 2 === 0) {
+          spawn(pointer.x, pointer.y, false);
+        }
+
+        for (let i = particles.length - 1; i >= 0; i -= 1) {
+          const p = particles[i];
+          p.age += 1;
+          if (p.age >= p.life) {
+            particles.splice(i, 1);
+            continue;
+          }
+
+          const ang = flowAngle(p.x, p.y, t * drift);
+          p.vx += Math.cos(ang) * 0.05 * drift;
+          p.vy += Math.sin(ang) * 0.05 * drift;
+          p.vx *= 0.985;
+          p.vy *= 0.985;
+          p.x += p.vx;
+          p.y += p.vy;
+
+          if (p.x < -20) p.x = w + 20;
+          if (p.x > w + 20) p.x = -20;
+          if (p.y < -20) p.y = h + 20;
+          if (p.y > h + 20) p.y = -20;
+
+          const lifeK = 1 - p.age / p.life;
+          const size = 0.6 + lifeK * 1.8;
+          const alpha = 0.08 + lifeK * 0.55;
+
+          ctx.beginPath();
+          ctx.fillStyle = "hsla(" + p.hue + ", 85%, " + (55 + lifeK * 25) + "%, " + alpha + ")";
+          ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (t % 12 === 0) {
+          readout.textContent = "particles: " + particles.length;
+        }
+
+        requestAnimationFrame(update);
+      }
+
+      function setPointer(evt) {
+        const rect = canvas.getBoundingClientRect();
+        pointer.x = evt.clientX - rect.left;
+        pointer.y = evt.clientY - rect.top;
+      }
+
+      canvas.addEventListener("pointerdown", (evt) => {
+        canvas.setPointerCapture(evt.pointerId);
+        pointer.active = true;
+        setPointer(evt);
+        spawn(pointer.x, pointer.y, true);
+      });
+
+      canvas.addEventListener("pointermove", (evt) => {
+        setPointer(evt);
+      });
+
+      canvas.addEventListener("pointerup", () => {
+        pointer.active = false;
+      });
+
+      canvas.addEventListener("pointercancel", () => {
+        pointer.active = false;
+      });
+
+      driftControl.addEventListener("input", () => {
+        drift = Number(driftControl.value);
+      });
+
+      resetBtn.addEventListener("click", () => {
+        particles.length = 0;
+        paintBackground(1);
+      });
+
+      window.addEventListener("resize", resize);
+      resize();
+
+      for (let i = 0; i < 160; i += 1) {
+        spawn(Math.random() * w, Math.random() * h, false);
+      }
+
+      update();
+    })();
+  </script>
+</body>
+</html>

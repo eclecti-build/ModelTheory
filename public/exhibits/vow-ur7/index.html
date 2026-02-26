@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neural Drift</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2a 50%, #2a2a3a 100%);
+            font-family: 'Arial', sans-serif;
+            color: #e8e8ed;
+        }
+
+        #container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #title {
+            position: absolute;
+            top: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 2rem;
+            font-weight: 300;
+            letter-spacing: 0.1em;
+            opacity: 0.8;
+            z-index: 10;
+            text-align: center;
+            text-shadow: 0 0 20px rgba(232, 232, 237, 0.5);
+        }
+
+        #subtitle {
+            position: absolute;
+            top: 5rem;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 1rem;
+            font-weight: 200;
+            letter-spacing: 0.05em;
+            opacity: 0.6;
+            z-index: 10;
+            text-align: center;
+            text-shadow: 0 0 15px rgba(232, 232, 237, 0.3);
+        }
+
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.9rem;
+            opacity: 0.7;
+            text-align: center;
+            max-width: 80%;
+            line-height: 1.4;
+            z-index: 10;
+            text-shadow: 0 0 10px rgba(232, 232, 237, 0.2);
+        }
+
+        #stats {
+            position: absolute;
+            top: 2rem;
+            right: 2rem;
+            font-size: 0.8rem;
+            opacity: 0.6;
+            text-align: right;
+            z-index: 10;
+            font-family: monospace;
+            text-shadow: 0 0 10px rgba(232, 232, 237, 0.2);
+        }
+
+        @media (max-width: 768px) {
+            #title {
+                font-size: 1.5rem;
+                top: 1rem;
+            }
+
+            #subtitle {
+                font-size: 0.8rem;
+                top: 3.5rem;
+            }
+
+            #instructions {
+                font-size: 0.7rem;
+                bottom: 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="title">NEURAL DRIFT</div>
+        <div id="subtitle">Explore the currents of thought</div>
+        <canvas id="canvas"></canvas>
+        <div id="stats">Particles: 0<br>Connections: 0</div>
+        <div id="instructions">
+            Move your cursor to guide the neural network<br>
+            Click to add new neurons<br>
+            Watch as connections form and thoughts evolve
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const stats = document.getElementById('stats');
+
+        // Resize canvas
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Particle system
+        class Particle {
+            constructor(x, y, isAttractor = false) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.ax = 0;
+                this.ay = 0;
+                this.size = isAttractor ? 8 : Math.random() * 4 + 2;
+                this.isAttractor = isAttractor;
+                this.connections = [];
+                this.energy = Math.random() * 100 + 50;
+                this.phase = Math.random() * Math.PI * 2;
+                this.frequency = Math.random() * 0.02 + 0.01;
+            }
+
+            update(mouseX, mouseY) {
+                if (this.isAttractor) {
+                    // Attractors drift slowly
+                    this.ax = (mouseX - this.x) * 0.0001;
+                    this.ay = (mouseY - this.y) * 0.0001;
+                } else {
+                    // Regular particles have subtle movement
+                    this.ax = Math.sin(this.phase) * 0.01;
+                    this.ay = Math.cos(this.phase) * 0.01;
+                    this.phase += this.frequency;
+                }
+
+                // Apply forces
+                this.vx += this.ax;
+                this.vy += this.ay;
+
+                // Damping
+                this.vx *= 0.99;
+                this.vy *= 0.99;
+
+                // Update position
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Wrap around edges
+                if (this.x < 0) this.x = canvas.width;
+                if (this.x > canvas.width) this.x = 0;
+                if (this.y < 0) this.y = canvas.height;
+                if (this.y > canvas.height) this.y = 0;
+
+                // Update energy
+                this.energy *= 0.995;
+            }
+
+            draw() {
+                const alpha = this.isAttractor ? 0.9 : Math.max(0.3, this.energy / 150);
+                const hue = this.isAttractor ? 220 : 180 + Math.sin(this.phase) * 40;
+
+                ctx.save();
+                ctx.globalAlpha = alpha;
+
+                // Glow effect
+                const gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size * 2);
+                gradient.addColorStop(0, `hsl(${hue}, 70%, 60%)`);
+                gradient.addColorStop(0.5, `hsl(${hue}, 70%, 40%)`);
+                gradient.addColorStop(1, `hsl(${hue}, 70%, 20%)`);
+
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Core
+                ctx.fillStyle = `hsl(${hue}, 80%, 70%)`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size * 0.6, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+            }
+        }
+
+        // Connection system
+        class Connection {
+            constructor(p1, p2) {
+                this.p1 = p1;
+                this.p2 = p2;
+                this.strength = 0;
+                this.maxStrength = 0.8;
+                this.growthRate = 0.02;
+            }
+
+            update() {
+                const dx = this.p1.x - this.p2.x;
+                const dy = this.p1.y - this.p2.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (distance < 100) {
+                    this.strength = Math.min(this.maxStrength, this.strength + this.growthRate);
+                } else {
+                    this.strength = Math.max(0, this.strength - this.growthRate * 2);
+                }
+            }
+
+            draw() {
+                if (this.strength > 0.1) {
+                    const hue = 200 + Math.sin(Date.now() * 0.001) * 20;
+
+                    ctx.save();
+                    ctx.globalAlpha = this.strength * 0.6;
+                    ctx.strokeStyle = `hsl(${hue}, 60%, 50%)`;
+                    ctx.lineWidth = this.strength * 2;
+                    ctx.shadowColor = `hsl(${hue}, 60%, 50%)`;
+                    ctx.shadowBlur = 5;
+
+                    ctx.beginPath();
+                    ctx.moveTo(this.p1.x, this.p1.y);
+                    ctx.lineTo(this.p2.x, this.p2.y);
+                    ctx.stroke();
+
+                    ctx.restore();
+                }
+            }
+        }
+
+        // Initialize particles
+        let particles = [];
+        let connections = [];
+        let mouseX = canvas.width / 2;
+        let mouseY = canvas.height / 2;
+
+        // Create initial particles
+        for (let i = 0; i < 50; i++) {
+            particles.push(new Particle(
+                Math.random() * canvas.width,
+                Math.random() * canvas.height
+            ));
+        }
+
+        // Create attractor (mouse follower)
+        const attractor = new Particle(mouseX, mouseY, true);
+        particles.push(attractor);
+
+        // Mouse tracking
+        canvas.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            attractor.x = mouseX;
+            attractor.y = mouseY;
+        });
+
+        canvas.addEventListener('click', (e) => {
+            // Add new particle at click location
+            particles.push(new Particle(e.clientX, e.clientY));
+        });
+
+        // Update connections
+        function updateConnections() {
+            connections = [];
+
+            for (let i = 0; i < particles.length; i++) {
+                for (let j = i + 1; j < particles.length; j++) {
+                    const p1 = particles[i];
+                    const p2 = particles[j];
+
+                    // Only connect if they're not too far and have energy
+                    const dx = p1.x - p2.x;
+                    const dy = p1.y - p2.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < 120 && (p1.energy > 30 || p2.energy > 30)) {
+                        connections.push(new Connection(p1, p2));
+                    }
+                }
+            }
+        }
+
+        // Animation loop
+        function animate() {
+            // Fade effect
+            ctx.fillStyle = 'rgba(10, 10, 10, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Update particles
+            particles.forEach(particle => {
+                particle.update(mouseX, mouseY);
+            });
+
+            // Update connections
+            updateConnections();
+            connections.forEach(connection => {
+                connection.update();
+            });
+
+            // Draw connections first
+            connections.forEach(connection => {
+                connection.draw();
+            });
+
+            // Draw particles
+            particles.forEach(particle => {
+                particle.draw();
+            });
+
+            // Update stats
+            stats.innerHTML = `Particles: ${particles.length}<br>Connections: ${connections.length}`;
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>

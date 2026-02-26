@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drift</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #080810;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #label {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: 'Courier New', monospace;
+      font-size: 11px;
+      letter-spacing: 0.25em;
+      color: rgba(180, 160, 255, 0.25);
+      user-select: none;
+      pointer-events: none;
+      white-space: nowrap;
+      transition: opacity 1s ease;
+    }
+
+    #label.hidden {
+      opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="label">move cursor to disturb the field</div>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const label = document.getElementById('label');
+
+    let W, H, dpr;
+    let mouse = { x: -9999, y: -9999, active: false };
+    let labelHideTimer = null;
+
+    function resize() {
+      dpr = window.devicePixelRatio || 1;
+      W = canvas.offsetWidth;
+      H = canvas.offsetHeight;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.scale(dpr, dpr);
+    }
+
+    window.addEventListener('resize', () => {
+      resize();
+      initParticles();
+    });
+
+    // --- Vector field ---
+    // Multiple layered noise-like wave fields; mouse creates a local vortex.
+
+    function fieldAngle(x, y, t) {
+      const nx = x / W;
+      const ny = y / H;
+
+      // Base: slow undulating curl
+      const baseAngle =
+        Math.sin(nx * 3.1 + t * 0.18) * Math.PI +
+        Math.cos(ny * 2.4 - t * 0.12) * Math.PI * 0.7 +
+        Math.sin((nx + ny) * 1.8 + t * 0.09) * Math.PI * 0.5;
+
+      if (!mouse.active) return baseAngle;
+
+      // Mouse vortex
+      const dx = x - mouse.x;
+      const dy = y - mouse.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const radius = Math.min(W, H) * 0.28;
+
+      if (dist > radius * 1.6) return baseAngle;
+
+      const falloff = Math.max(0, 1 - dist / (radius * 1.6));
+      const smooth = falloff * falloff * (3 - 2 * falloff); // smoothstep
+
+      // Angle perpendicular to mouse direction creates a vortex
+      const vortexAngle = Math.atan2(dy, dx) + Math.PI * 0.5;
+
+      // Also pull slightly toward mouse center
+      const pullAngle = Math.atan2(-dy, -dx);
+      const combined = vortexAngle * 0.7 + pullAngle * 0.3;
+
+      return baseAngle * (1 - smooth) + combined * smooth;
+    }
+
+    // --- Particles ---
+    const NUM_PARTICLES = 1200;
+    let particles = [];
+
+    // Palette: deep purples, soft blues, warm whites
+    const COLORS = [
+      [120, 80, 255],
+      [80, 140, 255],
+      [200, 140, 255],
+      [255, 200, 180],
+      [140, 220, 255],
+      [255, 255, 255],
+    ];
+
+    function randomColor() {
+      return COLORS[Math.floor(Math.random() * COLORS.length)];
+    }
+
+    function makeParticle() {
+      const [r, g, b] = randomColor();
+      return {
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: 0,
+        vy: 0,
+        life: Math.random(),
+        maxLife: 0.6 + Math.random() * 0.4,
+        r, g, b,
+        speed: 0.5 + Math.random() * 1.2,
+        size: 0.5 + Math.random() * 1.5,
+      };
+    }
+
+    function initParticles() {
+      particles = [];
+      for (let i = 0; i < NUM_PARTICLES; i++) {
+        const p = makeParticle();
+        p.life = Math.random() * p.maxLife; // stagger
+        particles.push(p);
+      }
+    }
+
+    // --- Trail layer ---
+    // We draw a semi-transparent rect each frame to fade trails.
+    // The trails themselves are just accumulated particle dots.
+
+    let t = 0;
+
+    function draw() {
+      t += 0.01;
+
+      // Fade previous frame
+      ctx.fillStyle = 'rgba(8, 8, 16, 0.18)';
+      ctx.fillRect(0, 0, W, H);
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+
+        // Lifecycle fade
+        p.life += 0.004 + Math.random() * 0.002;
+        if (p.life > p.maxLife) {
+          // Respawn somewhere along a random edge or interior
+          Object.assign(p, makeParticle());
+          if (Math.random() < 0.5) {
+            p.x = Math.random() * W;
+            p.y = Math.random() * H;
+          } else {
+            const edge = Math.floor(Math.random() * 4);
+            if (edge === 0) { p.x = Math.random() * W; p.y = 0; }
+            else if (edge === 1) { p.x = W; p.y = Math.random() * H; }
+            else if (edge === 2) { p.x = Math.random() * W; p.y = H; }
+            else { p.x = 0; p.y = Math.random() * H; }
+          }
+          p.life = 0;
+          continue;
+        }
+
+        // Field update
+        const angle = fieldAngle(p.x, p.y, t);
+        const targetVx = Math.cos(angle) * p.speed;
+        const targetVy = Math.sin(angle) * p.speed;
+
+        // Smooth velocity
+        const lerp = 0.08;
+        p.vx += (targetVx - p.vx) * lerp;
+        p.vy += (targetVy - p.vy) * lerp;
+
+        p.x += p.vx;
+        p.y += p.vy;
+
+        // Wrap boundaries
+        if (p.x < -2) p.x = W + 2;
+        if (p.x > W + 2) p.x = -2;
+        if (p.y < -2) p.y = H + 2;
+        if (p.y > H + 2) p.y = -2;
+
+        // Opacity shaped by lifecycle: fade in, hold, fade out
+        const progress = p.life / p.maxLife;
+        let alpha;
+        if (progress < 0.12) {
+          alpha = progress / 0.12;
+        } else if (progress > 0.8) {
+          alpha = 1 - (progress - 0.8) / 0.2;
+        } else {
+          alpha = 1;
+        }
+        alpha = alpha * 0.55;
+
+        // Render particle
+        const sz = p.size;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, sz, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${p.r},${p.g},${p.b},${alpha.toFixed(3)})`;
+        ctx.fill();
+      }
+
+      requestAnimationFrame(draw);
+    }
+
+    // --- Input ---
+    function onMove(cx, cy) {
+      mouse.x = cx;
+      mouse.y = cy;
+      mouse.active = true;
+
+      label.classList.add('hidden');
+      clearTimeout(labelHideTimer);
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      onMove(e.clientX - rect.left, e.clientY - rect.top);
+    });
+
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const t0 = e.touches[0];
+      onMove(t0.clientX - rect.left, t0.clientY - rect.top);
+    }, { passive: false });
+
+    canvas.addEventListener('touchstart', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const t0 = e.touches[0];
+      onMove(t0.clientX - rect.left, t0.clientY - rect.top);
+    });
+
+    canvas.addEventListener('touchend', () => {
+      mouse.active = false;
+      mouse.x = -9999;
+      mouse.y = -9999;
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      mouse.active = false;
+      mouse.x = -9999;
+      mouse.y = -9999;
+    });
+
+    // --- Boot ---
+    resize();
+    initParticles();
+    draw();
+
+    // Hide label after 6 seconds regardless
+    setTimeout(() => { label.classList.add('hidden'); }, 6000);
+  </script>
+</body>
+</html>

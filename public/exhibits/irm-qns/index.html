@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Membrane</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #03030a;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+
+  #canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  #ui {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    z-index: 10;
+    opacity: 0.7;
+    transition: opacity 0.3s;
+  }
+
+  #ui:hover { opacity: 1; }
+
+  .btn {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.15);
+    color: rgba(255,255,255,0.6);
+    padding: 6px 14px;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+
+  .btn:hover {
+    background: rgba(255,255,255,0.1);
+    color: rgba(255,255,255,0.9);
+    border-color: rgba(255,255,255,0.3);
+  }
+
+  .btn.active {
+    background: rgba(120,180,255,0.15);
+    border-color: rgba(120,180,255,0.4);
+    color: rgba(120,180,255,0.9);
+  }
+
+  #label {
+    position: fixed;
+    top: 20px;
+    left: 24px;
+    color: rgba(255,255,255,0.2);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    pointer-events: none;
+  }
+
+  #hint {
+    position: fixed;
+    top: 20px;
+    right: 24px;
+    color: rgba(255,255,255,0.15);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-align: right;
+    pointer-events: none;
+    line-height: 1.8;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="label">membrane</div>
+
+<div id="hint">
+  draw to disturb<br>
+  click to seed
+</div>
+
+<div id="ui">
+  <button class="btn" id="btnClear">clear</button>
+  <button class="btn active" id="btnPause">pause</button>
+  <button class="btn" id="btnSeed">seed</button>
+  <button class="btn" id="btnMode">mode: flow</button>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let W, H, cols, rows;
+const CELL = 4;
+
+let grid, next, ageGrid;
+let running = true;
+let mode = 0; // 0=flow, 1=crystal, 2=diffuse
+const modes = ['flow', 'crystal', 'diffuse'];
+
+let mouse = { x: -1, y: -1, down: false };
+let frame = 0;
+
+// Color palettes per mode
+const palettes = [
+  // flow: warm plasma
+  (v, age) => {
+    const a = Math.min(1, age / 40);
+    const h = 200 + v * 120;
+    const s = 60 + v * 40;
+    const l = 15 + v * 55;
+    return `hsla(${h},${s}%,${l}%,${a})`;
+  },
+  // crystal: cool cyan/violet
+  (v, age) => {
+    const a = Math.min(1, age / 30);
+    const h = 180 + v * 80;
+    const s = 50 + v * 50;
+    const l = 10 + v * 60;
+    return `hsla(${h},${s}%,${l}%,${a})`;
+  },
+  // diffuse: amber embers
+  (v, age) => {
+    const a = Math.min(1, age / 50);
+    const h = 20 + v * 40;
+    const s = 70 + v * 30;
+    const l = 8 + v * 65;
+    return `hsla(${h},${s}%,${l}%,${a})`;
+  }
+];
+
+function resize() {
+  W = canvas.offsetWidth;
+  H = canvas.offsetHeight;
+  canvas.width = W;
+  canvas.height = H;
+  cols = Math.floor(W / CELL);
+  rows = Math.floor(H / CELL);
+
+  const size = cols * rows;
+  grid = new Float32Array(size);
+  next = new Float32Array(size);
+  ageGrid = new Uint16Array(size);
+}
+
+function idx(c, r) {
+  return r * cols + c;
+}
+
+function seedRandom(density = 0.08) {
+  for (let i = 0; i < grid.length; i++) {
+    grid[i] = Math.random() < density ? Math.random() : 0;
+    ageGrid[i] = grid[i] > 0 ? Math.floor(Math.random() * 20) : 0;
+  }
+}
+
+function seedCenter() {
+  const cx = Math.floor(cols / 2);
+  const cy = Math.floor(rows / 2);
+  const r = Math.min(cols, rows) * 0.12;
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const dx = col - cx;
+      const dy = row - cy;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < r) {
+        grid[idx(col, row)] = Math.random();
+        ageGrid[idx(col, row)] = 0;
+      }
+    }
+  }
+}
+
+function paint(mx, my, radius = 3) {
+  const gc = Math.floor(mx / CELL);
+  const gr = Math.floor(my / CELL);
+  for (let dr = -radius; dr <= radius; dr++) {
+    for (let dc = -radius; dc <= radius; dc++) {
+      if (dc*dc + dr*dr > radius*radius) continue;
+      const c = gc + dc;
+      const r = gr + dr;
+      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      const dist = Math.sqrt(dc*dc + dr*dr) / radius;
+      const v = (1 - dist) * (0.6 + Math.random() * 0.4);
+      const i = idx(c, r);
+      grid[i] = Math.max(grid[i], v);
+      ageGrid[i] = 0;
+    }
+  }
+}
+
+// Gray-Scott reaction-diffusion parameters per mode
+const params = [
+  { Du: 0.16, Dv: 0.08, f: 0.055, k: 0.062 }, // flow - coral
+  { Du: 0.19, Dv: 0.05, f: 0.060, k: 0.061 }, // crystal - mitosis
+  { Du: 0.14, Dv: 0.06, f: 0.035, k: 0.065 }, // diffuse - spots
+];
+
+// For reaction-diffusion we need U and V fields
+let U, V, Un, Vn;
+
+function initRD() {
+  const size = cols * rows;
+  U = new Float32Array(size).fill(1);
+  V = new Float32Array(size);
+  Un = new Float32Array(size);
+  Vn = new Float32Array(size);
+}
+
+function seedRD(cx, cy, radius) {
+  cx = cx !== undefined ? Math.floor(cx / CELL) : Math.floor(cols / 2);
+  cy = cy !== undefined ? Math.floor(cy / CELL) : Math.floor(rows / 2);
+  radius = radius || Math.floor(Math.min(cols, rows) * 0.06);
+
+  for (let dr = -radius; dr <= radius; dr++) {
+    for (let dc = -radius; dc <= radius; dc++) {
+      if (dc*dc + dr*dr > radius*radius) continue;
+      const c = cx + dc;
+      const r = cy + dr;
+      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      const i = idx(c, r);
+      U[i] = 0.5 + Math.random() * 0.1;
+      V[i] = 0.25 + Math.random() * 0.1;
+    }
+  }
+}
+
+function stepRD() {
+  const { Du, Dv, f, k } = params[mode];
+
+  for (let r = 1; r < rows - 1; r++) {
+    for (let c = 1; c < cols - 1; c++) {
+      const i = idx(c, r);
+
+      // Laplacian (5-point stencil with weights)
+      const u = U[i];
+      const v = V[i];
+
+      const lapU =
+        U[idx(c-1,r)] + U[idx(c+1,r)] +
+        U[idx(c,r-1)] + U[idx(c,r+1)] -
+        4 * u;
+
+      const lapV =
+        V[idx(c-1,r)] + V[idx(c+1,r)] +
+        V[idx(c,r-1)] + V[idx(c,r+1)] -
+        4 * v;
+
+      const uvv = u * v * v;
+
+      Un[i] = u + Du * lapU - uvv + f * (1 - u);
+      Vn[i] = v + Dv * lapV + uvv - (f + k) * v;
+
+      Un[i] = Math.max(0, Math.min(1, Un[i]));
+      Vn[i] = Math.max(0, Math.min(1, Vn[i]));
+    }
+  }
+
+  // Swap
+  const tmpU = U; U = Un; Un = tmpU;
+  const tmpV = V; V = Vn; Vn = tmpV;
+}
+
+function paintRD(mx, my, radius = 4) {
+  const gc = Math.floor(mx / CELL);
+  const gr = Math.floor(my / CELL);
+  for (let dr = -radius; dr <= radius; dr++) {
+    for (let dc = -radius; dc <= radius; dc++) {
+      if (dc*dc + dr*dr > radius*radius) continue;
+      const c = gc + dc;
+      const r = gr + dr;
+      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      const i = idx(c, r);
+      const dist = Math.sqrt(dc*dc + dr*dr) / radius;
+      const strength = (1 - dist);
+      V[i] = Math.min(1, V[i] + strength * 0.5);
+      U[i] = Math.max(0, U[i] - strength * 0.3);
+    }
+  }
+}
+
+function renderRD() {
+  const imageData = ctx.createImageData(W, H);
+  const data = imageData.data;
+
+  // Color per mode
+  const colorFns = [
+    // flow: plasma blue-purple
+    (v) => {
+      const t = Math.pow(v, 0.7);
+      return [
+        Math.floor(t * 80 + (1-t) * 0),
+        Math.floor(t * 160 + (1-t) * 10),
+        Math.floor(t * 255 + (1-t) * 30),
+      ];
+    },
+    // crystal: teal-green
+    (v) => {
+      const t = Math.pow(v, 0.6);
+      return [
+        Math.floor(t * 20),
+        Math.floor(t * 200 + (1-t) * 40),
+        Math.floor(t * 180 + (1-t) * 80),
+      ];
+    },
+    // diffuse: fire orange
+    (v) => {
+      const t = Math.pow(v, 0.5);
+      return [
+        Math.floor(t * 255 + (1-t) * 60),
+        Math.floor(t * 120 + (1-t) * 10),
+        Math.floor(t * 20),
+      ];
+    }
+  ];
+
+  const colorFn = colorFns[mode];
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = idx(c, r);
+      // V drives the pattern: high V = active
+      const val = Math.max(0, Math.min(1, V[i] * 4));
+      const [red, green, blue] = colorFn(val);
+
+      // Each cell fills CELL x CELL pixels
+      for (let py = 0; py < CELL; py++) {
+        for (let px = 0; px < CELL; px++) {
+          const px_ = c * CELL + px;
+          const py_ = r * CELL + py;
+          if (px_ >= W || py_ >= H) continue;
+          const pi = (py_ * W + px_) * 4;
+          data[pi]     = red;
+          data[pi + 1] = green;
+          data[pi + 2] = blue;
+          data[pi + 3] = 255;
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+}
+
+// Per-frame step count for smoothness
+function stepsPerFrame() {
+  return 4;
+}
+
+let lastTime = 0;
+function loop(ts) {
+  if (!running) {
+    requestAnimationFrame(loop);
+    return;
+  }
+
+  const n = stepsPerFrame();
+  for (let i = 0; i < n; i++) {
+    stepRD();
+  }
+
+  renderRD();
+  frame++;
+  requestAnimationFrame(loop);
+}
+
+function init() {
+  resize();
+  initRD();
+  // Start with a few random seeds
+  const numSeeds = 3 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < numSeeds; i++) {
+    const x = (0.15 + Math.random() * 0.7) * W;
+    const y = (0.15 + Math.random() * 0.7) * H;
+    seedRD(x, y);
+  }
+  requestAnimationFrame(loop);
+}
+
+// Controls
+document.getElementById('btnClear').addEventListener('click', () => {
+  initRD();
+});
+
+document.getElementById('btnPause').addEventListener('click', (e) => {
+  running = !running;
+  e.target.textContent = running ? 'pause' : 'resume';
+  e.target.classList.toggle('active', running);
+});
+
+document.getElementById('btnSeed').addEventListener('click', () => {
+  const x = (0.1 + Math.random() * 0.8) * W;
+  const y = (0.1 + Math.random() * 0.8) * H;
+  seedRD(x, y);
+});
+
+document.getElementById('btnMode').addEventListener('click', (e) => {
+  mode = (mode + 1) % 3;
+  e.target.textContent = 'mode: ' + modes[mode];
+  // Re-init with new params
+  initRD();
+  const x = W / 2, y = H / 2;
+  seedRD(x, y);
+});
+
+// Mouse drawing
+canvas.addEventListener('mousedown', (e) => {
+  mouse.down = true;
+  mouse.x = e.offsetX;
+  mouse.y = e.offsetY;
+  paintRD(e.offsetX, e.offsetY, 5);
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  mouse.x = e.offsetX;
+  mouse.y = e.offsetY;
+  if (mouse.down) {
+    paintRD(e.offsetX, e.offsetY, 5);
+  }
+});
+
+canvas.addEventListener('mouseup', () => { mouse.down = false; });
+canvas.addEventListener('mouseleave', () => { mouse.down = false; });
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  paintRD(t.clientX - rect.left, t.clientY - rect.top, 6);
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  paintRD(t.clientX - rect.left, t.clientY - rect.top, 6);
+}, { passive: false });
+
+window.addEventListener('resize', () => {
+  resize();
+  initRD();
+  seedRD();
+});
+
+init();
+</script>
+</body>
+</html>

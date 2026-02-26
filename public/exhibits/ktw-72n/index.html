@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en" style="background: #000011;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pattern Hunter</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #000011;
+            color: #ffffff;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        canvas {
+            border: 2px solid #333366;
+            background: #000022;
+            cursor: crosshair;
+            max-width: 100%;
+            max-height: 70vh;
+        }
+
+        .controls {
+            margin-top: 20px;
+            text-align: center;
+            font-size: 14px;
+        }
+
+        .controls p {
+            margin-bottom: 10px;
+            opacity: 0.8;
+        }
+
+        button {
+            background: #222244;
+            border: 1px solid #444466;
+            color: #ffffff;
+            padding: 8px 16px;
+            margin: 0 5px;
+            cursor: pointer;
+            font-family: inherit;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: #333355;
+        }
+
+        .hint {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            opacity: 0.6;
+            text-align: center;
+            max-width: 80%;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="patternCanvas" width="800" height="600"></canvas>
+
+    <div class="controls">
+        <p>Click to reveal patterns. Drag to scan.</p>
+        <button id="resetBtn">Reset</button>
+        <button id="randomizeBtn">New Pattern</button>
+        <button id="revealBtn">Reveal All</button>
+    </div>
+
+    <div class="hint">
+        Sometimes truth hides in plain sight. Sometimes it's just noise pretending to be meaningful.
+    </div>
+
+    <script>
+        const canvas = document.getElementById('patternCanvas');
+        const ctx = canvas.getContext('2d');
+        const resetBtn = document.getElementById('resetBtn');
+        const randomizeBtn = document.getElementById('randomizeBtn');
+        const revealBtn = document.getElementById('revealBtn');
+
+        let isDragging = false;
+        let revealed = new Set();
+        let patternData = [];
+        let patternSeed = Math.random() * 10000;
+
+        // Generate pattern data
+        function generatePattern() {
+            patternData = [];
+            const seed = patternSeed;
+
+            for (let x = 0; x < canvas.width; x += 4) {
+                for (let y = 0; y < canvas.height; y += 4) {
+                    // Use seeded noise to create patterns
+                    const noise1 = Math.sin(x * 0.01 + seed) * Math.cos(y * 0.01 + seed);
+                    const noise2 = Math.sin((x + y) * 0.005 + seed * 2) * 0.5;
+                    const noise3 = Math.sin(x * 0.02 + y * 0.015 + seed * 0.5) * 0.3;
+
+                    const value = (noise1 + noise2 + noise3) / 2 + 0.5;
+                    const clamped = Math.max(0, Math.min(1, value));
+
+                    // Hidden pattern: circles and lines emerge from the noise
+                    const centerX = canvas.width / 2;
+                    const centerY = canvas.height / 2;
+                    const distance = Math.sqrt((x - centerX) ** 2 + (y - centerY) ** 2);
+                    const angle = Math.atan2(y - centerY, x - centerX);
+
+                    const circlePattern = Math.sin(distance * 0.02) * 0.3;
+                    const spiralPattern = Math.sin(angle * 8 + distance * 0.01) * 0.2;
+
+                    const finalPattern = clamped + circlePattern + spiralPattern;
+
+                    patternData.push({
+                        x, y,
+                        noise: clamped,
+                        pattern: Math.max(0, Math.min(1, finalPattern)),
+                        revealed: false
+                    });
+                }
+            }
+        }
+
+        // Draw the canvas
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            patternData.forEach(point => {
+                const alpha = point.revealed ? 1 : 0.3;
+                const brightness = point.revealed ? point.pattern : point.noise;
+
+                ctx.fillStyle = `rgba(${Math.floor(brightness * 100)}, ${Math.floor(brightness * 150)}, ${Math.floor(brightness * 255)}, ${alpha})`;
+                ctx.fillRect(point.x, point.y, 4, 4);
+            });
+
+            // Draw some faint grid lines when revealed
+            if (revealed.size > patternData.length * 0.1) {
+                ctx.strokeStyle = 'rgba(100, 100, 200, 0.1)';
+                ctx.lineWidth = 1;
+
+                for (let i = 0; i < canvas.width; i += 40) {
+                    ctx.beginPath();
+                    ctx.moveTo(i, 0);
+                    ctx.lineTo(i, canvas.height);
+                    ctx.stroke();
+                }
+
+                for (let i = 0; i < canvas.height; i += 40) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, i);
+                    ctx.lineTo(canvas.width, i);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        // Handle mouse events
+        function getCanvasCoords(e) {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+
+            return {
+                x: (e.clientX - rect.left) * scaleX,
+                y: (e.clientY - rect.top) * scaleY
+            };
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            revealAt(e);
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (isDragging) {
+                revealAt(e);
+            }
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+
+        function revealAt(e) {
+            const coords = getCanvasCoords(e);
+
+            // Reveal points in a radius
+            patternData.forEach(point => {
+                const distance = Math.sqrt((point.x - coords.x) ** 2 + (point.y - coords.y) ** 2);
+                if (distance < 20) {
+                    point.revealed = true;
+                }
+            });
+
+            draw();
+        }
+
+        // Button handlers
+        resetBtn.addEventListener('click', () => {
+            patternData.forEach(point => point.revealed = false);
+            draw();
+        });
+
+        randomizeBtn.addEventListener('click', () => {
+            patternSeed = Math.random() * 10000;
+            generatePattern();
+            draw();
+        });
+
+        revealBtn.addEventListener('click', () => {
+            patternData.forEach(point => point.revealed = true);
+            draw();
+        });
+
+        // Handle window resize
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            const maxWidth = container.clientWidth * 0.9;
+            const maxHeight = window.innerHeight * 0.6;
+
+            const aspectRatio = 800 / 600;
+            let newWidth = Math.min(maxWidth, maxHeight * aspectRatio);
+            let newHeight = newWidth / aspectRatio;
+
+            if (newHeight > maxHeight) {
+                newHeight = maxHeight;
+                newWidth = newHeight * aspectRatio;
+            }
+
+            canvas.style.width = newWidth + 'px';
+            canvas.style.height = newHeight + 'px';
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // Initialize
+        generatePattern();
+        draw();
+        resizeCanvas();
+    </script>
+</body>
+</html>

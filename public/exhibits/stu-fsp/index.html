@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Semantic Drift</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #08080f;
+      color: #d4d4e8;
+      font-family: 'Georgia', serif;
+      overflow: hidden;
+    }
+
+    #canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #ui {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 2rem;
+      pointer-events: none;
+    }
+
+    #title-block {
+      position: fixed;
+      top: 2rem;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+    }
+
+    #title-block h1 {
+      font-size: clamp(1rem, 2vw, 1.4rem);
+      font-weight: normal;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: #6060a0;
+      opacity: 0.7;
+    }
+
+    #title-block p {
+      font-size: clamp(0.65rem, 1.2vw, 0.75rem);
+      letter-spacing: 0.15em;
+      color: #3a3a60;
+      margin-top: 0.4rem;
+    }
+
+    #word-display {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      pointer-events: none;
+    }
+
+    #center-word {
+      font-size: clamp(2.5rem, 7vw, 5rem);
+      font-weight: normal;
+      letter-spacing: 0.05em;
+      transition: color 1.8s ease, text-shadow 1.8s ease;
+      cursor: default;
+    }
+
+    #meaning-label {
+      font-size: clamp(0.65rem, 1.5vw, 0.85rem);
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      margin-top: 1rem;
+      opacity: 0;
+      transition: opacity 1s ease, color 1.8s ease;
+    }
+
+    #hint {
+      font-size: clamp(0.6rem, 1.2vw, 0.72rem);
+      letter-spacing: 0.12em;
+      color: #2a2a45;
+      text-align: center;
+      pointer-events: none;
+      transition: opacity 2s ease;
+    }
+
+    #hint.visible {
+      opacity: 1;
+    }
+
+    .orbit-word {
+      position: fixed;
+      font-size: clamp(0.7rem, 1.8vw, 1.1rem);
+      font-family: 'Georgia', serif;
+      letter-spacing: 0.08em;
+      pointer-events: all;
+      cursor: pointer;
+      transition: opacity 0.4s ease, color 0.4s ease;
+      user-select: none;
+      transform: translate(-50%, -50%);
+    }
+
+    .orbit-word:hover {
+      opacity: 1 !important;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="title-block">
+  <h1>Semantic Drift</h1>
+  <p>meaning shifts with context</p>
+</div>
+
+<div id="word-display">
+  <div id="center-word">light</div>
+  <div id="meaning-label">neutral</div>
+</div>
+
+<div id="ui">
+  <div id="hint">click the surrounding words to pull meaning</div>
+</div>
+
+<script>
+(function() {
+
+  // ---------------------------------------------------------------
+  // The core idea: one ambiguous word sits at center. Around it
+  // orbit contextual words. Each context word has a gravitational
+  // pull that shifts the center word's perceived meaning (color,
+  // glow, and semantic label). Multiple clicks accumulate drift.
+  // ---------------------------------------------------------------
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const centerWordEl = document.getElementById('center-word');
+  const meaningLabel = document.getElementById('meaning-label');
+  const hint = document.getElementById('hint');
+
+  // Ambiguous pivot words with their context constellations
+  const pivots = [
+    {
+      word: 'light',
+      contexts: [
+        { word: 'feather',  hue: [200, 220, 255], meaning: 'weightless',   angle: 0 },
+        { word: 'dawn',     hue: [255, 200, 120], meaning: 'illumination',  angle: 60 },
+        { word: 'candle',   hue: [255, 160, 60],  meaning: 'flame',         angle: 120 },
+        { word: 'shadow',   hue: [80, 80, 140],   meaning: 'absence',       angle: 180 },
+        { word: 'pale',     hue: [210, 210, 240], meaning: 'colourless',    angle: 240 },
+        { word: 'beer',     hue: [210, 180, 100], meaning: 'mild',          angle: 300 },
+      ]
+    },
+    {
+      word: 'bank',
+      contexts: [
+        { word: 'river',    hue: [60, 160, 200],  meaning: 'shoreline',     angle: 0 },
+        { word: 'vault',    hue: [180, 200, 100], meaning: 'institution',   angle: 60 },
+        { word: 'snow',     hue: [200, 220, 255], meaning: 'accumulation',  angle: 120 },
+        { word: 'trust',    hue: [120, 200, 150], meaning: 'rely on',       angle: 180 },
+        { word: 'fog',      hue: [150, 150, 170], meaning: 'cloud bank',    angle: 240 },
+        { word: 'turn',     hue: [200, 130, 80],  meaning: 'tilt/lean',     angle: 300 },
+      ]
+    },
+    {
+      word: 'run',
+      contexts: [
+        { word: 'sprint',   hue: [255, 120, 80],  meaning: 'move fast',     angle: 0 },
+        { word: 'election', hue: [100, 160, 255], meaning: 'campaign',      angle: 60 },
+        { word: 'stocking', hue: [200, 150, 130], meaning: 'tear/ladder',   angle: 120 },
+        { word: 'machine',  hue: [120, 200, 120], meaning: 'operate',       angle: 180 },
+        { word: 'color',    hue: [255, 180, 80],  meaning: 'bleed/spread',  angle: 240 },
+        { word: 'long',     hue: [160, 100, 200], meaning: 'duration',      angle: 300 },
+      ]
+    },
+    {
+      word: 'pitch',
+      contexts: [
+        { word: 'music',    hue: [200, 120, 255], meaning: 'frequency',     angle: 0 },
+        { word: 'tar',      hue: [40, 40, 60],    meaning: 'black resin',   angle: 60 },
+        { word: 'sales',    hue: [100, 200, 150], meaning: 'proposal',      angle: 120 },
+        { word: 'cricket',  hue: [80, 180, 80],   meaning: 'playing field', angle: 180 },
+        { word: 'dark',     hue: [20, 20, 50],    meaning: 'absolute black', angle: 240 },
+        { word: 'tent',     hue: [180, 140, 80],  meaning: 'set up',        angle: 300 },
+      ]
+    },
+    {
+      word: 'spring',
+      contexts: [
+        { word: 'coil',     hue: [160, 160, 200], meaning: 'mechanism',     angle: 0 },
+        { word: 'bloom',    hue: [255, 160, 200], meaning: 'season',        angle: 60 },
+        { word: 'water',    hue: [100, 200, 220], meaning: 'source',        angle: 120 },
+        { word: 'leap',     hue: [200, 220, 100], meaning: 'jump',          angle: 180 },
+        { word: 'trap',     hue: [200, 130, 80],  meaning: 'snap shut',     angle: 240 },
+        { word: 'hope',     hue: [220, 200, 255], meaning: 'renewal',       angle: 300 },
+      ]
+    }
+  ];
+
+  let currentPivotIdx = 0;
+  let activePivot = pivots[0];
+  let drift = { r: 200, g: 200, b: 220 }; // current blended color
+  let targetColor = { r: 200, g: 200, b: 220 };
+  let currentMeaning = 'neutral';
+  let orbitNodes = [];
+  let connections = []; // lines from center to recently-clicked
+  let time = 0;
+  let hintShown = false;
+
+  function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+
+  resize();
+  window.addEventListener('resize', () => { resize(); layoutOrbit(); });
+
+  // ---- color blend ----
+  function blendColor(a, b, t) {
+    return {
+      r: a.r + (b.r - a.r) * t,
+      g: a.g + (b.g - a.g) * t,
+      b: a.b + (b.b - a.b) * t
+    };
+  }
+
+  function toCSS(c) {
+    return `rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)})`;
+  }
+
+  function toRGBA(c, a) {
+    return `rgba(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)},${a})`;
+  }
+
+  // ---- orbit layout ----
+  let orbitEls = [];
+
+  function layoutOrbit() {
+    const cx = window.innerWidth / 2;
+    const cy = window.innerHeight / 2;
+    const r = Math.min(window.innerWidth, window.innerHeight) * 0.32;
+
+    orbitEls.forEach((el, i) => {
+      const ctx2 = activePivot.contexts[i];
+      const rad = (ctx2.angle * Math.PI) / 180;
+      el.dataset.baseX = cx + Math.cos(rad) * r;
+      el.dataset.baseY = cy + Math.sin(rad) * r;
+      el.dataset.angle = ctx2.angle;
+      el.style.left = el.dataset.baseX + 'px';
+      el.style.top  = el.dataset.baseY + 'px';
+    });
+  }
+
+  function buildOrbit() {
+    orbitEls.forEach(el => el.remove());
+    orbitEls = [];
+    orbitNodes = [];
+
+    activePivot.contexts.forEach((ctx2, i) => {
+      const el = document.createElement('div');
+      el.className = 'orbit-word';
+      el.textContent = ctx2.word;
+      el.style.opacity = '0.25';
+      el.style.color = toCSS({ r: ctx2.hue[0], g: ctx2.hue[1], b: ctx2.hue[2] });
+
+      el.addEventListener('click', () => onContextClick(i));
+      document.body.appendChild(el);
+      orbitEls.push(el);
+
+      orbitNodes.push({
+        el,
+        ctx: ctx2,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.3 + Math.random() * 0.2,
+        amplitude: 6 + Math.random() * 8,
+        active: false,
+        pulseTime: 0
+      });
+    });
+
+    layoutOrbit();
+  }
+
+  // ---- pivot switching ----
+  let pivotClickAccum = 0;
+  centerWordEl.style.cursor = 'pointer';
+  centerWordEl.addEventListener('click', nextPivot);
+
+  function nextPivot() {
+    currentPivotIdx = (currentPivotIdx + 1) % pivots.length;
+    activePivot = pivots[currentPivotIdx];
+    centerWordEl.textContent = activePivot.word;
+    connections = [];
+    drift = { r: 200, g: 200, b: 220 };
+    targetColor = { ...drift };
+    currentMeaning = 'neutral';
+    meaningLabel.style.opacity = '0';
+    buildOrbit();
+  }
+
+  // ---- context click ----
+  function onContextClick(idx) {
+    if (!hintShown) {
+      hint.style.opacity = '0';
+      hintShown = true;
+    }
+
+    const node = orbitNodes[idx];
+    const c = node.ctx;
+
+    // Shift target color toward this context's hue
+    targetColor.r = targetColor.r * 0.45 + c.hue[0] * 0.55;
+    targetColor.g = targetColor.g * 0.45 + c.hue[1] * 0.55;
+    targetColor.b = targetColor.b * 0.45 + c.hue[2] * 0.55;
+
+    currentMeaning = c.meaning;
+    meaningLabel.textContent = c.meaning;
+    meaningLabel.style.color = toCSS({ r: c.hue[0], g: c.hue[1], b: c.hue[2] });
+    meaningLabel.style.opacity = '0.6';
+
+    node.active = true;
+    node.pulseTime = 1.0;
+
+    // Add a connection line that fades
+    const cx = window.innerWidth / 2;
+    const cy = window.innerHeight / 2;
+    connections.push({
+      x1: cx, y1: cy,
+      x2: parseFloat(node.el.dataset.baseX),
+      y2: parseFloat(node.el.dataset.baseY),
+      color: { r: c.hue[0], g: c.hue[1], b: c.hue[2] },
+      alpha: 0.6,
+      life: 1.0
+    });
+  }
+
+  // ---- particle field ----
+  const PARTICLE_COUNT = 60;
+  const particles = [];
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    particles.push({
+      x: Math.random() * window.innerWidth,
+      y: Math.random() * window.innerHeight,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: (Math.random() - 0.5) * 0.3,
+      size: 0.5 + Math.random() * 1.5,
+      alpha: 0.05 + Math.random() * 0.15,
+      hue: Math.random() * 360,
+    });
+  }
+
+  // ---- animation ----
+  let lastDrift = { ...drift };
+
+  function animate(ts) {
+    requestAnimationFrame(animate);
+    time += 0.008;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // Smooth drift toward target
+    drift.r += (targetColor.r - drift.r) * 0.02;
+    drift.g += (targetColor.g - drift.g) * 0.02;
+    drift.b += (targetColor.b - drift.b) * 0.02;
+
+    // Update center word glow
+    const glowStr = `0 0 30px ${toRGBA(drift, 0.3)}, 0 0 80px ${toRGBA(drift, 0.1)}`;
+    centerWordEl.style.color = toCSS(drift);
+    centerWordEl.style.textShadow = glowStr;
+
+    // Draw particles
+    particles.forEach(p => {
+      p.x += p.vx + Math.sin(time * p.hue * 0.01) * 0.04;
+      p.y += p.vy + Math.cos(time * p.hue * 0.01) * 0.04;
+      if (p.x < 0) p.x = W;
+      if (p.x > W) p.x = 0;
+      if (p.y < 0) p.y = H;
+      if (p.y > H) p.y = 0;
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${p.hue},40%,70%,${p.alpha})`;
+      ctx.fill();
+    });
+
+    // Draw connection lines
+    for (let i = connections.length - 1; i >= 0; i--) {
+      const con = connections[i];
+      con.life -= 0.005;
+      con.alpha = con.life * 0.5;
+      if (con.life <= 0) { connections.splice(i, 1); continue; }
+
+      ctx.beginPath();
+      ctx.moveTo(con.x1, con.y1);
+      ctx.lineTo(con.x2, con.y2);
+      ctx.strokeStyle = toRGBA(con.color, con.alpha);
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([4, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Draw subtle radial field around center
+    const cx = W / 2;
+    const cy = H / 2;
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, 180);
+    grad.addColorStop(0, toRGBA(drift, 0.04));
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.beginPath();
+    ctx.arc(cx, cy, 180, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Orbit word animation
+    orbitNodes.forEach((node, i) => {
+      const baseX = parseFloat(node.el.dataset.baseX);
+      const baseY = parseFloat(node.el.dataset.baseY);
+      const ox = Math.sin(time * node.speed + node.phase) * node.amplitude;
+      const oy = Math.cos(time * node.speed * 0.7 + node.phase) * node.amplitude * 0.6;
+      node.el.style.left = (baseX + ox) + 'px';
+      node.el.style.top  = (baseY + oy) + 'px';
+
+      // Pulse on click
+      if (node.pulseTime > 0) {
+        node.pulseTime -= 0.015;
+        node.el.style.opacity = Math.max(0.25, node.pulseTime).toFixed(2);
+      } else {
+        node.el.style.opacity = '0.28';
+      }
+
+      // Draw dotted orbit ring (subtle)
+      if (i === 0) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.min(W, H) * 0.32, 0, Math.PI * 2);
+        ctx.strokeStyle = toRGBA(drift, 0.04);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 18]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    });
+  }
+
+  // ---- hint fade in ----
+  setTimeout(() => {
+    hint.className = 'visible';
+  }, 2000);
+
+  buildOrbit();
+  requestAnimationFrame(animate);
+
+})();
+</script>
+</body>
+</html>

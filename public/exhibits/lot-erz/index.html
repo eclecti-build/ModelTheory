@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: #07090f;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+
+  #container {
+    position: relative;
+    width: 100%;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  canvas {
+    display: block;
+    cursor: crosshair;
+    image-rendering: pixelated;
+  }
+
+  #ui {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    z-index: 10;
+  }
+
+  .btn {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: rgba(255,255,255,0.55);
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    padding: 5px 12px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.15s;
+    user-select: none;
+  }
+
+  .btn:hover {
+    background: rgba(255,255,255,0.12);
+    color: rgba(255,255,255,0.85);
+    border-color: rgba(255,255,255,0.25);
+  }
+
+  .btn.active {
+    background: rgba(180,160,255,0.18);
+    border-color: rgba(180,160,255,0.45);
+    color: rgba(210,190,255,0.9);
+  }
+
+  #label {
+    position: absolute;
+    top: 20px;
+    left: 24px;
+    color: rgba(255,255,255,0.18);
+    font-family: 'Courier New', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  #hint {
+    position: absolute;
+    top: 20px;
+    right: 24px;
+    color: rgba(255,255,255,0.12);
+    font-family: 'Courier New', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-align: right;
+    pointer-events: none;
+    user-select: none;
+    line-height: 1.7;
+  }
+</style>
+</head>
+<body>
+<div id="container">
+  <canvas id="c"></canvas>
+  <div id="label">Erosion</div>
+  <div id="hint">
+    draw to seed<br>
+    space — pause<br>
+    r — reset
+  </div>
+  <div id="ui">
+    <button class="btn active" id="btn-life" data-rule="life">Life</button>
+    <button class="btn" id="btn-34" data-rule="34">3/4</button>
+    <button class="btn" id="btn-coral" data-rule="coral">Coral</button>
+    <button class="btn" id="btn-maze" data-rule="maze">Maze</button>
+    <button class="btn" id="btn-anneal" data-rule="anneal">Anneal</button>
+  </div>
+</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  let W, H, COLS, ROWS;
+  const CELL = 4;
+
+  let grid, age, imageData;
+  let running = true;
+  let rule = 'life';
+  let drawing = false;
+  let drawValue = 1;
+  let animId;
+  let lastTime = 0;
+  const STEP_MS = 60;
+
+  // Rules: [born-set, survive-set]
+  const RULES = {
+    life:   { b: new Set([3]),        s: new Set([2,3]) },
+    '34':   { b: new Set([3,4]),      s: new Set([3,4]) },
+    coral:  { b: new Set([3]),        s: new Set([4,5,6,7,8]) },
+    maze:   { b: new Set([3]),        s: new Set([1,2,3,4,5]) },
+    anneal: { b: new Set([4,6,7,8]), s: new Set([3,5,6,7,8]) },
+  };
+
+  function resize() {
+    const container = document.getElementById('container');
+    W = container.clientWidth;
+    H = container.clientHeight;
+    COLS = Math.floor(W / CELL);
+    ROWS = Math.floor(H / CELL);
+    canvas.width = COLS * CELL;
+    canvas.height = ROWS * CELL;
+    canvas.style.width = canvas.width + 'px';
+    canvas.style.height = canvas.height + 'px';
+    initGrids();
+    imageData = ctx.createImageData(canvas.width, canvas.height);
+  }
+
+  function initGrids() {
+    grid = new Uint8Array(COLS * ROWS);
+    age  = new Uint16Array(COLS * ROWS);
+    // Seed a loose random initial population in the center
+    const cx = Math.floor(COLS / 2), cy = Math.floor(ROWS / 2);
+    const rx = Math.floor(COLS * 0.25), ry = Math.floor(ROWS * 0.25);
+    for (let y = cy - ry; y < cy + ry; y++) {
+      for (let x = cx - rx; x < cx + rx; x++) {
+        if (x >= 0 && x < COLS && y >= 0 && y < ROWS) {
+          if (Math.random() < 0.38) {
+            grid[y * COLS + x] = 1;
+            age[y * COLS + x] = 0;
+          }
+        }
+      }
+    }
+  }
+
+  function idx(x, y) {
+    return ((y + ROWS) % ROWS) * COLS + ((x + COLS) % COLS);
+  }
+
+  function neighbors(x, y) {
+    let n = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        if (grid[idx(x + dx, y + dy)]) n++;
+      }
+    }
+    return n;
+  }
+
+  function step() {
+    const r = RULES[rule];
+    const next = new Uint8Array(COLS * ROWS);
+    const nextAge = new Uint16Array(COLS * ROWS);
+
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        const i = y * COLS + x;
+        const n = neighbors(x, y);
+        const alive = grid[i];
+        let nextAlive;
+        if (alive) {
+          nextAlive = r.s.has(n) ? 1 : 0;
+        } else {
+          nextAlive = r.b.has(n) ? 1 : 0;
+        }
+        next[i] = nextAlive;
+        nextAge[i] = nextAlive ? Math.min(age[i] + 1, 600) : 0;
+      }
+    }
+    grid = next;
+    age = nextAge;
+  }
+
+  // Map age to a rich, deep color
+  function cellColor(a) {
+    // young: cool blue-white  →  old: deep amber-violet
+    if (a === 0) return [0, 0, 0, 0]; // dead
+
+    const t = Math.min(a / 200, 1.0);
+
+    // Palettes blend: icy cyan → warm violet → deep amber
+    const r = Math.round(lerp(lerp(40, 200, t), lerp(200, 80, t), smoothstep(t)));
+    const g = Math.round(lerp(lerp(80, 80, t), lerp(80, 30, t), smoothstep(t)));
+    const b = Math.round(lerp(lerp(200, 255, t), lerp(255, 60, t), smoothstep(t)));
+    const alpha = Math.round(lerp(180, 230, t));
+
+    return [r, g, b, alpha];
+  }
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smoothstep(t) { return t * t * (3 - 2 * t); }
+
+  function render() {
+    const data = imageData.data;
+    // Fill background
+    for (let i = 0; i < data.length; i += 4) {
+      data[i]   = 7;
+      data[i+1] = 9;
+      data[i+2] = 15;
+      data[i+3] = 255;
+    }
+
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        const ci = y * COLS + x;
+        if (!grid[ci]) continue;
+        const [r, g, b, a] = cellColor(age[ci]);
+        const alpha = a / 255;
+        // Blit CELL×CELL block
+        for (let py = 0; py < CELL; py++) {
+          for (let px = 0; px < CELL; px++) {
+            const pi = ((y * CELL + py) * canvas.width + (x * CELL + px)) * 4;
+            data[pi]   = Math.round(7 * (1 - alpha) + r * alpha);
+            data[pi+1] = Math.round(9 * (1 - alpha) + g * alpha);
+            data[pi+2] = Math.round(15 * (1 - alpha) + b * alpha);
+            data[pi+3] = 255;
+          }
+        }
+      }
+    }
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  function loop(ts) {
+    animId = requestAnimationFrame(loop);
+    if (running && ts - lastTime >= STEP_MS) {
+      step();
+      lastTime = ts;
+    }
+    render();
+  }
+
+  // Drawing
+  function canvasPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    let cx, cy;
+    if (e.touches) {
+      cx = e.touches[0].clientX - rect.left;
+      cy = e.touches[0].clientY - rect.top;
+    } else {
+      cx = e.clientX - rect.left;
+      cy = e.clientY - rect.top;
+    }
+    return [
+      Math.floor(cx / CELL),
+      Math.floor(cy / CELL)
+    ];
+  }
+
+  function paint(e) {
+    const [gx, gy] = canvasPos(e);
+    const radius = 3;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (dx*dx + dy*dy > radius*radius) continue;
+        const nx = gx + dx, ny = gy + dy;
+        if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS) {
+          const i = ny * COLS + nx;
+          grid[i] = drawValue;
+          age[i]  = drawValue ? 1 : 0;
+        }
+      }
+    }
+  }
+
+  canvas.addEventListener('mousedown', e => {
+    drawing = true;
+    const [gx, gy] = canvasPos(e);
+    const i = gy * COLS + gx;
+    drawValue = grid[i] ? 0 : 1;
+    paint(e);
+  });
+  canvas.addEventListener('mousemove', e => { if (drawing) paint(e); });
+  canvas.addEventListener('mouseup', () => { drawing = false; });
+  canvas.addEventListener('mouseleave', () => { drawing = false; });
+
+  canvas.addEventListener('touchstart', e => { e.preventDefault(); drawing = true; paint(e); }, { passive: false });
+  canvas.addEventListener('touchmove', e => { e.preventDefault(); if (drawing) paint(e); }, { passive: false });
+  canvas.addEventListener('touchend', () => { drawing = false; });
+
+  // Keyboard
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      running = !running;
+    }
+    if (e.key === 'r' || e.key === 'R') {
+      grid = new Uint8Array(COLS * ROWS);
+      age  = new Uint16Array(COLS * ROWS);
+      initGrids();
+    }
+  });
+
+  // Rule buttons
+  document.querySelectorAll('.btn[data-rule]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      rule = btn.dataset.rule;
+      document.querySelectorAll('.btn[data-rule]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(animId);
+    resize();
+    imageData = ctx.createImageData(canvas.width, canvas.height);
+    loop(0);
+  });
+
+  resize();
+  loop(0);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tide Memory</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        min-height: 100%;
+        background: #07111f;
+        font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        overflow: hidden;
+      }
+
+      #wrap {
+        position: relative;
+        width: 100vw;
+        min-height: 70vh;
+        height: 100vh;
+        background:
+          radial-gradient(1200px 700px at 18% 12%, rgba(113, 166, 255, 0.12), transparent 60%),
+          radial-gradient(900px 600px at 82% 18%, rgba(102, 242, 221, 0.1), transparent 65%),
+          #07111f;
+      }
+
+      canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .hud {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        top: 12px;
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        pointer-events: none;
+      }
+
+      .card {
+        pointer-events: auto;
+        backdrop-filter: blur(6px);
+        background: rgba(6, 16, 30, 0.58);
+        border: 1px solid rgba(169, 209, 255, 0.18);
+        border-radius: 12px;
+        color: #dbeeff;
+        padding: 10px 12px;
+      }
+
+      .title {
+        margin: 0 0 4px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        font-size: 11px;
+        color: #a9d1ff;
+      }
+
+      .desc {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.35;
+        color: #dbeeff;
+        max-width: 42ch;
+      }
+
+      .chip-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 8px;
+        flex-wrap: wrap;
+      }
+
+      button,
+      input[type="range"] {
+        pointer-events: auto;
+      }
+
+      button {
+        border: 1px solid rgba(180, 219, 255, 0.3);
+        background: rgba(113, 166, 255, 0.18);
+        color: #e7f3ff;
+        border-radius: 999px;
+        padding: 6px 10px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+
+      button:hover {
+        background: rgba(113, 166, 255, 0.28);
+      }
+
+      label {
+        font-size: 11px;
+        color: #b4dbff;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      input[type="range"] {
+        accent-color: #7eb4ff;
+      }
+
+      .mini {
+        font-size: 11px;
+        color: #9cc7f6;
+      }
+
+      @media (max-width: 720px) {
+        .hud {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="wrap">
+      <canvas id="field" aria-label="Interactive particle field"></canvas>
+
+      <div class="hud">
+        <section class="card">
+          <h1 class="title">Tide Memory</h1>
+          <p class="desc">
+            Move your pointer to bend the current. Click to drop a pulse. The field keeps a memory of your
+            gestures and slowly fades.
+          </p>
+          <div class="chip-row">
+            <button id="reset" type="button">Reset</button>
+            <label>
+              Flow
+              <input id="flow" type="range" min="0.2" max="3" step="0.1" value="1.2" />
+            </label>
+            <label>
+              Fade
+              <input id="fade" type="range" min="0.01" max="0.2" step="0.01" value="0.06" />
+            </label>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="mini" id="status">Particles: 1200</div>
+          <div class="mini">Tip: press space to pause</div>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        const canvas = document.getElementById("field");
+        const ctx = canvas.getContext("2d");
+        const wrap = document.getElementById("wrap");
+        const flowInput = document.getElementById("flow");
+        const fadeInput = document.getElementById("fade");
+        const resetBtn = document.getElementById("reset");
+        const status = document.getElementById("status");
+
+        let width = 1;
+        let height = 1;
+        let dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        let running = true;
+        let t = 0;
+        let flowStrength = Number(flowInput.value);
+        let fadeAmount = Number(fadeInput.value);
+
+        const pointer = {
+          x: 0.5,
+          y: 0.5,
+          active: false,
+        };
+
+        const pulses = [];
+        const particleCount = Math.min(1800, Math.max(900, Math.floor((window.innerWidth * window.innerHeight) / 1100)));
+        const particles = [];
+
+        function random(min, max) {
+          return Math.random() * (max - min) + min;
+        }
+
+        function sizeCanvas() {
+          const rect = wrap.getBoundingClientRect();
+          width = Math.max(320, Math.floor(rect.width));
+          height = Math.max(360, Math.floor(rect.height));
+          dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+          canvas.width = Math.floor(width * dpr);
+          canvas.height = Math.floor(height * dpr);
+          canvas.style.width = width + "px";
+          canvas.style.height = height + "px";
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.fillStyle = "#07111f";
+          ctx.fillRect(0, 0, width, height);
+        }
+
+        function initParticles() {
+          particles.length = 0;
+          for (let i = 0; i < particleCount; i += 1) {
+            particles.push({
+              x: random(0, width),
+              y: random(0, height),
+              vx: 0,
+              vy: 0,
+              hue: random(188, 232),
+              life: random(0.2, 1),
+            });
+          }
+          status.textContent = "Particles: " + particleCount;
+        }
+
+        function addPulse(x, y) {
+          pulses.push({
+            x,
+            y,
+            r: 4,
+            power: random(0.9, 1.5),
+            age: 0,
+          });
+        }
+
+        function flowField(x, y, time) {
+          const nx = x / width - 0.5;
+          const ny = y / height - 0.5;
+          const a =
+            Math.sin((nx * 7.7 + time * 0.5) * 1.3) +
+            Math.cos((ny * 6.9 - time * 0.4) * 1.1) +
+            Math.sin((nx + ny) * 10.5 + time * 0.3);
+          const baseAngle = a * 1.7;
+          return {
+            x: Math.cos(baseAngle),
+            y: Math.sin(baseAngle),
+          };
+        }
+
+        function step() {
+          t += 0.008;
+
+          ctx.fillStyle = "rgba(7, 17, 31, " + fadeAmount + ")";
+          ctx.fillRect(0, 0, width, height);
+
+          for (let i = pulses.length - 1; i >= 0; i -= 1) {
+            const p = pulses[i];
+            p.r += 1.8;
+            p.age += 1;
+            if (p.age > 130) pulses.splice(i, 1);
+          }
+
+          for (let i = 0; i < particles.length; i += 1) {
+            const p = particles[i];
+            const f = flowField(p.x, p.y, t);
+            p.vx += f.x * 0.08 * flowStrength;
+            p.vy += f.y * 0.08 * flowStrength;
+
+            if (pointer.active) {
+              const px = pointer.x * width;
+              const py = pointer.y * height;
+              const dx = px - p.x;
+              const dy = py - p.y;
+              const dist2 = dx * dx + dy * dy + 60;
+              const force = Math.min(2.1, 4200 / dist2) * flowStrength;
+              p.vx += dx * force * 0.004;
+              p.vy += dy * force * 0.004;
+            }
+
+            for (let j = 0; j < pulses.length; j += 1) {
+              const pulse = pulses[j];
+              const dx = p.x - pulse.x;
+              const dy = p.y - pulse.y;
+              const dist = Math.sqrt(dx * dx + dy * dy) + 0.001;
+              const ring = Math.abs(dist - pulse.r);
+              if (ring < 18) {
+                const push = ((18 - ring) / 18) * 0.3 * pulse.power;
+                p.vx += (dx / dist) * push;
+                p.vy += (dy / dist) * push;
+              }
+            }
+
+            p.vx *= 0.95;
+            p.vy *= 0.95;
+            p.x += p.vx;
+            p.y += p.vy;
+
+            if (p.x < 0) p.x += width;
+            else if (p.x > width) p.x -= width;
+            if (p.y < 0) p.y += height;
+            else if (p.y > height) p.y -= height;
+
+            p.life += random(-0.03, 0.03);
+            if (p.life < 0.1) p.life = 0.1;
+            if (p.life > 1) p.life = 1;
+
+            const alpha = 0.16 + p.life * 0.34;
+            ctx.fillStyle = "hsla(" + p.hue + ", 90%, 72%, " + alpha + ")";
+            ctx.fillRect(p.x, p.y, 1.6, 1.6);
+          }
+
+          for (let i = 0; i < pulses.length; i += 1) {
+            const pulse = pulses[i];
+            const a = Math.max(0, 0.18 - pulse.age / 900);
+            ctx.strokeStyle = "rgba(166, 220, 255, " + a + ")";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(pulse.x, pulse.y, pulse.r, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+
+        function frame() {
+          if (running) step();
+          requestAnimationFrame(frame);
+        }
+
+        function updatePointer(clientX, clientY) {
+          const rect = canvas.getBoundingClientRect();
+          pointer.x = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+          pointer.y = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+        }
+
+        canvas.addEventListener("pointermove", (event) => {
+          pointer.active = true;
+          updatePointer(event.clientX, event.clientY);
+        });
+
+        canvas.addEventListener("pointerleave", () => {
+          pointer.active = false;
+        });
+
+        canvas.addEventListener("pointerdown", (event) => {
+          updatePointer(event.clientX, event.clientY);
+          addPulse(pointer.x * width, pointer.y * height);
+        });
+
+        flowInput.addEventListener("input", () => {
+          flowStrength = Number(flowInput.value);
+        });
+
+        fadeInput.addEventListener("input", () => {
+          fadeAmount = Number(fadeInput.value);
+        });
+
+        resetBtn.addEventListener("click", () => {
+          ctx.fillStyle = "#07111f";
+          ctx.fillRect(0, 0, width, height);
+          pulses.length = 0;
+          initParticles();
+        });
+
+        window.addEventListener("keydown", (event) => {
+          if (event.code === "Space") {
+            event.preventDefault();
+            running = !running;
+            status.textContent = running ? "Particles: " + particleCount : "Paused";
+          }
+        });
+
+        window.addEventListener("resize", () => {
+          sizeCanvas();
+          initParticles();
+        });
+
+        sizeCanvas();
+        initParticles();
+        frame();
+      })();
+    </script>
+  </body>
+</html>

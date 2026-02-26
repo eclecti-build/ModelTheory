@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Glyph Stream</title>
+    <link rel="stylesheet" href="./style.css">
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050510;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="instructions" style="position: absolute; bottom: 20px; left: 20px; color: #4a4a5e; font-family: monospace; pointer-events: none;">
+        Move cursor to disturb the field.
+    </div>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let cols, rows;
+        const fontSize = 14;
+        const font = '14px "Courier New", monospace';
+        const chars = [' ', '.', ':', '-', '=', '+', '*', '%', '#', '@', '&', '8', 'W', 'M'];
+
+        // Two grids for double buffering
+        let grid = [];
+        let nextGrid = [];
+        
+        // Mouse state
+        let mouse = { x: -1000, y: -1000, active: false };
+        let lastTime = 0;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            cols = Math.ceil(width / fontSize);
+            rows = Math.ceil(height / fontSize);
+            
+            // Re-initialize grids
+            const size = cols * rows;
+            grid = new Float32Array(size);
+            nextGrid = new Float32Array(size);
+        }
+
+        function getIndex(x, y) {
+            // Wrap around edges
+            if (x < 0) x = cols - 1;
+            if (x >= cols) x = 0;
+            if (y < 0) y = rows - 1;
+            if (y >= rows) y = 0;
+            return y * cols + x;
+        }
+
+        function update(dt) {
+            // Mouse interaction: inject value
+            if (mouse.active) {
+                const mx = Math.floor(mouse.x / fontSize);
+                const my = Math.floor(mouse.y / fontSize);
+                const radius = 2; // small radius for precision
+                
+                for (let dy = -radius; dy <= radius; dy++) {
+                    for (let dx = -radius; dx <= radius; dx++) {
+                        const idx = getIndex(mx + dx, my + dy);
+                        // Add value, cap at 1.5
+                        grid[idx] = Math.min(grid[idx] + 0.8, 1.5);
+                    }
+                }
+                // Decay mouse activity
+                mouse.active = false; 
+            }
+
+            // Random subtle noise
+            if (Math.random() < 0.1) {
+                const rx = Math.floor(Math.random() * cols);
+                const ry = Math.floor(Math.random() * rows);
+                grid[getIndex(rx, ry)] += 0.5;
+            }
+
+            // Diffusion / smoothing
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const idx = y * cols + x;
+                    const val = grid[idx];
+                    
+                    // Neighbors
+                    const n = grid[getIndex(x, y - 1)];
+                    const s = grid[getIndex(x, y + 1)];
+                    const e = grid[getIndex(x + 1, y)];
+                    const w = grid[getIndex(x - 1, y)];
+                    
+                    // Average
+                    const avg = (n + s + e + w) / 4;
+                    
+                    // Rule: 
+                    // New value is a blend of current and average neighbor
+                    // This creates diffusion
+                    let nextVal = val * 0.3 + avg * 0.7;
+                    
+                    // Decay
+                    nextVal *= 0.94; // Adjust decay rate for trail length
+
+                    nextGrid[idx] = nextVal;
+                }
+            }
+
+            // Swap buffers
+            let temp = grid;
+            grid = nextGrid;
+            nextGrid = temp;
+        }
+
+        function draw() {
+            // Clear screen with fade for trails? No, redraw fully each frame for crisp chars
+            ctx.fillStyle = '#050510';
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.font = font;
+            ctx.textBaseline = 'top';
+            
+            // Optimization: iterate and draw
+            // Batching fillStyle changes?
+            // Actually, maybe just map value to color index?
+            
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const idx = y * cols + x;
+                    let val = grid[idx];
+                    
+                    if (val < 0.05) continue; // Skip empty cells
+                    
+                    // Cap value for display logic
+                    const displayVal = Math.min(val, 1.0);
+                    
+                    // Determine char
+                    const charIndex = Math.floor(displayVal * (chars.length - 1));
+                    const char = chars[charIndex];
+                    
+                    // Determine color
+                    // Map 0..1 to a blue-cyan gradient
+                    // Hue: 240 (blue) -> 180 (cyan)
+                    // Lightness: 20% -> 90%
+                    
+                    const hue = 240 - (displayVal * 60);
+                    const light = 20 + (displayVal * 70);
+                    const alpha = displayVal; // Fade out low values
+                    
+                    ctx.fillStyle = `hsla(${hue}, 80%, ${light}%, ${alpha})`;
+                    ctx.fillText(char, x * fontSize, y * fontSize);
+                }
+            }
+        }
+
+        function loop(time) {
+            const dt = time - lastTime;
+            lastTime = time;
+            
+            update(dt);
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        // Event Listeners
+        window.addEventListener('resize', resize);
+        
+        const handleMove = (x, y) => {
+            mouse.x = x;
+            mouse.y = y;
+            mouse.active = true;
+        };
+
+        window.addEventListener('mousemove', e => handleMove(e.clientX, e.clientY));
+        window.addEventListener('touchmove', e => {
+            e.preventDefault();
+            handleMove(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: false });
+        
+        // Initial setup
+        resize();
+        requestAnimationFrame(loop);
+
+    </script>
+</body>
+</html>

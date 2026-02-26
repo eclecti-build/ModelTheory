@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Semantic Drift</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0c0c14;
+      overflow: hidden;
+      font-family: 'Georgia', serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #ui {
+      position: absolute;
+      bottom: 24px;
+      left: 0;
+      right: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    #hint {
+      font-family: 'Georgia', serif;
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      color: rgba(160, 155, 200, 0.35);
+      text-transform: uppercase;
+    }
+
+    #word-label {
+      font-family: 'Georgia', serif;
+      font-size: 13px;
+      letter-spacing: 0.25em;
+      color: rgba(200, 195, 240, 0.5);
+      text-transform: uppercase;
+      min-height: 20px;
+      transition: opacity 0.4s;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div id="ui">
+    <div id="word-label"></div>
+    <div id="hint">click to drift &nbsp;·&nbsp; hover to orbit</div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const wordLabel = document.getElementById('word-label');
+
+    // Semantic clusters — words connected by meaning or letter-sharing
+    const clusters = [
+      ['light', 'sight', 'night', 'right', 'flight', 'bright'],
+      ['time', 'mind', 'line', 'fine', 'mine', 'vine'],
+      ['water', 'later', 'alter', 'after', 'layer', 'paper'],
+      ['stone', 'tone', 'bone', 'lone', 'zone', 'prone'],
+      ['dream', 'cream', 'gleam', 'seam', 'beam', 'stream'],
+      ['voice', 'choice', 'noise', 'poise', 'moist', 'hoist'],
+      ['deep', 'sleep', 'keep', 'seep', 'creep', 'steep'],
+      ['world', 'word', 'ward', 'warm', 'worm', 'worn'],
+      ['through', 'thought', 'though', 'taught', 'taut', 'naught'],
+      ['ghost', 'most', 'post', 'host', 'coast', 'boast'],
+    ];
+
+    let W = 0, H = 0;
+    let particles = [];
+    let currentClusterIdx = 0;
+    let currentWordIdx = 0;
+    let animPhase = 'idle'; // 'idle' | 'dissolve' | 'reform'
+    let phaseTimer = 0;
+    let mouseX = -1, mouseY = -1;
+    let transitioning = false;
+    let nextWordLetters = [];
+    let frameCount = 0;
+
+    function resize() {
+      W = canvas.width = canvas.offsetWidth;
+      H = canvas.height = canvas.offsetHeight;
+      if (particles.length === 0) {
+        spawnWord(clusters[0][0]);
+        wordLabel.textContent = clusters[0][0];
+      }
+    }
+
+    window.addEventListener('resize', resize);
+
+    // -- Particle system --
+
+    class Particle {
+      constructor(char, tx, ty, fromX, fromY) {
+        this.char = char;
+        this.tx = tx;   // target x
+        this.ty = ty;   // target y
+        this.x = fromX !== undefined ? fromX : tx + (Math.random() - 0.5) * W * 0.8;
+        this.y = fromY !== undefined ? fromY : ty + (Math.random() - 0.5) * H * 0.6;
+        this.vx = 0;
+        this.vy = 0;
+        this.alpha = 0;
+        this.targetAlpha = 1;
+        this.size = 28 + Math.random() * 8;
+        this.driftX = (Math.random() - 0.5) * 0.4;
+        this.driftY = (Math.random() - 0.5) * 0.4;
+        this.phase = 'arriving'; // 'arriving' | 'stable' | 'leaving'
+        this.age = 0;
+        this.jitter = 0;
+        this.orbitAngle = Math.random() * Math.PI * 2;
+        this.orbitRadius = 0;
+        this.baseColor = `hsl(${220 + Math.random() * 60}, 60%, ${65 + Math.random() * 20}%)`;
+      }
+
+      update(dt) {
+        this.age += dt;
+        this.orbitAngle += 0.008 + Math.random() * 0.004;
+
+        if (this.phase === 'arriving') {
+          // Spring toward target
+          const dx = this.tx - this.x;
+          const dy = this.ty - this.y;
+          this.vx += dx * 0.06;
+          this.vy += dy * 0.06;
+          this.vx *= 0.82;
+          this.vy *= 0.82;
+          this.x += this.vx;
+          this.y += this.vy;
+          this.alpha = Math.min(1, this.alpha + 0.04);
+
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < 2 && this.alpha > 0.9) {
+            this.phase = 'stable';
+            this.x = this.tx;
+            this.y = this.ty;
+          }
+        } else if (this.phase === 'stable') {
+          // Gentle ambient drift + mouse orbit
+          const mdx = mouseX - this.tx;
+          const mdy = mouseY - this.ty;
+          const mdist = Math.sqrt(mdx * mdx + mdy * mdy);
+          let ox = 0, oy = 0;
+
+          if (mdist < 120 && mouseX > 0) {
+            const force = (120 - mdist) / 120;
+            this.orbitRadius = Math.min(this.orbitRadius + 1, 18 * force);
+            ox = Math.cos(this.orbitAngle) * this.orbitRadius;
+            oy = Math.sin(this.orbitAngle) * this.orbitRadius;
+          } else {
+            this.orbitRadius = Math.max(0, this.orbitRadius - 0.5);
+            ox = Math.cos(this.orbitAngle) * this.orbitRadius;
+            oy = Math.sin(this.orbitAngle) * this.orbitRadius;
+          }
+
+          this.x = this.tx + this.driftX * Math.sin(this.age * 0.7) * 4 + ox;
+          this.y = this.ty + this.driftY * Math.cos(this.age * 0.5) * 4 + oy;
+          this.alpha = Math.min(1, this.alpha + 0.03);
+        } else if (this.phase === 'leaving') {
+          this.vx += (Math.random() - 0.5) * 0.8;
+          this.vy += (Math.random() - 0.5) * 0.8 - 0.3;
+          this.vx *= 0.95;
+          this.vy *= 0.95;
+          this.x += this.vx;
+          this.y += this.vy;
+          this.alpha = Math.max(0, this.alpha - 0.025);
+        }
+      }
+
+      draw() {
+        if (this.alpha <= 0.01) return;
+        ctx.save();
+        ctx.globalAlpha = this.alpha;
+        ctx.font = `${this.size}px Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Glow
+        ctx.shadowColor = this.baseColor;
+        ctx.shadowBlur = 12 + this.orbitRadius * 0.8;
+        ctx.fillStyle = this.baseColor;
+        ctx.fillText(this.char, this.x, this.y);
+
+        ctx.restore();
+      }
+
+      isDead() {
+        return this.phase === 'leaving' && this.alpha <= 0.01;
+      }
+    }
+
+    // Arrange letters in a centered arc/line
+    function letterPositions(word) {
+      const spacing = Math.min(52, (W * 0.7) / Math.max(word.length, 1));
+      const totalW = spacing * (word.length - 1);
+      const startX = W / 2 - totalW / 2;
+      const centerY = H / 2;
+
+      // Gentle arc
+      return word.split('').map((ch, i) => {
+        const t = word.length > 1 ? i / (word.length - 1) : 0.5;
+        const arc = Math.sin(t * Math.PI) * -18; // subtle upward arc
+        return {
+          char: ch,
+          x: startX + i * spacing,
+          y: centerY + arc,
+        };
+      });
+    }
+
+    function spawnWord(word) {
+      particles = [];
+      const positions = letterPositions(word);
+      positions.forEach(p => {
+        particles.push(new Particle(p.char, p.x, p.y));
+      });
+    }
+
+    function morphToWord(newWord) {
+      if (transitioning) return;
+      transitioning = true;
+      wordLabel.style.opacity = '0';
+
+      const positions = letterPositions(newWord);
+      const oldParticles = [...particles];
+      const newLetters = positions;
+
+      // Reuse matching letters where possible
+      const usedOld = new Set();
+      const newParticles = [];
+
+      newLetters.forEach((lp, i) => {
+        // Find an old particle with the same char that hasn't been reused
+        let match = null;
+        for (let j = 0; j < oldParticles.length; j++) {
+          if (!usedOld.has(j) && oldParticles[j].char === lp.char && oldParticles[j].phase !== 'leaving') {
+            match = j;
+            break;
+          }
+        }
+
+        if (match !== null) {
+          // Repurpose existing particle — move to new target
+          usedOld.add(match);
+          const p = oldParticles[match];
+          p.tx = lp.x;
+          p.ty = lp.y;
+          p.phase = 'arriving';
+          p.vx = (Math.random() - 0.5) * 3;
+          p.vy = (Math.random() - 0.5) * 3;
+          newParticles.push(p);
+        } else {
+          // Spawn new particle from center-ish area
+          const fromX = W / 2 + (Math.random() - 0.5) * W * 0.5;
+          const fromY = H / 2 + (Math.random() - 0.5) * H * 0.3;
+          const p = new Particle(lp.char, lp.x, lp.y, fromX, fromY);
+          p.alpha = 0;
+          newParticles.push(p);
+        }
+      });
+
+      // Unused old particles leave
+      oldParticles.forEach((p, j) => {
+        if (!usedOld.has(j)) {
+          p.phase = 'leaving';
+        }
+      });
+
+      // Keep leaving particles alive for fade-out
+      const leaving = oldParticles.filter((p, j) => !usedOld.has(j));
+      particles = [...leaving, ...newParticles];
+
+      setTimeout(() => {
+        wordLabel.textContent = newWord;
+        wordLabel.style.opacity = '1';
+        transitioning = false;
+      }, 900);
+    }
+
+    function nextWord() {
+      const cluster = clusters[currentClusterIdx];
+      currentWordIdx = (currentWordIdx + 1) % cluster.length;
+      if (currentWordIdx === 0) {
+        currentClusterIdx = (currentClusterIdx + 1) % clusters.length;
+      }
+      const word = clusters[currentClusterIdx][currentWordIdx];
+      morphToWord(word);
+    }
+
+    // -- Connection lines between particles --
+    function drawConnections() {
+      const stable = particles.filter(p => p.phase === 'stable' && p.alpha > 0.5);
+      for (let i = 0; i < stable.length; i++) {
+        for (let j = i + 1; j < stable.length; j++) {
+          const a = stable[i], b = stable[j];
+          const dist = Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+          if (dist < 200) {
+            const alpha = (1 - dist / 200) * 0.12 * Math.min(a.alpha, b.alpha);
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = 'rgba(160, 150, 220, 1)';
+            ctx.lineWidth = 0.5;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+    }
+
+    // -- Ambient background particles --
+    const ambientDots = Array.from({ length: 60 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: Math.random() * 1.5 + 0.3,
+      speed: Math.random() * 0.0002 + 0.00005,
+      phase: Math.random() * Math.PI * 2,
+      alpha: Math.random() * 0.25 + 0.05,
+    }));
+
+    function drawAmbient(t) {
+      ambientDots.forEach(d => {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 0.001 * d.speed * 5000 + d.phase);
+        ctx.save();
+        ctx.globalAlpha = d.alpha * pulse;
+        ctx.beginPath();
+        ctx.arc(d.x * W, d.y * H, d.r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(170, 160, 230, 1)';
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    // -- Auto-drift timer --
+    let autoTimer = 0;
+    const AUTO_INTERVAL = 3800;
+
+    // -- Main loop --
+    let lastTime = 0;
+
+    function loop(now) {
+      const dt = Math.min(now - lastTime, 50);
+      lastTime = now;
+      frameCount++;
+
+      if (!transitioning) {
+        autoTimer += dt;
+        if (autoTimer > AUTO_INTERVAL) {
+          autoTimer = 0;
+          nextWord();
+        }
+      }
+
+      // Clear
+      ctx.clearRect(0, 0, W, H);
+
+      // Background gradient
+      const bg = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.7);
+      bg.addColorStop(0, '#12112a');
+      bg.addColorStop(1, '#07060f');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      drawAmbient(now);
+
+      // Update + draw particles
+      drawConnections();
+      particles = particles.filter(p => !p.isDead());
+      particles.forEach(p => p.update(dt));
+      particles.forEach(p => p.draw());
+
+      requestAnimationFrame(loop);
+    }
+
+    // -- Events --
+    canvas.addEventListener('click', () => {
+      autoTimer = 0;
+      nextWord();
+    });
+
+    canvas.addEventListener('mousemove', e => {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = W / rect.width;
+      const scaleY = H / rect.height;
+      mouseX = (e.clientX - rect.left) * scaleX;
+      mouseY = (e.clientY - rect.top) * scaleY;
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      mouseX = -1;
+      mouseY = -1;
+    });
+
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      autoTimer = 0;
+      nextWord();
+    }, { passive: false });
+
+    // -- Boot --
+    resize();
+    const firstWord = clusters[currentClusterIdx][currentWordIdx];
+    wordLabel.textContent = firstWord;
+    requestAnimationFrame(t => {
+      lastTime = t;
+      loop(t);
+    });
+  </script>
+</body>
+</html>

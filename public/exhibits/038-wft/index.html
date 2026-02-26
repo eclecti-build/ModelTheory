@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rule Space</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0a0a0f;
+      color: #c8c8d8;
+      font-family: 'Courier New', Courier, monospace;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    #header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      border-bottom: 1px solid #1a1a2e;
+      flex-shrink: 0;
+      gap: 12px;
+    }
+
+    #title-area {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    #title {
+      font-size: 12px;
+      letter-spacing: 0.2em;
+      color: #7070a0;
+      text-transform: uppercase;
+    }
+
+    #rule-display {
+      font-size: 11px;
+      color: #404060;
+      letter-spacing: 0.1em;
+    }
+
+    #controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .ctrl-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .label {
+      font-size: 10px;
+      color: #404060;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+    }
+
+    .btn {
+      background: transparent;
+      border: 1px solid #1a1a2e;
+      color: #7070a0;
+      font-family: inherit;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      padding: 4px 10px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .btn:hover {
+      border-color: #3030508c;
+      color: #a0a0c0;
+      background: #0f0f1a;
+    }
+
+    .btn.active {
+      border-color: #5050a0;
+      color: #9090d0;
+      background: #0d0d20;
+    }
+
+    #rule-btns {
+      display: flex;
+      gap: 4px;
+    }
+
+    .rule-btn {
+      width: 28px;
+      height: 28px;
+      background: transparent;
+      border: 1px solid #1a1a2e;
+      cursor: pointer;
+      position: relative;
+      transition: border-color 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .rule-btn:hover {
+      border-color: #5050a0;
+    }
+
+    .rule-btn.on {
+      background: #1a1a3a;
+      border-color: #4040a0;
+    }
+
+    .rule-bit {
+      width: 12px;
+      height: 12px;
+      background: #3a3a7a;
+      border-radius: 1px;
+      pointer-events: none;
+    }
+
+    .rule-bit.off {
+      background: #141420;
+    }
+
+    #speed-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 80px;
+      height: 2px;
+      background: #1a1a2e;
+      outline: none;
+    }
+
+    #speed-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 10px;
+      height: 10px;
+      background: #5050a0;
+      cursor: pointer;
+      border-radius: 50%;
+    }
+
+    #canvas-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    #overlay-info {
+      position: absolute;
+      bottom: 12px;
+      left: 16px;
+      font-size: 10px;
+      color: #303050;
+      letter-spacing: 0.12em;
+      pointer-events: none;
+      line-height: 1.8;
+    }
+
+    #mode-indicator {
+      position: absolute;
+      bottom: 12px;
+      right: 16px;
+      font-size: 10px;
+      color: #404060;
+      letter-spacing: 0.12em;
+      pointer-events: none;
+    }
+
+    #generation-counter {
+      font-size: 10px;
+      color: #303050;
+      letter-spacing: 0.1em;
+    }
+
+    .sep {
+      color: #1a1a2e;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="header">
+    <div id="title-area">
+      <div id="title">Rule Space</div>
+      <div id="rule-display">RULE <span id="rule-num">110</span></div>
+    </div>
+
+    <div id="controls">
+      <div class="ctrl-group">
+        <span class="label">Rule</span>
+        <div id="rule-btns"></div>
+      </div>
+
+      <span class="sep">|</span>
+
+      <div class="ctrl-group">
+        <span class="label">Presets</span>
+        <button class="btn" id="btn-30">30</button>
+        <button class="btn" id="btn-110">110</button>
+        <button class="btn" id="btn-90">90</button>
+        <button class="btn" id="btn-184">184</button>
+      </div>
+
+      <span class="sep">|</span>
+
+      <div class="ctrl-group">
+        <span class="label">Speed</span>
+        <input type="range" id="speed-slider" min="0" max="100" value="70">
+      </div>
+
+      <span class="sep">|</span>
+
+      <div class="ctrl-group">
+        <button class="btn" id="btn-play">PAUSE</button>
+        <button class="btn" id="btn-step">STEP</button>
+        <button class="btn" id="btn-reset">RESET</button>
+        <button class="btn" id="btn-random">RANDOM</button>
+      </div>
+
+      <div id="generation-counter">GEN <span id="gen-num">0</span></div>
+    </div>
+  </div>
+
+  <div id="canvas-wrap">
+    <canvas id="c"></canvas>
+    <div id="overlay-info">
+      DRAW to seed cells &nbsp;/ &nbsp;ALT+DRAW to erase &nbsp;/ &nbsp;SCROLL to zoom
+    </div>
+    <div id="mode-indicator" id="mode-ind"></div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // --- State ---
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const wrap = document.getElementById('canvas-wrap');
+
+  let W = 0, H = 0; // pixel dimensions
+  let COLS = 0; // number of cell columns
+  let ROWS = 0; // visible rows
+  const CELL = 6; // cell size in pixels
+
+  let rule = 110;
+  let ruleBits = new Uint8Array(8);
+  let running = true;
+  let generation = 0;
+
+  // Ring buffer of rows
+  const MAX_ROWS = 4000;
+  let grid = []; // array of Uint8Arrays
+  let headRow = 0; // index of the "top" row in the ring (oldest visible)
+  let totalRows = 0;
+
+  // Speed: 0..100 -> ms delay
+  let speedVal = 70;
+  let lastStepTime = 0;
+  let stepInterval = 0; // ms between steps
+
+  // Drawing
+  let isDrawing = false;
+  let eraseMode = false;
+
+  // Zoom / pan
+  let scrollOffsetRows = 0; // how many rows from the bottom we're scrolled up
+
+  // Offscreen buffer
+  let offscreen = null;
+  let offCtx = null;
+
+  // Color palette
+  const BG = '#0a0a0f';
+  const CELL_COLORS = [
+    '#0a0a0f', // 0 - dead
+    null,      // 1 - alive, set per rule
+  ];
+
+  // Rule-based color: map rule number to a hue
+  function getRuleColor(r) {
+    const hue = (r * 137.508) % 360;
+    return `hsl(${hue}, 55%, 55%)`;
+  }
+
+  // --- Initialization ---
+  function init() {
+    resize();
+    setRule(110);
+    resetGrid(true);
+    buildRuleBtns();
+    bindEvents();
+    requestAnimationFrame(loop);
+  }
+
+  function resize() {
+    const rect = wrap.getBoundingClientRect();
+    W = Math.floor(rect.width);
+    H = Math.floor(rect.height);
+    canvas.width = W;
+    canvas.height = H;
+    COLS = Math.floor(W / CELL);
+    ROWS = Math.floor(H / CELL);
+
+    // Rebuild offscreen
+    offscreen = document.createElement('canvas');
+    offscreen.width = W;
+    offscreen.height = H;
+    offCtx = offscreen.getContext('2d');
+
+    redrawAll();
+  }
+
+  function setRule(r) {
+    rule = ((r % 256) + 256) % 256;
+    for (let i = 0; i < 8; i++) {
+      ruleBits[i] = (rule >> i) & 1;
+    }
+    document.getElementById('rule-num').textContent = rule;
+    CELL_COLORS[1] = getRuleColor(rule);
+    updateRuleBtns();
+    redrawAll();
+  }
+
+  function resetGrid(seedCenter) {
+    grid = [];
+    for (let i = 0; i < MAX_ROWS; i++) {
+      grid.push(new Uint8Array(COLS));
+    }
+    headRow = 0;
+    totalRows = 1;
+    generation = 0;
+    scrollOffsetRows = 0;
+    document.getElementById('gen-num').textContent = '0';
+
+    if (seedCenter) {
+      // Single live cell in the center of row 0
+      const row = grid[0];
+      row.fill(0);
+      row[Math.floor(COLS / 2)] = 1;
+    }
+
+    redrawAll();
+  }
+
+  function randomSeed() {
+    generation = 0;
+    totalRows = 1;
+    headRow = 0;
+    scrollOffsetRows = 0;
+    document.getElementById('gen-num').textContent = '0';
+    const row = grid[0];
+    for (let x = 0; x < COLS; x++) {
+      row[x] = Math.random() < 0.35 ? 1 : 0;
+    }
+    for (let i = 1; i < MAX_ROWS; i++) grid[i].fill(0);
+    redrawAll();
+  }
+
+  // --- Cellular automaton step ---
+  function step() {
+    if (totalRows >= MAX_ROWS) {
+      // Scroll: oldest row gets overwritten
+      headRow = (headRow + 1) % MAX_ROWS;
+      totalRows = MAX_ROWS;
+    } else {
+      totalRows++;
+    }
+
+    const prevIdx = (headRow + totalRows - 2) % MAX_ROWS;
+    const nextIdx = (headRow + totalRows - 1) % MAX_ROWS;
+    const prev = grid[prevIdx];
+    const next = grid[nextIdx];
+
+    for (let x = 0; x < COLS; x++) {
+      const l = prev[(x - 1 + COLS) % COLS];
+      const c = prev[x];
+      const r = prev[(x + 1) % COLS];
+      const idx = (l << 2) | (c << 1) | r;
+      next[x] = ruleBits[idx];
+    }
+
+    generation++;
+    document.getElementById('gen-num').textContent = generation;
+
+    // Push offscreen up by one row and draw the new bottom row
+    pushAndDrawRow(next);
+  }
+
+  // Efficiently scroll the offscreen buffer up by one CELL row and draw new row at bottom
+  function pushAndDrawRow(row) {
+    // Shift existing image up
+    offCtx.drawImage(offscreen, 0, -CELL);
+    // Draw new row at bottom
+    const y = H - CELL;
+    for (let x = 0; x < COLS; x++) {
+      offCtx.fillStyle = row[x] ? CELL_COLORS[1] : BG;
+      offCtx.fillRect(x * CELL, y, CELL - 1, CELL - 1);
+    }
+  }
+
+  // Full redraw of offscreen from grid state
+  function redrawAll() {
+    if (!offCtx) return;
+    offCtx.fillStyle = BG;
+    offCtx.fillRect(0, 0, W, H);
+
+    // How many rows do we have?
+    const available = Math.min(totalRows, ROWS);
+    // Draw from oldest (top) to newest (bottom)
+    // The "bottom" row is index (headRow + totalRows - 1) % MAX_ROWS
+    // We want to display "available" rows from newest backwards
+
+    for (let ri = 0; ri < available; ri++) {
+      // ri=0 is oldest displayed (top), ri=available-1 is newest (bottom)
+      const rowIdx = (headRow + totalRows - available + ri) % MAX_ROWS;
+      const row = grid[rowIdx];
+      const y = (ROWS - available + ri) * CELL;
+      for (let x = 0; x < COLS; x++) {
+        offCtx.fillStyle = row[x] ? CELL_COLORS[1] : BG;
+        offCtx.fillRect(x * CELL, y, CELL - 1, CELL - 1);
+      }
+    }
+  }
+
+  // --- Animation loop ---
+  function loop(ts) {
+    if (running) {
+      const delay = speedToDelay(speedVal);
+      if (ts - lastStepTime >= delay) {
+        step();
+        lastStepTime = ts;
+      }
+    }
+
+    // Blit offscreen to canvas
+    ctx.drawImage(offscreen, 0, 0);
+
+    requestAnimationFrame(loop);
+  }
+
+  function speedToDelay(s) {
+    // s: 0..100
+    // 0 -> ~2000ms, 50 -> ~100ms, 100 -> ~16ms
+    if (s >= 100) return 0;
+    return Math.round(Math.pow(1 - s / 100, 2.5) * 2000 + 16);
+  }
+
+  // --- Rule UI ---
+  function buildRuleBtns() {
+    const container = document.getElementById('rule-btns');
+    container.innerHTML = '';
+    // Bit 7 on left, bit 0 on right
+    for (let i = 7; i >= 0; i--) {
+      const btn = document.createElement('button');
+      btn.className = 'rule-btn' + (ruleBits[i] ? ' on' : '');
+      btn.title = `Bit ${i} (pattern: ${i.toString(2).padStart(3,'0')})`;
+
+      const dot = document.createElement('div');
+      dot.className = 'rule-bit' + (ruleBits[i] ? '' : ' off');
+      btn.appendChild(dot);
+
+      const bitIndex = i;
+      btn.addEventListener('click', () => {
+        ruleBits[bitIndex] ^= 1;
+        rule = 0;
+        for (let j = 0; j < 8; j++) rule |= ruleBits[j] << j;
+        document.getElementById('rule-num').textContent = rule;
+        CELL_COLORS[1] = getRuleColor(rule);
+        btn.classList.toggle('on', !!ruleBits[bitIndex]);
+        dot.classList.toggle('off', !ruleBits[bitIndex]);
+      });
+
+      container.appendChild(btn);
+    }
+  }
+
+  function updateRuleBtns() {
+    const btns = document.querySelectorAll('.rule-btn');
+    btns.forEach((btn, i) => {
+      // btns[0] = bit 7, btns[7] = bit 0
+      const bitIndex = 7 - i;
+      const on = !!ruleBits[bitIndex];
+      btn.classList.toggle('on', on);
+      btn.querySelector('.rule-bit').classList.toggle('off', !on);
+    });
+  }
+
+  // --- Events ---
+  function bindEvents() {
+    // Preset buttons
+    document.getElementById('btn-30').addEventListener('click', () => { setRule(30); resetGrid(true); });
+    document.getElementById('btn-110').addEventListener('click', () => { setRule(110); resetGrid(true); });
+    document.getElementById('btn-90').addEventListener('click', () => { setRule(90); resetGrid(true); });
+    document.getElementById('btn-184').addEventListener('click', () => { setRule(184); resetGrid(true); });
+
+    // Play/pause
+    document.getElementById('btn-play').addEventListener('click', () => {
+      running = !running;
+      document.getElementById('btn-play').textContent = running ? 'PAUSE' : 'PLAY';
+    });
+
+    // Step
+    document.getElementById('btn-step').addEventListener('click', () => {
+      running = false;
+      document.getElementById('btn-play').textContent = 'PLAY';
+      step();
+    });
+
+    // Reset
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      resetGrid(true);
+    });
+
+    // Random
+    document.getElementById('btn-random').addEventListener('click', randomSeed);
+
+    // Speed
+    document.getElementById('speed-slider').addEventListener('input', e => {
+      speedVal = parseInt(e.target.value);
+    });
+
+    // Drawing on canvas
+    canvas.addEventListener('mousedown', e => {
+      isDrawing = true;
+      eraseMode = e.altKey;
+      paintAt(e);
+    });
+    canvas.addEventListener('mousemove', e => {
+      if (isDrawing) paintAt(e);
+    });
+    canvas.addEventListener('mouseup', () => { isDrawing = false; });
+    canvas.addEventListener('mouseleave', () => { isDrawing = false; });
+
+    // Touch
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      isDrawing = true;
+      eraseMode = false;
+      paintAt(e.touches[0]);
+    }, { passive: false });
+    canvas.addEventListener('touchmove', e => {
+      e.preventDefault();
+      if (isDrawing) paintAt(e.touches[0]);
+    }, { passive: false });
+    canvas.addEventListener('touchend', () => { isDrawing = false; });
+
+    // Resize
+    window.addEventListener('resize', () => {
+      resize();
+    });
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', e => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        running = !running;
+        document.getElementById('btn-play').textContent = running ? 'PAUSE' : 'PLAY';
+      }
+      if (e.code === 'KeyS' || e.code === 'Period') {
+        running = false;
+        document.getElementById('btn-play').textContent = 'PLAY';
+        step();
+      }
+      if (e.code === 'KeyR') resetGrid(true);
+      if (e.code === 'KeyN') randomSeed();
+    });
+  }
+
+  function paintAt(e) {
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    const cx = Math.floor(px / CELL);
+
+    // Which row is at this y position?
+    // Bottom of canvas = newest row (totalRows - 1)
+    const rowFromBottom = Math.floor((H - py) / CELL);
+    const rowIndex = (headRow + totalRows - 1 - rowFromBottom + MAX_ROWS) % MAX_ROWS;
+
+    if (cx >= 0 && cx < COLS && rowFromBottom >= 0 && rowFromBottom < totalRows) {
+      const val = eraseMode ? 0 : 1;
+      if (grid[rowIndex][cx] !== val) {
+        grid[rowIndex][cx] = val;
+        // Redraw just that cell on offscreen
+        const y = H - (rowFromBottom + 1) * CELL;
+        offCtx.fillStyle = val ? CELL_COLORS[1] : BG;
+        offCtx.fillRect(cx * CELL, y, CELL - 1, CELL - 1);
+      }
+    }
+  }
+
+  // Start
+  init();
+})();
+</script>
+</body>
+</html>

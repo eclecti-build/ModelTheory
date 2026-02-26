@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Witness Finder</title>
+    <meta
+      name="description"
+      content="Build a tiny directed graph and test a handful of first-order sentences against it. See witnesses and counterexamples."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="top__title">
+          <div class="kicker">finite model sketch</div>
+          <h1>Witness Finder</h1>
+        </div>
+        <div class="top__hint" id="hint">
+          Click a node, then another node, to toggle an edge.
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="stage" aria-label="Graph view">
+          <canvas id="view" aria-label="Directed graph canvas"></canvas>
+          <div class="stage__overlay">
+            <div class="pill" id="statusPill">Ready</div>
+            <div class="mini" id="stageNote"></div>
+          </div>
+        </section>
+
+        <aside class="panel" aria-label="Controls">
+          <section class="card">
+            <h2>Model</h2>
+
+            <div class="row">
+              <label for="size">Domain size</label>
+              <div class="row__control">
+                <input id="size" type="range" min="2" max="12" step="1" />
+                <div class="mono" id="sizeVal"></div>
+              </div>
+            </div>
+
+            <div class="row">
+              <label for="density">Edge density</label>
+              <div class="row__control">
+                <input id="density" type="range" min="0" max="1" step="0.01" />
+                <div class="mono" id="densityVal"></div>
+              </div>
+            </div>
+
+            <div class="row row--tight">
+              <label class="check">
+                <input id="allowLoops" type="checkbox" />
+                <span>Allow loops</span>
+              </label>
+              <label class="check">
+                <input id="forceSym" type="checkbox" />
+                <span>Force symmetry</span>
+              </label>
+            </div>
+
+            <div class="btnRow">
+              <button class="btn" id="randomize">Randomize</button>
+              <button class="btn" id="clear">Clear</button>
+              <button class="btn btn--primary" id="search">Search for a model</button>
+            </div>
+
+            <div class="note" id="searchNote"></div>
+          </section>
+
+          <section class="card">
+            <h2>Sentence</h2>
+            <div class="row">
+              <label for="sentence">Pick one</label>
+              <select id="sentence"></select>
+            </div>
+            <div class="formula mono" id="formulaPreview"></div>
+            <div class="btnRow">
+              <button class="btn btn--primary" id="addToTheory">Add to theory</button>
+              <button class="btn" id="setAsFocus">Focus</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2>Theory</h2>
+            <div class="theoryMeta" id="theoryMeta"></div>
+            <ol class="theory" id="theoryList"></ol>
+            <div class="btnRow">
+              <button class="btn" id="clearTheory">Clear theory</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2>Result</h2>
+            <div class="result" id="result"></div>
+            <div class="detail mono" id="detail"></div>
+          </section>
+
+          <section class="card">
+            <h2>Relation matrix</h2>
+            <div class="matrixWrap" id="matrixWrap"></div>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="foot">
+        <div class="mono">
+          Language: one binary relation R. Variables: x, y. Quantifiers: ∀, ∃.
+        </div>
+      </footer>
+    </div>
+
+    <noscript>
+      <div class="noscript">
+        This exhibit needs JavaScript enabled.
+      </div>
+    </noscript>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

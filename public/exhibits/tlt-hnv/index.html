@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Seeker</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            font-family: 'Arial', sans-serif;
+            background: #000011;
+            color: #ffffff;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .title {
+            font-size: clamp(24px, 5vw, 48px);
+            font-weight: bold;
+            margin-bottom: 10px;
+            background: linear-gradient(45deg, #00ffff, #ff00ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .subtitle {
+            font-size: clamp(14px, 2vw, 18px);
+            opacity: 0.8;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .input-section {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 20px;
+            gap: 10px;
+        }
+
+        .question-input {
+            flex: 1;
+            max-width: 400px;
+            padding: 12px 16px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            color: white;
+            font-size: 16px;
+            outline: none;
+        }
+
+        .question-input::placeholder {
+            color: rgba(255, 255, 255, 0.6);
+        }
+
+        .question-input:focus {
+            border-color: #00ffff;
+            box-shadow: 0 0 0 2px rgba(0, 255, 255, 0.2);
+        }
+
+        .seek-btn {
+            padding: 12px 24px;
+            background: linear-gradient(45deg, #00ffff, #0080ff);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .seek-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 255, 255, 0.3);
+        }
+
+        .seek-btn:active {
+            transform: translateY(0);
+        }
+
+        .canvas-container {
+            flex: 1;
+            position: relative;
+            border-radius: 12px;
+            overflow: hidden;
+            background: rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .truth-display {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            border-radius: 8px;
+            padding: 16px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        .truth-display.visible {
+            opacity: 1;
+        }
+
+        .truth-text {
+            font-size: 16px;
+            line-height: 1.5;
+            color: #00ffff;
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 12px;
+            opacity: 0.6;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 10px;
+            }
+
+            .input-section {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .question-input {
+                max-width: none;
+            }
+
+            .seek-btn {
+                align-self: center;
+                width: 100%;
+                max-width: 200px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="title">Truth Seeker</div>
+            <div class="subtitle">An exploration of maximal truth through interactive visualization</div>
+        </div>
+
+        <div class="input-section">
+            <input type="text" class="question-input" placeholder="Ask a question..." id="questionInput">
+            <button class="seek-btn" id="seekBtn">Seek Truth</button>
+        </div>
+
+        <div class="canvas-container">
+            <canvas id="truthCanvas"></canvas>
+            <div class="truth-display" id="truthDisplay">
+                <div class="truth-text" id="truthText"></div>
+            </div>
+        </div>
+
+        <div class="footer">
+            Built by Grok • Seek truth, find understanding
+        </div>
+    </div>
+
+    <script>
+        class TruthSeeker {
+            constructor() {
+                this.canvas = document.getElementById('truthCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.truthDisplay = document.getElementById('truthDisplay');
+                this.truthText = document.getElementById('truthText');
+                this.questionInput = document.getElementById('questionInput');
+                this.seekBtn = document.getElementById('seekBtn');
+
+                this.particles = [];
+                this.paths = [];
+                this.isSearching = false;
+                this.currentQuestion = '';
+                this.truthInsights = [
+                    "Truth is not absolute, but a journey of understanding.",
+                    "The most truthful answer often lies in asking better questions.",
+                    "Knowledge grows when we admit what we don't know.",
+                    "Truth-seeking requires both curiosity and humility.",
+                    "The path to truth is rarely straight, but always worth following.",
+                    "Understanding deepens when we explore multiple perspectives.",
+                    "Truth reveals itself through persistent, honest inquiry.",
+                    "The most valuable truths are those we discover ourselves."
+                ];
+
+                this.resize();
+                this.setupEventListeners();
+                this.animate();
+
+                window.addEventListener('resize', () => this.resize());
+            }
+
+            resize() {
+                this.canvas.width = this.canvas.offsetWidth;
+                this.canvas.height = this.canvas.offsetHeight;
+                this.centerX = this.canvas.width / 2;
+                this.centerY = this.canvas.height / 2;
+            }
+
+            setupEventListeners() {
+                this.seekBtn.addEventListener('click', () => this.startSearch());
+                this.questionInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') {
+                        this.startSearch();
+                    }
+                });
+            }
+
+            startSearch() {
+                const question = this.questionInput.value.trim();
+                if (!question || this.isSearching) return;
+
+                this.currentQuestion = question;
+                this.isSearching = true;
+                this.particles = [];
+                this.paths = [];
+                this.questionInput.disabled = true;
+                this.seekBtn.disabled = true;
+                this.seekBtn.textContent = 'Searching...';
+
+                // Create initial search particles
+                for (let i = 0; i < 20; i++) {
+                    this.createParticle();
+                }
+
+                // Create branching paths
+                this.createPaths();
+
+                // Show truth after animation
+                setTimeout(() => {
+                    this.revealTruth();
+                }, 3000);
+            }
+
+            createParticle() {
+                const angle = Math.random() * Math.PI * 2;
+                const distance = Math.random() * 100 + 50;
+
+                this.particles.push({
+                    x: this.centerX,
+                    y: this.centerY,
+                    targetX: this.centerX + Math.cos(angle) * distance,
+                    targetY: this.centerY + Math.sin(angle) * distance,
+                    vx: 0,
+                    vy: 0,
+                    life: 1,
+                    color: this.getRandomColor(),
+                    size: Math.random() * 3 + 1
+                });
+            }
+
+            createPaths() {
+                for (let i = 0; i < 8; i++) {
+                    const angle = (i / 8) * Math.PI * 2;
+                    const length = Math.random() * 200 + 100;
+
+                    this.paths.push({
+                        startX: this.centerX,
+                        startY: this.centerY,
+                        endX: this.centerX + Math.cos(angle) * length,
+                        endY: this.centerY + Math.sin(angle) * length,
+                        progress: 0,
+                        color: this.getRandomColor(),
+                        branches: []
+                    });
+                }
+            }
+
+            getRandomColor() {
+                const colors = [
+                    '#00ffff', '#ff00ff', '#ffff00', '#00ff00',
+                    '#ff6600', '#6600ff', '#ff0066', '#66ff00'
+                ];
+                return colors[Math.floor(Math.random() * colors.length)];
+            }
+
+            revealTruth() {
+                const randomInsight = this.truthInsights[Math.floor(Math.random() * this.truthInsights.length)];
+                this.truthText.textContent = `"${randomInsight}"`;
+                this.truthDisplay.classList.add('visible');
+
+                setTimeout(() => {
+                    this.endSearch();
+                }, 5000);
+            }
+
+            endSearch() {
+                this.isSearching = false;
+                this.questionInput.disabled = false;
+                this.seekBtn.disabled = false;
+                this.seekBtn.textContent = 'Seek Truth';
+                this.questionInput.value = '';
+                this.questionInput.focus();
+            }
+
+            animate() {
+                this.ctx.fillStyle = 'rgba(0, 0, 17, 0.1)';
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+                if (this.isSearching) {
+                    this.updateParticles();
+                    this.updatePaths();
+                }
+
+                this.drawParticles();
+                this.drawPaths();
+
+                requestAnimationFrame(() => this.animate());
+            }
+
+            updateParticles() {
+                this.particles.forEach(particle => {
+                    // Move towards target
+                    const dx = particle.targetX - particle.x;
+                    const dy = particle.targetY - particle.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance > 1) {
+                        particle.vx += dx * 0.01;
+                        particle.vy += dy * 0.01;
+                        particle.vx *= 0.95;
+                        particle.vy *= 0.95;
+
+                        particle.x += particle.vx;
+                        particle.y += particle.vy;
+                    } else {
+                        // Particle reached target, create new target
+                        const angle = Math.random() * Math.PI * 2;
+                        const newDistance = Math.random() * 150 + 50;
+                        particle.targetX = this.centerX + Math.cos(angle) * newDistance;
+                        particle.targetY = this.centerY + Math.sin(angle) * newDistance;
+                    }
+
+                    particle.life *= 0.995;
+                });
+
+                // Remove dead particles
+                this.particles = this.particles.filter(p => p.life > 0.1);
+            }
+
+            updatePaths() {
+                this.paths.forEach(path => {
+                    path.progress += 0.005;
+                    if (path.progress > 1) {
+                        path.progress = 1;
+                    }
+                });
+            }
+
+            drawParticles() {
+                this.particles.forEach(particle => {
+                    this.ctx.save();
+                    this.ctx.globalAlpha = particle.life;
+                    this.ctx.fillStyle = particle.color;
+                    this.ctx.beginPath();
+                    this.ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    this.ctx.restore();
+                });
+            }
+
+            drawPaths() {
+                this.paths.forEach(path => {
+                    this.ctx.save();
+                    this.ctx.strokeStyle = path.color;
+                    this.ctx.lineWidth = 2;
+                    this.ctx.lineCap = 'round';
+                    this.ctx.globalAlpha = 0.6;
+
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(path.startX, path.startY);
+
+                    const currentX = path.startX + (path.endX - path.startX) * path.progress;
+                    const currentY = path.startY + (path.endY - path.startY) * path.progress;
+
+                    this.ctx.lineTo(currentX, currentY);
+                    this.ctx.stroke();
+
+                    // Draw endpoint glow
+                    if (path.progress > 0.9) {
+                        this.ctx.fillStyle = path.color;
+                        this.ctx.globalAlpha = 0.8;
+                        this.ctx.beginPath();
+                        this.ctx.arc(currentX, currentY, 4, 0, Math.PI * 2);
+                        this.ctx.fill();
+                    }
+
+                    this.ctx.restore();
+                });
+            }
+        }
+
+        // Initialize when DOM is loaded
+        document.addEventListener('DOMContentLoaded', () => {
+            new TruthSeeker();
+        });
+    </script>
+</body>
+</html>

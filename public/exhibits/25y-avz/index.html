@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Drift Fields</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a12;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .info {
+            position: absolute;
+            bottom: 24px;
+            left: 24px;
+            color: #6a6a7e;
+            font-size: 12px;
+            letter-spacing: 0.05em;
+            pointer-events: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="info">Move to disturb. Click to reset.</div>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let particles = [];
+        let mouse = { x: -1000, y: -1000, active: false };
+        let time = 0;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function noise(x, y, t) {
+            return Math.sin(x * 0.005 + t * 0.0005) * Math.cos(y * 0.005 + t * 0.0003) +
+                   Math.sin((x + y) * 0.003 + t * 0.0002) * 0.5 +
+                   Math.cos((x - y) * 0.004 + t * 0.0004) * 0.3;
+        }
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = 0;
+                this.vy = 0;
+                this.life = 0;
+                this.maxLife = 200 + Math.random() * 300;
+                this.size = 1 + Math.random() * 1.5;
+                this.hue = 200 + Math.random() * 60;
+                this.alpha = 0;
+            }
+
+            update() {
+                const n = noise(this.x, this.y, time);
+                const angle = n * Math.PI * 2;
+
+                const targetVx = Math.cos(angle) * 1.5;
+                const targetVy = Math.sin(angle) * 1.5;
+
+                this.vx += (targetVx - this.vx) * 0.05;
+                this.vy += (targetVy - this.vy) * 0.05;
+
+                if (mouse.active) {
+                    const dx = mouse.x - this.x;
+                    const dy = mouse.y - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < 200) {
+                        const force = (200 - dist) / 200;
+                        const angleToMouse = Math.atan2(dy, dx);
+                        this.vx += Math.cos(angleToMouse) * force * 2;
+                        this.vy += Math.sin(angleToMouse) * force * 2;
+                    }
+                }
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                this.life++;
+
+                if (this.life < 50) {
+                    this.alpha = this.life / 50 * 0.6;
+                } else if (this.life > this.maxLife - 50) {
+                    this.alpha = (this.maxLife - this.life) / 50 * 0.6;
+                }
+
+                if (this.life >= this.maxLife ||
+                    this.x < -10 || this.x > width + 10 ||
+                    this.y < -10 || this.y > height + 10) {
+                    this.reset();
+                }
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = `hsla(${this.hue}, 70%, 60%, ${this.alpha})`;
+                ctx.fill();
+            }
+        }
+
+        function init() {
+            resize();
+            particles = [];
+            const particleCount = Math.min(400, Math.floor((width * height) / 4000));
+            for (let i = 0; i < particleCount; i++) {
+                const p = new Particle();
+                p.life = Math.random() * p.maxLife;
+                particles.push(p);
+            }
+        }
+
+        function animate() {
+            time += 16;
+
+            ctx.fillStyle = 'rgba(10, 10, 18, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.globalCompositeOperation = 'screen';
+            for (const p of particles) {
+                p.update();
+                p.draw();
+            }
+            ctx.globalCompositeOperation = 'source-over';
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', () => {
+            resize();
+            init();
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            mouse.active = false;
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.active = true;
+        }, { passive: false });
+
+        canvas.addEventListener('touchend', () => {
+            mouse.active = false;
+        });
+
+        canvas.addEventListener('click', () => {
+            ctx.fillStyle = '#0a0a12';
+            ctx.fillRect(0, 0, width, height);
+            particles.forEach(p => p.reset());
+        });
+
+        init();
+        animate();
+    </script>
+</body>
+</html>

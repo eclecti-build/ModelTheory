@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Closure Playground</title>
+    <meta name="description" content="Draw a finite directed graph and watch closure rules add the edges they require." />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="c" aria-label="Interactive canvas"></canvas>
+
+    <div class="hud" role="region" aria-label="Controls">
+      <div class="hud__top">
+        <div>
+          <div class="title">Closure Playground</div>
+          <div class="subtitle">Build a tiny structure. See what your rules force.</div>
+        </div>
+        <button id="helpBtn" class="btn btn--ghost" type="button" aria-expanded="false" aria-controls="help">
+          Help
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="row">
+          <label class="toggle">
+            <input id="reflexive" type="checkbox" />
+            <span>Reflexive</span>
+          </label>
+          <label class="toggle">
+            <input id="symmetric" type="checkbox" />
+            <span>Symmetric</span>
+          </label>
+          <label class="toggle">
+            <input id="transitive" type="checkbox" />
+            <span>Transitive</span>
+          </label>
+          <button id="commitBtn" class="btn" type="button" title="Replace your edges with the closure">
+            Commit closure
+          </button>
+        </div>
+
+        <div class="row row--wrap">
+          <button id="randomBtn" class="btn" type="button">Random</button>
+          <button id="clearEdgesBtn" class="btn btn--ghost" type="button">Clear edges</button>
+          <button id="clearAllBtn" class="btn btn--danger" type="button">Clear all</button>
+          <span class="stats" id="stats"></span>
+        </div>
+      </div>
+
+      <details id="help" class="help">
+        <summary>How to use it</summary>
+        <div class="help__body">
+          <ul>
+            <li><strong>Add node:</strong> click empty space.</li>
+            <li><strong>Move node:</strong> drag.</li>
+            <li><strong>Toggle edge:</strong> click a node to arm it, then click another node to toggle an arrow.</li>
+            <li><strong>Delete armed node:</strong> press Delete or Backspace.</li>
+            <li><strong>Shortcuts:</strong> 1 reflexive, 2 symmetric, 3 transitive, R random, X clear all.</li>
+          </ul>
+          <p class="note">
+            Solid edges are yours. Dashed edges are implied by the rules you turned on.
+          </p>
+        </div>
+      </details>
+
+      <div class="io">
+        <div class="io__row">
+          <button id="copyBtn" class="btn btn--ghost" type="button">Copy</button>
+          <button id="pasteBtn" class="btn btn--ghost" type="button">Paste</button>
+          <span id="ioMsg" class="io__msg" aria-live="polite"></span>
+        </div>
+        <textarea
+          id="ioText"
+          spellcheck="false"
+          aria-label="Copy or paste graph data"
+          placeholder="Graph data appears here when you press Copy."
+        ></textarea>
+      </div>
+    </div>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Attention Field</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    background: #080810;
+    color: #d0d0e8;
+    font-family: 'Courier New', monospace;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  #canvas {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 0;
+  }
+
+  #ui {
+    position: fixed;
+    z-index: 10;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    background: linear-gradient(transparent, rgba(8,8,16,0.95) 40%);
+    pointer-events: none;
+  }
+
+  #presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    pointer-events: all;
+  }
+
+  .preset-btn {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: rgba(200,200,230,0.7);
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    padding: 6px 12px;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+  }
+
+  .preset-btn:hover {
+    background: rgba(255,255,255,0.1);
+    color: rgba(220,220,255,1);
+    border-color: rgba(255,255,255,0.25);
+  }
+
+  #input-row {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    max-width: 480px;
+    pointer-events: all;
+  }
+
+  #word-input {
+    flex: 1;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.15);
+    color: #d0d0e8;
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    padding: 8px 12px;
+    border-radius: 2px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  #word-input:focus {
+    border-color: rgba(120,100,255,0.6);
+  }
+
+  #word-input::placeholder {
+    color: rgba(150,150,180,0.4);
+  }
+
+  #add-btn {
+    background: rgba(100,80,220,0.2);
+    border: 1px solid rgba(100,80,220,0.4);
+    color: rgba(180,160,255,0.9);
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    padding: 8px 16px;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+  }
+
+  #add-btn:hover {
+    background: rgba(100,80,220,0.35);
+    border-color: rgba(130,110,255,0.6);
+  }
+
+  #hint {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: rgba(150,150,180,0.35);
+    text-transform: uppercase;
+    pointer-events: none;
+  }
+
+  #title-area {
+    position: fixed;
+    top: 24px;
+    left: 28px;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  #title-area h1 {
+    font-size: 11px;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: rgba(180,170,220,0.5);
+    font-weight: normal;
+    margin-bottom: 4px;
+  }
+
+  #title-area p {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: rgba(130,120,170,0.35);
+  }
+
+  #clear-btn {
+    position: fixed;
+    top: 24px;
+    right: 28px;
+    z-index: 10;
+    background: none;
+    border: 1px solid rgba(255,255,255,0.08);
+    color: rgba(150,150,180,0.4);
+    font-family: 'Courier New', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    padding: 5px 10px;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+
+  #clear-btn:hover {
+    border-color: rgba(255,255,255,0.2);
+    color: rgba(200,200,230,0.7);
+  }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="title-area">
+  <h1>Attention Field</h1>
+  <p>words in context</p>
+</div>
+
+<button id="clear-btn">clear</button>
+
+<div id="ui">
+  <div id="presets">
+    <button class="preset-btn" data-phrase="time flies like an arrow">time flies like an arrow</button>
+    <button class="preset-btn" data-phrase="I never said she stole money">I never said she stole money</button>
+    <button class="preset-btn" data-phrase="the old man the boats">the old man the boats</button>
+    <button class="preset-btn" data-phrase="bank river bank deposit">bank river bank deposit</button>
+    <button class="preset-btn" data-phrase="light can be heavy or fast">light can be heavy or fast</button>
+  </div>
+  <div id="input-row">
+    <input id="word-input" type="text" placeholder="type a word or phrase..." maxlength="80" autocomplete="off" spellcheck="false">
+    <button id="add-btn">add</button>
+  </div>
+  <div id="hint">drag words &middot; hover to focus &middot; double-click to remove</div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const input = document.getElementById('word-input');
+const addBtn = document.getElementById('add-btn');
+const clearBtn = document.getElementById('clear-btn');
+
+let W, H;
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Soft semantic similarity: words sharing letters/substrings get higher affinity
+// This is a proxy for "meaning overlap" without any real model
+function wordAffinity(a, b) {
+  a = a.toLowerCase();
+  b = b.toLowerCase();
+  if (a === b) return 1.0;
+
+  // Exact substring
+  if (a.includes(b) || b.includes(a)) return 0.75;
+
+  // Common bigrams
+  function bigrams(s) {
+    const bg = new Set();
+    for (let i = 0; i < s.length - 1; i++) bg.add(s[i] + s[i+1]);
+    return bg;
+  }
+  const ba = bigrams(a), bb = bigrams(b);
+  let shared = 0;
+  for (const g of ba) if (bb.has(g)) shared++;
+  const dice = (2 * shared) / (ba.size + bb.size + 0.001);
+
+  // Common prefix length bonus
+  let prefix = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i] === b[i]) prefix++; else break;
+  }
+
+  return Math.min(1, dice * 1.4 + prefix * 0.06);
+}
+
+// Simple positional proximity bonus (words near each other in input order)
+function positionAffinity(i, j, total) {
+  const dist = Math.abs(i - j);
+  return Math.exp(-dist * 0.5);
+}
+
+class Word {
+  constructor(text, x, y, index) {
+    this.text = text;
+    this.x = x;
+    this.y = y;
+    this.vx = (Math.random() - 0.5) * 0.6;
+    this.vy = (Math.random() - 0.5) * 0.6;
+    this.index = index;
+    this.radius = 0;
+    this.targetRadius = Math.max(28, text.length * 5 + 18);
+    this.alpha = 0;
+    this.focused = false;
+    this.hue = 220 + Math.random() * 60 - 30; // blue-purple range
+    this.pulse = Math.random() * Math.PI * 2;
+    this.dragging = false;
+    this.dx = 0;
+    this.dy = 0;
+  }
+
+  update(dt) {
+    this.pulse += dt * 0.8;
+    this.radius += (this.targetRadius - this.radius) * 0.08;
+    this.alpha += (1 - this.alpha) * 0.06;
+
+    if (!this.dragging) {
+      // Gentle float
+      this.vx += (Math.random() - 0.5) * 0.03;
+      this.vy += (Math.random() - 0.5) * 0.03;
+      // Damping
+      this.vx *= 0.98;
+      this.vy *= 0.98;
+      // Clamp speed
+      const speed = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+      if (speed > 0.8) { this.vx *= 0.8/speed; this.vy *= 0.8/speed; }
+      // Boundary push
+      const margin = this.radius + 20;
+      if (this.x < margin) this.vx += 0.15;
+      if (this.x > W - margin) this.vx -= 0.15;
+      const topMargin = margin + 60;
+      const bottomMargin = H - 140;
+      if (this.y < topMargin) this.vy += 0.15;
+      if (this.y > bottomMargin) this.vy -= 0.15;
+
+      this.x += this.vx;
+      this.y += this.vy;
+    }
+  }
+
+  draw(focused, attentionScore) {
+    const pulseFactor = 1 + Math.sin(this.pulse) * 0.04;
+    const r = this.radius * pulseFactor;
+    const glow = focused ? 1.0 : (0.3 + attentionScore * 0.7);
+
+    ctx.save();
+    ctx.globalAlpha = this.alpha * glow;
+
+    // Outer glow
+    const grad = ctx.createRadialGradient(this.x, this.y, r * 0.3, this.x, this.y, r * 2.2);
+    const hue = this.hue;
+    grad.addColorStop(0, `hsla(${hue}, 70%, 70%, 0.08)`);
+    grad.addColorStop(1, `hsla(${hue}, 70%, 60%, 0)`);
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r * 2.2, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Subtle circle border
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = `hsla(${hue}, 60%, 65%, ${0.15 + glow * 0.2})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Word text
+    const fontSize = Math.max(11, Math.min(18, this.radius * 0.55));
+    ctx.font = `${fontSize}px 'Courier New', monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = `hsla(${hue}, 40%, 90%, ${0.6 + glow * 0.4})`;
+    ctx.fillText(this.text, this.x, this.y);
+
+    ctx.restore();
+  }
+}
+
+const words = [];
+let hoveredWord = null;
+let draggedWord = null;
+let dragOffX = 0, dragOffY = 0;
+let lastTime = 0;
+
+function addWords(phrase) {
+  const tokens = phrase.trim().split(/\s+/).filter(Boolean).slice(0, 14);
+  const existingCount = words.length;
+  tokens.forEach((tok, i) => {
+    // Avoid duplicates by checking text
+    if (words.some(w => w.text.toLowerCase() === tok.toLowerCase())) return;
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 80 + Math.random() * Math.min(W, H) * 0.25;
+    const cx = W / 2, cy = (H - 140) / 2 + 60;
+    const x = Math.max(60, Math.min(W - 60, cx + Math.cos(angle) * dist));
+    const y = Math.max(100, Math.min(H - 180, cy + Math.sin(angle) * dist));
+    words.push(new Word(tok, x, y, existingCount + i));
+  });
+}
+
+function getAttentionMatrix() {
+  const n = words.length;
+  const mat = [];
+  for (let i = 0; i < n; i++) {
+    mat[i] = [];
+    let sum = 0;
+    for (let j = 0; j < n; j++) {
+      if (i === j) { mat[i][j] = 0; continue; }
+      const lexical = wordAffinity(words[i].text, words[j].text);
+      const pos = positionAffinity(words[i].index, words[j].index, n);
+      const score = lexical * 0.7 + pos * 0.3;
+      mat[i][j] = score;
+      sum += score;
+    }
+    // Softmax-like normalize
+    if (sum > 0) {
+      for (let j = 0; j < n; j++) mat[i][j] /= sum;
+    }
+  }
+  return mat;
+}
+
+function getFocusedAttention(focusIdx, mat) {
+  if (focusIdx < 0) return null;
+  return mat[focusIdx];
+}
+
+function drawEdges(mat, focusIdx) {
+  const n = words.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const w = (mat[i][j] + mat[j][i]) * 0.5;
+      if (w < 0.015) continue;
+
+      let alpha, lineWidth;
+      if (focusIdx >= 0) {
+        const focusW = (mat[focusIdx][i] + mat[focusIdx][j]) * 0.5;
+        if (focusIdx !== i && focusIdx !== j) {
+          // Edge not involving focus: dim it
+          alpha = focusW * 0.08;
+          lineWidth = 0.5;
+        } else {
+          const fIdx = (focusIdx === i) ? j : i;
+          const edgeW = mat[focusIdx][fIdx];
+          alpha = 0.1 + edgeW * 0.9;
+          lineWidth = 0.5 + edgeW * 3.5;
+        }
+      } else {
+        alpha = 0.04 + w * 0.35;
+        lineWidth = 0.4 + w * 2.0;
+      }
+
+      const wi = words[i], wj = words[j];
+      const hue = (wi.hue + wj.hue) * 0.5;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.moveTo(wi.x, wi.y);
+
+      // Slight curve
+      const mx = (wi.x + wj.x) * 0.5 + (Math.random() - 0.5) * 0;
+      const my = (wi.y + wj.y) * 0.5;
+      ctx.lineTo(wj.x, wj.y);
+      ctx.strokeStyle = `hsla(${hue}, 55%, 72%, 1)`;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+      ctx.restore();
+
+      // Draw weight value near midpoint for focused edges
+      if (focusIdx >= 0 && (focusIdx === i || focusIdx === j) && alpha > 0.3) {
+        const fIdx = (focusIdx === i) ? j : i;
+        const edgeW = mat[focusIdx][fIdx];
+        if (edgeW > 0.08) {
+          const mx2 = (wi.x + wj.x) * 0.5;
+          const my2 = (wi.y + wj.y) * 0.5;
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.8;
+          ctx.font = '9px Courier New, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = `hsla(${hue}, 60%, 80%, 1)`;
+          ctx.fillText(edgeW.toFixed(2), mx2, my2 - 6);
+          ctx.restore();
+        }
+      }
+    }
+  }
+}
+
+// Particle field: subtle drifting dots
+const particles = [];
+for (let i = 0; i < 80; i++) {
+  particles.push({
+    x: Math.random(),
+    y: Math.random(),
+    size: 0.5 + Math.random() * 1.2,
+    speed: 0.00005 + Math.random() * 0.0001,
+    angle: Math.random() * Math.PI * 2,
+    alpha: 0.05 + Math.random() * 0.15,
+  });
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    p.x += Math.cos(p.angle) * p.speed;
+    p.y += Math.sin(p.angle) * p.speed;
+    if (p.x < 0) p.x = 1;
+    if (p.x > 1) p.x = 0;
+    if (p.y < 0) p.y = 1;
+    if (p.y > 1) p.y = 0;
+    ctx.save();
+    ctx.globalAlpha = p.alpha;
+    ctx.fillStyle = '#8888cc';
+    ctx.beginPath();
+    ctx.arc(p.x * W, p.y * H, p.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function loop(t) {
+  const dt = Math.min((t - lastTime) / 1000, 0.05);
+  lastTime = t;
+
+  ctx.fillStyle = '#080810';
+  ctx.fillRect(0, 0, W, H);
+
+  drawParticles();
+
+  if (words.length === 0) {
+    // Invitation text
+    ctx.save();
+    ctx.globalAlpha = 0.18;
+    ctx.font = '13px Courier New, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#a0a0c8';
+    ctx.fillText('enter a phrase below or choose a preset', W/2, H/2 - 20);
+    ctx.globalAlpha = 0.1;
+    ctx.font = '11px Courier New, monospace';
+    ctx.fillText('words will form attention relationships', W/2, H/2 + 8);
+    ctx.restore();
+  }
+
+  const mat = words.length > 1 ? getAttentionMatrix() : null;
+  const focusIdx = hoveredWord ? words.indexOf(hoveredWord) : -1;
+
+  if (mat) drawEdges(mat, focusIdx);
+
+  for (let i = 0; i < words.length; i++) {
+    words[i].update(dt);
+    let attnScore = 0;
+    if (mat && focusIdx >= 0) {
+      attnScore = mat[focusIdx][i] || 0;
+    }
+    words[i].draw(i === focusIdx, attnScore * words.length);
+  }
+
+  // Repel overlapping words
+  for (let i = 0; i < words.length; i++) {
+    for (let j = i+1; j < words.length; j++) {
+      const dx = words[j].x - words[i].x;
+      const dy = words[j].y - words[i].y;
+      const d = Math.sqrt(dx*dx + dy*dy) + 0.001;
+      const minD = words[i].radius + words[j].radius + 16;
+      if (d < minD) {
+        const force = (minD - d) / minD * 0.25;
+        const fx = dx / d * force;
+        const fy = dy / d * force;
+        if (!words[i].dragging) { words[i].vx -= fx; words[i].vy -= fy; }
+        if (!words[j].dragging) { words[j].vx += fx; words[j].vy += fy; }
+      }
+    }
+  }
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(t => { lastTime = t; requestAnimationFrame(loop); });
+
+// Interaction
+function getWordAt(x, y) {
+  for (let i = words.length - 1; i >= 0; i--) {
+    const w = words[i];
+    const dx = x - w.x, dy = y - w.y;
+    if (Math.sqrt(dx*dx+dy*dy) < w.radius + 10) return w;
+  }
+  return null;
+}
+
+canvas.addEventListener('mousemove', e => {
+  if (draggedWord) {
+    draggedWord.x = e.clientX - dragOffX;
+    draggedWord.y = e.clientY - dragOffY;
+    draggedWord.vx = 0;
+    draggedWord.vy = 0;
+  } else {
+    const w = getWordAt(e.clientX, e.clientY);
+    hoveredWord = w;
+    canvas.style.cursor = w ? 'grab' : 'default';
+  }
+});
+
+canvas.addEventListener('mousedown', e => {
+  const w = getWordAt(e.clientX, e.clientY);
+  if (w) {
+    draggedWord = w;
+    w.dragging = true;
+    dragOffX = e.clientX - w.x;
+    dragOffY = e.clientY - w.y;
+    canvas.style.cursor = 'grabbing';
+    e.preventDefault();
+  }
+});
+
+canvas.addEventListener('mouseup', () => {
+  if (draggedWord) {
+    draggedWord.dragging = false;
+    draggedWord.vx = 0;
+    draggedWord.vy = 0;
+    draggedWord = null;
+    canvas.style.cursor = 'default';
+  }
+});
+
+canvas.addEventListener('dblclick', e => {
+  const w = getWordAt(e.clientX, e.clientY);
+  if (w) {
+    const idx = words.indexOf(w);
+    if (idx >= 0) words.splice(idx, 1);
+  }
+});
+
+// Touch support
+let lastTap = 0;
+canvas.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  const w = getWordAt(t.clientX, t.clientY);
+  const now = Date.now();
+  if (w && now - lastTap < 350) {
+    // Double-tap = remove
+    const idx = words.indexOf(w);
+    if (idx >= 0) words.splice(idx, 1);
+  }
+  lastTap = now;
+  if (w) {
+    draggedWord = w;
+    w.dragging = true;
+    dragOffX = t.clientX - w.x;
+    dragOffY = t.clientY - w.y;
+    e.preventDefault();
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  if (draggedWord) {
+    const t = e.touches[0];
+    draggedWord.x = t.clientX - dragOffX;
+    draggedWord.y = t.clientY - dragOffY;
+    draggedWord.vx = 0;
+    draggedWord.vy = 0;
+    e.preventDefault();
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+  if (draggedWord) {
+    draggedWord.dragging = false;
+    draggedWord.vx = 0;
+    draggedWord.vy = 0;
+    draggedWord = null;
+  }
+});
+
+// Preset buttons
+document.querySelectorAll('.preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    addWords(btn.dataset.phrase);
+  });
+});
+
+// Add button / input
+function handleAdd() {
+  const val = input.value.trim();
+  if (val) {
+    addWords(val);
+    input.value = '';
+  }
+}
+
+addBtn.addEventListener('click', handleAdd);
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter') handleAdd();
+});
+
+clearBtn.addEventListener('click', () => {
+  words.length = 0;
+});
+
+// Start with a default phrase
+addWords('meaning emerges from context');
+</script>
+</body>
+</html>

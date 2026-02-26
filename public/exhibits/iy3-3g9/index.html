@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Finite Worlds</title>
+    <meta
+      name="description"
+      content="Build a tiny finite structure and ask it first-order questions."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app" class="app" aria-label="Finite worlds exhibit">
+      <header class="header">
+        <div class="titleBlock">
+          <div class="kicker">Finite Worlds</div>
+          <h1 class="title">A tiny model checker you can draw</h1>
+          <p class="subtitle">
+            Pick a finite universe. Toggle a predicate. Draw a relation. Set a
+            function. Then ask a first-order formula.
+          </p>
+        </div>
+        <div class="headerRight">
+          <button id="btnRandomize" class="btn">Randomize</button>
+          <button id="btnReset" class="btn btnGhost">Reset</button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel" aria-label="Structure editor">
+          <div class="panelHeader">
+            <h2 class="panelTitle">Structure</h2>
+            <div class="row compact">
+              <label class="label" for="universeSize">Universe size</label>
+              <input
+                id="universeSize"
+                class="range"
+                type="range"
+                min="1"
+                max="9"
+                step="1"
+                value="5"
+              />
+              <div id="universeSizeValue" class="pill" aria-live="polite">5</div>
+            </div>
+          </div>
+
+          <div class="subpanel">
+            <div class="subheader">
+              <h3 class="subTitle">Unary predicate P</h3>
+              <div class="muted">Click elements to toggle membership.</div>
+            </div>
+            <div id="predicateP" class="chips" role="group" aria-label="Predicate P"></div>
+          </div>
+
+          <div class="subpanel">
+            <div class="subheader">
+              <h3 class="subTitle">Unary function f</h3>
+              <div class="muted">Pick one output for each element.</div>
+            </div>
+            <div id="functionF" class="functionGrid" aria-label="Function f mapping"></div>
+          </div>
+
+          <div class="subpanel">
+            <div class="subheader">
+              <h3 class="subTitle">Binary relation R</h3>
+              <div class="muted">
+                Toggle cells. Rows are x, columns are y, meaning R(x,y).
+              </div>
+            </div>
+            <div id="relationR" class="matrixWrap" aria-label="Relation R matrix"></div>
+            <div class="row compact">
+              <button id="btnClearR" class="btn btnSmall btnGhost">Clear R</button>
+              <button id="btnMakeEq" class="btn btnSmall">Make equivalence-like</button>
+              <button id="btnMakePO" class="btn btnSmall">Make order-like</button>
+            </div>
+          </div>
+
+          <div class="subpanel">
+            <div class="subheader">
+              <h3 class="subTitle">Quick facts</h3>
+              <div class="muted">Computed from your current R.</div>
+            </div>
+            <div id="facts" class="facts" aria-label="Relation properties"></div>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Formula checker">
+          <div class="panelHeader">
+            <h2 class="panelTitle">Formula</h2>
+            <div class="row compact">
+              <label class="label" for="exampleSelect">Examples</label>
+              <select id="exampleSelect" class="select" aria-label="Example formulas">
+                <option value="">Choose one</option>
+              </select>
+              <button id="btnCheck" class="btn">Check</button>
+            </div>
+          </div>
+
+          <div class="subpanel">
+            <div class="subheader">
+              <h3 class="subTitle">Input</h3>
+              <div class="muted">
+                Syntax: forall x. exists y. (P(x) and R(x,y)) and f(x)=y
+              </div>
+            </div>
+            <textarea
+              id="formulaInput"
+              class="textarea"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              placeholder="forall x. exists y. (P(x) -> P(f(x))) and R(x,y)"
+            ></textarea>
+            <div class="row compact">
+              <div class="hint">
+                Atoms: P(t), R(t,u), t=u. Terms: x | y | z | f(t).
+              </div>
+              <div class="hint">
+                Connectives: not, and, or, ->, <->. Use parentheses freely.
+              </div>
+            </div>
+          </div>
+
+          <div class="subpanel">
+            <div class="subheader">
+              <h3 class="subTitle">Result</h3>
+              <div id="resultBadge" class="badge" aria-live="polite">Waiting</div>
+            </div>
+            <div id="resultBody" class="resultBody" aria-label="Result details"></div>
+          </div>
+
+          <div class="subpanel">
+            <div class="subheader">
+              <h3 class="subTitle">Visualization</h3>
+              <div class="muted">Nodes are elements. Lines are R. Arrows are f.</div>
+            </div>
+            <div class="vizWrap">
+              <canvas id="viz" class="viz" width="1200" height="800"></canvas>
+              <div class="vizOverlay">
+                <div class="pill mono">P: glow</div>
+                <div class="pill mono">R: lines</div>
+                <div class="pill mono">f: arrows</div>
+              </div>
+            </div>
+          </div>
+
+          <footer class="footer">
+            <div class="muted">
+              Everything runs locally in this page. Your structure is saved in
+              localStorage.
+            </div>
+          </footer>
+        </section>
+      </main>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

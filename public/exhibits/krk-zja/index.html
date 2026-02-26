@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+  user-select: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#ui {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  color: rgba(180, 170, 155, 0.6);
+  font-size: 11px;
+  line-height: 1.6;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#ui .age {
+  font-size: 14px;
+  color: rgba(200, 190, 170, 0.8);
+  margin-bottom: 4px;
+}
+
+#title-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: rgba(10, 10, 15, 0.85);
+  z-index: 100;
+  transition: opacity 1.5s ease;
+  pointer-events: all;
+  cursor: pointer;
+}
+
+#title-overlay.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#title-overlay h1 {
+  color: rgba(200, 190, 170, 0.9);
+  font-size: 28px;
+  font-weight: 300;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+}
+
+#title-overlay p {
+  color: rgba(140, 130, 115, 0.7);
+  font-size: 12px;
+  letter-spacing: 0.15em;
+}
+</style>
+</head>
+<body>
+
+<div id="title-overlay">
+  <h1>Erosion Clock</h1>
+  <p>click to begin deep time</p>
+</div>
+
+<canvas id="terrain"></canvas>
+
+<div id="ui">
+  <div class="age" id="age">0 years</div>
+  <div id="info">rainfall: 0</div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('terrain');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('title-overlay');
+  const ageEl = document.getElementById('age');
+  const infoEl = document.getElementById('info');
+
+  let W, H;
+  let cols, rows;
+  const CELL = 3;
+  let heightMap;
+  let waterMap;
+  let sedimentMap;
+  let started = false;
+  let age = 0;
+  let totalRainfall = 0;
+  let rainEvents = [];
+  let windAngle = 0;
+  let windSpeed = 0.3;
+  let animId;
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    const newCols = Math.ceil(W / CELL);
+    const newRows = Math.ceil(H / CELL);
+
+    if (heightMap && cols === newCols && rows === newRows) return;
+
+    cols = newCols;
+    rows = newRows;
+    initTerrain();
+  }
+
+  function initTerrain() {
+    heightMap = new Float32Array(cols * rows);
+    waterMap = new Float32Array(cols * rows);
+    sedimentMap = new Float32Array(cols * rows);
+
+    const seed = Math.random() * 10000;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const i = y * cols + x;
+        const nx = x / cols;
+        const ny = y / rows;
+
+        let h = 0;
+        h += fbm(nx * 3 + seed, ny * 3 + seed, 6) * 0.6;
+        h += fbm(nx * 7 + seed + 100, ny * 7 + seed + 100, 4) * 0.25;
+        h += fbm(nx * 15 + seed + 200, ny * 15 + seed + 200, 3) * 0.1;
+
+        // Create some ridge structures
+        const ridge = Math.abs(fbm(nx * 4 + seed + 300, ny * 4 + seed + 300, 4));
+        h += ridge * 0.3;
+
+        // Edge falloff
+        const edgeX = Math.min(nx, 1 - nx) * 4;
+        const edgeY = Math.min(ny, 1 - ny) * 4;
+        const edge = Math.min(1, Math.min(edgeX, edgeY));
+        h *= edge * edge;
+
+        heightMap[i] = Math.max(0, h);
+      }
+    }
+  }
+
+  // Simple value noise + FBM
+  function hash(x, y) {
+    let h = x * 374761393 + y * 668265263;
+    h = (h ^ (h >> 13)) * 1274126177;
+    return ((h ^ (h >> 16)) & 0x7fffffff) / 0x7fffffff;
+  }
+
+  function smoothNoise(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+
+    const sx = fx * fx * (3 - 2 * fx);
+    const sy = fy * fy * (3 - 2 * fy);
+
+    const n00 = hash(ix, iy);
+    const n10 = hash(ix + 1, iy);
+    const n01 = hash(ix, iy + 1);
+    const n11 = hash(ix + 1, iy + 1);
+
+    const nx0 = n00 + (n10 - n00) * sx;
+    const nx1 = n01 + (n11 - n01) * sx;
+    return nx0 + (nx1 - nx0) * sy;
+  }
+
+  function fbm(x, y, octaves) {
+    let val = 0;
+    let amp = 0.5;
+    let freq = 1;
+    for (let o = 0; o < octaves; o++) {
+      val += smoothNoise(x * freq, y * freq) * amp;
+      amp *= 0.5;
+      freq *= 2;
+    }
+    return val;
+  }
+
+  // Hydraulic erosion step
+  function erodeHydraulic() {
+    // Rain
+    const baseRain = 0.001 + Math.sin(age * 0.0001) * 0.0005;
+    for (let i = 0; i < heightMap.length; i++) {
+      if (Math.random() < 0.02) {
+        waterMap[i] += baseRain;
+      }
+    }
+
+    // Process rain events (clicks)
+    for (let e = rainEvents.length - 1; e >= 0; e--) {
+      const evt = rainEvents[e];
+      evt.life--;
+      if (evt.life <= 0) {
+        rainEvents.splice(e, 1);
+        continue;
+      }
+      const radius = evt.radius;
+      const cx = Math.floor(evt.x / CELL);
+      const cy = Math.floor(evt.y / CELL);
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist > radius) continue;
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+          const idx = ny * cols + nx;
+          const intensity = (1 - dist / radius) * 0.02;
+          waterMap[idx] += intensity;
+          totalRainfall += intensity;
+        }
+      }
+    }
+
+    // Water flow + erosion
+    const newWater = new Float32Array(cols * rows);
+    const newSediment = new Float32Array(cols * rows);
+
+    for (let y = 1; y < rows - 1; y++) {
+      for (let x = 1; x < cols - 1; x++) {
+        const i = y * cols + x;
+        const totalH = heightMap[i] + waterMap[i];
+        let waterOut = 0;
+
+        // Find lowest neighbor
+        let lowestH = totalH;
+        let lowestIdx = -1;
+        const neighbors = [
+          (y - 1) * cols + x,
+          (y + 1) * cols + x,
+          y * cols + (x - 1),
+          y * cols + (x + 1),
+        ];
+
+        for (const ni of neighbors) {
+          const nh = heightMap[ni] + waterMap[ni];
+          if (nh < lowestH) {
+            lowestH = nh;
+            lowestIdx = ni;
+          }
+        }
+
+        if (lowestIdx >= 0 && totalH > lowestH) {
+          const diff = Math.min(waterMap[i], (totalH - lowestH) * 0.25);
+          waterOut = diff;
+          newWater[lowestIdx] += diff;
+
+          // Erosion: pick up sediment proportional to flow
+          const erosionRate = 0.008;
+          const eroded = diff * erosionRate;
+          if (heightMap[i] > eroded) {
+            heightMap[i] -= eroded;
+            newSediment[lowestIdx] += sedimentMap[i] * 0.5 + eroded;
+          }
+        }
+
+        newWater[i] += waterMap[i] - waterOut;
+        newSediment[i] += sedimentMap[i] * 0.5;
+
+        // Evaporation
+        newWater[i] *= 0.985;
+
+        // Deposition
+        const depositRate = 0.003;
+        if (newSediment[i] > 0 && newWater[i] < 0.001) {
+          const deposit = newSediment[i] * depositRate;
+          heightMap[i] += deposit;
+          newSediment[i] -= deposit;
+        }
+      }
+    }
+
+    waterMap = newWater;
+    sedimentMap = newSediment;
+  }
+
+  // Thermal erosion (wind/weathering)
+  function erodeThermal() {
+    const talusAngle = 0.04;
+    windAngle += 0.0003;
+    const wdx = Math.cos(windAngle) * windSpeed;
+    const wdy = Math.sin(windAngle) * windSpeed;
+
+    for (let y = 1; y < rows - 1; y++) {
+      for (let x = 1; x < cols - 1; x++) {
+        const i = y * cols + x;
+        const h = heightMap[i];
+
+        // Check all 4 neighbors for steep slopes
+        const neighbors = [
+          { idx: (y - 1) * cols + x, dx: 0, dy: -1 },
+          { idx: (y + 1) * cols + x, dx: 0, dy: 1 },
+          { idx: y * cols + (x - 1), dx: -1, dy: 0 },
+          { idx: y * cols + (x + 1), dx: 1, dy: 0 },
+        ];
+
+        for (const n of neighbors) {
+          const diff = h - heightMap[n.idx];
+          if (diff > talusAngle) {
+            // Wind bias: prefer moving material in wind direction
+            const windBias = 1 + (n.dx * wdx + n.dy * wdy) * 0.5;
+            const transfer = (diff - talusAngle) * 0.15 * windBias;
+            heightMap[i] -= transfer;
+            heightMap[n.idx] += transfer;
+          }
+        }
+      }
+    }
+  }
+
+  // Render the terrain
+  function render() {
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+
+    // Find height range for normalization
+    let minH = Infinity, maxH = -Infinity;
+    for (let i = 0; i < heightMap.length; i++) {
+      if (heightMap[i] < minH) minH = heightMap[i];
+      if (heightMap[i] > maxH) maxH = heightMap[i];
+    }
+    const range = maxH - minH || 1;
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const i = y * cols + x;
+        const h = (heightMap[i] - minH) / range;
+        const w = waterMap[i];
+        const s = sedimentMap[i];
+
+        // Terrain color based on height layers
+        let r, g, b;
+
+        if (h < 0.15) {
+          // Deep valleys: dark earth
+          r = 25 + h * 120;
+          g = 22 + h * 100;
+          b = 18 + h * 60;
+        } else if (h < 0.35) {
+          // Low ground: warm soil
+          const t = (h - 0.15) / 0.2;
+          r = 43 + t * 50;
+          g = 37 + t * 45;
+          b = 27 + t * 25;
+        } else if (h < 0.55) {
+          // Mid elevation: stone/moss
+          const t = (h - 0.35) / 0.2;
+          r = 93 - t * 15;
+          g = 82 + t * 10;
+          b = 52 + t * 20;
+        } else if (h < 0.75) {
+          // Higher: grey rock
+          const t = (h - 0.55) / 0.2;
+          r = 78 + t * 40;
+          g = 92 + t * 30;
+          b = 72 + t * 35;
+        } else {
+          // Peaks: light stone / snow hint
+          const t = (h - 0.75) / 0.25;
+          r = 118 + t * 60;
+          g = 122 + t * 55;
+          b = 107 + t * 70;
+        }
+
+        // Sediment overlay: warmer, sandy
+        if (s > 0.001) {
+          const si = Math.min(1, s * 30);
+          r = r * (1 - si) + (160) * si;
+          g = g * (1 - si) + (140) * si;
+          b = b * (1 - si) + (90) * si;
+        }
+
+        // Water overlay: blue tint
+        if (w > 0.002) {
+          const wi = Math.min(0.7, w * 15);
+          r = r * (1 - wi) + 30 * wi;
+          g = g * (1 - wi) + 50 * wi;
+          b = b * (1 - wi) + 90 * wi;
+        }
+
+        // Simple hillshade from top-left
+        if (x > 0 && y > 0) {
+          const left = heightMap[y * cols + (x - 1)];
+          const up = heightMap[(y - 1) * cols + x];
+          const slope = (heightMap[i] - left) + (heightMap[i] - up);
+          const shade = Math.max(0.5, Math.min(1.3, 1 - slope * 8));
+          r *= shade;
+          g *= shade;
+          b *= shade;
+        }
+
+        // Fill pixels for this cell
+        for (let py = y * CELL; py < Math.min((y + 1) * CELL, H); py++) {
+          for (let px = x * CELL; px < Math.min((x + 1) * CELL, W); px++) {
+            const pi = (py * W + px) * 4;
+            data[pi] = Math.max(0, Math.min(255, r));
+            data[pi + 1] = Math.max(0, Math.min(255, g));
+            data[pi + 2] = Math.max(0, Math.min(255, b));
+            data[pi + 3] = 255;
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    // Draw rain event indicators
+    ctx.globalAlpha = 0.3;
+    for (const evt of rainEvents) {
+      const alpha = evt.life / evt.maxLife;
+      ctx.beginPath();
+      ctx.arc(evt.x, evt.y, evt.radius * CELL, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(100, 140, 200, ${alpha * 0.5})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function formatAge(years) {
+    if (years < 1000) return Math.floor(years) + ' years';
+    if (years < 1000000) return (years / 1000).toFixed(1) + ' thousand years';
+    if (years < 1000000000) return (years / 1000000).toFixed(2) + ' million years';
+    return (years / 1000000000).toFixed(3) + ' billion years';
+  }
+
+  let frameCount = 0;
+
+  function tick() {
+    if (!started) {
+      animId = requestAnimationFrame(tick);
+      return;
+    }
+
+    frameCount++;
+
+    // Run erosion every frame
+    erodeHydraulic();
+
+    // Thermal erosion less frequently
+    if (frameCount % 3 === 0) {
+      erodeThermal();
+    }
+
+    // Time acceleration: starts slow, speeds up
+    const acceleration = 1 + age * 0.00001;
+    age += 50 * acceleration;
+
+    // Render every other frame for performance
+    if (frameCount % 2 === 0) {
+      render();
+    }
+
+    // Update UI
+    if (frameCount % 15 === 0) {
+      ageEl.textContent = formatAge(age);
+      infoEl.textContent = 'rainfall: ' + Math.floor(totalRainfall);
+    }
+
+    animId = requestAnimationFrame(tick);
+  }
+
+  // Events
+  overlay.addEventListener('click', function() {
+    overlay.classList.add('hidden');
+    started = true;
+  });
+
+  canvas.addEventListener('click', function(e) {
+    if (!started) return;
+    rainEvents.push({
+      x: e.clientX,
+      y: e.clientY,
+      radius: 15 + Math.random() * 20,
+      life: 60 + Math.random() * 60,
+      maxLife: 120,
+    });
+    totalRainfall += 10;
+  });
+
+  canvas.addEventListener('mousemove', function(e) {
+    if (!started) return;
+    if (e.buttons === 1) {
+      rainEvents.push({
+        x: e.clientX,
+        y: e.clientY,
+        radius: 8 + Math.random() * 10,
+        life: 30,
+        maxLife: 30,
+      });
+      totalRainfall += 3;
+    }
+  });
+
+  // Touch support
+  canvas.addEventListener('touchstart', function(e) {
+    if (!started) return;
+    e.preventDefault();
+    for (const touch of e.touches) {
+      rainEvents.push({
+        x: touch.clientX,
+        y: touch.clientY,
+        radius: 15 + Math.random() * 20,
+        life: 60 + Math.random() * 60,
+        maxLife: 120,
+      });
+      totalRainfall += 10;
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', function(e) {
+    if (!started) return;
+    e.preventDefault();
+    for (const touch of e.touches) {
+      rainEvents.push({
+        x: touch.clientX,
+        y: touch.clientY,
+        radius: 8 + Math.random() * 10,
+        life: 20,
+        maxLife: 20,
+      });
+      totalRainfall += 2;
+    }
+  }, { passive: false });
+
+  window.addEventListener('resize', resize);
+  resize();
+  tick();
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Residual Garden</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0f;
+        }
+
+        #canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let plants = [];
+        let time = 0;
+        let mouseX = 0;
+        let mouseY = 0;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+
+        resize();
+
+        class Plant {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.age = 0;
+                this.maxAge = 200 + Math.random() * 300;
+                this.stems = [];
+                this.dead = false;
+                this.hue = 120 + Math.random() * 180;
+                this.generateStems();
+            }
+
+            generateStems() {
+                const stemCount = 3 + Math.floor(Math.random() * 4);
+                for (let i = 0; i < stemCount; i++) {
+                    this.stems.push({
+                        angle: (Math.PI * 2 * i / stemCount) + Math.random() * 0.5,
+                        length: 0,
+                        maxLength: 80 + Math.random() * 120,
+                        width: 2 + Math.random() * 2,
+                        nodes: [],
+                        growthRate: 0.5 + Math.random() * 0.5
+                    });
+                }
+            }
+
+            update() {
+                this.age++;
+                if (this.age > this.maxAge) {
+                    this.dead = true;
+                    return;
+                }
+
+                this.stems.forEach(stem => {
+                    if (stem.length < stem.maxLength) {
+                        stem.length += stem.growthRate;
+                    }
+
+                    const nodeCount = Math.floor(stem.length / 8);
+                    if (nodeCount > stem.nodes.length) {
+                        const t = time * 0.001;
+                        const wave = Math.sin(t + this.x * 0.01 + stem.angle * 2);
+                        stem.nodes.push({
+                            x: this.x + Math.cos(stem.angle + wave * 0.3) * stem.length,
+                            y: this.y + Math.sin(stem.angle + wave * 0.3) * stem.length - stem.length * 0.5,
+                            age: 0,
+                            hasLeaf: Math.random() > 0.4,
+                            leafAngle: stem.angle + (Math.random() - 0.5) * 2,
+                            leafSize: 0,
+                            maxLeafSize: 10 + Math.random() * 15
+                        });
+                    }
+
+                    stem.nodes.forEach(node => {
+                        node.age++;
+                        if (node.hasLeaf && node.leafSize < node.maxLeafSize) {
+                            node.leafSize += 0.3;
+                        }
+                    });
+                });
+            }
+
+            draw() {
+                const lifeRatio = 1 - (this.age / this.maxAge);
+                const alpha = lifeRatio > 0.2 ? 1 : lifeRatio * 5;
+
+                this.stems.forEach(stem => {
+                    if (stem.nodes.length < 2) return;
+
+                    ctx.beginPath();
+                    ctx.strokeStyle = `hsla(${this.hue}, 60%, ${40 + lifeRatio * 20}%, ${alpha})`;
+                    ctx.lineWidth = stem.width * lifeRatio;
+                    ctx.lineCap = 'round';
+
+                    for (let i = 0; i < stem.nodes.length - 1; i++) {
+                        const curr = stem.nodes[i];
+                        const next = stem.nodes[i + 1];
+
+                        const mx = (curr.x + next.x) / 2;
+                        const my = (curr.y + next.y) / 2;
+
+                        if (i === 0) {
+                            ctx.moveTo(this.x, this.y);
+                        }
+                        ctx.quadraticCurveTo(curr.x, curr.y, mx, my);
+                    }
+
+                    ctx.stroke();
+
+                    stem.nodes.forEach(node => {
+                        if (node.hasLeaf) {
+                            const leafAlpha = Math.min(1, node.age / 30) * alpha;
+                            const leafHue = this.hue + 20 + Math.sin(time * 0.002 + node.age * 0.01) * 20;
+
+                            ctx.save();
+                            ctx.translate(node.x, node.y);
+                            ctx.rotate(node.leafAngle + time * 0.0005);
+
+                            const size = node.leafSize * lifeRatio;
+                            ctx.beginPath();
+                            ctx.fillStyle = `hsla(${leafHue}, 70%, 55%, ${leafAlpha * 0.8})`;
+                            ctx.ellipse(size * 0.5, 0, size * 0.6, size * 0.3, 0, 0, Math.PI * 2);
+                            ctx.fill();
+
+                            ctx.restore();
+                        }
+                    });
+                });
+            }
+        }
+
+        function spawnPlant(x, y) {
+            if (plants.length < 150) {
+                plants.push(new Plant(x, y));
+            }
+        }
+
+        canvas.addEventListener('click', (e) => {
+            spawnPlant(e.clientX, e.clientY);
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            const touch = e.touches[0];
+            spawnPlant(touch.clientX, touch.clientY);
+        });
+
+        function drawBackground() {
+            const t = time * 0.0003;
+
+            const gradient = ctx.createRadialGradient(
+                width * 0.5 + Math.sin(t) * width * 0.2,
+                height * 0.5 + Math.cos(t * 0.7) * height * 0.2,
+                0,
+                width * 0.5,
+                height * 0.5,
+                Math.max(width, height)
+            );
+
+            gradient.addColorStop(0, '#12121a');
+            gradient.addColorStop(0.5, '#0a0a0f');
+            gradient.addColorStop(1, '#050508');
+
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, width, height);
+
+            const gridSize = 60;
+            ctx.strokeStyle = 'rgba(40, 45, 60, 0.15)';
+            ctx.lineWidth = 0.5;
+
+            for (let x = 0; x < width; x += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+            }
+
+            for (let y = 0; y < height; y += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(width, y);
+                ctx.stroke();
+            }
+        }
+
+        function drawCursorGlow() {
+            const dx = mouseX - width * 0.5;
+            const dy = mouseY - height * 0.5;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const maxDist = Math.min(width, height) * 0.3;
+            const intensity = Math.max(0, 1 - dist / maxDist) * 0.3;
+
+            if (intensity > 0) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'screen';
+
+                const gradient = ctx.createRadialGradient(
+                    mouseX, mouseY, 0,
+                    mouseX, mouseY, 120
+                );
+                gradient.addColorStop(0, `hsla(${180 + Math.sin(time * 0.001) * 60}, 70%, 60%, ${intensity})`);
+                gradient.addColorStop(1, 'transparent');
+
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(mouseX, mouseY, 120, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+            }
+        }
+
+        function autoSpawn() {
+            const spawnRate = Math.max(1, 15 - Math.floor(plants.length / 10));
+
+            if (time % spawnRate === 0 && plants.length < 80) {
+                const x = width * 0.1 + Math.random() * width * 0.8;
+                const y = height * 0.2 + Math.random() * height * 0.7;
+                spawnPlant(x, y);
+            }
+        }
+
+        function animate() {
+            time++;
+
+            drawBackground();
+            drawCursorGlow();
+
+            autoSpawn();
+
+            plants.forEach((plant, index) => {
+                plant.update();
+                plant.draw();
+
+                if (plant.dead) {
+                    plants.splice(index, 1);
+                }
+            });
+
+            ctx.save();
+            ctx.fillStyle = 'rgba(200, 200, 220, 0.6)';
+            ctx.font = '12px monospace';
+            ctx.fillText(`${plants.length} entities`, 20, height - 20);
+            ctx.restore();
+
+            requestAnimationFrame(animate);
+        }
+
+        spawnPlant(width * 0.5, height * 0.6);
+
+        animate();
+    </script>
+</body>
+</html>

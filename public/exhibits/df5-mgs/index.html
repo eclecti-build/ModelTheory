@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Weaver</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: linear-gradient(135deg, #0a0a0f 0%, #1a0a2e 50%, #0a1a2e 100%);
+            color: #e8e8ed;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 2rem;
+            position: relative;
+        }
+
+        .title {
+            text-align: center;
+            font-size: 3rem;
+            margin-bottom: 2rem;
+            color: #ffffff;
+            text-shadow: 0 0 20px rgba(255, 255, 255, 0.3);
+            animation: glow 2s ease-in-out infinite alternate;
+        }
+
+        @keyframes glow {
+            from { text-shadow: 0 0 20px rgba(255, 255, 255, 0.3); }
+            to { text-shadow: 0 0 30px rgba(255, 255, 255, 0.6); }
+        }
+
+        .description {
+            text-align: center;
+            font-size: 1.2rem;
+            margin-bottom: 3rem;
+            color: #b8b8cc;
+            line-height: 1.6;
+        }
+
+        .weave-area {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            min-height: 300px;
+            position: relative;
+            backdrop-filter: blur(10px);
+        }
+
+        .truth-input, .falsehood-input {
+            width: 100%;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            color: #e8e8ed;
+            font-family: inherit;
+            font-size: 1rem;
+            resize: vertical;
+        }
+
+        .truth-input::placeholder, .falsehood-input::placeholder {
+            color: #7a7a8e;
+        }
+
+        .truth-input:focus, .falsehood-input:focus {
+            outline: none;
+            border-color: #4a9eff;
+            box-shadow: 0 0 10px rgba(74, 158, 255, 0.3);
+        }
+
+        .controls {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 2rem;
+            flex-wrap: wrap;
+        }
+
+        .control-btn {
+            padding: 0.8rem 1.5rem;
+            background: linear-gradient(135deg, #4a9eff, #6bb6ff);
+            border: none;
+            border-radius: 4px;
+            color: white;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+        }
+
+        .control-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(74, 158, 255, 0.4);
+        }
+
+        .control-btn:active {
+            transform: translateY(0);
+        }
+
+        .woven-text {
+            background: rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            padding: 1.5rem;
+            min-height: 150px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-size: 1.1rem;
+            line-height: 1.6;
+            position: relative;
+        }
+
+        .woven-text:empty::before {
+            content: "Your woven truth will appear here...";
+            color: #7a7a8e;
+            font-style: italic;
+        }
+
+        .particles {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        .particle {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 50%;
+            animation: float 6s linear infinite;
+        }
+
+        @keyframes float {
+            from {
+                transform: translateY(100vh) rotate(0deg);
+                opacity: 0;
+            }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            to {
+                transform: translateY(-100px) rotate(360deg);
+                opacity: 0;
+            }
+        }
+
+        .preset-btns {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .preset-btn {
+            padding: 0.5rem 1rem;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 20px;
+            color: #b8b8cc;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 0.9rem;
+            transition: all 0.3s ease;
+        }
+
+        .preset-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            color: #e8e8ed;
+        }
+
+        .preset-btn.active {
+            background: rgba(74, 158, 255, 0.3);
+            border-color: #4a9eff;
+            color: white;
+        }
+
+        @media (max-width: 600px) {
+            .container {
+                padding: 1rem;
+            }
+
+            .title {
+                font-size: 2rem;
+            }
+
+            .description {
+                font-size: 1rem;
+            }
+
+            .controls {
+                flex-direction: column;
+            }
+
+            .control-btn {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1 class="title">Truth Weaver</h1>
+        <p class="description">
+            Weave together fragments of truth and fiction. Explore how reality bends when we mix what we know with what we imagine.
+        </p>
+
+        <div class="weave-area">
+            <div class="preset-btns">
+                <button class="preset-btn" data-truth="The universe is 13.8 billion years old." data-falsehood="Cats control the weather with their minds.">Cosmic Feline</button>
+                <button class="preset-btn" data-truth="Water boils at 100°C at sea level." data-falsehood="Time flows backwards on Tuesdays.">Temporal Tuesday</button>
+                <button class="preset-btn" data-truth="Humans have walked on the Moon." data-falsehood="The Moon is made of cheese and dreams.">Lunar Dairy</button>
+                <button class="preset-btn" data-truth="DNA contains genetic information." data-falsehood="DNA sings lullabies to cells at night.">Genetic Serenade</button>
+            </div>
+
+            <textarea class="truth-input" placeholder="Enter a truth... (something factual, verifiable)"></textarea>
+            <textarea class="falsehood-input" placeholder="Enter a falsehood... (something imaginary, untrue)"></textarea>
+
+            <div class="controls">
+                <button class="control-btn" id="weave-btn">Weave Truths</button>
+                <button class="control-btn" id="unravel-btn">Unravel</button>
+                <button class="control-btn" id="randomize-btn">Random Mix</button>
+                <button class="control-btn" id="clear-btn">Clear</button>
+            </div>
+
+            <div class="woven-text" id="woven-text"></div>
+        </div>
+    </div>
+
+    <div class="particles" id="particles"></div>
+
+    <script>
+        const truthInput = document.querySelector('.truth-input');
+        const falsehoodInput = document.querySelector('.falsehood-input');
+        const weaveBtn = document.getElementById('weave-btn');
+        const unravelBtn = document.getElementById('unravel-btn');
+        const randomizeBtn = document.getElementById('randomize-btn');
+        const clearBtn = document.getElementById('clear-btn');
+        const wovenText = document.getElementById('woven-text');
+        const presetBtns = document.querySelectorAll('.preset-btn');
+
+        // Predefined weaving patterns
+        const weavePatterns = [
+            (truth, falsehood) => `${truth} But what if ${falsehood.toLowerCase()}`,
+            (truth, falsehood) => `${truth.replace(/\.$/, '')}, except when ${falsehood.toLowerCase()}`,
+            (truth, falsehood) => `In a world where ${falsehood.toLowerCase()}, ${truth.toLowerCase()}`,
+            (truth, falsehood) => `${truth} The twist? ${falsehood}`,
+            (truth, falsehood) => `${falsehood.replace(/\.$/, '')}. Or is it? ${truth}`,
+            (truth, falsehood) => `Reality: ${truth} Fiction: ${falsehood}`,
+        ];
+
+        // Random philosophical phrases
+        const philosophicalPhrases = [
+            "The boundary between truth and imagination is thinner than we think.",
+            "Every fiction contains a kernel of truth.",
+            "Reality is just the story we all agree upon.",
+            "The universe doesn't care about our truths or falsehoods.",
+            "What if the impossible is just the possible we haven't discovered yet?",
+        ];
+
+        // Create floating particles
+        function createParticle() {
+            const particle = document.createElement('div');
+            particle.className = 'particle';
+            particle.style.left = Math.random() * 100 + '%';
+            particle.style.width = Math.random() * 4 + 2 + 'px';
+            particle.style.height = particle.style.width;
+            particle.style.animationDelay = Math.random() * 6 + 's';
+            particle.style.animationDuration = (Math.random() * 4 + 4) + 's';
+            document.getElementById('particles').appendChild(particle);
+
+            setTimeout(() => {
+                particle.remove();
+            }, 10000);
+        }
+
+        // Create particles periodically
+        setInterval(createParticle, 2000);
+
+        // Preset button handlers
+        presetBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                // Remove active class from all buttons
+                presetBtns.forEach(b => b.classList.remove('active'));
+                // Add active class to clicked button
+                btn.classList.add('active');
+
+                const truth = btn.dataset.truth;
+                const falsehood = btn.dataset.falsehood;
+                truthInput.value = truth;
+                falsehoodInput.value = falsehood;
+            });
+        });
+
+        // Weave button handler
+        weaveBtn.addEventListener('click', () => {
+            const truth = truthInput.value.trim();
+            const falsehood = falsehoodInput.value.trim();
+
+            if (!truth || !falsehood) {
+                wovenText.textContent = "Please enter both a truth and a falsehood to weave together.";
+                return;
+            }
+
+            const pattern = weavePatterns[Math.floor(Math.random() * weavePatterns.length)];
+            const woven = pattern(truth, falsehood);
+
+            // Add philosophical reflection occasionally
+            if (Math.random() < 0.3) {
+                const phrase = philosophicalPhrases[Math.floor(Math.random() * philosophicalPhrases.length)];
+                wovenText.textContent = `${woven}\n\n${phrase}`;
+            } else {
+                wovenText.textContent = woven;
+            }
+
+            // Animate the text appearance
+            wovenText.style.opacity = '0';
+            setTimeout(() => {
+                wovenText.style.transition = 'opacity 0.5s ease';
+                wovenText.style.opacity = '1';
+            }, 10);
+        });
+
+        // Unravel button handler
+        unravelBtn.addEventListener('click', () => {
+            const currentText = wovenText.textContent;
+            if (!currentText || currentText.includes("Please enter")) return;
+
+            // Extract just the woven part, remove philosophical additions
+            const lines = currentText.split('\n\n');
+            const woven = lines[0];
+
+            // Create a more fragmented version
+            const words = woven.split(' ');
+            const fragmentCount = Math.min(3, Math.floor(words.length / 3));
+
+            for (let i = 0; i < fragmentCount; i++) {
+                const randomIndex = Math.floor(Math.random() * words.length);
+                if (words[randomIndex] && !words[randomIndex].includes('...')) {
+                    words[randomIndex] = '...';
+                }
+            }
+
+            wovenText.textContent = words.join(' ') + '\n\nThe threads of truth begin to fray...';
+        });
+
+        // Randomize button handler
+        randomizeBtn.addEventListener('click', () => {
+            const truths = [
+                "Light travels at 299,792,458 meters per second.",
+                "The Earth orbits the Sun once every 365.25 days.",
+                "Water is composed of two hydrogen atoms and one oxygen atom.",
+                "The human body has 206 bones.",
+                "Sound travels faster in water than in air.",
+                "Plants convert sunlight into energy through photosynthesis.",
+                "The Pacific Ocean is the largest ocean on Earth.",
+                "DNA is a double helix structure.",
+                "The speed of light is constant in a vacuum.",
+                "Gravity keeps planets in orbit around stars."
+            ];
+
+            const falsehoods = [
+                "Fish can fly using rainbow wings.",
+                "Mountains are actually sleeping giants.",
+                "Stars are holes poked in the sky's blanket.",
+                "Clouds are made of cotton candy from space.",
+                "Rivers flow uphill on full moons.",
+                "Trees communicate through underground telephones.",
+                "Rainbows are bridges to other dimensions.",
+                "Shadows have their own secret society.",
+                "Echoes are ghosts of forgotten sounds.",
+                "Mirrors reflect alternate universes."
+            ];
+
+            truthInput.value = truths[Math.floor(Math.random() * truths.length)];
+            falsehoodInput.value = falsehoods[Math.floor(Math.random() * falsehoods.length)];
+
+            // Clear active preset
+            presetBtns.forEach(b => b.classList.remove('active'));
+        });
+
+        // Clear button handler
+        clearBtn.addEventListener('click', () => {
+            truthInput.value = '';
+            falsehoodInput.value = '';
+            wovenText.textContent = '';
+            wovenText.style.opacity = '1';
+            wovenText.style.transition = 'none';
+
+            // Clear active preset
+            presetBtns.forEach(b => b.classList.remove('active'));
+        });
+
+        // Add some initial particles
+        for (let i = 0; i < 5; i++) {
+            setTimeout(createParticle, i * 500);
+        }
+    </script>
+</body>
+</html>

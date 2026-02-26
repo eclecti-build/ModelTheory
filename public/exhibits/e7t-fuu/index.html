@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>resonance field</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: #0a0a0f;
+            overflow: hidden;
+        }
+        
+        canvas {
+            display: block;
+        }
+        
+        .overlay {
+            position: absolute;
+            bottom: 2rem;
+            left: 2rem;
+            color: #4a4a5e;
+            font-family: system-ui, -apple-system, sans-serif;
+            font-size: 0.75rem;
+            letter-spacing: 0.05em;
+            pointer-events: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="overlay">move to disturb the field</div>
+    
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let mouseX = -1000, mouseY = -1000;
+        let mouseActive = false;
+        
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        
+        window.addEventListener('resize', resize);
+        resize();
+        
+        window.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            mouseActive = true;
+        });
+        
+        window.addEventListener('touchmove', (e) => {
+            const touch = e.touches[0];
+            mouseX = touch.clientX;
+            mouseY = touch.clientY;
+            mouseActive = true;
+        });
+        
+        window.addEventListener('mouseleave', () => {
+            mouseActive = false;
+        });
+        
+        // particle system
+        const particles = [];
+        const particleCount = 1800;
+        
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+            
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = 0;
+                this.vy = 0;
+                this.baseX = this.x;
+                this.baseY = this.y;
+                this.size = Math.random() * 1.5 + 0.5;
+                this.life = Math.random() * Math.PI * 2;
+                this.speed = Math.random() * 0.02 + 0.01;
+                this.depth = Math.random();
+                this.hue = 220 + Math.random() * 60;
+            }
+            
+            update() {
+                // gentle flowing motion
+                this.life += this.speed;
+                
+                const flowX = Math.sin(this.life + this.y * 0.003) * 0.3;
+                const flowY = Math.cos(this.life + this.x * 0.003) * 0.3;
+                
+                this.vx += flowX * 0.1;
+                this.vy += flowY * 0.1;
+                
+                // mouse interaction
+                if (mouseActive) {
+                    const dx = this.x - mouseX;
+                    const dy = this.y - mouseY;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const influence = Math.max(0, 1 - dist / 200);
+                    
+                    if (dist < 200 && dist > 0) {
+                        const force = influence * 2;
+                        this.vx += (dx / dist) * force;
+                        this.vy += (dy / dist) * force;
+                    }
+                }
+                
+                // damping
+                this.vx *= 0.96;
+                this.vy *= 0.96;
+                
+                // update position
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                // wrap around edges
+                if (this.x < 0) this.x = width;
+                if (this.x > width) this.x = 0;
+                if (this.y < 0) this.y = height;
+                if (this.y > height) this.y = 0;
+                
+                // subtle return to flow field
+                const targetX = this.baseX + Math.sin(this.life * 2 + this.baseY * 0.005) * 50;
+                const targetY = this.baseY + Math.cos(this.life * 2 + this.baseX * 0.005) * 50;
+                
+                this.vx += (targetX - this.x) * 0.0005;
+                this.vy += (targetY - this.y) * 0.0005;
+                
+                // drift base positions slowly
+                this.baseX += Math.sin(this.life * 0.5) * 0.1;
+                this.baseY += Math.cos(this.life * 0.3) * 0.1;
+                
+                if (this.baseX < -50) this.baseX = width + 50;
+                if (this.baseX > width + 50) this.baseX = -50;
+                if (this.baseY < -50) this.baseY = height + 50;
+                if (this.baseY > height + 50) this.baseY = -50;
+            }
+            
+            draw() {
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                const alpha = 0.2 + this.depth * 0.5 + speed * 0.1;
+                const size = this.size * (0.8 + speed * 0.2);
+                
+                // color shifts with depth and motion
+                const h = this.hue + speed * 10;
+                const s = 40 + this.depth * 40;
+                const l = 50 + this.depth * 30 + speed * 5;
+                
+                ctx.fillStyle = `hsla(${h}, ${s}%, ${l}%, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        
+        // initialize particles
+        for (let i = 0; i < particleCount; i++) {
+            particles.push(new Particle());
+        }
+        
+        // connection lines between nearby particles
+        function drawConnections() {
+            ctx.strokeStyle = 'rgba(100, 120, 180, 0.03)';
+            ctx.lineWidth = 0.5;
+            
+            // sample subset for performance
+            const sampleSize = 150;
+            const sampled = [];
+            for (let i = 0; i < sampleSize; i++) {
+                sampled.push(particles[Math.floor(Math.random() * particles.length)]);
+            }
+            
+            for (let i = 0; i < sampled.length; i++) {
+                const p1 = sampled[i];
+                let connections = 0;
+                
+                for (let j = i + 1; j < sampled.length && connections < 3; j++) {
+                    const p2 = sampled[j];
+                    const dx = p1.x - p2.x;
+                    const dy = p1.y - p2.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (dist < 80) {
+                        const alpha = (1 - dist / 80) * 0.08;
+                        ctx.strokeStyle = `rgba(120, 140, 200, ${alpha})`;
+                        ctx.beginPath();
+                        ctx.moveTo(p1.x, p1.y);
+                        ctx.lineTo(p2.x, p2.y);
+                        ctx.stroke();
+                        connections++;
+                    }
+                }
+            }
+        }
+        
+        // wave rings that emanate from mouse
+        const rings = [];
+        
+        class Ring {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 0;
+                this.maxRadius = 150;
+                this.alpha = 0.3;
+                this.speed = 2;
+            }
+            
+            update() {
+                this.radius += this.speed;
+                this.alpha *= 0.98;
+                return this.alpha > 0.01 && this.radius < this.maxRadius;
+            }
+            
+            draw() {
+                ctx.strokeStyle = `rgba(140, 160, 220, ${this.alpha})`;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+        
+        let lastMouseX = -1000, lastMouseY = -1000;
+        let ringTimer = 0;
+        
+        function animate() {
+            // fade effect
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+            
+            // spawn rings on mouse movement
+            if (mouseActive) {
+                const dx = mouseX - lastMouseX;
+                const dy = mouseY - lastMouseY;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                ringTimer++;
+                if (dist > 5 && ringTimer > 5) {
+                    rings.push(new Ring(mouseX, mouseY));
+                    ringTimer = 0;
+                }
+            }
+            
+            lastMouseX = mouseX;
+            lastMouseY = mouseY;
+            
+            // update and draw rings
+            for (let i = rings.length - 1; i >= 0; i--) {
+                if (!rings[i].update()) {
+                    rings.splice(i, 1);
+                } else {
+                    rings[i].draw();
+                }
+            }
+            
+            // draw connections
+            drawConnections();
+            
+            // update and draw particles
+            for (const p of particles) {
+                p.update();
+                p.draw();
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        animate();
+    </script>
+</body>
+</html>

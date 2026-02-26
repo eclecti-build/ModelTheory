@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Synaptic Waves</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050510;
+            color: #e8e8ed;
+            font-family: 'Geist Sans', sans-serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui {
+            position: absolute;
+            bottom: 2rem;
+            left: 2rem;
+            pointer-events: none;
+            opacity: 0.6;
+            transition: opacity 0.3s ease;
+        }
+
+        #ui:hover {
+            opacity: 1;
+        }
+
+        h1 {
+            font-size: 0.8rem;
+            font-weight: 300;
+            letter-spacing: 0.2rem;
+            text-transform: uppercase;
+            margin-bottom: 0.5rem;
+        }
+
+        p {
+            font-size: 0.7rem;
+            font-weight: 300;
+            color: #7a7a8e;
+            max-width: 200px;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="ui">
+        <h1>Synaptic Waves</h1>
+        <p>A generative network responding to presence. Move to activate, click to surge.</p>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let nodes = [];
+        let connections = [];
+        const nodeCount = 150;
+        const connectionDistance = 150;
+        const mouseRadius = 150;
+
+        const mouse = {
+            x: -1000,
+            y: -1000,
+            active: false
+        };
+
+        class Node {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.baseX = x;
+                this.baseY = y;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.radius = Math.random() * 2 + 1;
+                this.activation = 0;
+                this.pulse = 0;
+            }
+
+            update() {
+                // Gentle drift
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Bounce off edges
+                if (this.x < 0 || this.x > width) this.vx *= -1;
+                if (this.y < 0 || this.y > height) this.vy *= -1;
+
+                // Mouse interaction
+                const dx = mouse.x - this.x;
+                const dy = mouse.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < mouseRadius) {
+                    const force = (mouseRadius - dist) / mouseRadius;
+                    this.activation = Math.max(this.activation, force);
+                    
+                    // Subtle attraction to mouse
+                    this.x += dx * force * 0.02;
+                    this.y += dy * force * 0.02;
+                }
+
+                // Decay activation
+                this.activation *= 0.95;
+                this.pulse *= 0.92;
+            }
+
+            draw() {
+                const alpha = 0.2 + this.activation * 0.8;
+                const r = this.radius + this.activation * 2 + this.pulse * 5;
+                
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(120, 150, 255, ${alpha})`;
+                ctx.fill();
+
+                if (this.activation > 0.1) {
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, r * 2, 0, Math.PI * 2);
+                    ctx.fillStyle = `rgba(120, 150, 255, ${alpha * 0.2})`;
+                    ctx.fill();
+                }
+            }
+        }
+
+        function init() {
+            resize();
+            nodes = [];
+            for (let i = 0; i < nodeCount; i++) {
+                nodes.push(new Node(Math.random() * width, Math.random() * height));
+            }
+        }
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width * window.devicePixelRatio;
+            canvas.height = height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        }
+
+        window.addEventListener('resize', resize);
+
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+        });
+
+        window.addEventListener('mousedown', () => {
+            nodes.forEach(node => {
+                const dx = mouse.x - node.x;
+                const dy = mouse.y - node.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < mouseRadius * 2) {
+                    node.pulse = 1;
+                }
+            });
+        });
+
+        function animate() {
+            ctx.fillStyle = '#050510';
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw connections first
+            ctx.lineWidth = 0.5;
+            for (let i = 0; i < nodes.length; i++) {
+                for (let j = i + 1; j < nodes.length; j++) {
+                    const n1 = nodes[i];
+                    const n2 = nodes[j];
+                    const dx = n1.x - n2.x;
+                    const dy = n1.y - n2.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < connectionDistance) {
+                        const alpha = (1 - dist / connectionDistance) * 0.2;
+                        const boost = Math.max(n1.activation, n2.activation) * 0.5;
+                        const pulseBoost = Math.max(n1.pulse, n2.pulse) * 0.8;
+                        
+                        ctx.beginPath();
+                        ctx.moveTo(n1.x, n1.y);
+                        ctx.lineTo(n2.x, n2.y);
+                        ctx.strokeStyle = `rgba(180, 200, 255, ${alpha + boost + pulseBoost})`;
+                        ctx.stroke();
+
+                        // Propagate activation slightly
+                        if (n1.activation > 0.5) n2.activation = Math.max(n2.activation, n1.activation * 0.1);
+                        if (n2.activation > 0.5) n1.activation = Math.max(n1.activation, n2.activation * 0.1);
+                    }
+                }
+            }
+
+            // Update and draw nodes
+            nodes.forEach(node => {
+                node.update();
+                node.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        init();
+        animate();
+    </script>
+</body>
+</html>

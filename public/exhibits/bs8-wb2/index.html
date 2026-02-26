@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #020812;
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    cursor: crosshair;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #hint {
+    position: fixed;
+    bottom: 24px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    color: rgba(180, 200, 230, 0.5);
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    font-weight: 300;
+    pointer-events: none;
+    transition: opacity 1.8s ease;
+  }
+
+  #hint.hidden {
+    opacity: 0;
+  }
+
+  #title-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 10;
+    transition: opacity 2s ease;
+  }
+
+  #title-overlay.fading {
+    opacity: 0;
+  }
+
+  #title-text {
+    color: rgba(160, 190, 230, 0.7);
+    font-size: clamp(28px, 5vw, 56px);
+    font-weight: 200;
+    letter-spacing: 0.25em;
+    text-transform: lowercase;
+  }
+
+  #subtitle-text {
+    color: rgba(120, 150, 190, 0.35);
+    font-size: clamp(11px, 1.5vw, 15px);
+    font-weight: 300;
+    letter-spacing: 0.3em;
+    margin-top: 12px;
+    text-transform: lowercase;
+  }
+</style>
+</head>
+<body>
+
+<div id="title-overlay">
+  <div id="title-text">tidal memory</div>
+  <div id="subtitle-text">touch the surface</div>
+</div>
+
+<canvas id="canvas"></canvas>
+<div id="hint">click or drag to create waves</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+  const titleOverlay = document.getElementById('title-overlay');
+
+  let W, H;
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  let simW, simH;
+  const SIM_SCALE = 3;
+
+  let current, previous, imageData, pixels;
+  let sources = [];
+  let interactionCount = 0;
+  let titleDismissed = false;
+  let time = 0;
+
+  const DAMPING = 0.996;
+  const SPREAD = 0.249;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * pixelRatio;
+    canvas.height = H * pixelRatio;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+
+    simW = Math.ceil(W / SIM_SCALE);
+    simH = Math.ceil(H / SIM_SCALE);
+
+    const size = simW * simH;
+    current = new Float32Array(size);
+    previous = new Float32Array(size);
+
+    imageData = ctx.createImageData(simW, simH);
+    pixels = imageData.data;
+  }
+
+  function addSource(x, y, strength) {
+    sources.push({
+      x: Math.floor(x / SIM_SCALE),
+      y: Math.floor(y / SIM_SCALE),
+      strength: strength || 1.0,
+      phase: 0,
+      life: 120 + Math.random() * 80,
+      maxLife: 120 + Math.random() * 80,
+      frequency: 0.15 + Math.random() * 0.12,
+      born: time
+    });
+
+    interactionCount++;
+    if (interactionCount === 1) {
+      hint.classList.add('hidden');
+    }
+    if (!titleDismissed && interactionCount >= 1) {
+      titleDismissed = true;
+      titleOverlay.classList.add('fading');
+    }
+  }
+
+  function simulate() {
+    const w = simW;
+    const h = simH;
+
+    for (let i = sources.length - 1; i >= 0; i--) {
+      const s = sources[i];
+      const age = time - s.born;
+      if (age > s.maxLife) {
+        sources.splice(i, 1);
+        continue;
+      }
+      const fade = 1.0 - (age / s.maxLife);
+      const envelope = fade * fade;
+      const amplitude = Math.sin(age * s.frequency) * s.strength * envelope * 6.0;
+      const idx = s.y * w + s.x;
+      if (s.x > 0 && s.x < w - 1 && s.y > 0 && s.y < h - 1) {
+        current[idx] += amplitude;
+      }
+    }
+
+    const next = new Float32Array(w * h);
+
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = y * w + x;
+        const avg = (
+          current[idx - 1] +
+          current[idx + 1] +
+          current[idx - w] +
+          current[idx + w]
+        ) * SPREAD;
+
+        next[idx] = (avg * 2.0 - previous[idx]) * DAMPING;
+      }
+    }
+
+    previous = current;
+    current = next;
+  }
+
+  function colorMap(value) {
+    const v = Math.max(-1, Math.min(1, value * 0.08));
+
+    if (v > 0) {
+      const t = v;
+      const r = 20 + t * 60;
+      const g = 40 + t * 140;
+      const b = 80 + t * 175;
+      return [r | 0, g | 0, b | 0];
+    } else {
+      const t = -v;
+      const r = 8 + t * 120;
+      const g = 15 + t * 40;
+      const b = 40 + t * 80;
+      return [r | 0, g | 0, b | 0];
+    }
+  }
+
+  function render() {
+    const w = simW;
+    const h = simH;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        const pi = idx * 4;
+        const val = current[idx];
+        const [r, g, b] = colorMap(val);
+        pixels[pi] = r;
+        pixels[pi + 1] = g;
+        pixels[pi + 2] = b;
+        pixels[pi + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.globalCompositeOperation = 'copy';
+
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = simW;
+    tempCanvas.height = simH;
+    const tempCtx = tempCanvas.getContext('2d');
+    tempCtx.putImageData(imageData, 0, 0);
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(tempCanvas, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
+  }
+
+  let cachedTempCanvas = null;
+
+  function renderOptimized() {
+    const w = simW;
+    const h = simH;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        const pi = idx * 4;
+        const val = current[idx];
+        const [r, g, b] = colorMap(val);
+        pixels[pi] = r;
+        pixels[pi + 1] = g;
+        pixels[pi + 2] = b;
+        pixels[pi + 3] = 255;
+      }
+    }
+
+    if (!cachedTempCanvas) {
+      cachedTempCanvas = document.createElement('canvas');
+    }
+    cachedTempCanvas.width = simW;
+    cachedTempCanvas.height = simH;
+    const tempCtx = cachedTempCanvas.getContext('2d');
+    tempCtx.putImageData(imageData, 0, 0);
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(cachedTempCanvas, 0, 0, canvas.width, canvas.height);
+  }
+
+  function spawnAmbientSource() {
+    const x = (Math.random() * 0.6 + 0.2) * W;
+    const y = (Math.random() * 0.6 + 0.2) * H;
+    addSource(x, y, 0.4 + Math.random() * 0.3);
+  }
+
+  function loop() {
+    time++;
+    simulate();
+    renderOptimized();
+
+    if (sources.length === 0 && interactionCount === 0 && time > 60 && time % 180 === 0) {
+      spawnAmbientSource();
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  let isDown = false;
+  let dragThrottle = 0;
+
+  function getPos(e) {
+    if (e.touches && e.touches.length > 0) {
+      return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }
+    return { x: e.clientX, y: e.clientY };
+  }
+
+  function onDown(e) {
+    e.preventDefault();
+    isDown = true;
+    const p = getPos(e);
+    addSource(p.x, p.y, 0.8 + Math.random() * 0.4);
+  }
+
+  function onMove(e) {
+    if (!isDown) return;
+    e.preventDefault();
+    dragThrottle++;
+    if (dragThrottle % 3 !== 0) return;
+    const p = getPos(e);
+    addSource(p.x, p.y, 0.5 + Math.random() * 0.3);
+  }
+
+  function onUp() {
+    isDown = false;
+    dragThrottle = 0;
+  }
+
+  canvas.addEventListener('mousedown', onDown);
+  canvas.addEventListener('mousemove', onMove);
+  canvas.addEventListener('mouseup', onUp);
+  canvas.addEventListener('mouseleave', onUp);
+  canvas.addEventListener('touchstart', onDown, { passive: false });
+  canvas.addEventListener('touchmove', onMove, { passive: false });
+  canvas.addEventListener('touchend', onUp);
+  canvas.addEventListener('touchcancel', onUp);
+
+  window.addEventListener('resize', function() {
+    resize();
+  });
+
+  resize();
+
+  setTimeout(function() {
+    spawnAmbientSource();
+  }, 500);
+  setTimeout(function() {
+    spawnAmbientSource();
+  }, 1800);
+
+  loop();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Semantic Drift</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0a0a12;
+      color: #e0ddf5;
+      font-family: 'Georgia', serif;
+      overflow: hidden;
+    }
+
+    #canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+    }
+
+    #ui {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+    }
+
+    #title-area {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    #title-area h1 {
+      font-size: 11px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: rgba(160, 150, 200, 0.35);
+      font-weight: 400;
+      margin-bottom: 4px;
+    }
+
+    #title-area p {
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      color: rgba(120, 110, 160, 0.25);
+      font-weight: 400;
+    }
+
+    #hint {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 10px;
+      letter-spacing: 0.2em;
+      color: rgba(140, 130, 180, 0.3);
+      text-transform: uppercase;
+      pointer-events: none;
+      transition: opacity 2s ease;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div id="ui">
+    <div id="hint">click any word to branch</div>
+    <div id="title-area">
+      <h1>Semantic Drift</h1>
+      <p>words dissolve into other words</p>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    let W, H;
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Semantic clusters - words that drift toward each other by meaning proximity
+    const WORD_GRAPH = {
+      'light':    ['dark', 'glow', 'bright', 'lamp', 'sun', 'shine', 'beam'],
+      'dark':     ['light', 'night', 'shadow', 'void', 'deep', 'black', 'dim'],
+      'night':    ['dark', 'moon', 'dream', 'sleep', 'star', 'quiet', 'dusk'],
+      'dream':    ['night', 'sleep', 'cloud', 'float', 'wish', 'memory', 'fog'],
+      'sleep':    ['dream', 'rest', 'quiet', 'still', 'soft', 'close', 'night'],
+      'quiet':    ['sleep', 'still', 'calm', 'hush', 'soft', 'peace', 'mute'],
+      'still':    ['quiet', 'calm', 'stone', 'water', 'pause', 'hold', 'frozen'],
+      'stone':    ['still', 'cold', 'earth', 'hard', 'rock', 'weight', 'grey'],
+      'earth':    ['stone', 'ground', 'soil', 'root', 'deep', 'home', 'world'],
+      'root':     ['earth', 'deep', 'tree', 'grow', 'hold', 'begin', 'source'],
+      'tree':     ['root', 'leaf', 'wood', 'grow', 'branch', 'forest', 'tall'],
+      'leaf':     ['tree', 'green', 'fall', 'thin', 'soft', 'wind', 'flutter'],
+      'wind':     ['leaf', 'air', 'move', 'cold', 'blow', 'drift', 'carry'],
+      'air':      ['wind', 'breath', 'sky', 'thin', 'clear', 'open', 'free'],
+      'sky':      ['air', 'cloud', 'blue', 'high', 'wide', 'open', 'above'],
+      'cloud':    ['sky', 'dream', 'drift', 'soft', 'white', 'rain', 'float'],
+      'rain':     ['cloud', 'water', 'fall', 'grey', 'wet', 'cold', 'wash'],
+      'water':    ['rain', 'river', 'deep', 'still', 'clear', 'flow', 'wave'],
+      'river':    ['water', 'flow', 'deep', 'bend', 'stone', 'far', 'carry'],
+      'flow':     ['river', 'water', 'move', 'time', 'soft', 'pass', 'drift'],
+      'time':     ['flow', 'pass', 'moment', 'now', 'when', 'age', 'change'],
+      'moment':   ['time', 'now', 'hold', 'pass', 'breath', 'still', 'here'],
+      'memory':   ['dream', 'past', 'hold', 'fade', 'soft', 'echo', 'keep'],
+      'echo':     ['memory', 'sound', 'fade', 'repeat', 'hollow', 'voice', 'far'],
+      'voice':    ['echo', 'sound', 'word', 'speak', 'soft', 'call', 'hear'],
+      'word':     ['voice', 'mean', 'speak', 'name', 'sign', 'write', 'say'],
+      'name':     ['word', 'call', 'know', 'self', 'mark', 'hold', 'give'],
+      'self':     ['name', 'know', 'mind', 'body', 'alone', 'here', 'real'],
+      'mind':     ['self', 'think', 'know', 'dream', 'eye', 'open', 'inner'],
+      'eye':      ['mind', 'see', 'light', 'open', 'look', 'watch', 'clear'],
+      'see':      ['eye', 'look', 'know', 'find', 'clear', 'open', 'reveal'],
+      'open':     ['see', 'door', 'wide', 'free', 'begin', 'clear', 'empty'],
+      'door':     ['open', 'close', 'pass', 'house', 'enter', 'threshold', 'wood'],
+      'house':    ['door', 'home', 'wall', 'room', 'hold', 'warm', 'stone'],
+      'home':     ['house', 'earth', 'warm', 'safe', 'return', 'belong', 'root'],
+      'warm':     ['home', 'soft', 'light', 'glow', 'close', 'heart', 'comfort'],
+      'heart':    ['warm', 'deep', 'beat', 'feel', 'close', 'love', 'pulse'],
+      'deep':     ['heart', 'water', 'dark', 'still', 'far', 'within', 'below'],
+      'far':      ['deep', 'away', 'horizon', 'distant', 'long', 'wide', 'reach'],
+      'reach':    ['far', 'touch', 'extend', 'find', 'grow', 'toward', 'seek'],
+      'seek':     ['reach', 'find', 'look', 'wander', 'question', 'follow', 'want'],
+      'wander':   ['seek', 'drift', 'lost', 'path', 'move', 'free', 'find'],
+      'lost':     ['wander', 'dark', 'alone', 'find', 'fog', 'shadow', 'deep'],
+      'alone':    ['lost', 'self', 'quiet', 'still', 'one', 'apart', 'empty'],
+      'empty':    ['alone', 'void', 'open', 'hollow', 'clear', 'free', 'bare'],
+      'void':     ['empty', 'dark', 'deep', 'nothing', 'space', 'silent', 'black'],
+      'space':    ['void', 'sky', 'wide', 'open', 'between', 'far', 'air'],
+      'between':  ['space', 'middle', 'hold', 'edge', 'join', 'two', 'bridge'],
+      'edge':     ['between', 'border', 'sharp', 'fall', 'limit', 'near', 'thin'],
+      'fall':     ['edge', 'leaf', 'rain', 'down', 'soft', 'end', 'drift'],
+      'end':      ['fall', 'close', 'last', 'fade', 'rest', 'still', 'silence'],
+      'silence':  ['end', 'quiet', 'void', 'still', 'empty', 'peace', 'hold'],
+      'peace':    ['silence', 'quiet', 'soft', 'rest', 'calm', 'still', 'warm'],
+      'soft':     ['peace', 'quiet', 'warm', 'close', 'gentle', 'light', 'near'],
+      'near':     ['soft', 'close', 'touch', 'here', 'hold', 'between', 'edge'],
+      'here':     ['near', 'now', 'self', 'moment', 'place', 'ground', 'be'],
+      'be':       ['here', 'exist', 'live', 'breathe', 'remain', 'stay', 'real'],
+      'breathe':  ['be', 'air', 'life', 'quiet', 'slow', 'open', 'release'],
+      'life':     ['breathe', 'grow', 'move', 'feel', 'live', 'world', 'change'],
+      'grow':     ['life', 'root', 'tree', 'slow', 'time', 'become', 'open'],
+      'become':   ['grow', 'change', 'transform', 'move', 'rise', 'emerge', 'turn'],
+      'rise':     ['become', 'light', 'high', 'above', 'morning', 'dawn', 'lift'],
+      'dawn':     ['rise', 'morning', 'light', 'begin', 'sky', 'new', 'soft'],
+      'morning':  ['dawn', 'light', 'begin', 'fresh', 'quiet', 'new', 'air'],
+      'fresh':    ['morning', 'new', 'clean', 'clear', 'open', 'bright', 'crisp'],
+      'new':      ['fresh', 'begin', 'change', 'open', 'first', 'unknown', 'become'],
+      'unknown':  ['new', 'dark', 'deep', 'question', 'wonder', 'mystery', 'far'],
+      'wonder':   ['unknown', 'question', 'open', 'wide', 'dream', 'see', 'feel'],
+      'feel':     ['wonder', 'touch', 'sense', 'warm', 'soft', 'know', 'heart'],
+      'touch':    ['feel', 'near', 'soft', 'reach', 'hand', 'gentle', 'connect'],
+      'hand':     ['touch', 'hold', 'give', 'reach', 'make', 'open', 'work'],
+      'hold':     ['hand', 'keep', 'still', 'close', 'grip', 'carry', 'contain'],
+      'carry':    ['hold', 'move', 'weight', 'bring', 'bear', 'pass', 'river'],
+      'pass':     ['carry', 'time', 'flow', 'through', 'fade', 'move', 'end'],
+      'fade':     ['pass', 'quiet', 'dim', 'soften', 'dissolve', 'memory', 'end'],
+      'dissolve': ['fade', 'melt', 'soft', 'into', 'water', 'drift', 'blur'],
+      'drift':    ['dissolve', 'float', 'move', 'slow', 'wander', 'cloud', 'away'],
+      'float':    ['drift', 'dream', 'light', 'cloud', 'free', 'above', 'soft'],
+    };
+
+    const ALL_WORDS = Object.keys(WORD_GRAPH);
+
+    // A "word node" with position, velocity, and current display state
+    class WordNode {
+      constructor(x, y, word, depth = 0, parentNode = null) {
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 0.3;
+        this.vy = (Math.random() - 0.5) * 0.3;
+        this.word = word;
+        this.displayWord = word;
+        this.depth = depth;
+        this.parentNode = parentNode;
+        this.children = [];
+        this.age = 0;
+        this.maxAge = 1800 + Math.random() * 1200; // frames
+        this.born = performance.now();
+        this.opacity = 0;
+        this.targetOpacity = 1;
+        this.size = Math.max(10, 18 - depth * 2);
+        this.hue = (wordHue(word) + depth * 20) % 360;
+        this.drifting = false;
+        this.driftTarget = null;
+        this.driftProgress = 0;
+        this.morphing = false;
+        this.morphTarget = null;
+        this.morphProgress = 0;
+        this.morphInterval = 400 + Math.random() * 600; // how often to morph (frames)
+        this.morphTimer = this.morphInterval;
+        this.pulse = Math.random() * Math.PI * 2;
+        this.pulseSpeed = 0.02 + Math.random() * 0.015;
+        this.interactive = true;
+        this.hovered = false;
+      }
+
+      scheduleNextMorph() {
+        this.morphTimer = this.morphInterval * (0.7 + Math.random() * 0.6);
+      }
+
+      beginMorph() {
+        const neighbors = WORD_GRAPH[this.word] || [];
+        if (neighbors.length === 0) return;
+        const candidate = neighbors[Math.floor(Math.random() * neighbors.length)];
+        this.morphTarget = candidate;
+        this.morphing = true;
+        this.morphProgress = 0;
+      }
+
+      update() {
+        this.age++;
+        this.pulse += this.pulseSpeed;
+
+        // fade in
+        if (this.opacity < this.targetOpacity) {
+          this.opacity = Math.min(this.targetOpacity, this.opacity + 0.015);
+        }
+
+        // fade out near end of life
+        if (this.age > this.maxAge * 0.8) {
+          const fadeRatio = 1 - (this.age - this.maxAge * 0.8) / (this.maxAge * 0.2);
+          this.targetOpacity = Math.max(0, fadeRatio);
+        }
+
+        // gentle drift physics
+        this.x += this.vx;
+        this.y += this.vy;
+        this.vx *= 0.995;
+        this.vy *= 0.995;
+
+        // boundary soft bounce
+        const margin = 80;
+        if (this.x < margin) this.vx += 0.02;
+        if (this.x > W - margin) this.vx -= 0.02;
+        if (this.y < margin) this.vy += 0.02;
+        if (this.y > H - margin) this.vy -= 0.02;
+
+        // morph timer
+        if (!this.morphing) {
+          this.morphTimer--;
+          if (this.morphTimer <= 0) {
+            this.beginMorph();
+          }
+        }
+
+        // morph progress
+        if (this.morphing) {
+          this.morphProgress += 0.018;
+          if (this.morphProgress >= 1) {
+            this.word = this.morphTarget;
+            this.hue = (wordHue(this.word)) % 360;
+            this.morphing = false;
+            this.morphTarget = null;
+            this.scheduleNextMorph();
+          } else {
+            // interpolate display word
+            this.displayWord = interpolateWord(this.word, this.morphTarget, this.morphProgress);
+          }
+        } else {
+          this.displayWord = this.word;
+        }
+
+        return this.age < this.maxAge;
+      }
+
+      draw() {
+        const pulse = Math.sin(this.pulse) * 0.15 + 0.85;
+        const alpha = this.opacity * pulse;
+        if (alpha <= 0.01) return;
+
+        ctx.save();
+
+        const lightness = this.hovered ? 85 : 65;
+        const sat = this.hovered ? 60 : 30;
+        ctx.fillStyle = `hsla(${this.hue}, ${sat}%, ${lightness}%, ${alpha})`;
+        ctx.font = `${this.size}px Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        if (this.morphing) {
+          // slight blur effect during morph
+          ctx.globalAlpha = alpha;
+          ctx.fillText(this.displayWord, this.x, this.y);
+        } else {
+          ctx.fillText(this.displayWord, this.x, this.y);
+        }
+
+        ctx.restore();
+      }
+
+      getBounds() {
+        ctx.font = `${this.size}px Georgia, serif`;
+        const m = ctx.measureText(this.displayWord);
+        const w = m.width;
+        const h = this.size;
+        return {
+          left: this.x - w / 2 - 8,
+          right: this.x + w / 2 + 8,
+          top: this.y - h / 2 - 6,
+          bottom: this.y + h / 2 + 6,
+        };
+      }
+
+      containsPoint(px, py) {
+        const b = this.getBounds();
+        return px >= b.left && px <= b.right && py >= b.top && py <= b.bottom;
+      }
+    }
+
+    // give each word a stable hue based on a simple hash
+    function wordHue(word) {
+      let h = 0;
+      for (let i = 0; i < word.length; i++) {
+        h = (h * 31 + word.charCodeAt(i)) % 360;
+      }
+      return (h + 200) % 360; // bias toward blue-purple range
+    }
+
+    // interpolate between two words character by character with scramble
+    const GLYPHS = 'abcdefghijklmnopqrstuvwxyz';
+    function interpolateWord(from, to, t) {
+      const maxLen = Math.max(from.length, to.length);
+      let result = '';
+      for (let i = 0; i < maxLen; i++) {
+        const cf = i < from.length ? from[i] : '';
+        const ct = i < to.length ? to[i] : '';
+        const charT = Math.max(0, (t - i / maxLen) * maxLen);
+
+        if (charT <= 0) {
+          result += cf || '';
+        } else if (charT >= 1) {
+          result += ct || '';
+        } else {
+          // scramble phase
+          if (Math.random() < 0.4) {
+            result += GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+          } else {
+            result += Math.random() < charT ? (ct || '') : (cf || '');
+          }
+        }
+      }
+      return result;
+    }
+
+    // connection lines between parent-child
+    function drawConnection(a, b, alpha) {
+      if (alpha <= 0.01) return;
+      ctx.save();
+      const hue = (a.hue + b.hue) / 2;
+      ctx.strokeStyle = `hsla(${hue}, 25%, 60%, ${alpha * 0.18})`;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+
+      // bezier for visual interest
+      const cx = (a.x + b.x) / 2 + (Math.random() - 0.5) * 0;
+      const cy = (a.y + b.y) / 2;
+      ctx.quadraticCurveTo(cx, cy, b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    let nodes = [];
+    let lastMouseX = -999, lastMouseY = -999;
+
+    // spawn initial seed words
+    function spawnSeed() {
+      const seedWords = ['light', 'dream', 'still', 'water', 'time', 'voice', 'earth', 'sky'];
+      for (const w of seedWords) {
+        const x = W * 0.15 + Math.random() * W * 0.7;
+        const y = H * 0.15 + Math.random() * H * 0.7;
+        nodes.push(new WordNode(x, y, w, 0));
+      }
+    }
+
+    // branch from a clicked node
+    function branchFrom(node) {
+      const neighbors = WORD_GRAPH[node.word] || [];
+      if (neighbors.length === 0) return;
+
+      const count = 1 + Math.floor(Math.random() * 2);
+      const usedDirections = [];
+
+      for (let i = 0; i < count; i++) {
+        if (nodes.length > 60) break;
+        const w = neighbors[Math.floor(Math.random() * neighbors.length)];
+
+        // spread children outward from parent
+        let angle = Math.random() * Math.PI * 2;
+        // try to pick direction not too close to existing children
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const a = Math.random() * Math.PI * 2;
+          if (usedDirections.every(ud => Math.abs(a - ud) > 0.8)) {
+            angle = a;
+            break;
+          }
+        }
+        usedDirections.push(angle);
+
+        const dist = 80 + Math.random() * 120;
+        const cx = Math.max(60, Math.min(W - 60, node.x + Math.cos(angle) * dist));
+        const cy = Math.max(60, Math.min(H - 60, node.y + Math.sin(angle) * dist));
+
+        const child = new WordNode(cx, cy, w, node.depth + 1, node);
+        child.vx = Math.cos(angle) * (0.4 + Math.random() * 0.3);
+        child.vy = Math.sin(angle) * (0.4 + Math.random() * 0.3);
+        node.children.push(child);
+        nodes.push(child);
+      }
+    }
+
+    // auto-spawn occasional new seeds when population drops
+    function autoMaintain() {
+      if (nodes.length < 4) {
+        const w = ALL_WORDS[Math.floor(Math.random() * ALL_WORDS.length)];
+        const x = W * 0.2 + Math.random() * W * 0.6;
+        const y = H * 0.2 + Math.random() * H * 0.6;
+        nodes.push(new WordNode(x, y, w, 0));
+      }
+    }
+
+    let frameCount = 0;
+    let autoSpawnTimer = 0;
+
+    function loop() {
+      requestAnimationFrame(loop);
+      frameCount++;
+
+      // background fade
+      ctx.fillStyle = 'rgba(10, 10, 18, 0.18)';
+      ctx.fillRect(0, 0, W, H);
+
+      // update and cull nodes
+      nodes = nodes.filter(n => n.update());
+
+      // draw connections first
+      for (const n of nodes) {
+        if (n.parentNode && nodes.includes(n.parentNode)) {
+          const alpha = Math.min(n.opacity, n.parentNode.opacity);
+          drawConnection(n.parentNode, n, alpha);
+        }
+      }
+
+      // draw nodes
+      for (const n of nodes) {
+        n.draw();
+      }
+
+      // hover detection
+      for (const n of nodes) {
+        n.hovered = n.containsPoint(lastMouseX, lastMouseY);
+      }
+
+      // auto-spawn new seeds occasionally
+      autoSpawnTimer++;
+      if (autoSpawnTimer > 300) {
+        autoSpawnTimer = 0;
+        autoMaintain();
+        if (nodes.length < 12 && Math.random() < 0.5) {
+          const w = ALL_WORDS[Math.floor(Math.random() * ALL_WORDS.length)];
+          const x = W * 0.2 + Math.random() * W * 0.6;
+          const y = H * 0.2 + Math.random() * H * 0.6;
+          nodes.push(new WordNode(x, y, w, 0));
+        }
+      }
+    }
+
+    canvas.addEventListener('mousemove', e => {
+      const rect = canvas.getBoundingClientRect();
+      lastMouseX = e.clientX - rect.left;
+      lastMouseY = e.clientY - rect.top;
+    });
+
+    canvas.addEventListener('click', e => {
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+
+      let clicked = null;
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        if (nodes[i].containsPoint(px, py)) {
+          clicked = nodes[i];
+          break;
+        }
+      }
+
+      if (clicked) {
+        branchFrom(clicked);
+        // flash hint gone
+        const hint = document.getElementById('hint');
+        if (hint) hint.style.opacity = '0';
+      }
+    });
+
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const touch = e.touches[0];
+      const px = touch.clientX - rect.left;
+      const py = touch.clientY - rect.top;
+
+      lastMouseX = px;
+      lastMouseY = py;
+
+      let clicked = null;
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        if (nodes[i].containsPoint(px, py)) {
+          clicked = nodes[i];
+          break;
+        }
+      }
+
+      if (clicked) {
+        branchFrom(clicked);
+        const hint = document.getElementById('hint');
+        if (hint) hint.style.opacity = '0';
+      }
+    }, { passive: false });
+
+    // fade hint out after a bit
+    setTimeout(() => {
+      const hint = document.getElementById('hint');
+      if (hint) hint.style.opacity = '0';
+    }, 5000);
+
+    spawnSeed();
+    loop();
+  </script>
+</body>
+</html>

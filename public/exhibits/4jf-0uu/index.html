@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emergent Glyphs</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0f;
+            font-family: 'Courier New', monospace;
+        }
+
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #4a4a5e;
+            font-size: 12px;
+            pointer-events: none;
+            user-select: none;
+            letter-spacing: 0.2em;
+            text-transform: lowercase;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="ui">move to disturb / click to reset</div>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let particles = [];
+        let words = [];
+        let time = 0;
+        let mouse = { x: -1000, y: -1000, active: false };
+        let targetWord = '';
+        let wordProgress = 0;
+        let wordIndex = 0;
+
+        const vocabulary = [
+            'silence', 'breath', 'drift', 'pulse', 'echo',
+            'fog', 'grain', 'thread', 'vein', 'hollow',
+            'trace', 'faint', 'still', 'vast', 'soft',
+            'loom', 'settle', 'wander', 'linger', 'unfold',
+            'between', 'almost', 'barely', 'slowly', 'quietly',
+            'memory', 'shadow', 'weight', 'space', 'moment'
+        ];
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.size = Math.random() * 2 + 1;
+                this.alpha = Math.random() * 0.5 + 0.1;
+                this.targetAlpha = this.alpha;
+                this.char = String.fromCharCode(0x30A0 + Math.random() * 96);
+                this.isGlyph = Math.random() > 0.7;
+                this.targetX = this.x;
+                this.targetY = this.y;
+                this.locked = false;
+            }
+
+            update() {
+                if (this.locked && targetWord) {
+                    this.x += (this.targetX - this.x) * 0.1;
+                    this.y += (this.targetY - this.y) * 0.1;
+                    this.alpha += (this.targetAlpha - this.alpha) * 0.05;
+                } else {
+                    this.x += this.vx;
+                    this.y += this.vy;
+
+                    if (this.x < 0 || this.x > width) this.vx *= -1;
+                    if (this.y < 0 || this.y > height) this.vy *= -1;
+                }
+
+                const dx = this.x - mouse.x;
+                const dy = this.y - mouse.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < 150) {
+                    const force = (150 - dist) / 150;
+                    this.vx += (dx / dist) * force * 2;
+                    this.vy += (dy / dist) * force * 2;
+                    this.locked = false;
+                }
+
+                this.vx *= 0.98;
+                this.vy *= 0.98;
+
+                if (Math.random() < 0.02) {
+                    this.char = String.fromCharCode(0x30A0 + Math.random() * 96);
+                }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.locked ? '#a0a0b0' : '#6a6a7e';
+                ctx.font = `${this.isGlyph ? 14 : 10}px monospace`;
+                ctx.fillText(this.char, this.x, this.y);
+                ctx.restore();
+            }
+        }
+
+        function initParticles() {
+            particles = [];
+            const count = Math.min(400, Math.floor((width * height) / 4000));
+            for (let i = 0; i < count; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        function setNewWord() {
+            targetWord = vocabulary[wordIndex];
+            wordIndex = (wordIndex + 1) % vocabulary.length;
+            wordProgress = 0;
+
+            const wordLength = targetWord.length;
+            const startX = (width - (wordLength * 20)) / 2;
+            const startY = height / 2;
+
+            const freeParticles = particles.filter(p => !p.locked);
+
+            for (let i = 0; i < wordLength; i++) {
+                if (i < freeParticles.length) {
+                    const p = freeParticles[i];
+                    p.locked = true;
+                    p.targetX = startX + i * 20;
+                    p.targetY = startY;
+                    p.char = targetWord[i];
+                    p.targetAlpha = 0.8;
+                    p.isGlyph = true;
+                }
+            }
+        }
+
+        function releaseWord() {
+            particles.forEach(p => {
+                p.locked = false;
+                p.targetAlpha = Math.random() * 0.5 + 0.1;
+                p.isGlyph = Math.random() > 0.7;
+                p.vx += (Math.random() - 0.5) * 2;
+                p.vy += (Math.random() - 0.5) * 2;
+            });
+        }
+
+        function drawConnections() {
+            ctx.strokeStyle = '#2a2a3e';
+            ctx.lineWidth = 0.5;
+
+            for (let i = 0; i < particles.length; i++) {
+                for (let j = i + 1; j < particles.length; j++) {
+                    const dx = particles[i].x - particles[j].x;
+                    const dy = particles[i].y - particles[j].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < 80) {
+                        ctx.globalAlpha = (1 - dist / 80) * 0.3;
+                        ctx.beginPath();
+                        ctx.moveTo(particles[i].x, particles[i].y);
+                        ctx.lineTo(particles[j].x, particles[j].y);
+                        ctx.stroke();
+                    }
+                }
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        function drawNoiseField() {
+            const gradient = ctx.createRadialGradient(
+                width / 2, height / 2, 0,
+                width / 2, height / 2, Math.max(width, height) / 2
+            );
+            gradient.addColorStop(0, '#0f0f18');
+            gradient.addColorStop(1, '#050508');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.fillStyle = '#0c0c12';
+            for (let x = 0; x < width; x += 40) {
+                for (let y = 0; y < height; y += 40) {
+                    const noise = Math.sin(x * 0.01 + time * 0.001) * Math.cos(y * 0.01 + time * 0.001);
+                    if (noise > 0.5) {
+                        ctx.fillRect(x, y, 2, 2);
+                    }
+                }
+            }
+        }
+
+        function animate() {
+            time++;
+            wordProgress++;
+
+            drawNoiseField();
+
+            if (time % 300 === 0) {
+                if (Math.random() > 0.5) {
+                    setNewWord();
+                } else {
+                    releaseWord();
+                }
+            }
+
+            drawConnections();
+
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', () => {
+            resize();
+            initParticles();
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.clientX - rect.left;
+            mouse.y = e.clientY - rect.top;
+            mouse.active = true;
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            mouse.active = false;
+            mouse.x = -1000;
+            mouse.y = -1000;
+        });
+
+        canvas.addEventListener('click', () => {
+            if (Math.random() > 0.5) {
+                setNewWord();
+            } else {
+                releaseWord();
+                particles.forEach(p => {
+                    p.vx += (Math.random() - 0.5) * 10;
+                    p.vy += (Math.random() - 0.5) * 10;
+                });
+            }
+        });
+
+        resize();
+        initParticles();
+        animate();
+    </script>
+</body>
+</html>

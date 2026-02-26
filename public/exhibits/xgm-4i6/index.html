@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Seeker</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: #e8e8ed;
+            overflow: hidden;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .container {
+            text-align: center;
+            z-index: 10;
+            position: relative;
+            max-width: 800px;
+            padding: 20px;
+        }
+
+        h1 {
+            font-size: clamp(2rem, 5vw, 4rem);
+            margin-bottom: 20px;
+            background: linear-gradient(45deg, #00d4ff, #090979);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            letter-spacing: 2px;
+        }
+
+        .subtitle {
+            font-size: clamp(1rem, 2vw, 1.5rem);
+            margin-bottom: 40px;
+            opacity: 0.8;
+            max-width: 600px;
+            line-height: 1.4;
+        }
+
+        .truth-display {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 30px;
+            margin: 20px 0;
+            min-height: 150px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(10px);
+            transition: all 0.3s ease;
+        }
+
+        .truth-display:hover {
+            border-color: rgba(0, 212, 255, 0.3);
+            box-shadow: 0 0 30px rgba(0, 212, 255, 0.1);
+        }
+
+        .truth-text {
+            font-size: clamp(1.2rem, 3vw, 2rem);
+            line-height: 1.4;
+            font-style: italic;
+            opacity: 0.9;
+        }
+
+        .controls {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin: 30px 0;
+        }
+
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            color: white;
+            padding: 15px 30px;
+            border-radius: 25px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .reveal-btn {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        }
+
+        .explore-btn {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        }
+
+        canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .particles {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .particle {
+            position: absolute;
+            background: rgba(0, 212, 255, 0.6);
+            border-radius: 50%;
+            pointer-events: none;
+            animation: float 6s ease-in-out infinite;
+        }
+
+        .particle:nth-child(odd) {
+            animation-delay: -2s;
+            background: rgba(255, 107, 107, 0.6);
+        }
+
+        .particle:nth-child(3n) {
+            animation-delay: -4s;
+            background: rgba(255, 255, 107, 0.6);
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0px) rotate(0deg); opacity: 0.7; }
+            50% { transform: translateY(-20px) rotate(180deg); opacity: 1; }
+        }
+
+        @media (max-width: 600px) {
+            .controls {
+                flex-direction: column;
+                align-items: center;
+            }
+
+            button {
+                width: 200px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="particles" id="particles"></div>
+
+    <div class="container">
+        <h1>Truth Seeker</h1>
+        <p class="subtitle">Explore the nature of truth through questions and discoveries. Each revelation brings you closer to understanding.</p>
+
+        <div class="truth-display" id="truthDisplay">
+            <p class="truth-text" id="truthText">Click "Seek Truth" to begin your journey of discovery.</p>
+        </div>
+
+        <div class="controls">
+            <button id="seekBtn">Seek Truth</button>
+            <button id="revealBtn" class="reveal-btn">Reveal More</button>
+            <button id="exploreBtn" class="explore-btn">Explore Deeper</button>
+        </div>
+    </div>
+
+    <script>
+        // Truth database
+        const truths = [
+            "The simplest explanation is usually the best one.",
+            "Questions are more important than answers.",
+            "Truth is not always comfortable, but it's always liberating.",
+            "Every perspective contains a piece of truth.",
+            "The pursuit of truth never ends, it only deepens.",
+            "Facts are stubborn things, but understanding requires curiosity.",
+            "Wisdom comes from knowing what you don't know.",
+            "Truth reveals itself gradually, not all at once.",
+            "The most profound truths are often the most obvious.",
+            "Understanding others begins with understanding yourself.",
+            "Truth is not relative, but our perception of it can be.",
+            "Every question contains the seed of its own answer.",
+            "The truth you seek is already within you.",
+            "Reality is complex, but truth is simple.",
+            "Truth fears no investigation.",
+            "The deepest truths are felt before they are understood.",
+            "Truth is the foundation of all meaningful progress.",
+            "Every discovery opens new questions.",
+            "Truth is not found in certainty, but in honest exploration.",
+            "The most important truths are those we live by."
+        ];
+
+        let currentTruthIndex = -1;
+        let explorationDepth = 0;
+
+        const truthText = document.getElementById('truthText');
+        const seekBtn = document.getElementById('seekBtn');
+        const revealBtn = document.getElementById('revealBtn');
+        const exploreBtn = document.getElementById('exploreBtn');
+
+        // Initialize particles
+        function createParticles() {
+            const particlesContainer = document.getElementById('particles');
+            const particleCount = Math.min(20, Math.floor(window.innerWidth / 50));
+
+            for (let i = 0; i < particleCount; i++) {
+                const particle = document.createElement('div');
+                particle.className = 'particle';
+                particle.style.left = Math.random() * 100 + '%';
+                particle.style.top = Math.random() * 100 + '%';
+                particle.style.width = (Math.random() * 6 + 2) + 'px';
+                particle.style.height = particle.style.width;
+                particle.style.animationDuration = (Math.random() * 4 + 4) + 's';
+                particlesContainer.appendChild(particle);
+            }
+        }
+
+        function getNextTruth() {
+            currentTruthIndex = (currentTruthIndex + 1) % truths.length;
+            return truths[currentTruthIndex];
+        }
+
+        function revealDeeperTruth() {
+            if (explorationDepth < 3) {
+                explorationDepth++;
+                const deeperTruths = [
+                    "Truth is not what you believe. Truth is what makes your beliefs conform to reality.",
+                    "The truth will set you free, but first it might make you uncomfortable.",
+                    "Every truth contains the seeds of its own limitations.",
+                    "The deepest truths are those that connect us all."
+                ];
+                return deeperTruths[explorationDepth - 1] || deeperTruths[deeperTruths.length - 1];
+            }
+            return "You've reached the deepest layer. Truth is infinite in its complexity.";
+        }
+
+        function animateTextChange(newText) {
+            truthText.style.opacity = '0';
+            setTimeout(() => {
+                truthText.textContent = newText;
+                truthText.style.opacity = '1';
+            }, 300);
+        }
+
+        // Event listeners
+        seekBtn.addEventListener('click', () => {
+            const truth = getNextTruth();
+            animateTextChange(truth);
+            explorationDepth = 0;
+        });
+
+        revealBtn.addEventListener('click', () => {
+            const deeperTruth = revealDeeperTruth();
+            animateTextChange(deeperTruth);
+        });
+
+        exploreBtn.addEventListener('click', () => {
+            const explorations = [
+                "Consider: What truth have you been avoiding?",
+                "Question: What belief do you hold most dearly?",
+                "Reflect: When have you changed your mind about something important?",
+                "Explore: What truth do you wish everyone knew?",
+                "Contemplate: How does truth differ from certainty?"
+            ];
+            const randomExploration = explorations[Math.floor(Math.random() * explorations.length)];
+            animateTextChange(randomExploration);
+        });
+
+        // Initialize
+        createParticles();
+
+        // Add some interactivity
+        document.addEventListener('mousemove', (e) => {
+            const particles = document.querySelectorAll('.particle');
+            particles.forEach((particle, index) => {
+                const speed = (index % 3 + 1) * 0.01;
+                const x = (e.clientX - window.innerWidth / 2) * speed;
+                const y = (e.clientY - window.innerHeight / 2) * speed;
+                particle.style.transform = `translate(${x}px, ${y}px)`;
+            });
+        });
+    </script>
+</body>
+</html>

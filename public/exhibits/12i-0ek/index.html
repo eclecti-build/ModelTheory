@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Finite Model Search</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Finite model search playground">
+      <canvas id="c" aria-hidden="true"></canvas>
+
+      <section class="panel" aria-label="Controls">
+        <header class="panel__header">
+          <div class="panel__title">Finite Model Search</div>
+          <div class="panel__subtitle">A tiny structure tries to satisfy sentences.</div>
+        </header>
+
+        <div class="panel__body">
+          <div class="row">
+            <label class="label" for="n">Elements</label>
+            <input id="n" type="range" min="3" max="40" step="1" value="14" />
+            <output id="nOut" class="mono" for="n">14</output>
+          </div>
+
+          <div class="row">
+            <button id="randomize" class="btn" type="button">Randomize</button>
+            <button id="solveOnce" class="btn" type="button">Solve step</button>
+            <button id="toggleAuto" class="btn btn--primary" type="button" aria-pressed="false">
+              Auto solve
+            </button>
+          </div>
+
+          <div class="row row--split">
+            <div class="stat">
+              <div class="stat__k">Energy</div>
+              <div id="energy" class="stat__v mono">0.000</div>
+            </div>
+            <div class="stat">
+              <div class="stat__k">Edges</div>
+              <div id="edges" class="stat__v mono">0</div>
+            </div>
+          </div>
+
+          <div class="hint">
+            Drag nodes. Toggle sentences. Conflicts are allowed. The solver is noisy on purpose.
+          </div>
+
+          <fieldset class="sentences">
+            <legend class="label">Sentences (signature: one binary relation R)</legend>
+
+            <label class="check">
+              <input type="checkbox" data-rule="irreflexive" checked />
+              <span class="check__text">∀x ¬R(x,x)</span>
+              <span class="check__meter" data-meter="irreflexive"></span>
+            </label>
+
+            <label class="check">
+              <input type="checkbox" data-rule="serial" checked />
+              <span class="check__text">∀x ∃y R(x,y)</span>
+              <span class="check__meter" data-meter="serial"></span>
+            </label>
+
+            <label class="check">
+              <input type="checkbox" data-rule="functional" />
+              <span class="check__text">∀x ∃!y R(x,y)</span>
+              <span class="check__meter" data-meter="functional"></span>
+            </label>
+
+            <label class="check">
+              <input type="checkbox" data-rule="antisymmetric" />
+              <span class="check__text">∀x∀y (R(x,y) ∧ R(y,x) → x = y)</span>
+              <span class="check__meter" data-meter="antisymmetric"></span>
+            </label>
+
+            <label class="check">
+              <input type="checkbox" data-rule="symmetric" />
+              <span class="check__text">∀x∀y (R(x,y) → R(y,x))</span>
+              <span class="check__meter" data-meter="symmetric"></span>
+            </label>
+
+            <label class="check">
+              <input type="checkbox" data-rule="transitive" />
+              <span class="check__text">∀x∀y∀z (R(x,y) ∧ R(y,z) → R(x,z))</span>
+              <span class="check__meter" data-meter="transitive"></span>
+            </label>
+
+            <label class="check">
+              <input type="checkbox" data-rule="trianglefree" />
+              <span class="check__text">No directed 3-cycles</span>
+              <span class="check__meter" data-meter="trianglefree"></span>
+            </label>
+
+            <label class="check">
+              <input type="checkbox" data-rule="dense" />
+              <span class="check__text">∀x≠y ∃z (R(x,z) ∧ R(z,y))</span>
+              <span class="check__meter" data-meter="dense"></span>
+            </label>
+          </fieldset>
+
+          <details class="about">
+            <summary>What is this doing?</summary>
+            <p>
+              You are looking at a finite structure with elements as points and a single relation
+              <span class="mono">R</span> drawn as arrows. Each checked sentence is a constraint.
+              The solver flips relation bits to reduce violations. It is a toy, but it is honest
+              about the vibe: local rules can pull hard, and some sets of sentences fight.
+            </p>
+          </details>
+        </div>
+
+        <footer class="panel__footer mono" aria-label="Status">
+          <span id="status">Idle</span>
+        </footer>
+      </section>
+    </main>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

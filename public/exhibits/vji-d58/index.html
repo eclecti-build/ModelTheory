@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emergent Patterns</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #0a0a0f;
+            font-family: 'Courier New', monospace;
+            color: #ffffff;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #canvas {
+            flex: 1;
+            display: block;
+            cursor: pointer;
+        }
+
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+
+        .control-group {
+            margin-bottom: 10px;
+        }
+
+        .control-group label {
+            display: block;
+            margin-bottom: 3px;
+            color: #cccccc;
+        }
+
+        .control-group input {
+            width: 100px;
+            background: #222;
+            border: 1px solid #444;
+            color: #fff;
+            padding: 3px 5px;
+            border-radius: 3px;
+        }
+
+        .control-group input:focus {
+            outline: none;
+            border-color: #666;
+        }
+
+        #reset {
+            margin-top: 10px;
+            padding: 5px 10px;
+            background: #444;
+            border: none;
+            color: #fff;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+
+        #reset:hover {
+            background: #666;
+        }
+
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 11px;
+            line-height: 1.4;
+            color: #cccccc;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div id="controls">
+        <div class="control-group">
+            <label for="particleCount">Particles</label>
+            <input type="range" id="particleCount" min="50" max="500" value="200">
+        </div>
+        <div class="control-group">
+            <label for="attraction">Attraction</label>
+            <input type="range" id="attraction" min="-2" max="2" step="0.1" value="0.5">
+        </div>
+        <div class="control-group">
+            <label for="repulsion">Repulsion</label>
+            <input type="range" id="repulsion" min="0" max="5" step="0.1" value="1.5">
+        </div>
+        <div class="control-group">
+            <label for="speed">Speed</label>
+            <input type="range" id="speed" min="0.1" max="3" step="0.1" value="1.0">
+        </div>
+        <button id="reset">Reset</button>
+    </div>
+
+    <div id="info">
+        Emergent Patterns - Click and drag to influence the particles. Adjust controls to see how simple rules create complex behavior.
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const particleCountSlider = document.getElementById('particleCount');
+        const attractionSlider = document.getElementById('attraction');
+        const repulsionSlider = document.getElementById('repulsion');
+        const speedSlider = document.getElementById('speed');
+        const resetBtn = document.getElementById('reset');
+
+        let particles = [];
+        let mouseX = 0;
+        let mouseY = 0;
+        let mouseDown = false;
+        let mouseInfluence = { x: 0, y: 0 };
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        function createParticles() {
+            particles = [];
+            const count = parseInt(particleCountSlider.value);
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height,
+                    vx: (Math.random() - 0.5) * 2,
+                    vy: (Math.random() - 0.5) * 2,
+                    color: `hsl(${Math.random() * 360}, 70%, 60%)`,
+                    size: Math.random() * 3 + 1
+                });
+            }
+        }
+
+        function updateParticles() {
+            const attraction = parseFloat(attractionSlider.value);
+            const repulsion = parseFloat(repulsionSlider.value);
+            const speed = parseFloat(speedSlider.value);
+
+            particles.forEach(particle => {
+                // Mouse influence
+                if (mouseDown) {
+                    const dx = mouseX - particle.x;
+                    const dy = mouseY - particle.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    if (distance < 100) {
+                        const force = (100 - distance) / 100;
+                        particle.vx += dx * force * 0.01;
+                        particle.vy += dy * force * 0.01;
+                    }
+                }
+
+                // Particle interactions
+                particles.forEach(other => {
+                    if (other === particle) return;
+
+                    const dx = other.x - particle.x;
+                    const dy = other.y - particle.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < 1) return;
+
+                    const force = (attraction / distance) - (repulsion / (distance * distance));
+                    const angle = Math.atan2(dy, dx);
+
+                    particle.vx += Math.cos(angle) * force * 0.001;
+                    particle.vy += Math.sin(angle) * force * 0.001;
+                });
+
+                // Apply speed multiplier
+                particle.vx *= speed * 0.99;
+                particle.vy *= speed * 0.99;
+
+                // Update position
+                particle.x += particle.vx;
+                particle.y += particle.vy;
+
+                // Wrap around edges
+                if (particle.x < 0) particle.x = canvas.width;
+                if (particle.x > canvas.width) particle.x = 0;
+                if (particle.y < 0) particle.y = canvas.height;
+                if (particle.y > canvas.height) particle.y = 0;
+            });
+        }
+
+        function drawParticles() {
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            particles.forEach(particle => {
+                ctx.fillStyle = particle.color;
+                ctx.beginPath();
+                ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw connections to nearby particles
+                particles.forEach(other => {
+                    if (other === particle) return;
+
+                    const dx = other.x - particle.x;
+                    const dy = other.y - particle.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < 50) {
+                        ctx.strokeStyle = `rgba(255, 255, 255, ${(50 - distance) / 50 * 0.2})`;
+                        ctx.lineWidth = 0.5;
+                        ctx.beginPath();
+                        ctx.moveTo(particle.x, particle.y);
+                        ctx.lineTo(other.x, other.y);
+                        ctx.stroke();
+                    }
+                });
+            });
+        }
+
+        function animate() {
+            updateParticles();
+            drawParticles();
+            requestAnimationFrame(animate);
+        }
+
+        // Event listeners
+        canvas.addEventListener('mousedown', (e) => {
+            mouseDown = true;
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            mouseDown = false;
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            mouseDown = true;
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+        });
+
+        canvas.addEventListener('touchend', () => {
+            mouseDown = false;
+        });
+
+        particleCountSlider.addEventListener('input', createParticles);
+        resetBtn.addEventListener('click', createParticles);
+
+        // Initialize
+        resizeCanvas();
+        createParticles();
+        animate();
+
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+            createParticles();
+        });
+    </script>
+</body>
+</html>

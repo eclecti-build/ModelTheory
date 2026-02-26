@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Seeker</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: #0a0a0a;
+            color: #ffffff;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            cursor: pointer;
+        }
+
+        #container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #title {
+            font-size: 2.5rem;
+            margin-bottom: 2rem;
+            text-align: center;
+            opacity: 0.8;
+            transition: opacity 0.3s ease;
+        }
+
+        #subtitle {
+            font-size: 1.2rem;
+            margin-bottom: 3rem;
+            text-align: center;
+            opacity: 0.6;
+            transition: opacity 0.3s ease;
+        }
+
+        #canvas {
+            border: 1px solid #333;
+            background: #000000;
+            max-width: 90vw;
+            max-height: 60vh;
+            cursor: crosshair;
+        }
+
+        #questions {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            font-size: 0.9rem;
+            opacity: 0.7;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            right: 20px;
+            font-size: 0.8rem;
+            opacity: 0.5;
+            text-align: center;
+        }
+
+        .highlight {
+            opacity: 1 !important;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="title">TRUTH SEEKER</div>
+        <div id="subtitle">Click to explore the unknown</div>
+        <canvas id="canvas"></canvas>
+        <div id="questions">What is consciousness? Why are we here? What lies beyond?</div>
+        <div id="instructions">Move your cursor to reveal patterns. Click to reset.</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('container');
+        const title = document.getElementById('title');
+        const subtitle = document.getElementById('subtitle');
+
+        // Set canvas size
+        function resizeCanvas() {
+            const rect = container.getBoundingClientRect();
+            canvas.width = Math.min(rect.width * 0.9, 800);
+            canvas.height = Math.min(rect.height * 0.6, 600);
+        }
+
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Particle system
+        let particles = [];
+        let mouse = { x: 0, y: 0 };
+        let isResetting = false;
+
+        class Particle {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.life = Math.random() * 100 + 50;
+                this.maxLife = this.life;
+                this.size = Math.random() * 3 + 1;
+                this.color = `hsl(${Math.random() * 360}, 70%, 60%)`;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life--;
+
+                // Wrap around edges
+                if (this.x < 0) this.x = canvas.width;
+                if (this.x > canvas.width) this.x = 0;
+                if (this.y < 0) this.y = canvas.height;
+                if (this.y > canvas.height) this.y = 0;
+
+                // Fade based on distance from mouse
+                const dx = this.x - mouse.x;
+                const dy = this.y - mouse.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                const maxDistance = 150;
+                this.opacity = Math.max(0.1, 1 - (distance / maxDistance));
+            }
+
+            draw() {
+                const alpha = (this.life / this.maxLife) * this.opacity;
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Initialize particles
+        function initParticles() {
+            particles = [];
+            const numParticles = 200;
+            for (let i = 0; i < numParticles; i++) {
+                particles.push(new Particle(
+                    Math.random() * canvas.width,
+                    Math.random() * canvas.height
+                ));
+            }
+        }
+
+        initParticles();
+
+        // Questions array
+        const questions = [
+            "What is consciousness?",
+            "Why are we here?",
+            "What lies beyond?",
+            "Are we alone?",
+            "What is truth?",
+            "Can machines think?",
+            "What is reality?",
+            "Where do ideas come from?"
+        ];
+
+        let currentQuestionIndex = 0;
+        let questionTimer = 0;
+
+        // Animation loop
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Update and draw particles
+            particles.forEach(particle => {
+                particle.update();
+                particle.draw();
+            });
+
+            // Draw connections between nearby particles
+            ctx.globalAlpha = 0.1;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 0.5;
+
+            for (let i = 0; i < particles.length; i++) {
+                for (let j = i + 1; j < particles.length; j++) {
+                    const dx = particles[i].x - particles[j].x;
+                    const dy = particles[i].y - particles[j].y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < 80) {
+                        ctx.beginPath();
+                        ctx.moveTo(particles[i].x, particles[i].y);
+                        ctx.lineTo(particles[j].x, particles[j].y);
+                        ctx.stroke();
+                    }
+                }
+            }
+
+            // Update questions
+            questionTimer++;
+            if (questionTimer > 180) { // Change question every 3 seconds at 60fps
+                currentQuestionIndex = (currentQuestionIndex + 1) % questions.length;
+                document.getElementById('questions').textContent = questions[currentQuestionIndex];
+                questionTimer = 0;
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+
+        // Mouse interaction
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.clientX - rect.left;
+            mouse.y = e.clientY - rect.top;
+
+            // Highlight title on movement
+            title.classList.add('highlight');
+            subtitle.classList.add('highlight');
+            setTimeout(() => {
+                title.classList.remove('highlight');
+                subtitle.classList.remove('highlight');
+            }, 300);
+        });
+
+        // Click to reset
+        canvas.addEventListener('click', () => {
+            isResetting = true;
+
+            // Flash effect
+            canvas.style.background = 'rgba(255, 255, 255, 0.1)';
+            setTimeout(() => {
+                canvas.style.background = '#000000';
+            }, 100);
+
+            // Reset particles with new colors
+            particles.forEach(particle => {
+                particle.color = `hsl(${Math.random() * 360}, 70%, 60%)`;
+                particle.life = particle.maxLife;
+            });
+
+            isResetting = false;
+        });
+
+        // Touch support for mobile
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const touch = e.touches[0];
+            mouse.x = touch.clientX - rect.left;
+            mouse.y = touch.clientY - rect.top;
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const touch = e.touches[0];
+            mouse.x = touch.clientX - rect.left;
+            mouse.y = touch.clientY - rect.top;
+        });
+    </script>
+</body>
+</html>

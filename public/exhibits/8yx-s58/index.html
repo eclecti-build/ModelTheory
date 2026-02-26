@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Finite Structures Lab</title>
+    <meta
+      name="description"
+      content="Edit a tiny directed graph and a unary predicate, then watch a set of first-order sentences flip between true and false in real time."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Finite Structures Lab</div>
+          <div class="subtitle">A small universe. One relation R. One predicate P.</div>
+        </div>
+        <div class="top-actions">
+          <button class="btn" id="btnHelp" type="button" aria-expanded="false">Help</button>
+          <button class="btn" id="btnReset" type="button">Reset</button>
+          <button class="btn" id="btnUndo" type="button" disabled>Undo</button>
+          <button class="btn" id="btnRedo" type="button" disabled>Redo</button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="stage" aria-label="Structure editor">
+          <canvas id="canvas" role="img" aria-label="Directed graph editor"></canvas>
+          <div class="hud">
+            <div class="hud-row">
+              <div class="pill" id="hint">
+                Drag node to node to toggle R(x,y). Shift-click a node to toggle P(x).
+              </div>
+              <div class="pill mono" id="fingerprint" title="Fingerprint of the current theory">
+                fp: ...
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="panel" aria-label="Model checker">
+          <div class="panel-section">
+            <div class="panel-title">Universe size</div>
+            <div class="row">
+              <input id="nRange" type="range" min="3" max="12" step="1" value="7" />
+              <div class="mono" id="nLabel">7</div>
+            </div>
+            <div class="row">
+              <button class="btn" id="btnRandom" type="button">Random</button>
+              <button class="btn" id="btnComplement" type="button">Complement</button>
+              <button class="btn" id="btnClear" type="button">Clear</button>
+            </div>
+            <div class="row">
+              <label class="label" for="densityRange">Density</label>
+              <input id="densityRange" type="range" min="0" max="100" step="1" value="28" />
+              <div class="mono" id="densityLabel">0.28</div>
+            </div>
+            <div class="row">
+              <label class="label" for="seedInput">Seed</label>
+              <input id="seedInput" class="input mono" type="text" value="8yx-s58" spellcheck="false" />
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="panel-title">Sentences</div>
+            <div class="small muted">
+              These are fixed sentences in first-order logic about R and P. Click a row for a short witness or counterexample.
+            </div>
+            <div id="sentences" class="sentences" role="list"></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="panel-title">Export</div>
+            <div class="row">
+              <button class="btn" id="btnCopy" type="button">Copy JSON</button>
+              <button class="btn" id="btnSave" type="button">Save</button>
+              <button class="btn" id="btnLoad" type="button">Load</button>
+            </div>
+            <textarea id="export" class="export mono" rows="8" spellcheck="false"></textarea>
+            <div class="small muted" id="status" aria-live="polite"></div>
+          </div>
+        </aside>
+      </main>
+
+      <div id="help" class="modal" hidden>
+        <div class="modal-backdrop" data-close="1"></div>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-label="Help">
+          <div class="modal-head">
+            <div class="modal-title">How to play with a structure</div>
+            <button class="btn" id="btnCloseHelp" type="button">Close</button>
+          </div>
+          <div class="modal-body">
+            <div class="help-grid">
+              <div>
+                <div class="help-k">Toggle relation</div>
+                <div class="help-v">Drag from one node to another. That flips R(x,y).</div>
+              </div>
+              <div>
+                <div class="help-k">Toggle predicate</div>
+                <div class="help-v">Shift-click a node. That flips P(x).</div>
+              </div>
+              <div>
+                <div class="help-k">Undo and redo</div>
+                <div class="help-v">Use the buttons, or press Ctrl+Z and Ctrl+Y.</div>
+              </div>
+              <div>
+                <div class="help-k">What you are seeing</div>
+                <div class="help-v">
+                  The list on the right is a tiny theory. Each sentence is checked by brute force over your finite universe.
+                </div>
+              </div>
+            </div>
+            <div class="small muted">
+              Notes: this runs inside a sandboxed iframe. Copy may depend on browser permissions.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <noscript>
+        <div class="noscript">
+          This exhibit needs JavaScript.
+        </div>
+      </noscript>
+    </div>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

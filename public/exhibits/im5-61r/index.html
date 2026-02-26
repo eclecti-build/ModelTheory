@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Resonant Typewriter</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0d0d14;
+      overflow: hidden;
+      font-family: 'Courier New', Courier, monospace;
+    }
+
+    #canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #interface {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    #output {
+      pointer-events: none;
+      width: min(680px, 90vw);
+      min-height: 120px;
+      max-height: 40vh;
+      overflow: hidden;
+      color: #e8e4d8;
+      font-size: clamp(14px, 2vw, 18px);
+      line-height: 1.7;
+      letter-spacing: 0.04em;
+      word-break: break-word;
+      text-align: left;
+      padding: 0 4px;
+      text-shadow: 0 0 12px rgba(200,190,160,0.4);
+      mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 80%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 80%, transparent 100%);
+    }
+
+    #cursor-blink {
+      display: inline-block;
+      width: 2px;
+      height: 1em;
+      background: #c8be9e;
+      vertical-align: text-bottom;
+      margin-left: 2px;
+      animation: blink 1.1s step-end infinite;
+      box-shadow: 0 0 8px rgba(200,190,160,0.7);
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    #hint {
+      margin-top: 28px;
+      color: rgba(120,115,100,0.6);
+      font-size: clamp(10px, 1.3vw, 13px);
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      pointer-events: none;
+      transition: opacity 1.5s ease;
+    }
+
+    #hint.hidden {
+      opacity: 0;
+    }
+
+    /* Invisible full-page input trap */
+    #trap {
+      position: fixed;
+      inset: 0;
+      opacity: 0;
+      cursor: text;
+      font-size: 16px; /* prevents iOS zoom */
+      background: transparent;
+      border: none;
+      outline: none;
+      resize: none;
+      color: transparent;
+      caret-color: transparent;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div id="interface">
+    <div id="output"><span id="text-content"></span><span id="cursor-blink"></span></div>
+    <div id="hint">type anything</div>
+  </div>
+  <textarea id="trap" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const outputEl = document.getElementById('text-content');
+    const hintEl = document.getElementById('hint');
+    const trap = document.getElementById('trap');
+
+    // Resize canvas
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Focus trap on click anywhere
+    document.addEventListener('click', () => trap.focus());
+    document.addEventListener('touchstart', () => trap.focus());
+    trap.focus();
+
+    // Audio context
+    let audioCtx = null;
+    function getAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      return audioCtx;
+    }
+
+    // State
+    let typed = '';
+    let rings = [];
+    let hintVisible = true;
+
+    // Character to musical note mapping
+    // Maps characters to frequencies across 3 octaves
+    function charToFreq(char) {
+      const c = char.toLowerCase();
+      const code = c.charCodeAt(0);
+
+      // Space and newline get special low tones
+      if (char === ' ') return 130.81; // C3
+      if (char === '\n') return 98.0;  // G2
+
+      // Letters a-z spread across pentatonic scale
+      if (code >= 97 && code <= 122) {
+        const pentatonic = [0, 2, 4, 7, 9]; // C D E G A
+        const noteIndex = (code - 97) % pentatonic.length;
+        const octave = Math.floor((code - 97) / pentatonic.length);
+        const baseFreq = 261.63; // C4
+        const semitones = pentatonic[noteIndex] + octave * 12;
+        return baseFreq * Math.pow(2, semitones / 12);
+      }
+
+      // Digits 0-9: descending scale
+      if (code >= 48 && code <= 57) {
+        const digit = code - 48;
+        return 440 * Math.pow(2, (digit - 5) / 12);
+      }
+
+      // Punctuation: cluster around mid range
+      return 220 + ((code % 17) * 14);
+    }
+
+    function charToWaveform(char) {
+      if (/[aeiou]/i.test(char)) return 'sine';
+      if (/[bcdfghjklmnpqrstvwxyz]/i.test(char)) return 'triangle';
+      if (/\d/.test(char)) return 'sawtooth';
+      return 'square';
+    }
+
+    function playNote(char) {
+      const ac = getAudio();
+      const freq = charToFreq(char);
+      const wave = charToWaveform(char);
+
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      const filter = ac.createBiquadFilter();
+
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, ac.currentTime);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(freq * 4, ac.currentTime);
+      filter.Q.setValueAtTime(1.5, ac.currentTime);
+
+      gain.gain.setValueAtTime(0.0, ac.currentTime);
+      gain.gain.linearRampToValueAtTime(0.18, ac.currentTime + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.55);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+
+      osc.start(ac.currentTime);
+      osc.stop(ac.currentTime + 0.6);
+    }
+
+    function charToColor(char) {
+      const c = char.toLowerCase();
+      const code = c.charCodeAt(0);
+      // Map to hue: vowels are warm, consonants cool, digits bright
+      if (/[aeiou]/.test(c)) {
+        const hue = 30 + ((code * 17) % 60);
+        return { h: hue, s: 70, l: 65 };
+      }
+      if (/[bcdfghjklmnpqrstvwxyz]/.test(c)) {
+        const hue = 180 + ((code * 23) % 120);
+        return { h: hue, s: 60, l: 60 };
+      }
+      if (/\d/.test(c)) {
+        const hue = 280 + ((code * 31) % 80);
+        return { h: hue, s: 80, l: 70 };
+      }
+      return { h: 50, s: 40, l: 55 };
+    }
+
+    // Ring class
+    class Ring {
+      constructor(x, y, char) {
+        this.x = x;
+        this.y = y;
+        this.char = char;
+        this.radius = 0;
+        this.maxRadius = 60 + Math.random() * 140;
+        this.alpha = 0.9;
+        this.speed = 1.2 + Math.random() * 1.8;
+        this.lineWidth = 1.5 + Math.random() * 1.5;
+        const col = charToColor(char);
+        this.hue = col.h;
+        this.sat = col.s;
+        this.lit = col.l;
+        this.alive = true;
+
+        // Secondary harmonic ring
+        this.hasHarmonic = Math.random() > 0.5;
+        this.harmonicDelay = 8 + Math.random() * 20;
+        this.harmonicStarted = false;
+        this.harmonicRadius = 0;
+        this.harmonicAlpha = 0;
+        this.harmonicMaxRadius = this.maxRadius * 0.65;
+      }
+
+      update() {
+        this.radius += this.speed;
+        this.alpha = Math.max(0, 1 - (this.radius / this.maxRadius));
+
+        if (this.hasHarmonic) {
+          if (!this.harmonicStarted && this.radius > this.harmonicDelay) {
+            this.harmonicStarted = true;
+          }
+          if (this.harmonicStarted) {
+            this.harmonicRadius += this.speed * 0.7;
+            this.harmonicAlpha = Math.max(0, 0.6 - (this.harmonicRadius / this.harmonicMaxRadius) * 0.6);
+          }
+        }
+
+        if (this.alpha <= 0) this.alive = false;
+      }
+
+      draw(ctx) {
+        if (!this.alive) return;
+
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = `hsla(${this.hue}, ${this.sat}%, ${this.lit}%, ${this.alpha})`;
+        ctx.lineWidth = this.lineWidth;
+        ctx.stroke();
+
+        if (this.harmonicStarted && this.harmonicAlpha > 0) {
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.harmonicRadius, 0, Math.PI * 2);
+          ctx.strokeStyle = `hsla(${(this.hue + 30) % 360}, ${this.sat}%, ${this.lit + 10}%, ${this.harmonicAlpha})`;
+          ctx.lineWidth = this.lineWidth * 0.6;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Spawn ring at a position influenced by character index and screen
+    function spawnRing(char) {
+      const margin = 80;
+      const x = margin + Math.random() * (canvas.width - margin * 2);
+      const y = margin + Math.random() * (canvas.height - margin * 2);
+      rings.push(new Ring(x, y, char));
+    }
+
+    // Handle input
+    let lastTrap = '';
+    trap.addEventListener('input', (e) => {
+      const val = trap.value;
+      if (val.length > lastTrap.length) {
+        const newChars = val.slice(lastTrap.length);
+        for (const ch of newChars) {
+          if (ch === '\n' || ch === '\r') {
+            typed += '\n';
+          } else {
+            typed += ch;
+          }
+          playNote(ch);
+          spawnRing(ch);
+
+          if (hintVisible) {
+            hintVisible = false;
+            hintEl.classList.add('hidden');
+          }
+        }
+      } else if (val.length < lastTrap.length) {
+        // Backspace
+        typed = typed.slice(0, -1);
+        playNote('\b');
+      }
+      lastTrap = val;
+
+      // Trim typed text to last N chars to keep display manageable
+      const MAX = 400;
+      if (typed.length > MAX) typed = typed.slice(-MAX);
+
+      // Update display: show last portion to fit in box
+      const display = typed.slice(-200);
+      outputEl.textContent = display;
+    });
+
+    trap.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && typed.length > 0) {
+        // handled via input event, but ensure sync
+      }
+    });
+
+    // Particle field (ambient background dots)
+    const particles = [];
+    const PARTICLE_COUNT = 60;
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      particles.push({
+        x: Math.random(),
+        y: Math.random(),
+        vx: (Math.random() - 0.5) * 0.0002,
+        vy: (Math.random() - 0.5) * 0.0002,
+        r: 0.5 + Math.random() * 1.2,
+        alpha: 0.04 + Math.random() * 0.12,
+      });
+    }
+
+    function drawParticles() {
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.x < 0) p.x = 1;
+        if (p.x > 1) p.x = 0;
+        if (p.y < 0) p.y = 1;
+        if (p.y > 1) p.y = 0;
+
+        ctx.beginPath();
+        ctx.arc(p.x * canvas.width, p.y * canvas.height, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(180,175,155,${p.alpha})`;
+        ctx.fill();
+      }
+    }
+
+    // Main loop
+    function loop() {
+      // Fade trail
+      ctx.fillStyle = 'rgba(13, 13, 20, 0.18)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawParticles();
+
+      // Update and draw rings
+      rings = rings.filter(r => r.alive);
+      for (const r of rings) {
+        r.update();
+        r.draw(ctx);
+      }
+
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>

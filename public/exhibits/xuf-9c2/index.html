@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drift</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0a0608;
+      overflow: hidden;
+      font-family: 'Georgia', serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #ui {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 24px 32px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+    }
+
+    #title-block {
+      pointer-events: none;
+    }
+
+    #title {
+      font-size: 13px;
+      letter-spacing: 0.25em;
+      color: rgba(255, 220, 180, 0.4);
+      text-transform: uppercase;
+      font-family: 'Georgia', serif;
+    }
+
+    #subtitle {
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      color: rgba(255, 200, 150, 0.2);
+      margin-top: 4px;
+      font-family: 'Georgia', serif;
+    }
+
+    #hint {
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      color: rgba(255, 200, 150, 0.18);
+      text-align: right;
+      font-family: 'Georgia', serif;
+      line-height: 1.6;
+    }
+
+    #focus-label {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.6s ease;
+    }
+
+    #focus-label.visible {
+      opacity: 1;
+    }
+
+    #focus-word {
+      font-size: 36px;
+      letter-spacing: 0.15em;
+      color: rgba(255, 220, 180, 0.9);
+      font-family: 'Georgia', serif;
+      font-weight: normal;
+    }
+
+    #focus-kind {
+      font-size: 11px;
+      letter-spacing: 0.3em;
+      color: rgba(255, 180, 120, 0.5);
+      margin-top: 8px;
+      text-transform: uppercase;
+      font-family: 'Georgia', serif;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="ui">
+    <div id="title-block">
+      <div id="title">Drift</div>
+      <div id="subtitle">a meditation on meaning</div>
+    </div>
+    <div id="hint">
+      hover to attract<br>
+      click to anchor
+    </div>
+  </div>
+
+  <div id="focus-label">
+    <div id="focus-word"></div>
+    <div id="focus-kind"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    const focusLabel = document.getElementById('focus-label');
+    const focusWord = document.getElementById('focus-word');
+    const focusKind = document.getElementById('focus-kind');
+
+    let W, H, mouseX = -9999, mouseY = -9999;
+    let anchored = null;
+    let time = 0;
+
+    // Words with semantic "weight" and "type" for coloring/behavior
+    const wordData = [
+      // Emotions
+      { word: 'grief',     kind: 'feeling',   mass: 1.4, drift: 0.3 },
+      { word: 'joy',       kind: 'feeling',   mass: 1.1, drift: 0.7 },
+      { word: 'longing',   kind: 'feeling',   mass: 1.3, drift: 0.4 },
+      { word: 'awe',       kind: 'feeling',   mass: 0.9, drift: 0.6 },
+      { word: 'dread',     kind: 'feeling',   mass: 1.5, drift: 0.2 },
+      { word: 'tenderness',kind: 'feeling',   mass: 1.0, drift: 0.5 },
+      { word: 'rage',      kind: 'feeling',   mass: 1.6, drift: 0.25 },
+      { word: 'wonder',    kind: 'feeling',   mass: 0.85, drift: 0.8 },
+      { word: 'shame',     kind: 'feeling',   mass: 1.35, drift: 0.3 },
+      { word: 'hope',      kind: 'feeling',   mass: 1.05, drift: 0.65 },
+
+      // Abstractions
+      { word: 'truth',     kind: 'idea',      mass: 1.7, drift: 0.15 },
+      { word: 'memory',    kind: 'idea',      mass: 1.2, drift: 0.45 },
+      { word: 'time',      kind: 'idea',      mass: 2.0, drift: 0.1 },
+      { word: 'silence',   kind: 'idea',      mass: 1.1, drift: 0.5 },
+      { word: 'absence',   kind: 'idea',      mass: 1.3, drift: 0.35 },
+      { word: 'threshold', kind: 'idea',      mass: 1.0, drift: 0.55 },
+      { word: 'recursion', kind: 'idea',      mass: 1.15, drift: 0.4 },
+      { word: 'entropy',   kind: 'idea',      mass: 1.45, drift: 0.2 },
+      { word: 'origin',    kind: 'idea',      mass: 1.6, drift: 0.18 },
+      { word: 'shadow',    kind: 'idea',      mass: 1.0, drift: 0.6 },
+
+      // Things
+      { word: 'harbor',    kind: 'place',     mass: 0.9, drift: 0.7 },
+      { word: 'ruin',      kind: 'place',     mass: 1.1, drift: 0.5 },
+      { word: 'window',    kind: 'thing',     mass: 0.75, drift: 0.75 },
+      { word: 'mirror',    kind: 'thing',     mass: 1.0, drift: 0.55 },
+      { word: 'thread',    kind: 'thing',     mass: 0.7, drift: 0.8 },
+      { word: 'fracture',  kind: 'thing',     mass: 1.2, drift: 0.35 },
+      { word: 'echo',      kind: 'thing',     mass: 0.8, drift: 0.7 },
+      { word: 'root',      kind: 'thing',     mass: 1.3, drift: 0.3 },
+      { word: 'ash',       kind: 'thing',     mass: 0.85, drift: 0.65 },
+      { word: 'tide',      kind: 'thing',     mass: 1.1, drift: 0.5 },
+
+      // Actions
+      { word: 'dissolve',  kind: 'verb',      mass: 0.9, drift: 0.65 },
+      { word: 'persist',   kind: 'verb',      mass: 1.3, drift: 0.35 },
+      { word: 'return',    kind: 'verb',      mass: 1.1, drift: 0.5 },
+      { word: 'forget',    kind: 'verb',      mass: 1.0, drift: 0.55 },
+      { word: 'become',    kind: 'verb',      mass: 1.2, drift: 0.4 },
+      { word: 'listen',    kind: 'verb',      mass: 0.8, drift: 0.72 },
+      { word: 'unravel',   kind: 'verb',      mass: 1.0, drift: 0.58 },
+      { word: 'remain',    kind: 'verb',      mass: 1.25, drift: 0.38 },
+    ];
+
+    // Color palettes per kind
+    const kindColors = {
+      feeling: { h: 20,  s: 70, l: 68 },   // warm amber
+      idea:    { h: 220, s: 55, l: 65 },   // cool blue
+      place:   { h: 150, s: 45, l: 58 },   // muted green
+      thing:   { h: 280, s: 40, l: 62 },   // soft purple
+      verb:    { h: 55,  s: 60, l: 65 },   // golden
+    };
+
+    // Semantic "gravity" pairs — words that attract each other
+    const bonds = [
+      ['grief', 'absence'],
+      ['grief', 'memory'],
+      ['grief', 'remain'],
+      ['joy', 'wonder'],
+      ['joy', 'harbor'],
+      ['longing', 'return'],
+      ['longing', 'memory'],
+      ['longing', 'absence'],
+      ['awe', 'origin'],
+      ['awe', 'threshold'],
+      ['dread', 'entropy'],
+      ['dread', 'shadow'],
+      ['tenderness', 'thread'],
+      ['rage', 'fracture'],
+      ['rage', 'entropy'],
+      ['hope', 'harbor'],
+      ['hope', 'become'],
+      ['shame', 'mirror'],
+      ['shame', 'shadow'],
+      ['truth', 'mirror'],
+      ['truth', 'recursion'],
+      ['memory', 'echo'],
+      ['memory', 'root'],
+      ['time', 'tide'],
+      ['time', 'entropy'],
+      ['time', 'return'],
+      ['silence', 'listen'],
+      ['silence', 'absence'],
+      ['silence', 'ash'],
+      ['threshold', 'become'],
+      ['threshold', 'window'],
+      ['recursion', 'echo'],
+      ['recursion', 'unravel'],
+      ['entropy', 'dissolve'],
+      ['entropy', 'ash'],
+      ['origin', 'root'],
+      ['origin', 'ruin'],
+      ['shadow', 'ruin'],
+      ['mirror', 'echo'],
+      ['fracture', 'unravel'],
+      ['dissolve', 'tide'],
+      ['persist', 'root'],
+      ['persist', 'remain'],
+      ['forget', 'ash'],
+      ['forget', 'dissolve'],
+    ];
+
+    class Word {
+      constructor(data, x, y) {
+        this.word = data.word;
+        this.kind = data.kind;
+        this.mass = data.mass;
+        this.driftSpeed = data.drift;
+
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 0.3;
+        this.vy = (Math.random() - 0.5) * 0.3;
+
+        this.baseX = x;
+        this.baseY = y;
+
+        // Orbital drift parameters
+        this.orbitR = 30 + Math.random() * 60;
+        this.orbitPhase = Math.random() * Math.PI * 2;
+        this.orbitSpeed = (0.0003 + Math.random() * 0.0005) * this.driftSpeed;
+
+        this.fontSize = 11 + (1 / this.mass) * 6;
+        this.alpha = 0.25 + Math.random() * 0.3;
+
+        const c = kindColors[this.kind];
+        this.hue = c.h + (Math.random() - 0.5) * 20;
+        this.sat = c.s + (Math.random() - 0.5) * 10;
+        this.light = c.l + (Math.random() - 0.5) * 8;
+
+        this.hovered = false;
+        this.anchorPull = 0;
+      }
+
+      getColor(alpha) {
+        return `hsla(${this.hue}, ${this.sat}%, ${this.light}%, ${alpha})`;
+      }
+
+      update(t, mouse, anchoredWord) {
+        const orbitX = this.baseX + Math.cos(this.orbitPhase + t * this.orbitSpeed) * this.orbitR;
+        const orbitY = this.baseY + Math.sin(this.orbitPhase + t * this.orbitSpeed * 0.7) * this.orbitR * 0.5;
+
+        let targetX = orbitX;
+        let targetY = orbitY;
+
+        // Mouse attraction
+        const mdx = mouse.x - this.x;
+        const mdy = mouse.y - this.y;
+        const md = Math.sqrt(mdx * mdx + mdy * mdy);
+
+        const mouseInfluenceR = 180;
+        this.hovered = md < 40;
+
+        if (md < mouseInfluenceR && md > 1) {
+          const strength = Math.pow(1 - md / mouseInfluenceR, 2) * 60;
+          targetX += (mdx / md) * strength;
+          targetY += (mdy / md) * strength;
+        }
+
+        // Anchor pull — if something is anchored and we're bonded, drift toward it
+        if (anchoredWord && anchoredWord !== this) {
+          const bondKey1 = `${anchoredWord.word}|${this.word}`;
+          const bondKey2 = `${this.word}|${anchoredWord.word}`;
+          if (bondSet.has(bondKey1) || bondSet.has(bondKey2)) {
+            const adx = anchoredWord.x - this.x;
+            const ady = anchoredWord.y - this.y;
+            const ad = Math.sqrt(adx * adx + ady * ady);
+            if (ad > 1) {
+              const pull = Math.min(80, 3000 / ad);
+              targetX += (adx / ad) * pull;
+              targetY += (ady / ad) * pull;
+              this.anchorPull = Math.min(1, pull / 80);
+            }
+          } else {
+            this.anchorPull *= 0.95;
+          }
+        } else {
+          this.anchorPull *= 0.95;
+        }
+
+        // Spring toward target
+        const spring = 0.04;
+        this.vx += (targetX - this.x) * spring;
+        this.vy += (targetY - this.y) * spring;
+
+        // Damping
+        this.vx *= 0.88;
+        this.vy *= 0.88;
+
+        this.x += this.vx;
+        this.y += this.vy;
+
+        // Soft boundary
+        const margin = 80;
+        if (this.x < margin) this.vx += 0.5;
+        if (this.x > W - margin) this.vx -= 0.5;
+        if (this.y < margin) this.vy += 0.5;
+        if (this.y > H - margin) this.vy -= 0.5;
+      }
+
+      draw(ctx, isAnchor, anchoredWord) {
+        ctx.save();
+
+        let displayAlpha = this.alpha;
+
+        if (this.hovered) displayAlpha = Math.min(1, this.alpha * 2.5);
+        if (isAnchor) displayAlpha = 0.95;
+        if (anchoredWord && !isAnchor) {
+          const bondKey1 = `${anchoredWord.word}|${this.word}`;
+          const bondKey2 = `${this.word}|${anchoredWord.word}`;
+          if (bondSet.has(bondKey1) || bondSet.has(bondKey2)) {
+            displayAlpha = 0.75 + this.anchorPull * 0.2;
+          } else {
+            displayAlpha = this.alpha * 0.3;
+          }
+        }
+
+        ctx.font = `${this.fontSize}px Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Glow for hovered/anchor
+        if (this.hovered || isAnchor) {
+          ctx.shadowColor = this.getColor(0.4);
+          ctx.shadowBlur = isAnchor ? 20 : 12;
+        }
+
+        ctx.fillStyle = this.getColor(displayAlpha);
+        ctx.fillText(this.word, this.x, this.y);
+
+        ctx.restore();
+      }
+    }
+
+    // Build bond set for fast lookup
+    const bondSet = new Set();
+    bonds.forEach(([a, b]) => {
+      bondSet.add(`${a}|${b}`);
+      bondSet.add(`${b}|${a}`);
+    });
+
+    let words = [];
+    let anchoredWord = null;
+
+    function init() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+
+      words = wordData.map(data => {
+        const margin = 120;
+        const x = margin + Math.random() * (W - margin * 2);
+        const y = margin + Math.random() * (H - margin * 2);
+        return new Word(data, x, y);
+      });
+
+      anchoredWord = null;
+    }
+
+    function drawBonds(ctx, anchoredWord) {
+      if (!anchoredWord) return;
+
+      words.forEach(w => {
+        if (w === anchoredWord) return;
+        const bondKey1 = `${anchoredWord.word}|${w.word}`;
+        const bondKey2 = `${w.word}|${anchoredWord.word}`;
+        if (!bondSet.has(bondKey1) && !bondSet.has(bondKey2)) return;
+
+        const dx = w.x - anchoredWord.x;
+        const dy = w.y - anchoredWord.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        const maxDist = 450;
+        if (dist > maxDist) return;
+
+        const strength = 1 - dist / maxDist;
+        const alpha = strength * 0.18;
+
+        ctx.save();
+        const grad = ctx.createLinearGradient(anchoredWord.x, anchoredWord.y, w.x, w.y);
+        grad.addColorStop(0, anchoredWord.getColor(alpha * 1.5));
+        grad.addColorStop(1, w.getColor(alpha));
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = strength * 0.8;
+        ctx.setLineDash([3, 8]);
+        ctx.lineDashOffset = -time * 0.015;
+        ctx.beginPath();
+        ctx.moveTo(anchoredWord.x, anchoredWord.y);
+        ctx.lineTo(w.x, w.y);
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+
+    function drawHoverBonds(ctx, hoveredWord) {
+      if (!hoveredWord || anchoredWord) return;
+
+      words.forEach(w => {
+        if (w === hoveredWord) return;
+        const bondKey1 = `${hoveredWord.word}|${w.word}`;
+        const bondKey2 = `${w.word}|${hoveredWord.word}`;
+        if (!bondSet.has(bondKey1) && !bondSet.has(bondKey2)) return;
+
+        ctx.save();
+        ctx.strokeStyle = hoveredWord.getColor(0.06);
+        ctx.lineWidth = 0.5;
+        ctx.setLineDash([2, 10]);
+        ctx.beginPath();
+        ctx.moveTo(hoveredWord.x, hoveredWord.y);
+        ctx.lineTo(w.x, w.y);
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+
+    function render() {
+      time++;
+
+      ctx.clearRect(0, 0, W, H);
+
+      // Very subtle background texture — faint radial vignette
+      const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.2, W / 2, H / 2, H * 0.85);
+      vignette.addColorStop(0, 'rgba(10,6,8,0)');
+      vignette.addColorStop(1, 'rgba(4,2,4,0.6)');
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, W, H);
+
+      const mouse = { x: mouseX, y: mouseY };
+
+      // Find hovered
+      let hoveredWord = null;
+      words.forEach(w => {
+        if (w.hovered && !anchoredWord) hoveredWord = w;
+      });
+
+      // Update
+      words.forEach(w => w.update(time, mouse, anchoredWord));
+
+      // Draw bonds
+      drawBonds(ctx, anchoredWord);
+      drawHoverBonds(ctx, hoveredWord);
+
+      // Draw words
+      words.forEach(w => {
+        w.draw(ctx, w === anchoredWord, anchoredWord);
+      });
+
+      // Update focus label
+      const focusTarget = anchoredWord || hoveredWord;
+      if (focusTarget) {
+        focusWord.textContent = focusTarget.word;
+        focusKind.textContent = focusTarget.kind;
+        focusLabel.classList.add('visible');
+      } else {
+        focusLabel.classList.remove('visible');
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    window.addEventListener('resize', () => {
+      const prevW = W, prevH = H;
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+      // Scale existing word positions
+      words.forEach(w => {
+        w.x = (w.x / prevW) * W;
+        w.y = (w.y / prevH) * H;
+        w.baseX = (w.baseX / prevW) * W;
+        w.baseY = (w.baseY / prevH) * H;
+      });
+    });
+
+    canvas.addEventListener('mousemove', e => {
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      mouseX = -9999;
+      mouseY = -9999;
+    });
+
+    canvas.addEventListener('click', e => {
+      const mx = e.clientX;
+      const my = e.clientY;
+      let closest = null;
+      let closestD = 50;
+      words.forEach(w => {
+        const d = Math.sqrt((w.x - mx) ** 2 + (w.y - my) ** 2);
+        if (d < closestD) {
+          closestD = d;
+          closest = w;
+        }
+      });
+      if (closest) {
+        if (anchoredWord === closest) {
+          anchoredWord = null;
+        } else {
+          anchoredWord = closest;
+        }
+      } else {
+        anchoredWord = null;
+      }
+    });
+
+    // Touch support
+    canvas.addEventListener('touchmove', e => {
+      e.preventDefault();
+      if (e.touches.length > 0) {
+        mouseX = e.touches[0].clientX;
+        mouseY = e.touches[0].clientY;
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', e => {
+      if (e.changedTouches.length > 0) {
+        const tx = e.changedTouches[0].clientX;
+        const ty = e.changedTouches[0].clientY;
+        let closest = null;
+        let closestD = 60;
+        words.forEach(w => {
+          const d = Math.sqrt((w.x - tx) ** 2 + (w.y - ty) ** 2);
+          if (d < closestD) {
+            closestD = d;
+            closest = w;
+          }
+        });
+        if (closest) {
+          if (anchoredWord === closest) {
+            anchoredWord = null;
+          } else {
+            anchoredWord = closest;
+          }
+        } else {
+          anchoredWord = null;
+          mouseX = -9999;
+          mouseY = -9999;
+        }
+      }
+    });
+
+    init();
+    render();
+  </script>
+</body>
+</html>

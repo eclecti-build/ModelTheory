@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Explorer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            background: #0a0a0a;
+            color: #e8e8ed;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+        }
+
+        .container {
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2a 50%, #0a0a0a 100%);
+        }
+
+        .title {
+            font-size: 2.5em;
+            margin-bottom: 20px;
+            text-align: center;
+            color: #ffffff;
+            text-shadow: 0 0 20px rgba(255, 255, 255, 0.3);
+            letter-spacing: 2px;
+        }
+
+        .subtitle {
+            font-size: 1.2em;
+            margin-bottom: 40px;
+            text-align: center;
+            color: #b8b8cc;
+            opacity: 0.8;
+        }
+
+        .logic-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 30px;
+            margin-bottom: 40px;
+            max-width: 800px;
+            width: 100%;
+        }
+
+        .logic-gate {
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .logic-gate:hover {
+            border-color: rgba(255, 255, 255, 0.3);
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .logic-gate.active {
+            border-color: #4a9eff;
+            box-shadow: 0 0 20px rgba(74, 158, 255, 0.3);
+        }
+
+        .gate-symbol {
+            font-size: 2em;
+            margin-bottom: 10px;
+            color: #4a9eff;
+        }
+
+        .gate-name {
+            font-size: 1.1em;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .gate-desc {
+            font-size: 0.9em;
+            color: #888;
+        }
+
+        .truth-table {
+            background: rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 20px;
+            max-width: 600px;
+            width: 100%;
+            display: none;
+        }
+
+        .truth-table.show {
+            display: block;
+        }
+
+        .table-title {
+            text-align: center;
+            margin-bottom: 15px;
+            color: #4a9eff;
+            font-size: 1.2em;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9em;
+        }
+
+        th, td {
+            padding: 8px 12px;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        th {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        .true {
+            color: #4a9eff;
+        }
+
+        .false {
+            color: #ff6b6b;
+        }
+
+        .paradox-section {
+            margin-top: 30px;
+            text-align: center;
+            max-width: 700px;
+            width: 100%;
+        }
+
+        .paradox-title {
+            font-size: 1.5em;
+            margin-bottom: 15px;
+            color: #ff6b6b;
+        }
+
+        .paradox-text {
+            font-size: 1.1em;
+            line-height: 1.6;
+            color: #cccccc;
+            margin-bottom: 20px;
+        }
+
+        .paradox-button {
+            background: rgba(255, 107, 107, 0.2);
+            border: 2px solid #ff6b6b;
+            color: #ff6b6b;
+            padding: 10px 20px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: all 0.3s ease;
+        }
+
+        .paradox-button:hover {
+            background: rgba(255, 107, 107, 0.3);
+            transform: scale(1.05);
+        }
+
+        .particles {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: -1;
+        }
+
+        .particle {
+            position: absolute;
+            width: 2px;
+            height: 2px;
+            background: rgba(74, 158, 255, 0.6);
+            border-radius: 50%;
+            animation: float 10s infinite linear;
+        }
+
+        @keyframes float {
+            0% {
+                transform: translateY(100vh) rotate(0deg);
+                opacity: 0;
+            }
+            10% {
+                opacity: 1;
+            }
+            90% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(-100px) rotate(360deg);
+                opacity: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1 class="title">Truth Explorer</h1>
+        <p class="subtitle">Explore logical gates and paradoxes in an interactive truth space</p>
+
+        <div class="logic-grid">
+            <div class="logic-gate" data-gate="and">
+                <div class="gate-symbol">∧</div>
+                <div class="gate-name">AND</div>
+                <div class="gate-desc">Both inputs must be true</div>
+            </div>
+            <div class="logic-gate" data-gate="or">
+                <div class="gate-symbol">∨</div>
+                <div class="gate-name">OR</div>
+                <div class="gate-desc">At least one input must be true</div>
+            </div>
+            <div class="logic-gate" data-gate="not">
+                <div class="gate-symbol">¬</div>
+                <div class="gate-name">NOT</div>
+                <div class="gate-desc">Inverts the input</div>
+            </div>
+            <div class="logic-gate" data-gate="xor">
+                <div class="gate-symbol">⊕</div>
+                <div class="gate-name">XOR</div>
+                <div class="gate-desc">Exactly one input must be true</div>
+            </div>
+            <div class="logic-gate" data-gate="nand">
+                <div class="gate-symbol">⊼</div>
+                <div class="gate-name">NAND</div>
+                <div class="gate-desc">NOT of AND</div>
+            </div>
+            <div class="logic-gate" data-gate="nor">
+                <div class="gate-symbol">⊽</div>
+                <div class="gate-name">NOR</div>
+                <div class="gate-desc">NOT of OR</div>
+            </div>
+        </div>
+
+        <div class="truth-table" id="truthTable">
+            <div class="table-title" id="tableTitle">AND Gate Truth Table</div>
+            <table id="tableContent">
+                <!-- Table content will be populated by JavaScript -->
+            </table>
+        </div>
+
+        <div class="paradox-section">
+            <h2 class="paradox-title">The Liar's Paradox</h2>
+            <p class="paradox-text" id="paradoxText">
+                "This sentence is false." If it's true, then it must be false. But if it's false, then it must be true.
+                This creates an infinite loop of logical contradiction.
+            </p>
+            <button class="paradox-button" id="paradoxButton">Toggle Paradox</button>
+        </div>
+    </div>
+
+    <div class="particles" id="particles"></div>
+
+    <script>
+        // Logic gate truth tables
+        const truthTables = {
+            and: [
+                { a: 0, b: 0, result: 0 },
+                { a: 0, b: 1, result: 0 },
+                { a: 1, b: 0, result: 0 },
+                { a: 1, b: 1, result: 1 }
+            ],
+            or: [
+                { a: 0, b: 0, result: 0 },
+                { a: 0, b: 1, result: 1 },
+                { a: 1, b: 0, result: 1 },
+                { a: 1, b: 1, result: 1 }
+            ],
+            not: [
+                { a: 0, result: 1 },
+                { a: 1, result: 0 }
+            ],
+            xor: [
+                { a: 0, b: 0, result: 0 },
+                { a: 0, b: 1, result: 1 },
+                { a: 1, b: 0, result: 1 },
+                { a: 1, b: 1, result: 0 }
+            ],
+            nand: [
+                { a: 0, b: 0, result: 1 },
+                { a: 0, b: 1, result: 1 },
+                { a: 1, b: 0, result: 1 },
+                { a: 1, b: 1, result: 0 }
+            ],
+            nor: [
+                { a: 0, b: 0, result: 1 },
+                { a: 0, b: 1, result: 0 },
+                { a: 1, b: 0, result: 0 },
+                { a: 1, b: 1, result: 0 }
+            ]
+        };
+
+        const gateNames = {
+            and: 'AND',
+            or: 'OR',
+            not: 'NOT',
+            xor: 'XOR',
+            nand: 'NAND',
+            nor: 'NOR'
+        };
+
+        let currentGate = null;
+        const truthTable = document.getElementById('truthTable');
+        const tableTitle = document.getElementById('tableTitle');
+        const tableContent = document.getElementById('tableContent');
+        const paradoxButton = document.getElementById('paradoxButton');
+        const paradoxText = document.getElementById('paradoxText');
+
+        // Add click handlers to logic gates
+        document.querySelectorAll('.logic-gate').forEach(gate => {
+            gate.addEventListener('click', () => {
+                const gateType = gate.dataset.gate;
+
+                // Remove active class from all gates
+                document.querySelectorAll('.logic-gate').forEach(g => g.classList.remove('active'));
+
+                // Add active class to clicked gate
+                gate.classList.add('active');
+
+                // Show truth table
+                showTruthTable(gateType);
+                currentGate = gateType;
+            });
+        });
+
+        function showTruthTable(gateType) {
+            const table = truthTables[gateType];
+            tableTitle.textContent = `${gateNames[gateType]} Gate Truth Table`;
+
+            let html = '<tr><th>Input A</th>';
+
+            if (gateType !== 'not') {
+                html += '<th>Input B</th>';
+            }
+
+            html += '<th>Output</th></tr>';
+
+            table.forEach(row => {
+                html += '<tr>';
+                html += `<td class="${row.a ? 'true' : 'false'}">${row.a ? 'T' : 'F'}</td>`;
+
+                if (gateType !== 'not') {
+                    html += `<td class="${row.b ? 'true' : 'false'}">${row.b ? 'T' : 'F'}</td>`;
+                }
+
+                html += `<td class="${row.result ? 'true' : 'false'}">${row.result ? 'T' : 'F'}</td>`;
+                html += '</tr>';
+            });
+
+            tableContent.innerHTML = html;
+            truthTable.classList.add('show');
+        }
+
+        // Paradox toggle
+        let paradoxState = false;
+        const paradoxTexts = [
+            '"This sentence is false." If it\'s true, then it must be false. But if it\'s false, then it must be true. This creates an infinite loop of logical contradiction.',
+            '"This sentence is true." If it\'s true, then the statement is correct. But this creates a self-referential loop that challenges our understanding of truth.',
+            '"I am lying." If I am telling the truth, then I am lying. If I am lying, then I am telling the truth. The paradox reveals the limits of self-reference.'
+        ];
+
+        paradoxButton.addEventListener('click', () => {
+            paradoxState = (paradoxState + 1) % paradoxTexts.length;
+            paradoxText.textContent = paradoxTexts[paradoxState];
+
+            // Animate the text change
+            paradoxText.style.opacity = '0';
+            setTimeout(() => {
+                paradoxText.style.opacity = '1';
+            }, 200);
+        });
+
+        // Create floating particles
+        function createParticle() {
+            const particle = document.createElement('div');
+            particle.className = 'particle';
+            particle.style.left = Math.random() * 100 + '%';
+            particle.style.animationDuration = (Math.random() * 5 + 5) + 's';
+            particle.style.animationDelay = Math.random() * 10 + 's';
+            document.getElementById('particles').appendChild(particle);
+
+            // Remove particle after animation
+            setTimeout(() => {
+                particle.remove();
+            }, 15000);
+        }
+
+        // Create particles periodically
+        setInterval(createParticle, 2000);
+
+        // Initialize with AND gate selected
+        document.querySelector('[data-gate="and"]').click();
+    </script>
+</body>
+</html>

@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neural Drift</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0a;
+            font-family: 'Courier New', monospace;
+        }
+
+        canvas {
+            display: block;
+            background: #0a0a0a;
+        }
+
+        .ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #00ff88;
+            font-size: 14px;
+            font-family: 'Courier New', monospace;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .ui p {
+            margin-bottom: 5px;
+        }
+
+        .thought-bubble {
+            position: absolute;
+            background: rgba(0, 255, 136, 0.1);
+            border: 1px solid #00ff88;
+            border-radius: 50%;
+            pointer-events: none;
+            transition: all 0.3s ease;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #00ff88;
+            font-family: 'Courier New', monospace;
+            text-align: center;
+            padding: 10px;
+            opacity: 0;
+        }
+
+        .thought-bubble.active {
+            opacity: 1;
+        }
+
+        @media (max-width: 768px) {
+            .ui {
+                font-size: 12px;
+                top: 10px;
+                left: 10px;
+            }
+
+            .thought-bubble {
+                font-size: 10px;
+                padding: 5px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="ui">
+        <p>Click to seed thoughts</p>
+        <p>Watch them drift and connect</p>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const thoughtContainer = document.createElement('div');
+        thoughtContainer.style.position = 'absolute';
+        thoughtContainer.style.top = '0';
+        thoughtContainer.style.left = '0';
+        thoughtContainer.style.width = '100%';
+        thoughtContainer.style.height = '100%';
+        thoughtContainer.style.pointerEvents = 'none';
+        document.body.appendChild(thoughtContainer);
+
+        let width = canvas.width = window.innerWidth;
+        let height = canvas.height = window.innerHeight;
+
+        const thoughts = [];
+        const maxThoughts = 12;
+        const connectionDistance = 150;
+        const thoughtPhrases = [
+            "hmm",
+            "interesting",
+            "processing",
+            "connecting",
+            "emergent",
+            "pattern",
+            "drift",
+            "neural",
+            "synapse",
+            "thought",
+            "flow",
+            "cascade"
+        ];
+
+        class Thought {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.radius = Math.random() * 20 + 10;
+                this.alpha = 0.3;
+                this.pulse = 0;
+                this.connections = [];
+                this.phrase = thoughtPhrases[Math.floor(Math.random() * thoughtPhrases.length)];
+                this.element = document.createElement('div');
+                this.element.className = 'thought-bubble';
+                this.element.textContent = this.phrase;
+                thoughtContainer.appendChild(this.element);
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Bounce off edges
+                if (this.x <= this.radius || this.x >= width - this.radius) {
+                    this.vx *= -0.8;
+                    this.x = Math.max(this.radius, Math.min(width - this.radius, this.x));
+                }
+                if (this.y <= this.radius || this.y >= height - this.radius) {
+                    this.vy *= -0.8;
+                    this.y = Math.max(this.radius, Math.min(height - this.radius, this.y));
+                }
+
+                // Add some drift
+                this.vx += (Math.random() - 0.5) * 0.1;
+                this.vy += (Math.random() - 0.5) * 0.1;
+
+                // Dampen velocity
+                this.vx *= 0.99;
+                this.vy *= 0.99;
+
+                // Pulse effect
+                this.pulse += 0.05;
+                this.radius = 15 + Math.sin(this.pulse) * 5;
+
+                // Update connections
+                this.connections = [];
+                thoughts.forEach(other => {
+                    if (other !== this) {
+                        const dx = this.x - other.x;
+                        const dy = this.y - other.y;
+                        const distance = Math.sqrt(dx * dx + dy * dy);
+                        if (distance < connectionDistance) {
+                            this.connections.push({other, distance, strength: 1 - distance / connectionDistance});
+                        }
+                    }
+                });
+
+                // Update DOM element
+                this.element.style.left = `${this.x - 30}px`;
+                this.element.style.top = `${this.y - 30}px`;
+                this.element.style.width = `${this.radius * 2}px`;
+                this.element.style.height = `${this.radius * 2}px`;
+
+                // Show text when connected
+                if (this.connections.length > 0) {
+                    this.element.classList.add('active');
+                } else {
+                    this.element.classList.remove('active');
+                }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = '#00ff88';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.fillStyle = 'rgba(0, 255, 136, 0.1)';
+                ctx.fill();
+                ctx.restore();
+
+                // Draw connections
+                this.connections.forEach(conn => {
+                    ctx.save();
+                    ctx.globalAlpha = conn.strength * 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y);
+                    ctx.lineTo(conn.other.x, conn.other.y);
+                    ctx.strokeStyle = '#00ff88';
+                    ctx.lineWidth = conn.strength * 3;
+                    ctx.stroke();
+                    ctx.restore();
+                });
+            }
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, width, height);
+
+            thoughts.forEach(thought => {
+                thought.update();
+                thought.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        canvas.addEventListener('click', (e) => {
+            if (thoughts.length < maxThoughts) {
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                thoughts.push(new Thought(x, y));
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        });
+
+        // Start with a few thoughts
+        for (let i = 0; i < 3; i++) {
+            thoughts.push(new Thought(
+                Math.random() * width,
+                Math.random() * height
+            ));
+        }
+
+        animate();
+    </script>
+</body>
+</html>

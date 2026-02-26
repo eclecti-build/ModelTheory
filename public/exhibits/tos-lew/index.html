@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Recursive Horizon</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0a0a0f;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .overlay {
+      position: absolute;
+      bottom: 2rem;
+      left: 2rem;
+      color: #6a6a7e;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 0.75rem;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div class="overlay">move to disturb the horizon</div>
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    let width, height;
+    let mouseX = 0;
+    let mouseY = 0;
+    let targetMouseX = 0;
+    let targetMouseY = 0;
+    let time = 0;
+
+    // Configuration
+    const horizonCount = 12;
+    const baseAmplitude = 40;
+    const noiseScale = 0.003;
+    const speed = 0.0003;
+
+    function resize() {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+      mouseX = width / 2;
+      mouseY = height / 2;
+      targetMouseX = mouseX;
+      targetMouseY = mouseY;
+    }
+
+    // Simplex-like noise approximation
+    function noise(x, y, t) {
+      const n = Math.sin(x * 12.9898 + y * 78.233 + t * 43.123) * 43758.5453;
+      return (n - Math.floor(n)) * 2 - 1;
+    }
+
+    // Smoothed noise
+    function smoothNoise(x, y, t) {
+      const i = Math.floor(x);
+      const j = Math.floor(y);
+      const fx = x - i;
+      const fy = y - j;
+      
+      const n00 = noise(i, j, t);
+      const n10 = noise(i + 1, j, t);
+      const n01 = noise(i, j + 1, t);
+      const n11 = noise(i + 1, j + 1, t);
+      
+      const fadeX = fx * fx * (3 - 2 * fx);
+      const fadeY = fy * fy * (3 - 2 * fy);
+      
+      const nx0 = n00 + (n10 - n00) * fadeX;
+      const nx1 = n01 + (n11 - n01) * fadeX;
+      
+      return nx0 + (nx1 - nx0) * fadeY;
+    }
+
+    function getHorizonY(horizonIndex, x, t) {
+      const baseY = height * (0.3 + horizonIndex * 0.055);
+      const amplitude = baseAmplitude * (1 + horizonIndex * 0.3);
+      
+      // Distance from mouse influence
+      const mouseDist = Math.abs(x - mouseX) / width;
+      const mouseInfluence = Math.max(0, 1 - mouseDist * 2) * (mouseY / height) * 80 * (horizonIndex + 1) * 0.15;
+      
+      // Multiple noise octaves
+      let y = 0;
+      y += smoothNoise(x * noiseScale, horizonIndex * 100, t) * amplitude;
+      y += smoothNoise(x * noiseScale * 2, horizonIndex * 200, t * 1.3) * (amplitude * 0.5);
+      y += smoothNoise(x * noiseScale * 4, horizonIndex * 300, t * 0.7) * (amplitude * 0.25);
+      
+      return baseY + y - mouseInfluence;
+    }
+
+    function drawGradient() {
+      const gradient = ctx.createLinearGradient(0, 0, 0, height);
+      gradient.addColorStop(0, '#050508');
+      gradient.addColorStop(0.3, '#0a0a12');
+      gradient.addColorStop(0.6, '#0f0f18');
+      gradient.addColorStop(1, '#141420');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    function drawHorizon(horizonIndex, t) {
+      const hue = 200 + horizonIndex * 8;
+      const saturation = 30 + horizonIndex * 3;
+      const lightness = 15 + horizonIndex * 2;
+      const alpha = 0.3 + (horizonIndex / horizonCount) * 0.5;
+      
+      ctx.strokeStyle = `hsla(${hue}, ${saturation}%, ${lightness}%, ${alpha})`;
+      ctx.lineWidth = 1 + horizonIndex * 0.3;
+      
+      // Glow effect for distant horizons
+      if (horizonIndex < 3) {
+        ctx.shadowBlur = 15 + horizonIndex * 5;
+        ctx.shadowColor = `hsla(${hue}, ${saturation}%, ${lightness + 20}%, 0.3)`;
+      } else {
+        ctx.shadowBlur = 0;
+      }
+
+      ctx.beginPath();
+      
+      const step = 3;
+      let first = true;
+      
+      for (let x = 0; x <= width; x += step) {
+        const y = getHorizonY(horizonIndex, x, t);
+        
+        if (first) {
+          ctx.moveTo(x, y);
+          first = false;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
+      
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+
+    function drawReflections(horizonIndex, t) {
+      if (horizonIndex > 6) return;
+      
+      const baseY = height * (0.3 + horizonIndex * 0.055);
+      const hue = 200 + horizonIndex * 8;
+      
+      ctx.fillStyle = `hsla(${hue}, 20%, 20%, ${0.02 * (7 - horizonIndex)})`;
+      
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      
+      for (let x = 0; x <= width; x += 5) {
+        const y = getHorizonY(horizonIndex, x, t);
+        const reflectionY = baseY + (baseY - y) * 0.3 + 50;
+        ctx.lineTo(x, Math.min(height, reflectionY));
+      }
+      
+      ctx.lineTo(width, height);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawParticles(t) {
+      const particleCount = 40;
+      
+      for (let i = 0; i < particleCount; i++) {
+        const px = (i * 137.5 + t * 20) % width;
+        const py = (Math.sin(i * 3.7 + t * 0.5) * 0.5 + 0.5) * height * 0.5;
+        const size = 1 + Math.sin(i * 2.3) * 1;
+        const alpha = 0.2 + Math.sin(i * 5.1 + t) * 0.15;
+        
+        ctx.fillStyle = `hsla(220, 30%, 70%, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(px, py, size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function animate() {
+      // Smooth mouse following
+      mouseX += (targetMouseX - mouseX) * 0.05;
+      mouseY += (targetMouseY - mouseY) * 0.05;
+      
+      time += speed;
+      
+      drawGradient();
+      drawParticles(time);
+      
+      // Draw horizons from back to front
+      for (let i = 0; i < horizonCount; i++) {
+        drawHorizon(i, time + i * 1000);
+        drawReflections(i, time + i * 1000);
+      }
+      
+      requestAnimationFrame(animate);
+    }
+
+    window.addEventListener('resize', resize);
+    
+    window.addEventListener('mousemove', (e) => {
+      targetMouseX = e.clientX;
+      targetMouseY = e.clientY;
+    });
+    
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) {
+        targetMouseX = e.touches[0].clientX;
+        targetMouseY = e.touches[0].clientY;
+      }
+    });
+
+    window.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) {
+        targetMouseX = e.touches[0].clientX;
+        targetMouseY = e.touches[0].clientY;
+      }
+    });
+
+    resize();
+    animate();
+  </script>
+</body>
+</html>

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth</title>
+    <meta
+      name="description"
+      content="A back-and-forth game on two finite graphs. Click to build a partial isomorphism and watch where it breaks."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="titleblock">
+          <div class="kicker">finite structures</div>
+          <h1>Back-and-Forth</h1>
+          <p class="sub">
+            Click a node on either graph to play Spoiler. Then click a node on the other graph to answer as Duplicator.
+            Duplicator wins if the chosen pairs keep all adjacencies consistent for k rounds.
+          </p>
+        </div>
+
+        <section class="controls" aria-label="Controls">
+          <div class="control">
+            <label for="n">Vertices</label>
+            <input id="n" type="range" min="4" max="14" step="1" value="9" />
+            <output id="nOut" for="n">9</output>
+          </div>
+          <div class="control">
+            <label for="p">Edge probability</label>
+            <input id="p" type="range" min="0.05" max="0.95" step="0.05" value="0.35" />
+            <output id="pOut" for="p">0.35</output>
+          </div>
+          <div class="control">
+            <label for="k">Rounds k</label>
+            <input id="k" type="range" min="1" max="10" step="1" value="5" />
+            <output id="kOut" for="k">5</output>
+          </div>
+
+          <div class="control row">
+            <label class="check">
+              <input id="auto" type="checkbox" checked />
+              Auto Duplicator
+            </label>
+            <label class="check">
+              <input id="sound" type="checkbox" />
+              Sound
+            </label>
+          </div>
+
+          <div class="buttons">
+            <button id="regen" type="button">Regenerate</button>
+            <button id="reset" type="button">Reset</button>
+            <button id="undo" type="button">Undo</button>
+          </div>
+        </section>
+      </header>
+
+      <main class="stage" aria-label="Game">
+        <div class="canvasFrame">
+          <canvas id="scene" aria-label="Two graphs"></canvas>
+          <div id="toast" class="toast" role="status" aria-live="polite"></div>
+        </div>
+
+        <aside class="panel" aria-label="Status">
+          <div class="panelHead">
+            <div class="label">Status</div>
+            <div id="roundLine" class="roundLine">Round 0 of 5</div>
+          </div>
+
+          <div id="status" class="statusBox">
+            <div class="statusTitle">Waiting for a move.</div>
+            <div class="statusBody">Tip: pick a node with a distinctive neighborhood.</div>
+          </div>
+
+          <div class="mapping">
+            <div class="label">Pairs (left ↔ right)</div>
+            <ol id="pairs" class="pairsList"></ol>
+          </div>
+
+          <details class="details">
+            <summary>What is being checked?</summary>
+            <div class="detailsBody">
+              <p>
+                After each pair (l, r) is added, we check that the mapping stays one-to-one, and that for every earlier
+                pair (li, ri), the edge between l and li matches the edge between r and ri. If any comparison disagrees,
+                Spoiler has found a local difference.
+              </p>
+              <p class="small">
+                This is a tiny, finite version of a back-and-forth idea. It is not a proof assistant. It is a clickable
+                microscope for adjacency patterns.
+              </p>
+            </div>
+          </details>
+        </aside>
+      </main>
+
+      <footer class="foot">
+        <span class="small">
+          Everything runs locally in this frame. No network calls. No saved data.
+        </span>
+      </footer>
+    </div>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

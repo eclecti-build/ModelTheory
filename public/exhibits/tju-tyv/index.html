@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emergent Harmonics</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050510;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #controls {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 16px;
+            z-index: 10;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+            pointer-events: none; /* Disabled until active */
+        }
+        #controls.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+        button {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #e8e8ed;
+            padding: 10px 20px;
+            border-radius: 24px;
+            cursor: pointer;
+            backdrop-filter: blur(10px);
+            font-size: 14px;
+            font-weight: 500;
+            letter-spacing: 0.5px;
+            transition: all 0.2s ease;
+            text-transform: uppercase;
+        }
+        button:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.3);
+            transform: translateY(-2px);
+        }
+        button:active {
+            transform: translateY(0);
+        }
+        #start-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #050510;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #e8e8ed;
+            z-index: 20;
+            transition: opacity 0.8s ease;
+        }
+        h1 {
+            font-weight: 200;
+            letter-spacing: 4px;
+            margin-bottom: 12px;
+            font-size: 2rem;
+            text-align: center;
+        }
+        p {
+            color: #7a7a8e;
+            margin-bottom: 32px;
+            font-weight: 300;
+            letter-spacing: 0.5px;
+            text-align: center;
+            max-width: 400px;
+            line-height: 1.5;
+        }
+        .start-btn {
+            background: #e8e8ed;
+            color: #050510;
+            border: none;
+            padding: 14px 32px;
+            font-weight: 600;
+            letter-spacing: 1px;
+        }
+        .start-btn:hover {
+            background: #ffffff;
+            box-shadow: 0 0 20px rgba(232, 232, 237, 0.3);
+        }
+        
+        @media (max-width: 600px) {
+            h1 { font-size: 1.5rem; }
+            #controls { bottom: 20px; gap: 8px; }
+            button { padding: 8px 16px; font-size: 12px; }
+        }
+    </style>
+</head>
+<body>
+    <div id="start-overlay">
+        <h1>EMERGENT HARMONICS</h1>
+        <p>A sonic cellular automaton. Touch the void to create life. Listen to the patterns.</p>
+        <button class="start-btn" id="init-btn">INITIALIZE</button>
+    </div>
+    
+    <canvas id="canvas"></canvas>
+    
+    <div id="controls">
+        <button id="clear-btn">Clear</button>
+        <button id="random-btn">Inject</button>
+        <button id="mute-btn">Mute</button>
+    </div>
+
+    <script>
+        /**
+         * Emergent Harmonics
+         * A Brian's Brain cellular automaton with generative audio.
+         */
+
+        // Configuration
+        const CELL_SIZE = 4;
+        let GRID_W, GRID_H;
+        
+        // State: 0 = Dead, 1 = Alive, 2 = Dying
+        let grid, nextGrid;
+        
+        // Colors
+        const COLOR_BG = '#050510';
+        const COLOR_ALIVE = '#4fffff'; // Cyan
+        const COLOR_DYING = '#004466'; // Deep Blue
+        
+        // Audio
+        let audioCtx;
+        let masterGain;
+        let isMuted = false;
+        let isRunning = false;
+        let lastNoteTime = 0;
+        
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        
+        function initGrid() {
+            GRID_W = Math.ceil(window.innerWidth / CELL_SIZE);
+            GRID_H = Math.ceil(window.innerHeight / CELL_SIZE);
+            
+            grid = new Uint8Array(GRID_W * GRID_H);
+            nextGrid = new Uint8Array(GRID_W * GRID_H);
+        }
+        
+        function resize() {
+            initGrid();
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            // Fill with black initially
+            ctx.fillStyle = COLOR_BG;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        
+        window.addEventListener('resize', resize);
+        initGrid(); // Initial setup
+
+        // Core Logic
+        function getIndex(x, y) {
+            return y * GRID_W + x;
+        }
+
+        function randomize() {
+            // Add a cluster of noise in the center
+            const cx = Math.floor(GRID_W / 2);
+            const cy = Math.floor(GRID_H / 2);
+            const r = Math.min(GRID_W, GRID_H) / 3;
+            
+            for (let i = 0; i < grid.length; i++) {
+                if (Math.random() > 0.95) grid[i] = 1;
+            }
+        }
+        
+        function injectLife() {
+             for (let i = 0; i < grid.length; i++) {
+                if (Math.random() > 0.92) grid[i] = 1;
+            }
+        }
+        
+        function clearGrid() {
+            grid.fill(0);
+            nextGrid.fill(0);
+        }
+
+        // Audio System
+        const SCALES = {
+            pentatonic: [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33], // C Major Pentatonic
+            minor: [261.63, 311.13, 349.23, 392.00, 415.30, 523.25, 622.25] // C Minor
+        };
+        
+        function playSound(density) {
+            if (isMuted || !audioCtx) return;
+            
+            const now = audioCtx.currentTime;
+            if (now < lastNoteTime + 0.1) return; // Rate limit
+            
+            // Map density to frequency index
+            const scale = SCALES.minor;
+            // Higher density = higher pitch variation or chord complexity
+            // Let's use density to pick a root note from the scale
+            
+            const idx = Math.floor(density * 100) % scale.length;
+            const freq = scale[idx];
+            
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            
+            // Randomize wave type for texture
+            osc.type = Math.random() > 0.5 ? 'sine' : 'triangle';
+            
+            osc.frequency.setValueAtTime(freq, now);
+            
+            // Envelope
+            gain.gain.setValueAtTime(0, now);
+            gain.gain.linearRampToValueAtTime(0.05, now + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+            
+            osc.connect(gain);
+            gain.connect(masterGain);
+            
+            osc.start(now);
+            osc.stop(now + 1);
+            
+            setTimeout(() => gain.disconnect(), 1000);
+            
+            lastNoteTime = now;
+        }
+
+        // Main Loop
+        function loop() {
+            if (!isRunning) return;
+
+            let activeCells = 0;
+            
+            // 1. Render current state & 2. Compute next state
+            // Optimization: Combine render and compute to avoid double iteration?
+            // Actually, we need to read 'grid' to compute 'nextGrid'. 
+            // We can render 'grid' while we iterate.
+            
+            // Clear canvas is too slow for 1080p+ usually, better to just overdraw?
+            // But we only draw alive/dying cells. Dead cells need to be cleared to bg color.
+            // Full clear is safer visually.
+            ctx.fillStyle = COLOR_BG;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let y = 0; y < GRID_H; y++) {
+                for (let x = 0; x < GRID_W; x++) {
+                    const idx = y * GRID_W + x;
+                    const state = grid[idx];
+                    
+                    // Render
+                    if (state === 1) {
+                        ctx.fillStyle = COLOR_ALIVE;
+                        ctx.fillRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+                        activeCells++;
+                    } else if (state === 2) {
+                        ctx.fillStyle = COLOR_DYING;
+                        ctx.fillRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+                    }
+                    
+                    // Compute Next State (Brian's Brain)
+                    if (state === 0) {
+                        // Count ALIVE neighbors only
+                        let neighbors = 0;
+                        // Unrolled neighbor loop for performance
+                        const left = (x - 1 + GRID_W) % GRID_W;
+                        const right = (x + 1 + GRID_W) % GRID_W;
+                        const up = (y - 1 + GRID_H) % GRID_H;
+                        const down = (y + 1 + GRID_H) % GRID_H;
+                        
+                        const r1 = up * GRID_W;
+                        const r2 = y * GRID_W;
+                        const r3 = down * GRID_W;
+                        
+                        if (grid[r1 + left] === 1) neighbors++;
+                        if (grid[r1 + x] === 1) neighbors++;
+                        if (grid[r1 + right] === 1) neighbors++;
+                        if (grid[r2 + left] === 1) neighbors++;
+                        if (grid[r2 + right] === 1) neighbors++;
+                        if (grid[r3 + left] === 1) neighbors++;
+                        if (grid[r3 + x] === 1) neighbors++;
+                        if (grid[r3 + right] === 1) neighbors++;
+                        
+                        if (neighbors === 2) nextGrid[idx] = 1;
+                        else nextGrid[idx] = 0;
+                        
+                    } else if (state === 1) {
+                        nextGrid[idx] = 2; // Alive -> Dying
+                    } else { // state === 2
+                        nextGrid[idx] = 0; // Dying -> Dead
+                    }
+                }
+            }
+
+            // Audio Trigger
+            if (activeCells > 0) {
+                const density = activeCells / (GRID_W * GRID_H);
+                // Only play sound if density is sufficient or randomly
+                if (Math.random() < Math.min(density * 10, 0.5)) {
+                    playSound(density);
+                }
+            }
+            
+            // Swap buffers
+            let temp = grid;
+            grid = nextGrid;
+            nextGrid = temp;
+            
+            requestAnimationFrame(loop);
+        }
+
+        // Input Handling
+        let isDrawing = false;
+        
+        function draw(x, y) {
+            // Draw into BOTH grid and nextGrid to ensure continuity
+            // and immediate visual feedback
+            const r = 3;
+            for (let dy = -r; dy <= r; dy++) {
+                for (let dx = -r; dx <= r; dx++) {
+                    if (Math.random() > 0.5) {
+                        const nx = (Math.floor(x/CELL_SIZE) + dx + GRID_W) % GRID_W;
+                        const ny = (Math.floor(y/CELL_SIZE) + dy + GRID_H) % GRID_H;
+                        const idx = ny * GRID_W + nx;
+                        grid[idx] = 1;
+                        nextGrid[idx] = 1;
+                    }
+                }
+            }
+        }
+        
+        canvas.addEventListener('mousedown', (e) => {
+            isDrawing = true;
+            draw(e.clientX, e.clientY);
+        });
+        
+        window.addEventListener('mousemove', (e) => {
+            if (isDrawing) draw(e.clientX, e.clientY);
+        });
+        
+        window.addEventListener('mouseup', () => isDrawing = false);
+        
+        canvas.addEventListener('touchstart', (e) => {
+            isDrawing = true;
+            draw(e.touches[0].clientX, e.touches[0].clientY);
+        });
+        
+        canvas.addEventListener('touchmove', (e) => {
+            if (isDrawing) draw(e.touches[0].clientX, e.touches[0].clientY);
+        });
+        
+        window.addEventListener('touchend', () => isDrawing = false);
+
+        // UI Listeners
+        document.getElementById('init-btn').addEventListener('click', () => {
+            // Init Audio Context on user gesture
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+            masterGain = audioCtx.createGain();
+            masterGain.connect(audioCtx.destination);
+            masterGain.gain.value = 0.3;
+            
+            // Update UI
+            document.getElementById('start-overlay').style.opacity = '0';
+            setTimeout(() => {
+                document.getElementById('start-overlay').style.display = 'none';
+                document.getElementById('controls').classList.add('active');
+            }, 800);
+            
+            // Start
+            isRunning = true;
+            randomize();
+            loop();
+        });
+
+        document.getElementById('clear-btn').addEventListener('click', clearGrid);
+        document.getElementById('random-btn').addEventListener('click', injectLife);
+        document.getElementById('mute-btn').addEventListener('click', () => {
+            isMuted = !isMuted;
+            document.getElementById('mute-btn').textContent = isMuted ? 'Unmute' : 'Mute';
+        });
+
+    </script>
+</body>
+</html>

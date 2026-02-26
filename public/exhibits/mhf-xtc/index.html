@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signal Garden</title>
+  <style>
+    :root {
+      --bg: #040712;
+      --ink: #d9e7ff;
+      --muted: #8ea4d6;
+      --accent: #93b6ff;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    #wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 70vh;
+    }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .hud {
+      position: absolute;
+      left: 1rem;
+      right: 1rem;
+      top: 1rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 1rem;
+      pointer-events: none;
+    }
+
+    .card {
+      background: rgba(4, 8, 20, 0.5);
+      border: 1px solid rgba(147, 182, 255, 0.28);
+      border-radius: 10px;
+      backdrop-filter: blur(4px);
+      padding: 0.65rem 0.8rem;
+      max-width: min(40rem, 90%);
+    }
+
+    h1 {
+      margin: 0 0 0.35rem 0;
+      font-size: clamp(0.95rem, 1.35vw, 1.15rem);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    p {
+      margin: 0;
+      line-height: 1.35;
+      font-size: clamp(0.76rem, 1.25vw, 0.92rem);
+      color: var(--muted);
+    }
+
+    .stat {
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 700px) {
+      .hud {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .stat {
+        text-align: left;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="field" aria-label="Interactive particle field"></canvas>
+    <div class="hud">
+      <div class="card">
+        <h1>Signal Garden</h1>
+        <p>
+          Move the pointer to bend the field. Click or tap to plant a pulse.
+          The scene remembers your recent motion and slowly lets it fade.
+        </p>
+      </div>
+      <div class="card stat" id="stat">nodes 000</div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("field");
+      const ctx = canvas.getContext("2d");
+      const statEl = document.getElementById("stat");
+
+      let w = 0;
+      let h = 0;
+      let dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+      let t = 0;
+
+      const pointer = {
+        x: 0.5,
+        y: 0.5,
+        px: 0.5,
+        py: 0.5,
+        active: false
+      };
+
+      const pulses = [];
+      const NODES = [];
+      const baseCount = 180;
+
+      function resize() {
+        const rect = canvas.getBoundingClientRect();
+        w = Math.max(1, Math.floor(rect.width));
+        h = Math.max(1, Math.floor(rect.height));
+        dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        seedNodes();
+      }
+
+      function seedNodes() {
+        NODES.length = 0;
+        const count = Math.round(baseCount * Math.max(0.65, Math.min(1.5, (w * h) / (1100 * 700))));
+        for (let i = 0; i < count; i++) {
+          const nx = Math.random() * w;
+          const ny = Math.random() * h;
+          const phase = Math.random() * Math.PI * 2;
+          NODES.push({
+            x: nx,
+            y: ny,
+            vx: 0,
+            vy: 0,
+            homeX: nx,
+            homeY: ny,
+            mass: 0.6 + Math.random() * 1.4,
+            phase: phase,
+            hue: 205 + Math.random() * 35
+          });
+        }
+        statEl.textContent = `nodes ${String(NODES.length).padStart(3, "0")}`;
+      }
+
+      function addPulse(x, y) {
+        pulses.push({ x, y, age: 0, life: 2.8 + Math.random() * 1.4, amp: 40 + Math.random() * 35 });
+        if (pulses.length > 12) pulses.shift();
+      }
+
+      function setPointer(clientX, clientY, isActive) {
+        const rect = canvas.getBoundingClientRect();
+        pointer.px = pointer.x;
+        pointer.py = pointer.y;
+        pointer.x = (clientX - rect.left) / rect.width;
+        pointer.y = (clientY - rect.top) / rect.height;
+        pointer.active = isActive;
+      }
+
+      window.addEventListener("pointermove", (e) => setPointer(e.clientX, e.clientY, true));
+      window.addEventListener("pointerdown", (e) => {
+        setPointer(e.clientX, e.clientY, true);
+        addPulse(pointer.x * w, pointer.y * h);
+      });
+      window.addEventListener("pointerup", () => { pointer.active = false; });
+      window.addEventListener("pointerleave", () => { pointer.active = false; });
+      window.addEventListener("resize", resize);
+
+      function step(dt) {
+        t += dt;
+        const px = pointer.x * w;
+        const py = pointer.y * h;
+        const pSpeed = Math.hypot((pointer.x - pointer.px) * w, (pointer.y - pointer.py) * h) / Math.max(dt, 0.0001);
+
+        for (let i = pulses.length - 1; i >= 0; i--) {
+          pulses[i].age += dt;
+          if (pulses[i].age > pulses[i].life) pulses.splice(i, 1);
+        }
+
+        ctx.fillStyle = "rgba(4,7,18,0.2)";
+        ctx.fillRect(0, 0, w, h);
+
+        for (const n of NODES) {
+          const homeDx = n.homeX - n.x;
+          const homeDy = n.homeY - n.y;
+          n.vx += homeDx * 0.004 * n.mass;
+          n.vy += homeDy * 0.004 * n.mass;
+
+          const drift = Math.sin(t * 0.8 + n.phase) * 0.14;
+          n.vx += Math.cos(n.phase + t * 0.35) * drift;
+          n.vy += Math.sin(n.phase + t * 0.35) * drift;
+
+          if (pointer.active) {
+            const dx = n.x - px;
+            const dy = n.y - py;
+            const distSq = dx * dx + dy * dy + 0.001;
+            const dist = Math.sqrt(distSq);
+            const influence = Math.max(0, 1 - dist / 240);
+            const force = (3 + pSpeed * 0.05) * influence / Math.max(30, dist);
+            n.vx += (dx / dist) * force;
+            n.vy += (dy / dist) * force;
+          }
+
+          for (const p of pulses) {
+            const dx = n.x - p.x;
+            const dy = n.y - p.y;
+            const dist = Math.hypot(dx, dy) + 0.001;
+            const wave = Math.sin((dist - p.age * 170) * 0.055);
+            const decay = Math.exp(-dist * 0.012) * Math.exp(-p.age * 1.25);
+            const kick = wave * decay * (p.amp / 1100);
+            n.vx += (dx / dist) * kick;
+            n.vy += (dy / dist) * kick;
+          }
+
+          n.vx *= 0.94;
+          n.vy *= 0.94;
+          n.x += n.vx;
+          n.y += n.vy;
+
+          if (n.x < -20) n.x = w + 20;
+          if (n.x > w + 20) n.x = -20;
+          if (n.y < -20) n.y = h + 20;
+          if (n.y > h + 20) n.y = -20;
+        }
+
+        ctx.globalCompositeOperation = "screen";
+        for (let i = 0; i < NODES.length; i++) {
+          const a = NODES[i];
+          for (let j = i + 1; j < NODES.length; j++) {
+            const b = NODES[j];
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            const distSq = dx * dx + dy * dy;
+            if (distSq < 4100) {
+              const alpha = 0.16 * (1 - distSq / 4100);
+              ctx.strokeStyle = `hsla(${(a.hue + b.hue) * 0.5}, 80%, 72%, ${alpha})`;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+              ctx.stroke();
+            }
+          }
+        }
+
+        for (const n of NODES) {
+          const speed = Math.hypot(n.vx, n.vy);
+          const r = 0.9 + Math.min(2.1, speed * 0.35);
+          ctx.fillStyle = `hsla(${n.hue}, 85%, 70%, 0.8)`;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        for (const p of pulses) {
+          const prog = p.age / p.life;
+          const rr = 25 + prog * 240;
+          const alpha = (1 - prog) * 0.26;
+          ctx.strokeStyle = `rgba(147, 182, 255, ${alpha})`;
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.globalCompositeOperation = "source-over";
+      }
+
+      let last = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.033, (now - last) / 1000);
+        last = now;
+        step(dt);
+        requestAnimationFrame(loop);
+      }
+
+      resize();
+      addPulse(w * 0.3, h * 0.45);
+      addPulse(w * 0.7, h * 0.55);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

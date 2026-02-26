@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aetheric Flux</title>
+    <style>
+        :root {
+            --bg-color: #050510;
+            --particle-color: rgba(232, 232, 237, 0.6);
+            --line-color: rgba(122, 122, 142, 0.15);
+            --accent-color: rgba(100, 150, 255, 0.4);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            font-family: 'Geist Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui {
+            position: absolute;
+            bottom: 2rem;
+            left: 2rem;
+            color: #7a7a8e;
+            pointer-events: none;
+            opacity: 0.6;
+            transition: opacity 0.5s ease;
+        }
+
+        body:hover #ui {
+            opacity: 1;
+        }
+
+        h1 {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.3em;
+            font-weight: 300;
+            margin-bottom: 0.5rem;
+        }
+
+        p {
+            font-size: 0.7rem;
+            letter-spacing: 0.1em;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="ui">
+        <h1>Aetheric Flux</h1>
+        <p>Move to guide the flow. Click to pulse.</p>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+        let particles = [];
+        let mouse = { x: -1000, y: -1000, active: false };
+        let pulse = { x: 0, y: 0, r: 0, active: false };
+
+        const PARTICLE_COUNT = 150;
+        const CONNECTION_DIST = 150;
+        const MOUSE_RADIUS = 200;
+
+        class Particle {
+            constructor() {
+                this.init();
+            }
+
+            init() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.radius = Math.random() * 1.5 + 0.5;
+                this.baseVx = this.vx;
+                this.baseVy = this.vy;
+            }
+
+            update() {
+                // Pulse effect
+                if (pulse.active) {
+                    const dx = this.x - pulse.x;
+                    const dy = this.y - pulse.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < pulse.r && dist > pulse.r - 20) {
+                        const force = (1 - dist / pulse.r) * 10;
+                        this.vx += (dx / dist) * force;
+                        this.vy += (dy / dist) * force;
+                    }
+                }
+
+                // Mouse influence
+                if (mouse.active) {
+                    const dx = mouse.x - this.x;
+                    const dy = mouse.y - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < MOUSE_RADIUS) {
+                        const force = (1 - dist / MOUSE_RADIUS) * 0.05;
+                        this.vx -= (dx / dist) * force;
+                        this.vy -= (dy / dist) * force;
+                    }
+                }
+
+                // Smooth back to base velocity
+                this.vx += (this.baseVx - this.vx) * 0.02;
+                this.vy += (this.baseVy - this.vy) * 0.02;
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Wrap around edges
+                if (this.x < 0) this.x = width;
+                if (this.x > width) this.x = 0;
+                if (this.y < 0) this.y = height;
+                if (this.y > height) this.y = 0;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(232, 232, 237, ' + (0.3 + Math.random() * 0.4) + ')';
+                ctx.fill();
+            }
+        }
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            
+            // Re-initialize particles on significant resize
+            if (particles.length === 0) {
+                for (let i = 0; i < PARTICLE_COUNT; i++) {
+                    particles.push(new Particle());
+                }
+            }
+        }
+
+        function animate() {
+            ctx.fillStyle = '#050510';
+            ctx.fillRect(0, 0, width, height);
+
+            if (pulse.active) {
+                pulse.r += 10;
+                if (pulse.r > Math.max(width, height)) {
+                    pulse.active = false;
+                }
+                
+                // Draw pulse ring
+                ctx.beginPath();
+                ctx.arc(pulse.x, pulse.y, pulse.r, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(100, 150, 255, ${Math.max(0, 1 - pulse.r / 1000) * 0.2})`;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+
+            for (let i = 0; i < particles.length; i++) {
+                const p1 = particles[i];
+                p1.update();
+                p1.draw();
+
+                for (let j = i + 1; j < particles.length; j++) {
+                    const p2 = particles[j];
+                    const dx = p1.x - p2.x;
+                    const dy = p1.y - p2.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < CONNECTION_DIST) {
+                        const alpha = (1 - dist / CONNECTION_DIST) * 0.2;
+                        ctx.beginPath();
+                        ctx.moveTo(p1.x, p1.y);
+                        ctx.lineTo(p2.x, p2.y);
+                        ctx.strokeStyle = `rgba(122, 122, 142, ${alpha})`;
+                        ctx.lineWidth = 0.5;
+                        ctx.stroke();
+                        
+                        // Small highlight if near mouse
+                        if (mouse.active) {
+                            const mdx = (p1.x + p2.x) / 2 - mouse.x;
+                            const mdy = (p1.y + p2.y) / 2 - mouse.y;
+                            const mdist = Math.sqrt(mdx * mdx + mdy * mdy);
+                            if (mdist < 100) {
+                                ctx.strokeStyle = `rgba(100, 150, 255, ${alpha * 2})`;
+                                ctx.stroke();
+                            }
+                        }
+                    }
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resize);
+        
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+        });
+
+        window.addEventListener('mouseleave', () => {
+            mouse.active = false;
+        });
+
+        window.addEventListener('mousedown', (e) => {
+            pulse.x = e.clientX;
+            pulse.y = e.clientY;
+            pulse.r = 0;
+            pulse.active = true;
+        });
+
+        resize();
+        animate();
+    </script>
+</body>
+</html>

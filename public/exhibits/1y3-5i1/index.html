@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Drift Constellations</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a12;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 12px;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+            pointer-events: none;
+        }
+
+        body:hover .controls {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        button {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: rgba(255, 255, 255, 0.7);
+            padding: 8px 16px;
+            border-radius: 4px;
+            font-family: system-ui, -apple-system, sans-serif;
+            font-size: 12px;
+            letter-spacing: 0.05em;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        button:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.25);
+            color: rgba(255, 255, 255, 0.9);
+        }
+
+        .hint {
+            position: absolute;
+            top: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255, 255, 255, 0.25);
+            font-family: system-ui, -apple-system, sans-serif;
+            font-size: 11px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            pointer-events: none;
+            opacity: 1;
+            transition: opacity 0.6s ease;
+        }
+
+        .hint.hidden {
+            opacity: 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="hint">Move your cursor to influence the drift</div>
+    <canvas id="canvas"></canvas>
+    <div class="controls">
+        <button id="resetBtn">Reset</button>
+        <button id="pauseBtn">Pause</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let particles = [];
+        let mouse = { x: null, y: null, active: false };
+        let animationId;
+        let isPaused = false;
+        let frameCount = 0;
+
+        const config = {
+            particleCount: 80,
+            connectionDistance: 140,
+            maxConnections: 4,
+            mouseInfluenceRadius: 200,
+            mouseForce: 0.03,
+            driftSpeed: 0.3,
+            colorCycleSpeed: 0.0005
+        };
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function randomRange(min, max) {
+            return Math.random() * (max - min) + min;
+        }
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = randomRange(0, width);
+                this.y = randomRange(0, height);
+                this.vx = randomRange(-config.driftSpeed, config.driftSpeed);
+                this.vy = randomRange(-config.driftSpeed, config.driftSpeed);
+                this.radius = randomRange(1.5, 3);
+                this.hue = randomRange(200, 280);
+                this.hueSpeed = randomRange(-0.2, 0.2);
+                this.pulsePhase = randomRange(0, Math.PI * 2);
+            }
+
+            update() {
+                // Base drift
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Mouse influence
+                if (mouse.active) {
+                    const dx = mouse.x - this.x;
+                    const dy = mouse.y - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (dist < config.mouseInfluenceRadius && dist > 0) {
+                        const force = (1 - dist / config.mouseInfluenceRadius) * config.mouseForce;
+                        this.vx += (dx / dist) * force;
+                        this.vy += (dy / dist) * force;
+                    }
+                }
+
+                // Gentle velocity damping
+                this.vx *= 0.995;
+                this.vy *= 0.995;
+
+                // Ensure minimum drift
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                if (speed < 0.1) {
+                    this.vx += randomRange(-0.02, 0.02);
+                    this.vy += randomRange(-0.02, 0.02);
+                }
+
+                // Wrap around edges
+                if (this.x < -10) this.x = width + 10;
+                if (this.x > width + 10) this.x = -10;
+                if (this.y < -10) this.y = height + 10;
+                if (this.y > height + 10) this.y = -10;
+
+                // Cycle hue
+                this.hue += this.hueSpeed;
+                if (this.hue > 360) this.hue -= 360;
+                if (this.hue < 0) this.hue += 360;
+
+                // Pulse phase
+                this.pulsePhase += 0.02;
+            }
+
+            draw() {
+                const pulse = 0.7 + Math.sin(this.pulsePhase) * 0.3;
+                const alpha = 0.4 + pulse * 0.4;
+                
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius * pulse, 0, Math.PI * 2);
+                ctx.fillStyle = `hsla(${this.hue}, 70%, 65%, ${alpha})`;
+                ctx.fill();
+
+                // Glow
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius * pulse * 3, 0, Math.PI * 2);
+                ctx.fillStyle = `hsla(${this.hue}, 70%, 65%, ${alpha * 0.15})`;
+                ctx.fill();
+            }
+        }
+
+        function init() {
+            particles = [];
+            for (let i = 0; i < config.particleCount; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        function getDistance(p1, p2) {
+            const dx = p1.x - p2.x;
+            const dy = p1.y - p2.y;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        function drawConnections() {
+            for (let i = 0; i < particles.length; i++) {
+                let connections = 0;
+                
+                for (let j = i + 1; j < particles.length; j++) {
+                    if (connections >= config.maxConnections) break;
+                    
+                    const dist = getDistance(particles[i], particles[j]);
+                    
+                    if (dist < config.connectionDistance) {
+                        connections++;
+                        const alpha = (1 - dist / config.connectionDistance) * 0.3;
+                        const midHue = (particles[i].hue + particles[j].hue) / 2;
+                        
+                        ctx.beginPath();
+                        ctx.moveTo(particles[i].x, particles[i].y);
+                        ctx.lineTo(particles[j].x, particles[j].y);
+                        ctx.strokeStyle = `hsla(${midHue}, 60%, 60%, ${alpha})`;
+                        ctx.lineWidth = 0.8;
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+
+        function drawConstellationShapes() {
+            // Find clusters of 3+ connected particles and fill with subtle color
+            const visited = new Set();
+            const clusters = [];
+
+            for (let i = 0; i < particles.length; i++) {
+                if (visited.has(i)) continue;
+                
+                const cluster = [];
+                const stack = [i];
+                
+                while (stack.length > 0) {
+                    const idx = stack.pop();
+                    if (visited.has(idx)) continue;
+                    visited.add(idx);
+                    cluster.push(particles[idx]);
+                    
+                    for (let j = 0; j < particles.length; j++) {
+                        if (!visited.has(j)) {
+                            const dist = getDistance(particles[idx], particles[j]);
+                            if (dist < config.connectionDistance * 0.8) {
+                                stack.push(j);
+                            }
+                        }
+                    }
+                }
+                
+                if (cluster.length >= 3) {
+                    clusters.push(cluster);
+                }
+            }
+
+            // Draw subtle fills for larger clusters
+            clusters.forEach(cluster => {
+                if (cluster.length < 4) return;
+                
+                const avgHue = cluster.reduce((sum, p) => sum + p.hue, 0) / cluster.length;
+                
+                ctx.beginPath();
+                ctx.moveTo(cluster[0].x, cluster[0].y);
+                for (let i = 1; i < cluster.length; i++) {
+                    ctx.lineTo(cluster[i].x, cluster[i].y);
+                }
+                ctx.closePath();
+                ctx.fillStyle = `hsla(${avgHue}, 50%, 50%, 0.03)`;
+                ctx.fill();
+            });
+        }
+
+        function animate() {
+            if (isPaused) return;
+
+            // Clear with trail effect
+            ctx.fillStyle = 'rgba(10, 10, 18, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+
+            // Update particles
+            particles.forEach(p => p.update());
+
+            // Draw connections first (behind particles)
+            drawConnections();
+            drawConstellationShapes();
+
+            // Draw particles
+            particles.forEach(p => p.draw());
+
+            frameCount++;
+            animationId = requestAnimationFrame(animate);
+        }
+
+        // Event listeners
+        window.addEventListener('resize', () => {
+            resize();
+            init();
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+            
+            // Hide hint after first interaction
+            document.querySelector('.hint').classList.add('hidden');
+        });
+
+        window.addEventListener('mouseleave', () => {
+            mouse.active = false;
+        });
+
+        window.addEventListener('touchstart', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.active = true;
+            document.querySelector('.hint').classList.add('hidden');
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.active = true;
+        });
+
+        window.addEventListener('touchend', () => {
+            mouse.active = false;
+        });
+
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            init();
+        });
+
+        document.getElementById('pauseBtn').addEventListener('click', () => {
+            isPaused = !isPaused;
+            document.getElementById('pauseBtn').textContent = isPaused ? 'Resume' : 'Pause';
+            if (!isPaused) animate();
+        });
+
+        // Initialize
+        resize();
+        init();
+        animate();
+    </script>
+</body>
+</html>

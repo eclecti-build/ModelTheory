@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Axiom Loom</title>
+    <meta
+      name="description"
+      content="An interactive loom that tries to weave a finite relation into the axioms you pick."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="c" aria-label="A canvas showing a changing relation graph"></canvas>
+
+    <div id="ui" role="application" aria-label="Axiom Loom controls">
+      <header class="ui-header">
+        <div class="ui-title">Axiom Loom</div>
+        <div class="ui-sub">
+          Toggle axioms. The relation flips bits to reduce violations. Press Space to
+          pause, R to randomize, A for audio.
+        </div>
+      </header>
+
+      <section class="ui-grid" aria-label="Controls">
+        <label class="row">
+          <span class="k">Domain</span>
+          <input id="n" type="range" min="2" max="24" step="1" />
+          <span class="v" id="nV"></span>
+        </label>
+
+        <label class="row">
+          <span class="k">Density</span>
+          <input id="density" type="range" min="0" max="1" step="0.01" />
+          <span class="v" id="densityV"></span>
+        </label>
+
+        <label class="row">
+          <span class="k">Temperature</span>
+          <input id="temp" type="range" min="0" max="2" step="0.01" />
+          <span class="v" id="tempV"></span>
+        </label>
+
+        <label class="row">
+          <span class="k">Speed</span>
+          <input id="speed" type="range" min="1" max="240" step="1" />
+          <span class="v" id="speedV"></span>
+        </label>
+      </section>
+
+      <section class="ui-axioms" aria-label="Axioms">
+        <label class="chk"><input id="ax_reflexive" type="checkbox" /> Reflexive</label>
+        <label class="chk"
+          ><input id="ax_irreflexive" type="checkbox" /> Irreflexive</label
+        >
+        <label class="chk"><input id="ax_symmetric" type="checkbox" /> Symmetric</label>
+        <label class="chk"
+          ><input id="ax_antisymmetric" type="checkbox" /> Antisymmetric</label
+        >
+        <label class="chk"
+          ><input id="ax_transitive" type="checkbox" /> Transitive</label
+        >
+        <label class="chk"><input id="ax_total" type="checkbox" /> Total</label>
+      </section>
+
+      <section class="ui-actions" aria-label="Actions">
+        <button id="toggle" type="button">Pause</button>
+        <button id="rand" type="button">Randomize</button>
+        <button id="reseed" type="button">Reseed layout</button>
+        <button id="audio" type="button" aria-pressed="false">Audio off</button>
+      </section>
+
+      <section class="ui-stats" aria-label="Stats">
+        <div class="stat">
+          <div class="k">Score</div>
+          <div class="v mono" id="score">0</div>
+        </div>
+        <div class="stat">
+          <div class="k">Accepted</div>
+          <div class="v mono" id="accepted">0</div>
+        </div>
+        <div class="stat">
+          <div class="k">Rejected</div>
+          <div class="v mono" id="rejected">0</div>
+        </div>
+        <div class="violations mono" id="violations" aria-label="Violation breakdown"></div>
+      </section>
+
+      <footer class="ui-footer">
+        Tip: try Symmetric + Transitive, then slowly lower Temperature.
+      </footer>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

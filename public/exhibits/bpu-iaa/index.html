@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Almost Legible</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #05050f;
+    overflow: hidden;
+    font-family: monospace;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #label {
+    position: fixed;
+    bottom: 28px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    letter-spacing: 0.22em;
+    color: rgba(160, 140, 255, 0.28);
+    pointer-events: none;
+    user-select: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="label">almost legible</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  let W, H;
+  function resize() {
+    W = canvas.width = canvas.offsetWidth;
+    H = canvas.height = canvas.offsetHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // The glyphs: a mix of latin, greek, and invented forms
+  const GLYPHS = [
+    'a','b','c','d','e','f','g','h','i','j','k','l','m',
+    'n','o','p','q','r','s','t','u','v','w','x','y','z',
+    'α','β','γ','δ','ε','ζ','η','θ','ι','κ','λ','μ',
+    'ν','ξ','π','ρ','σ','τ','υ','φ','χ','ψ','ω',
+    '∂','∇','∑','∏','∫','≈','≡','∞','⊕','⊗',
+    '⌘','⌥','⇒','⇔','⊢','⊨',
+  ];
+
+  const N = 220;
+  const glyphs = [];
+
+  // Cluster seeds — positions around which glyphs occasionally gather
+  const CLUSTER_COUNT = 3;
+  const clusters = [];
+  for (let i = 0; i < CLUSTER_COUNT; i++) {
+    clusters.push({
+      x: Math.random() * 0.8 + 0.1,
+      y: Math.random() * 0.8 + 0.1,
+      strength: 0,
+      phase: Math.random() * Math.PI * 2,
+      period: 8 + Math.random() * 12,
+    });
+  }
+
+  class Glyph {
+    constructor() {
+      this.reset(true);
+    }
+
+    reset(initial) {
+      this.x = Math.random() * W;
+      this.y = initial ? Math.random() * H : (Math.random() > 0.5 ? -20 : H + 20);
+      this.vx = (Math.random() - 0.5) * 0.4;
+      this.vy = (Math.random() - 0.5) * 0.4;
+      this.char = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+      this.size = 10 + Math.random() * 18;
+      this.opacity = 0.05 + Math.random() * 0.55;
+      this.targetOpacity = this.opacity;
+      this.hue = 220 + Math.random() * 80; // blue-violet range
+      this.saturation = 40 + Math.random() * 60;
+      this.brightness = 65 + Math.random() * 35;
+      this.lifePhase = Math.random() * Math.PI * 2;
+      this.lifePeriod = 4 + Math.random() * 10;
+      this.glitchTimer = 0;
+      this.glitchInterval = 3 + Math.random() * 12;
+      this.clusterAffinity = Math.floor(Math.random() * CLUSTER_COUNT);
+    }
+
+    update(dt, t) {
+      this.lifePhase += dt / this.lifePeriod;
+
+      // Occasional char swap
+      this.glitchTimer += dt;
+      if (this.glitchTimer > this.glitchInterval) {
+        this.glitchTimer = 0;
+        this.glitchInterval = 3 + Math.random() * 10;
+        if (Math.random() < 0.4) {
+          this.char = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+        }
+      }
+
+      // Cluster attraction
+      const cl = clusters[this.clusterAffinity];
+      const cxPx = cl.x * W;
+      const cyPx = cl.y * H;
+      const dx = cxPx - this.x;
+      const dy = cyPx - this.y;
+      const dist = Math.sqrt(dx * dx + dy * dy) + 1;
+      const pull = cl.strength * 0.012 / dist;
+      this.vx += dx * pull;
+      this.vy += dy * pull;
+
+      // Mild repulsion from other glyphs — handled implicitly by damping
+      this.vx *= 0.985;
+      this.vy *= 0.985;
+
+      // Tiny random drift
+      this.vx += (Math.random() - 0.5) * 0.06;
+      this.vy += (Math.random() - 0.5) * 0.06;
+
+      this.x += this.vx;
+      this.y += this.vy;
+
+      // Wrap
+      if (this.x < -40) this.x = W + 30;
+      if (this.x > W + 40) this.x = -30;
+      if (this.y < -40) this.y = H + 30;
+      if (this.y > H + 40) this.y = -30;
+
+      // Opacity breathes with life phase
+      const breath = (Math.sin(this.lifePhase) * 0.5 + 0.5);
+      this.opacity = 0.04 + breath * 0.6;
+
+      // Boost opacity when near active cluster
+      const clusterBoost = cl.strength * Math.max(0, 1 - dist / 180) * 0.5;
+      this.opacity = Math.min(1, this.opacity + clusterBoost);
+    }
+
+    draw() {
+      ctx.save();
+      ctx.globalAlpha = this.opacity;
+      ctx.font = `${this.size}px 'Courier New', monospace`;
+      ctx.fillStyle = `hsl(${this.hue}, ${this.saturation}%, ${this.brightness}%)`;
+
+      // Glow
+      ctx.shadowColor = `hsl(${this.hue}, 80%, 70%)`;
+      ctx.shadowBlur = this.opacity * 14 * (this.size / 16);
+
+      ctx.fillText(this.char, this.x, this.y);
+      ctx.restore();
+    }
+  }
+
+  for (let i = 0; i < N; i++) {
+    glyphs.push(new Glyph());
+  }
+
+  // Line connections between nearby glyphs (only when close enough)
+  function drawConnections() {
+    const MAX_DIST = 70;
+    for (let i = 0; i < glyphs.length; i++) {
+      for (let j = i + 1; j < glyphs.length; j++) {
+        const g1 = glyphs[i];
+        const g2 = glyphs[j];
+        const dx = g2.x - g1.x;
+        const dy = g2.y - g1.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d < MAX_DIST) {
+          const alpha = (1 - d / MAX_DIST) * 0.12 * Math.min(g1.opacity, g2.opacity);
+          ctx.beginPath();
+          ctx.strokeStyle = `rgba(160, 130, 255, ${alpha})`;
+          ctx.lineWidth = 0.5;
+          ctx.moveTo(g1.x, g1.y);
+          ctx.lineTo(g2.x, g2.y);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // Pulse ring at cluster center when active
+  function drawClusterPulse(cl, t) {
+    if (cl.strength < 0.1) return;
+    const cx = cl.x * W;
+    const cy = cl.y * H;
+    const maxR = 120 * cl.strength;
+    for (let ring = 0; ring < 3; ring++) {
+      const phase = (t * 0.4 + ring * 0.33) % 1;
+      const r = phase * maxR;
+      const a = (1 - phase) * 0.18 * cl.strength;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(160, 110, 255, ${a})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  // Cluster "word" — a faint suggestion of letters arranged in a row
+  // Only shown when cluster is strong enough
+  const WORD_FRAGMENTS = [
+    ['s','i','g','n'],
+    ['w','o','r','d'],
+    ['m','e','a','n'],
+    ['r','e','a','d'],
+    ['k','n','o','w'],
+    ['s','e','e','k'],
+    ['∑','∇','∂','λ'],
+    ['φ','ψ','ω','α'],
+  ];
+
+  const clusterWords = clusters.map(() => WORD_FRAGMENTS[Math.floor(Math.random() * WORD_FRAGMENTS.length)]);
+  const clusterWordOpacities = clusters.map(() => 0);
+
+  function drawClusterWord(cl, idx, t) {
+    if (cl.strength < 0.3) {
+      clusterWordOpacities[idx] = Math.max(0, clusterWordOpacities[idx] - 0.01);
+    } else {
+      clusterWordOpacities[idx] = Math.min(cl.strength * 0.45, clusterWordOpacities[idx] + 0.005);
+    }
+    const alpha = clusterWordOpacities[idx];
+    if (alpha < 0.005) return;
+
+    const word = clusterWords[idx];
+    const cx = cl.x * W;
+    const cy = cl.y * H;
+    const spacing = 22;
+    const totalW = spacing * (word.length - 1);
+    const startX = cx - totalW / 2;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = `bold 20px 'Courier New', monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = `hsl(240, 70%, 85%)`;
+    ctx.shadowColor = `hsl(250, 90%, 75%)`;
+    ctx.shadowBlur = 20;
+
+    for (let i = 0; i < word.length; i++) {
+      // Each letter drifts slightly
+      const drift = Math.sin(t * 0.8 + i * 1.1) * 3;
+      const vdrift = Math.cos(t * 0.7 + i * 0.9) * 3;
+      ctx.fillText(word[i], startX + i * spacing + drift, cy + vdrift);
+    }
+    ctx.restore();
+  }
+
+  let lastTime = null;
+
+  function frame(ts) {
+    if (!lastTime) lastTime = ts;
+    const dt = Math.min((ts - lastTime) / 1000, 0.05);
+    lastTime = ts;
+    const t = ts / 1000;
+
+    // Update cluster strengths — each pulses in and out on its own cycle
+    for (const cl of clusters) {
+      cl.phase += dt / cl.period;
+      // Strength: 0 most of the time, peaks occasionally
+      const raw = Math.sin(cl.phase * Math.PI * 2);
+      cl.strength = Math.max(0, raw * raw * raw); // only positive cubic
+    }
+
+    // Background fade
+    ctx.fillStyle = 'rgba(5, 5, 15, 0.18)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Connections
+    drawConnections();
+
+    // Cluster effects
+    for (let i = 0; i < clusters.length; i++) {
+      drawClusterPulse(clusters[i], t);
+      drawClusterWord(clusters[i], i, t);
+    }
+
+    // Update and draw glyphs
+    for (const g of glyphs) {
+      g.update(dt, t);
+      g.draw();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+
+  // On click, jostle nearest glyph cluster and refresh the word
+  canvas.addEventListener('click', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) * (W / rect.width);
+    const my = (e.clientY - rect.top) * (H / rect.height);
+
+    // Find nearest cluster
+    let nearest = 0;
+    let nearestDist = Infinity;
+    for (let i = 0; i < clusters.length; i++) {
+      const cx = clusters[i].x * W;
+      const cy = clusters[i].y * H;
+      const d = Math.hypot(mx - cx, my - cy);
+      if (d < nearestDist) { nearestDist = d; nearest = i; }
+    }
+
+    // Move cluster toward click
+    clusters[nearest].x = mx / W;
+    clusters[nearest].y = my / H;
+    clusters[nearest].strength = 0.9;
+    clusters[nearest].phase = 0.25; // peak of sine
+
+    // Refresh word
+    clusterWords[nearest] = WORD_FRAGMENTS[Math.floor(Math.random() * WORD_FRAGMENTS.length)];
+    clusterWordOpacities[nearest] = 0;
+
+    // Jostle nearby glyphs outward
+    for (const g of glyphs) {
+      const dx = g.x - mx;
+      const dy = g.y - my;
+      const d = Math.sqrt(dx * dx + dy * dy) + 1;
+      if (d < 120) {
+        const force = (120 - d) / 120 * 2.5;
+        g.vx += (dx / d) * force;
+        g.vy += (dy / d) * force;
+      }
+    }
+  });
+
+})();
+</script>
+</body>
+</html>

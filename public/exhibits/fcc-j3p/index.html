@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Semantic Drift</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #0a0812;
+    overflow: hidden;
+    font-family: 'Georgia', serif;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #ui {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    opacity: 0.7;
+    transition: opacity 0.3s;
+  }
+
+  #ui:hover {
+    opacity: 1;
+  }
+
+  #wordInput {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.2);
+    color: #e8e8ed;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-family: 'Georgia', serif;
+    border-radius: 3px;
+    outline: none;
+    width: 160px;
+    letter-spacing: 0.05em;
+  }
+
+  #wordInput::placeholder {
+    color: rgba(255,255,255,0.25);
+  }
+
+  #addBtn {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.2);
+    color: #e8e8ed;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-family: 'Georgia', serif;
+    border-radius: 3px;
+    cursor: pointer;
+    letter-spacing: 0.08em;
+    transition: background 0.2s;
+  }
+
+  #addBtn:hover {
+    background: rgba(255,255,255,0.15);
+  }
+
+  #hint {
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(255,255,255,0.2);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  #title-label {
+    position: absolute;
+    top: 18px;
+    left: 24px;
+    color: rgba(255,255,255,0.15);
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div id="title-label">Semantic Drift</div>
+<div id="hint">hover to attract &nbsp;&middot;&nbsp; click to anchor</div>
+
+<div id="ui">
+  <input id="wordInput" type="text" placeholder="add a word..." maxlength="20" />
+  <button id="addBtn">add</button>
+</div>
+
+<script>
+// Semantic clusters: groups of words that belong together.
+// Words within the same cluster feel gravitational pull toward each other.
+// Words across clusters repel gently.
+
+const CLUSTERS = [
+  {
+    color: [180, 120, 255],  // violet - mind/thought
+    words: ['thought', 'mind', 'dream', 'memory', 'idea', 'reason', 'sense', 'belief', 'doubt', 'wonder']
+  },
+  {
+    color: [80, 200, 255],   // cyan - water/flow
+    words: ['river', 'tide', 'rain', 'ocean', 'stream', 'wave', 'flood', 'current', 'drift', 'flow']
+  },
+  {
+    color: [255, 160, 80],   // amber - fire/light
+    words: ['flame', 'light', 'spark', 'glow', 'burn', 'bright', 'dark', 'shadow', 'ember', 'shine']
+  },
+  {
+    color: [120, 220, 140],  // green - life/growth
+    words: ['root', 'seed', 'leaf', 'grow', 'bloom', 'soil', 'branch', 'fruit', 'decay', 'moss']
+  },
+  {
+    color: [255, 100, 130],  // rose - feeling/emotion
+    words: ['grief', 'joy', 'love', 'fear', 'hope', 'rage', 'calm', 'ache', 'bliss', 'dread']
+  },
+  {
+    color: [200, 200, 160],  // warm grey - time/space
+    words: ['now', 'past', 'future', 'place', 'space', 'void', 'edge', 'center', 'far', 'still']
+  }
+];
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+let mouse = { x: -9999, y: -9999, down: false };
+let anchorWord = null;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Word particle
+class WordParticle {
+  constructor(text, clusterIdx, x, y) {
+    this.text = text;
+    this.clusterIdx = clusterIdx;
+    this.x = x ?? Math.random() * W;
+    this.y = y ?? Math.random() * H;
+    this.vx = (Math.random() - 0.5) * 0.4;
+    this.vy = (Math.random() - 0.5) * 0.4;
+    this.ax = 0;
+    this.ay = 0;
+    this.anchored = false;
+    this.mass = 1 + text.length * 0.08;
+
+    // Visual
+    this.baseAlpha = 0.35 + Math.random() * 0.25;
+    this.alpha = this.baseAlpha;
+    this.targetAlpha = this.baseAlpha;
+    this.fontSize = 11 + text.length * 0.5;
+    this.phase = Math.random() * Math.PI * 2; // for gentle wobble
+  }
+
+  get color() {
+    return CLUSTERS[this.clusterIdx % CLUSTERS.length].color;
+  }
+
+  update(t, words) {
+    if (this.anchored) return;
+
+    this.ax = 0;
+    this.ay = 0;
+
+    // Cluster gravity: pull toward same-cluster words
+    for (const other of words) {
+      if (other === this) continue;
+      const dx = other.x - this.x;
+      const dy = other.y - this.y;
+      const distSq = dx * dx + dy * dy;
+      const dist = Math.sqrt(distSq) + 0.001;
+
+      if (other.clusterIdx === this.clusterIdx) {
+        // Attraction within cluster
+        const idealDist = 80 + words.filter(w => w.clusterIdx === this.clusterIdx).length * 4;
+        const force = (dist - idealDist) * 0.00012;
+        this.ax += (dx / dist) * force;
+        this.ay += (dy / dist) * force;
+      } else {
+        // Gentle repulsion across clusters
+        if (dist < 120) {
+          const force = 0.8 / distSq;
+          this.ax -= (dx / dist) * force;
+          this.ay -= (dy / dist) * force;
+        }
+      }
+    }
+
+    // Mouse attraction
+    const mdx = mouse.x - this.x;
+    const mdy = mouse.y - this.y;
+    const mdist = Math.sqrt(mdx * mdx + mdy * mdy) + 0.001;
+    if (mdist < 200) {
+      const strength = (1 - mdist / 200) * 0.003;
+      this.ax += (mdx / mdist) * strength;
+      this.ay += (mdy / mdist) * strength;
+      this.targetAlpha = Math.min(0.95, this.baseAlpha + (1 - mdist / 200) * 0.5);
+    } else {
+      this.targetAlpha = this.baseAlpha;
+    }
+
+    // Drift toward center very gently (prevent escape)
+    const cx = W / 2 - this.x;
+    const cy = H / 2 - this.y;
+    this.ax += cx * 0.000008;
+    this.ay += cy * 0.000008;
+
+    // Gentle organic drift
+    this.ax += Math.sin(t * 0.0003 + this.phase) * 0.0003;
+    this.ay += Math.cos(t * 0.0004 + this.phase * 1.3) * 0.0003;
+
+    // Integrate
+    this.vx = (this.vx + this.ax) * 0.985;
+    this.vy = (this.vy + this.ay) * 0.985;
+
+    this.x += this.vx;
+    this.y += this.vy;
+
+    // Soft boundary
+    const margin = 60;
+    if (this.x < margin) this.vx += 0.05;
+    if (this.x > W - margin) this.vx -= 0.05;
+    if (this.y < margin) this.vy += 0.05;
+    if (this.y > H - margin) this.vy -= 0.05;
+
+    // Alpha smoothing
+    this.alpha += (this.targetAlpha - this.alpha) * 0.08;
+  }
+
+  draw(ctx, t, hovered) {
+    const [r, g, b] = this.color;
+    const wobble = Math.sin(t * 0.0008 + this.phase) * 0.5;
+    const alpha = this.anchored ? 0.9 : this.alpha + (hovered ? 0.3 : 0) + wobble * 0.05;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+
+    if (this.anchored) {
+      // Anchored glow ring
+      ctx.beginPath();
+      ctx.arc(0, 0, this.fontSize * 1.2, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${r},${g},${b},0.3)`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Text
+    ctx.font = `${this.fontSize}px Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (hovered || this.anchored) {
+      ctx.shadowColor = `rgba(${r},${g},${b},0.8)`;
+      ctx.shadowBlur = 12;
+    }
+
+    ctx.fillStyle = `rgba(${r},${g},${b},${Math.max(0, Math.min(1, alpha))})`;
+    ctx.fillText(this.text, 0, 0);
+
+    ctx.restore();
+  }
+}
+
+// Initialize word particles
+let words = [];
+
+function initWords() {
+  words = [];
+  for (let ci = 0; ci < CLUSTERS.length; ci++) {
+    const cluster = CLUSTERS[ci];
+    // Distribute clusters in loose regions
+    const angle = (ci / CLUSTERS.length) * Math.PI * 2;
+    const radius = Math.min(W, H) * 0.22;
+    const cx = W / 2 + Math.cos(angle) * radius;
+    const cy = H / 2 + Math.sin(angle) * radius;
+
+    for (const word of cluster.words) {
+      const x = cx + (Math.random() - 0.5) * 120;
+      const y = cy + (Math.random() - 0.5) * 120;
+      words.push(new WordParticle(word, ci, x, y));
+    }
+  }
+}
+
+initWords();
+
+// Find hovered word
+function getHoveredWord() {
+  let best = null;
+  let bestDist = 40;
+  for (const w of words) {
+    const dx = mouse.x - w.x;
+    const dy = mouse.y - w.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = w;
+    }
+  }
+  return best;
+}
+
+// Draw connection lines between words of the same cluster
+function drawConnections(t) {
+  for (let i = 0; i < words.length; i++) {
+    for (let j = i + 1; j < words.length; j++) {
+      const a = words[i];
+      const b = words[j];
+      if (a.clusterIdx !== b.clusterIdx) continue;
+
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist > 180) continue;
+
+      const [r, g, bl] = a.color;
+      const alpha = (1 - dist / 180) * 0.06 * (a.alpha + b.alpha) / 2;
+
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = `rgba(${r},${g},${bl},${alpha})`;
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+    }
+  }
+}
+
+// Draw subtle radial background gradient per cluster centroid
+function drawClusterAuras() {
+  for (let ci = 0; ci < CLUSTERS.length; ci++) {
+    const clusterWords = words.filter(w => w.clusterIdx === ci);
+    if (clusterWords.length === 0) continue;
+
+    const cx = clusterWords.reduce((s, w) => s + w.x, 0) / clusterWords.length;
+    const cy = clusterWords.reduce((s, w) => s + w.y, 0) / clusterWords.length;
+
+    const [r, g, b] = CLUSTERS[ci].color;
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, 90);
+    grad.addColorStop(0, `rgba(${r},${g},${b},0.025)`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+let lastT = 0;
+function frame(t) {
+  const dt = t - lastT;
+  lastT = t;
+
+  // Clear
+  ctx.fillStyle = '#0a0812';
+  ctx.fillRect(0, 0, W, H);
+
+  // Auras
+  drawClusterAuras();
+
+  // Connections
+  drawConnections(t);
+
+  // Update and draw words
+  const hovered = getHoveredWord();
+  for (const w of words) {
+    w.update(t, words);
+    w.draw(ctx, t, w === hovered);
+  }
+
+  // Mouse cursor hint: faint circle
+  if (mouse.x > 0 && mouse.x < W) {
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, 150, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    ctx.fill();
+  }
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+
+// Mouse events
+canvas.addEventListener('mousemove', e => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+
+canvas.addEventListener('mouseleave', () => {
+  mouse.x = -9999;
+  mouse.y = -9999;
+});
+
+canvas.addEventListener('click', e => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+  const hovered = getHoveredWord();
+  if (hovered) {
+    hovered.anchored = !hovered.anchored;
+    if (hovered.anchored) {
+      hovered.vx = 0;
+      hovered.vy = 0;
+    }
+  }
+});
+
+// Touch support
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchend', e => {
+  const t = e.changedTouches[0];
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+  const hovered = getHoveredWord();
+  if (hovered) {
+    hovered.anchored = !hovered.anchored;
+    if (hovered.anchored) {
+      hovered.vx = 0;
+      hovered.vy = 0;
+    }
+  }
+  setTimeout(() => { mouse.x = -9999; mouse.y = -9999; }, 300);
+});
+
+// Add word UI
+function addWord(text) {
+  text = text.trim().toLowerCase().slice(0, 20);
+  if (!text) return;
+  if (words.find(w => w.text === text)) return;
+
+  // Assign to the cluster whose color we'll cycle through
+  // Pick the least-populated cluster
+  const counts = CLUSTERS.map((_, i) => words.filter(w => w.clusterIdx === i).length);
+  const minCount = Math.min(...counts);
+  let ci = counts.indexOf(minCount);
+
+  // Place near mouse or center
+  const x = mouse.x > 0 && mouse.x < W ? mouse.x : W / 2 + (Math.random() - 0.5) * 200;
+  const y = mouse.y > 0 && mouse.y < H ? mouse.y : H / 2 + (Math.random() - 0.5) * 200;
+
+  const p = new WordParticle(text, ci, x, y);
+  p.fontSize = 13 + text.length * 0.3;
+  words.push(p);
+}
+
+document.getElementById('addBtn').addEventListener('click', () => {
+  const input = document.getElementById('wordInput');
+  addWord(input.value);
+  input.value = '';
+  input.focus();
+});
+
+document.getElementById('wordInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    addWord(e.target.value);
+    e.target.value = '';
+  }
+});
+</script>
+</body>
+</html>

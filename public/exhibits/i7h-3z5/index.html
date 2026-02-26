@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rule Drift</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #080810;
+      color: #c8c8d8;
+      font-family: 'Courier New', monospace;
+      overflow: hidden;
+    }
+
+    #canvas {
+      display: block;
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #overlay {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      padding: 18px 24px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      pointer-events: none;
+      background: linear-gradient(transparent, rgba(8, 8, 16, 0.85) 60%);
+    }
+
+    #info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .label {
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(200, 200, 216, 0.35);
+    }
+
+    .value {
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      color: rgba(200, 200, 216, 0.75);
+    }
+
+    #rule-display {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+    }
+
+    #rule-bar {
+      width: 160px;
+      height: 3px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    #rule-bar-fill {
+      height: 100%;
+      border-radius: 2px;
+      transition: width 0.3s ease, background 0.6s ease;
+    }
+
+    #controls {
+      position: absolute;
+      top: 18px;
+      right: 18px;
+      display: flex;
+      gap: 10px;
+      pointer-events: all;
+    }
+
+    button {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: rgba(200,200,216,0.7);
+      font-family: 'Courier New', monospace;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 6px 12px;
+      cursor: pointer;
+      border-radius: 2px;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    button:hover {
+      background: rgba(255,255,255,0.12);
+      color: rgba(200,200,216,1);
+    }
+
+    #title-area {
+      position: absolute;
+      top: 18px;
+      left: 24px;
+      pointer-events: none;
+    }
+
+    #title-area h1 {
+      font-size: 11px;
+      font-weight: normal;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: rgba(200,200,216,0.3);
+    }
+
+    #title-area p {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: rgba(200,200,216,0.18);
+      margin-top: 3px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="title-area">
+    <h1>Rule Drift</h1>
+    <p>cellular automata with evolving rules</p>
+  </div>
+
+  <div id="controls">
+    <button id="btn-reset">Reset</button>
+    <button id="btn-pause">Pause</button>
+  </div>
+
+  <div id="overlay">
+    <div id="info">
+      <span class="label">Generation</span>
+      <span class="value" id="gen-val">0</span>
+    </div>
+    <div id="rule-display">
+      <span class="label">Rule Phase</span>
+      <span class="value" id="phase-val">birth: 3 / survive: 2,3</span>
+      <div id="rule-bar"><div id="rule-bar-fill"></div></div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const CELL = 8;
+    let W, H, cols, rows;
+    let grid, nextGrid;
+    let generation = 0;
+    let paused = false;
+    let animId;
+
+    // Rule state — starts at Conway's Game of Life
+    // We parameterize: birth set and survival set as arrays of neighbor counts
+    let rulePhase = 0; // 0..1 continuous drift parameter
+    let ruleTime = 0;  // increments each gen
+
+    // Palette: hue shifts with rule phase
+    function cellColor(age, phase) {
+      // age: how many consecutive gens this cell has been alive (capped at 255)
+      const hue = (200 + phase * 180) % 360;
+      const sat = 55 + 25 * Math.sin(phase * Math.PI);
+      const ageNorm = Math.min(age / 60, 1);
+      const lightness = 30 + 40 * ageNorm;
+      const alpha = 0.55 + 0.45 * ageNorm;
+      return { hue, sat, lightness, alpha };
+    }
+
+    // Rule interpolation: smoothly drift between several rule archetypes
+    const RULE_ARCHETYPES = [
+      { birth: [3],       survive: [2, 3] },        // Conway Life
+      { birth: [3, 6],    survive: [2, 3] },         // High Life
+      { birth: [3, 6, 8], survive: [2, 4, 5] },      // Custom glider-rich
+      { birth: [2, 3],    survive: [2, 3] },          // Fast growth
+      { birth: [3, 7],    survive: [1, 2, 3, 5] },   // Stable islands
+      { birth: [3],       survive: [2, 3, 8] },       // Near-Conway
+      { birth: [3, 5, 7], survive: [2, 3, 4] },       // Dense fields
+    ];
+
+    // Smooth interpolation: build a probabilistic birth/survive set
+    function getRuleProbabilities(phase) {
+      const n = RULE_ARCHETYPES.length;
+      const scaled = phase * (n - 1);
+      const idx = Math.floor(scaled);
+      const frac = scaled - idx;
+      const a = RULE_ARCHETYPES[idx % n];
+      const b = RULE_ARCHETYPES[(idx + 1) % n];
+
+      // Build probability arrays [0..8]
+      const birthP = new Float32Array(9);
+      const surviveP = new Float32Array(9);
+
+      for (let k of a.birth)   birthP[k]   += (1 - frac);
+      for (let k of b.birth)   birthP[k]   += frac;
+      for (let k of a.survive) surviveP[k] += (1 - frac);
+      for (let k of b.survive) surviveP[k] += frac;
+
+      return { birthP, surviveP };
+    }
+
+    // Describe current rule as text
+    function describeRule(phase) {
+      const n = RULE_ARCHETYPES.length;
+      const scaled = phase * (n - 1);
+      const idx = Math.floor(scaled) % n;
+      const frac = scaled - Math.floor(scaled);
+      const a = RULE_ARCHETYPES[idx];
+      const b = RULE_ARCHETYPES[(idx + 1) % n];
+
+      if (frac < 0.15) {
+        return `B${a.birth.join('')}/S${a.survive.join('')}`;
+      } else if (frac > 0.85) {
+        return `B${b.birth.join('')}/S${b.survive.join('')}`;
+      } else {
+        return `B${a.birth.join('')}\u2192${b.birth.join('')}/S${a.survive.join('')}\u2192${b.survive.join('')}`;
+      }
+    }
+
+    function resize() {
+      canvas.width  = window.innerWidth;
+      canvas.height = window.innerHeight;
+      W = canvas.width;
+      H = canvas.height;
+      cols = Math.floor(W / CELL);
+      rows = Math.floor(H / CELL);
+      initGrid();
+    }
+
+    function initGrid() {
+      grid = new Uint8Array(cols * rows);     // 0=dead, else age+1
+      nextGrid = new Uint8Array(cols * rows);
+      // Random seed ~30% fill
+      for (let i = 0; i < grid.length; i++) {
+        grid[i] = Math.random() < 0.30 ? 1 : 0;
+      }
+      generation = 0;
+      rulePhase = 0;
+      ruleTime = 0;
+    }
+
+    function idx(x, y) {
+      return ((y + rows) % rows) * cols + ((x + cols) % cols);
+    }
+
+    function neighbors(x, y) {
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          if (grid[idx(x + dx, y + dy)] > 0) n++;
+        }
+      }
+      return n;
+    }
+
+    function step() {
+      const { birthP, surviveP } = getRuleProbabilities(rulePhase);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x;
+          const alive = grid[i] > 0;
+          const n = neighbors(x, y);
+
+          if (alive) {
+            // Use survive probability; partially stochastic at boundaries
+            const p = surviveP[n];
+            nextGrid[i] = p >= 1 ? Math.min(grid[i] + 1, 255)
+                         : p <= 0 ? 0
+                         : (Math.random() < p ? Math.min(grid[i] + 1, 255) : 0);
+          } else {
+            const p = birthP[n];
+            nextGrid[i] = p >= 1 ? 1
+                         : p <= 0 ? 0
+                         : (Math.random() < p ? 1 : 0);
+          }
+        }
+      }
+
+      // Swap
+      const tmp = grid;
+      grid = nextGrid;
+      nextGrid = tmp;
+
+      generation++;
+      ruleTime++;
+
+      // Drift phase slowly using a sinusoidal walk + slow linear drift
+      rulePhase = ((ruleTime * 0.0007 + 0.35 * Math.sin(ruleTime * 0.0023)) % 1 + 1) % 1;
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#080810';
+      ctx.fillRect(0, 0, W, H);
+
+      const phase = rulePhase;
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const age = grid[y * cols + x];
+          if (age === 0) continue;
+
+          const c = cellColor(age, phase);
+          ctx.fillStyle = `hsla(${c.hue.toFixed(1)},${c.sat.toFixed(1)}%,${c.lightness.toFixed(1)}%,${c.alpha.toFixed(3)})`;
+          ctx.fillRect(x * CELL + 1, y * CELL + 1, CELL - 1, CELL - 1);
+        }
+      }
+
+      // Update UI
+      document.getElementById('gen-val').textContent = generation.toLocaleString();
+      document.getElementById('phase-val').textContent = describeRule(phase);
+
+      // Bar fill color follows hue
+      const hue = (200 + phase * 180) % 360;
+      const fill = document.getElementById('rule-bar-fill');
+      fill.style.width = (phase * 100).toFixed(1) + '%';
+      fill.style.background = `hsl(${hue.toFixed(0)}, 60%, 55%)`;
+    }
+
+    let lastTime = 0;
+    const TARGET_FPS = 18; // slow enough to watch, fast enough to feel alive
+    const FRAME_MS = 1000 / TARGET_FPS;
+
+    function loop(ts) {
+      animId = requestAnimationFrame(loop);
+      if (paused) { render(); return; }
+      if (ts - lastTime < FRAME_MS) return;
+      lastTime = ts;
+      step();
+      render();
+    }
+
+    // Controls
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      initGrid();
+    });
+
+    document.getElementById('btn-pause').addEventListener('click', () => {
+      paused = !paused;
+      document.getElementById('btn-pause').textContent = paused ? 'Play' : 'Pause';
+    });
+
+    // Click to draw cells
+    let drawing = false;
+    canvas.addEventListener('mousedown', (e) => { drawing = true; drawAt(e); });
+    canvas.addEventListener('mousemove', (e) => { if (drawing) drawAt(e); });
+    canvas.addEventListener('mouseup', () => { drawing = false; });
+    canvas.addEventListener('mouseleave', () => { drawing = false; });
+
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      drawing = true;
+      drawAt(e.touches[0]);
+    }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (drawing) drawAt(e.touches[0]);
+    }, { passive: false });
+    canvas.addEventListener('touchend', () => { drawing = false; });
+
+    function drawAt(e) {
+      const rect = canvas.getBoundingClientRect();
+      const mx = (e.clientX - rect.left) * (W / rect.width);
+      const my = (e.clientY - rect.top) * (H / rect.height);
+      const cx = Math.floor(mx / CELL);
+      const cy = Math.floor(my / CELL);
+      const r = 3;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (dx*dx + dy*dy <= r*r) {
+            const ni = idx(cx + dx, cy + dy);
+            grid[ni] = 1;
+          }
+        }
+      }
+    }
+
+    window.addEventListener('resize', resize);
+
+    resize();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emergence Patterns</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+            font-family: monospace;
+            color: #fff;
+        }
+
+        #container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #canvas {
+            flex: 1;
+            background: #000;
+            cursor: pointer;
+        }
+
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 14px;
+            line-height: 1.4;
+            max-width: 300px;
+            border: 1px solid #333;
+        }
+
+        .control-group {
+            margin-bottom: 10px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            color: #ccc;
+            font-size: 12px;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: #333;
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #666;
+            cursor: pointer;
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #666;
+            cursor: pointer;
+            border: none;
+        }
+
+        button {
+            background: #333;
+            border: 1px solid #666;
+            color: #fff;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            margin-right: 5px;
+            margin-bottom: 5px;
+        }
+
+        button:hover {
+            background: #444;
+        }
+
+        button:active {
+            background: #222;
+        }
+
+        .info {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 12px;
+            line-height: 1.4;
+            max-width: 250px;
+            border: 1px solid #333;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <canvas id="canvas"></canvas>
+
+        <div id="controls">
+            <div class="control-group">
+                <label>Rule: <span id="rule-display">30</span></label>
+                <input type="range" id="rule-slider" min="0" max="255" value="30">
+            </div>
+
+            <div class="control-group">
+                <label>Speed: <span id="speed-display">50</span>ms</label>
+                <input type="range" id="speed-slider" min="10" max="500" value="50">
+            </div>
+
+            <div class="control-group">
+                <label>Cell Size: <span id="size-display">4</span>px</label>
+                <input type="range" id="size-slider" min="1" max="10" value="4">
+            </div>
+
+            <div class="control-group">
+                <button id="reset-btn">Reset</button>
+                <button id="random-rule-btn">Random Rule</button>
+                <button id="pause-btn">Pause</button>
+            </div>
+        </div>
+
+        <div class="info">
+            <strong>Emergence Patterns</strong><br>
+            Click canvas to add cells.<br>
+            Watch complexity emerge from simple rules.<br>
+            Each pattern reveals hidden order.
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let rule = 30;
+        let speed = 50;
+        let cellSize = 4;
+        let isPaused = false;
+        let animationId;
+
+        // Initialize grid
+        let grid = [];
+        let nextGrid = [];
+        let width, height;
+
+        function resizeCanvas() {
+            width = Math.floor(canvas.width / cellSize);
+            height = Math.floor(canvas.height / cellSize);
+
+            // Reset grids
+            grid = new Array(height).fill().map(() => new Array(width).fill(0));
+            nextGrid = new Array(height).fill().map(() => new Array(width).fill(0));
+
+            // Random starting row
+            for (let x = 0; x < width; x++) {
+                grid[0][x] = Math.random() > 0.5 ? 1 : 0;
+            }
+            // Single seed in center
+            grid[0][Math.floor(width / 2)] = 1;
+        }
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            resizeCanvas();
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    if (grid[y][x]) {
+                        ctx.fillStyle = `hsl(${(y * 2 + x) % 360}, 70%, 60%)`;
+                        ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+                    }
+                }
+            }
+        }
+
+        function update() {
+            if (isPaused) return;
+
+            // Copy current grid to next grid
+            for (let y = 0; y < height - 1; y++) {
+                for (let x = 0; x < width; x++) {
+                    // Get neighborhood (3 cells: left, center, right)
+                    const left = x > 0 ? grid[y][x - 1] : 0;
+                    const center = grid[y][x];
+                    const right = x < width - 1 ? grid[y][x + 1] : 0;
+
+                    // Convert to binary number (0-7)
+                    const neighborhood = (left << 2) | (center << 1) | right;
+
+                    // Apply rule
+                    nextGrid[y + 1][x] = (rule & (1 << neighborhood)) ? 1 : 0;
+                }
+            }
+
+            // Shift grid up (oldest row disappears)
+            grid = nextGrid.map(row => [...row]);
+            nextGrid = new Array(height).fill().map(() => new Array(width).fill(0));
+
+            draw();
+        }
+
+        function animate() {
+            update();
+            animationId = setTimeout(animate, speed);
+        }
+
+        function reset() {
+            clearTimeout(animationId);
+            resizeCanvas();
+            draw();
+            if (!isPaused) {
+                animate();
+            }
+        }
+
+        function randomRule() {
+            rule = Math.floor(Math.random() * 256);
+            document.getElementById('rule-slider').value = rule;
+            document.getElementById('rule-display').textContent = rule;
+            reset();
+        }
+
+        // Event listeners
+        document.getElementById('rule-slider').addEventListener('input', (e) => {
+            rule = parseInt(e.target.value);
+            document.getElementById('rule-display').textContent = rule;
+        });
+
+        document.getElementById('rule-slider').addEventListener('change', reset);
+
+        document.getElementById('speed-slider').addEventListener('input', (e) => {
+            speed = parseInt(e.target.value);
+            document.getElementById('speed-display').textContent = speed;
+        });
+
+        document.getElementById('size-slider').addEventListener('input', (e) => {
+            cellSize = parseInt(e.target.value);
+            document.getElementById('size-display').textContent = cellSize;
+            resizeCanvas();
+            draw();
+        });
+
+        document.getElementById('reset-btn').addEventListener('click', reset);
+        document.getElementById('random-rule-btn').addEventListener('click', randomRule);
+
+        document.getElementById('pause-btn').addEventListener('click', () => {
+            isPaused = !isPaused;
+            document.getElementById('pause-btn').textContent = isPaused ? 'Resume' : 'Pause';
+            if (!isPaused) {
+                animate();
+            } else {
+                clearTimeout(animationId);
+            }
+        });
+
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = Math.floor((e.clientX - rect.left) / cellSize);
+            const y = Math.floor((e.clientY - rect.top) / cellSize);
+
+            if (x >= 0 && x < width && y >= 0 && y < height) {
+                grid[y][x] = grid[y][x] ? 0 : 1;
+                draw();
+            }
+        });
+
+        // Initialize
+        resize();
+        window.addEventListener('resize', resize);
+        animate();
+    </script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AVALANCHE (toy DES)</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" id="app">
+      <header class="top">
+        <div class="titleRow">
+          <div class="mark" aria-hidden="true">06A</div>
+          <div class="titles">
+            <h1>AVALANCHE</h1>
+            <p class="sub">
+              A tiny Feistel cipher inspired by DES. Flip one bit and watch how quickly the output changes.
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="controls">
+          <div class="field">
+            <label for="msg">Message (8 chars)</label>
+            <input id="msg" type="text" maxlength="8" autocomplete="off" spellcheck="false" />
+            <div class="hint" id="msgHex">hex: <span class="mono">00</span></div>
+          </div>
+
+          <div class="field">
+            <label for="key">Key (any text)</label>
+            <input id="key" type="text" maxlength="64" autocomplete="off" spellcheck="false" />
+            <div class="hint" id="keyHash">seed: <span class="mono">00</span></div>
+          </div>
+
+          <div class="field">
+            <label for="rounds">Rounds</label>
+            <div class="row">
+              <input id="rounds" type="range" min="1" max="24" value="16" />
+              <output id="roundsOut" class="mono" for="rounds">16</output>
+            </div>
+            <div class="hint">More rounds, more mixing. This is a toy, not real crypto.</div>
+          </div>
+
+          <div class="field">
+            <label for="flip">Flip bit (0 to 63)</label>
+            <div class="row">
+              <input id="flip" type="number" min="0" max="63" value="0" inputmode="numeric" />
+              <button id="flipRand" type="button" class="btn subtle">random</button>
+            </div>
+            <div class="hint">Click a square below to set the bit index.</div>
+          </div>
+
+          <div class="actions">
+            <button id="reroll" type="button" class="btn">reroll</button>
+            <button id="reset" type="button" class="btn subtle">reset</button>
+          </div>
+        </div>
+
+        <div class="viz">
+          <div class="card">
+            <div class="cardHead">
+              <div class="cardTitle">Plain</div>
+              <div class="cardMeta mono" id="plainBitsLabel">64 bits</div>
+            </div>
+            <canvas id="plainBits" class="bits" width="520" height="520" aria-label="Plain bits"></canvas>
+            <div class="outRow">
+              <div class="pill">
+                <span class="pillLabel">cipher</span>
+                <span class="mono" id="plainOut">00</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="cardHead">
+              <div class="cardTitle">Plain + 1 bit</div>
+              <div class="cardMeta mono" id="flipBitsLabel">bit 0</div>
+            </div>
+            <canvas id="flipBits" class="bits" width="520" height="520" aria-label="Flipped bits"></canvas>
+            <div class="outRow">
+              <div class="pill">
+                <span class="pillLabel">cipher</span>
+                <span class="mono" id="flipOut">00</span>
+              </div>
+              <div class="pill">
+                <span class="pillLabel">final distance</span>
+                <span class="mono" id="finalDist">0 / 64</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card wide">
+            <div class="cardHead">
+              <div class="cardTitle">Distance by round</div>
+              <div class="cardMeta mono" id="chartMeta">0</div>
+            </div>
+            <canvas id="chart" class="chart" width="980" height="260" aria-label="Distance chart"></canvas>
+            <div class="foot">
+              <div class="footItem">
+                <div class="footK">How to use</div>
+                <div class="footV">
+                  Type a message and key. Pick a bit to flip. The plot shows how the difference grows each round.
+                </div>
+              </div>
+              <div class="footItem">
+                <div class="footK">What you are seeing</div>
+                <div class="footV">
+                  An avalanche effect is when small input changes spread into many output changes. That is a design goal for
+                  block ciphers.
+                </div>
+              </div>
+              <div class="footItem">
+                <div class="footK">Disclaimer</div>
+                <div class="footV">This is an art demo. Do not use it to protect anything.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

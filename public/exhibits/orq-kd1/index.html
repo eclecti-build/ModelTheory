@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rule Gardener</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0d0d1a;
+      color: #c8c8e0;
+      font-family: 'Courier New', Courier, monospace;
+      overflow: hidden;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100vh;
+    }
+
+    /* Header */
+    #header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 18px;
+      border-bottom: 1px solid #1e1e3a;
+      flex-shrink: 0;
+      gap: 12px;
+    }
+
+    #title-block {
+      display: flex;
+      flex-direction: column;
+    }
+
+    #title-block h1 {
+      font-size: 14px;
+      letter-spacing: 0.12em;
+      color: #7878c0;
+      font-weight: normal;
+      text-transform: uppercase;
+    }
+
+    #title-block p {
+      font-size: 10px;
+      color: #404068;
+      letter-spacing: 0.05em;
+      margin-top: 2px;
+    }
+
+    #controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    button {
+      background: #1a1a2e;
+      border: 1px solid #2a2a4a;
+      color: #8888bb;
+      padding: 5px 12px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 11px;
+      letter-spacing: 0.05em;
+      transition: all 0.15s ease;
+    }
+
+    button:hover {
+      background: #252545;
+      border-color: #5050a0;
+      color: #b0b0e0;
+    }
+
+    button.active {
+      background: #222248;
+      border-color: #6060c0;
+      color: #d0d0ff;
+    }
+
+    #speed-label {
+      font-size: 10px;
+      color: #404068;
+    }
+
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 80px;
+      height: 3px;
+      background: #2a2a4a;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 10px;
+      height: 10px;
+      background: #6060b0;
+      cursor: pointer;
+      border-radius: 50%;
+    }
+
+    /* Main layout */
+    #main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    /* Rule panel */
+    #rule-panel {
+      width: 180px;
+      flex-shrink: 0;
+      border-right: 1px solid #1e1e3a;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #rule-title {
+      font-size: 9px;
+      letter-spacing: 0.15em;
+      color: #404068;
+      text-transform: uppercase;
+      padding: 8px 12px 6px;
+      border-bottom: 1px solid #161630;
+    }
+
+    #rule-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      scrollbar-width: thin;
+      scrollbar-color: #2a2a4a #0d0d1a;
+    }
+
+    #rule-scroll::-webkit-scrollbar { width: 4px; }
+    #rule-scroll::-webkit-scrollbar-track { background: #0d0d1a; }
+    #rule-scroll::-webkit-scrollbar-thumb { background: #2a2a4a; }
+
+    .rule-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 5px;
+    }
+
+    .rule-pattern {
+      display: flex;
+      gap: 2px;
+    }
+
+    .rule-cell {
+      width: 10px;
+      height: 10px;
+      background: #1a1a30;
+      border: 1px solid #252540;
+      flex-shrink: 0;
+      border-radius: 1px;
+    }
+
+    .rule-cell.on {
+      background: #5555aa;
+      border-color: #7070cc;
+      box-shadow: 0 0 4px rgba(100, 100, 200, 0.4);
+    }
+
+    .rule-arrow {
+      font-size: 8px;
+      color: #303058;
+    }
+
+    .rule-result {
+      width: 10px;
+      height: 10px;
+      border: 1px solid #252540;
+      cursor: pointer;
+      flex-shrink: 0;
+      border-radius: 1px;
+      transition: all 0.1s;
+    }
+
+    .rule-result.on {
+      background: #5555aa;
+      border-color: #7070cc;
+      box-shadow: 0 0 4px rgba(100, 100, 200, 0.5);
+    }
+
+    .rule-result.off {
+      background: #1a1a30;
+    }
+
+    .rule-result:hover {
+      border-color: #8080cc;
+      transform: scale(1.2);
+    }
+
+    /* Preset selector */
+    #presets {
+      border-top: 1px solid #161630;
+      padding: 8px;
+    }
+
+    #preset-title {
+      font-size: 9px;
+      letter-spacing: 0.12em;
+      color: #404068;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .preset-btn {
+      display: block;
+      width: 100%;
+      margin-bottom: 4px;
+      text-align: left;
+      padding: 4px 8px;
+      font-size: 10px;
+    }
+
+    /* Canvas area */
+    #canvas-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #grid-canvas {
+      display: block;
+      cursor: crosshair;
+    }
+
+    /* Generation counter */
+    #gen-counter {
+      position: absolute;
+      bottom: 10px;
+      right: 12px;
+      font-size: 10px;
+      color: #303058;
+      letter-spacing: 0.1em;
+      pointer-events: none;
+    }
+
+    /* Mode indicator */
+    #mode-indicator {
+      position: absolute;
+      top: 8px;
+      right: 12px;
+      font-size: 9px;
+      color: #404068;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    /* Rule number display */
+    #rule-number {
+      font-size: 9px;
+      color: #505080;
+      letter-spacing: 0.1em;
+      padding: 4px 12px;
+      border-top: 1px solid #161630;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <!-- Header -->
+  <div id="header">
+    <div id="title-block">
+      <h1>Rule Gardener</h1>
+      <p>draw on the grid &bull; toggle rules &bull; watch patterns grow</p>
+    </div>
+    <div id="controls">
+      <span id="speed-label">speed</span>
+      <input type="range" id="speed-slider" min="1" max="30" value="8" />
+      <button id="btn-play" class="active">pause</button>
+      <button id="btn-step">step</button>
+      <button id="btn-clear">clear</button>
+      <button id="btn-random">random</button>
+      <button id="btn-draw" class="active">draw</button>
+      <button id="btn-erase">erase</button>
+    </div>
+  </div>
+
+  <div id="main">
+    <!-- Rule panel -->
+    <div id="rule-panel">
+      <div id="rule-title">Neighbor Rules</div>
+      <div id="rule-scroll" id="rules-container"></div>
+      <div id="rule-number">ruleset: <span id="rule-num-val">—</span></div>
+      <div id="presets">
+        <div id="preset-title">Presets</div>
+        <button class="preset-btn" data-preset="life">Conway Life</button>
+        <button class="preset-btn" data-preset="highlife">HighLife</button>
+        <button class="preset-btn" data-preset="daynight">Day &amp; Night</button>
+        <button class="preset-btn" data-preset="seeds">Seeds</button>
+        <button class="preset-btn" data-preset="replicator">Replicator</button>
+        <button class="preset-btn" data-preset="chaos">Chaos</button>
+      </div>
+    </div>
+
+    <!-- Canvas -->
+    <div id="canvas-wrap">
+      <canvas id="grid-canvas"></canvas>
+      <div id="mode-indicator" id="mode-text">drawing</div>
+      <div id="gen-counter">gen <span id="gen-val">0</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // --- State ---
+  const CELL = 8; // cell size in pixels
+  let cols, rows;
+  let grid, nextGrid;
+  let generation = 0;
+  let running = true;
+  let drawMode = 'draw'; // 'draw' | 'erase'
+  let isPainting = false;
+  let paintValue = 1;
+  let lastFrameTime = 0;
+  let targetFps = 8;
+
+  // Born / Survive rules (counts of live neighbors)
+  let birthRule = new Set([3]);
+  let surviveRule = new Set([2, 3]);
+
+  // --- Canvas setup ---
+  const canvas = document.getElementById('grid-canvas');
+  const ctx = canvas.getContext('2d');
+  const wrap = document.getElementById('canvas-wrap');
+
+  function resize() {
+    const W = wrap.clientWidth;
+    const H = wrap.clientHeight;
+    cols = Math.floor(W / CELL);
+    rows = Math.floor(H / CELL);
+    canvas.width = cols * CELL;
+    canvas.height = rows * CELL;
+
+    const old = grid;
+    const oldCols = old ? old[0]?.length : 0;
+    const oldRows = old ? old.length : 0;
+
+    grid = Array.from({ length: rows }, (_, r) =>
+      Array.from({ length: cols }, (_, c) => {
+        if (old && r < oldRows && c < oldCols) return old[r][c];
+        return 0;
+      })
+    );
+    nextGrid = Array.from({ length: rows }, () => new Array(cols).fill(0));
+    draw();
+  }
+
+  // --- Grid logic ---
+  function countNeighbors(g, r, c) {
+    let n = 0;
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        const nr = (r + dr + rows) % rows;
+        const nc = (c + dc + cols) % cols;
+        n += g[nr][nc];
+      }
+    }
+    return n;
+  }
+
+  function step() {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const alive = grid[r][c] === 1;
+        const n = countNeighbors(grid, r, c);
+        if (alive) {
+          nextGrid[r][c] = surviveRule.has(n) ? 1 : 0;
+        } else {
+          nextGrid[r][c] = birthRule.has(n) ? 1 : 0;
+        }
+      }
+    }
+    // swap
+    const tmp = grid;
+    grid = nextGrid;
+    nextGrid = tmp;
+    generation++;
+    document.getElementById('gen-val').textContent = generation;
+  }
+
+  // --- Drawing ---
+  const COLORS = {
+    bg: '#0d0d1a',
+    grid: '#111128',
+    cell: '#5555aa',
+    cellGlow: 'rgba(100,100,200,0.15)',
+    newborn: '#8888dd',
+  };
+
+  let prevGrid = null;
+
+  function draw() {
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // grid lines
+    ctx.strokeStyle = COLORS.grid;
+    ctx.lineWidth = 0.5;
+    for (let c = 0; c <= cols; c++) {
+      ctx.beginPath();
+      ctx.moveTo(c * CELL, 0);
+      ctx.lineTo(c * CELL, canvas.height);
+      ctx.stroke();
+    }
+    for (let r = 0; r <= rows; r++) {
+      ctx.beginPath();
+      ctx.moveTo(0, r * CELL);
+      ctx.lineTo(canvas.width, r * CELL);
+      ctx.stroke();
+    }
+
+    // cells
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (grid[r][c]) {
+          const x = c * CELL + 1;
+          const y = r * CELL + 1;
+          const sz = CELL - 2;
+
+          ctx.fillStyle = COLORS.cell;
+          ctx.fillRect(x, y, sz, sz);
+        }
+      }
+    }
+  }
+
+  // --- Animation loop ---
+  function loop(ts) {
+    requestAnimationFrame(loop);
+    const elapsed = ts - lastFrameTime;
+    const interval = 1000 / targetFps;
+    if (running && elapsed >= interval) {
+      lastFrameTime = ts - (elapsed % interval);
+      step();
+      draw();
+    }
+  }
+
+  // --- Rule UI ---
+  function buildRuleUI() {
+    const container = document.getElementById('rule-scroll');
+    container.innerHTML = '';
+
+    // For each count 0..8: survive rule
+    // Section: Birth
+    const bTitle = document.createElement('div');
+    bTitle.style.cssText = 'font-size:9px;color:#404068;letter-spacing:.12em;text-transform:uppercase;margin-bottom:5px;margin-top:4px;';
+    bTitle.textContent = 'Birth (B)';
+    container.appendChild(bTitle);
+
+    for (let n = 0; n <= 8; n++) {
+      container.appendChild(makeRuleRow('birth', n));
+    }
+
+    const sTitle = document.createElement('div');
+    sTitle.style.cssText = 'font-size:9px;color:#404068;letter-spacing:.12em;text-transform:uppercase;margin-bottom:5px;margin-top:10px;';
+    sTitle.textContent = 'Survive (S)';
+    container.appendChild(sTitle);
+
+    for (let n = 0; n <= 8; n++) {
+      container.appendChild(makeRuleRow('survive', n));
+    }
+
+    updateRuleNumber();
+  }
+
+  function makeRuleRow(type, count) {
+    const row = document.createElement('div');
+    row.className = 'rule-row';
+
+    // Pattern: show `count` filled cells in a row
+    const pat = document.createElement('div');
+    pat.className = 'rule-pattern';
+    for (let i = 0; i < 8; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'rule-cell' + (i < count ? ' on' : '');
+      pat.appendChild(cell);
+    }
+
+    const arrow = document.createElement('div');
+    arrow.className = 'rule-arrow';
+    arrow.textContent = '→';
+
+    const result = document.createElement('div');
+    const active = type === 'birth' ? birthRule.has(count) : surviveRule.has(count);
+    result.className = 'rule-result ' + (active ? 'on' : 'off');
+    result.dataset.type = type;
+    result.dataset.count = count;
+    result.title = `${type} with ${count} neighbors`;
+
+    result.addEventListener('click', () => {
+      const t = result.dataset.type;
+      const c = parseInt(result.dataset.count);
+      const set = t === 'birth' ? birthRule : surviveRule;
+      if (set.has(c)) {
+        set.delete(c);
+        result.className = 'rule-result off';
+      } else {
+        set.add(c);
+        result.className = 'rule-result on';
+      }
+      updateRuleNumber();
+    });
+
+    row.appendChild(pat);
+    row.appendChild(arrow);
+    row.appendChild(result);
+
+    return row;
+  }
+
+  function updateRuleNumber() {
+    // Encode as B/S string
+    const b = Array.from(birthRule).sort().join('');
+    const s = Array.from(surviveRule).sort().join('');
+    document.getElementById('rule-num-val').textContent = `B${b}/S${s}`;
+  }
+
+  function syncRuleUI() {
+    const results = document.querySelectorAll('.rule-result');
+    results.forEach(el => {
+      const t = el.dataset.type;
+      const c = parseInt(el.dataset.count);
+      const set = t === 'birth' ? birthRule : surviveRule;
+      el.className = 'rule-result ' + (set.has(c) ? 'on' : 'off');
+    });
+    updateRuleNumber();
+  }
+
+  // --- Presets ---
+  const PRESETS = {
+    life:       { birth: [3],       survive: [2,3] },
+    highlife:   { birth: [3,6],     survive: [2,3] },
+    daynight:   { birth: [3,6,7,8], survive: [3,4,6,7,8] },
+    seeds:      { birth: [2],       survive: [] },
+    replicator: { birth: [1,3,5,7], survive: [1,3,5,7] },
+    chaos:      { birth: [3,5,6,7,8], survive: [0,2,3,4] },
+  };
+
+  document.querySelectorAll('.preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.preset;
+      const p = PRESETS[key];
+      birthRule = new Set(p.birth);
+      surviveRule = new Set(p.survive);
+      syncRuleUI();
+    });
+  });
+
+  // --- Controls ---
+  const btnPlay = document.getElementById('btn-play');
+  const btnStep = document.getElementById('btn-step');
+  const btnClear = document.getElementById('btn-clear');
+  const btnRandom = document.getElementById('btn-random');
+  const btnDraw = document.getElementById('btn-draw');
+  const btnErase = document.getElementById('btn-erase');
+  const speedSlider = document.getElementById('speed-slider');
+  const modeText = document.getElementById('mode-indicator');
+
+  btnPlay.addEventListener('click', () => {
+    running = !running;
+    btnPlay.textContent = running ? 'pause' : 'play';
+    btnPlay.classList.toggle('active', running);
+  });
+
+  btnStep.addEventListener('click', () => {
+    if (running) { running = false; btnPlay.textContent = 'play'; btnPlay.classList.remove('active'); }
+    step();
+    draw();
+  });
+
+  btnClear.addEventListener('click', () => {
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++)
+        grid[r][c] = 0;
+    generation = 0;
+    document.getElementById('gen-val').textContent = '0';
+    draw();
+  });
+
+  btnRandom.addEventListener('click', () => {
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++)
+        grid[r][c] = Math.random() < 0.3 ? 1 : 0;
+    generation = 0;
+    document.getElementById('gen-val').textContent = '0';
+    draw();
+  });
+
+  btnDraw.addEventListener('click', () => {
+    drawMode = 'draw';
+    btnDraw.classList.add('active');
+    btnErase.classList.remove('active');
+    modeText.textContent = 'drawing';
+  });
+
+  btnErase.addEventListener('click', () => {
+    drawMode = 'erase';
+    btnErase.classList.add('active');
+    btnDraw.classList.remove('active');
+    modeText.textContent = 'erasing';
+  });
+
+  speedSlider.addEventListener('input', () => {
+    targetFps = parseInt(speedSlider.value);
+  });
+
+  // --- Mouse drawing ---
+  function getCellFromEvent(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const c = Math.floor(x / CELL);
+    const r = Math.floor(y / CELL);
+    return { r, c };
+  }
+
+  function paintCell(e) {
+    const { r, c } = getCellFromEvent(e);
+    if (r < 0 || r >= rows || c < 0 || c >= cols) return;
+    grid[r][c] = paintValue;
+    draw();
+  }
+
+  canvas.addEventListener('mousedown', e => {
+    isPainting = true;
+    const { r, c } = getCellFromEvent(e);
+    if (r >= 0 && r < rows && c >= 0 && c < cols) {
+      paintValue = drawMode === 'draw' ? 1 : 0;
+    }
+    paintCell(e);
+  });
+
+  canvas.addEventListener('mousemove', e => {
+    if (isPainting) paintCell(e);
+  });
+
+  canvas.addEventListener('mouseup', () => { isPainting = false; });
+  canvas.addEventListener('mouseleave', () => { isPainting = false; });
+
+  // Touch support
+  canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    isPainting = true;
+    paintValue = drawMode === 'draw' ? 1 : 0;
+    paintCell(e.touches[0]);
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (isPainting) paintCell(e.touches[0]);
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => { isPainting = false; });
+
+  // --- Resize observer ---
+  const ro = new ResizeObserver(() => { resize(); draw(); });
+  ro.observe(wrap);
+
+  // --- Init ---
+  resize();
+  buildRuleUI();
+
+  // Seed with a few gliders
+  function placeGlider(r, c) {
+    if (r + 3 >= rows || c + 3 >= cols) return;
+    const pattern = [
+      [0,1,0],
+      [0,0,1],
+      [1,1,1],
+    ];
+    for (let dr = 0; dr < 3; dr++)
+      for (let dc = 0; dc < 3; dc++)
+        if (r+dr < rows && c+dc < cols)
+          grid[r+dr][c+dc] = pattern[dr][dc];
+  }
+
+  // Place a few gliders near center
+  const cr = Math.floor(rows / 2);
+  const cc = Math.floor(cols / 2);
+  placeGlider(cr - 10, cc - 10);
+  placeGlider(cr - 5, cc + 8);
+  placeGlider(cr + 6, cc - 4);
+  // Small random cluster
+  for (let r = cr - 2; r <= cr + 2; r++)
+    for (let c = cc - 2; c <= cc + 2; c++)
+      if (Math.random() < 0.45) grid[r][c] = 1;
+
+  draw();
+  requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>

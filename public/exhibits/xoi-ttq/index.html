@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>XOI, a small satisfier</title>
+    <meta
+      name="description"
+      content="A tiny constraint world that tries to satisfy itself. Pin variables, add clauses, and watch it search."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="c" aria-label="Constraint visualization canvas"></canvas>
+
+    <div class="hud" role="group" aria-label="Controls">
+      <div class="hud__top">
+        <div class="title">
+          <div class="title__name">XOI</div>
+          <div class="title__sub">a small satisfier</div>
+        </div>
+        <div class="stats" aria-live="polite">
+          <div class="stats__row">
+            <span class="k">unsatisfied</span>
+            <span class="v" id="unsat">0</span>
+          </div>
+          <div class="stats__row">
+            <span class="k">pinned</span>
+            <span class="v" id="pinned">0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hint">
+        Click a node to pin it. Shift click toggles its value and pins it. Drag the view. Scroll to zoom.
+      </div>
+
+      <div class="controls">
+        <label class="ctl">
+          <span class="ctl__label">variables</span>
+          <input id="vars" type="range" min="8" max="96" step="1" value="36" />
+          <span class="ctl__value" id="varsV">36</span>
+        </label>
+
+        <label class="ctl">
+          <span class="ctl__label">clauses</span>
+          <input id="clauses" type="range" min="8" max="280" step="1" value="96" />
+          <span class="ctl__value" id="clausesV">96</span>
+        </label>
+
+        <label class="ctl">
+          <span class="ctl__label">speed</span>
+          <input id="speed" type="range" min="1" max="240" step="1" value="80" />
+          <span class="ctl__value" id="speedV">80</span>
+        </label>
+
+        <label class="ctl">
+          <span class="ctl__label">noise</span>
+          <input id="noise" type="range" min="0" max="100" step="1" value="10" />
+          <span class="ctl__value" id="noiseV">10%</span>
+        </label>
+      </div>
+
+      <div class="buttons">
+        <button id="pause" class="btn">pause</button>
+        <button id="randomize" class="btn">randomize values</button>
+        <button id="add" class="btn">add 10 clauses</button>
+        <button id="reset" class="btn btn--primary">reset world</button>
+        <button id="clearPins" class="btn btn--ghost">clear pins</button>
+      </div>
+
+      <div class="footer">
+        Tip: sound starts after first click. If it gets stuck, add noise or unpin a few nodes.
+      </div>
+    </div>
+
+    <div class="toast" id="toast" aria-live="polite" aria-atomic="true"></div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

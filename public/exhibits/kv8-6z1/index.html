@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Constellation Explorer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: #000011;
+            color: #ffffff;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+        }
+
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            right: 20px;
+            background: rgba(0, 0, 20, 0.8);
+            padding: 15px;
+            border-radius: 5px;
+            font-size: 14px;
+            line-height: 1.4;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        #info.visible {
+            opacity: 1;
+        }
+
+        .star {
+            position: absolute;
+            width: 2px;
+            height: 2px;
+            background: #ffffff;
+            border-radius: 50%;
+            pointer-events: none;
+            animation: twinkle 2s infinite;
+        }
+
+        .star.bright {
+            width: 4px;
+            height: 4px;
+            background: #ffff80;
+            box-shadow: 0 0 3px #ffff80;
+        }
+
+        .star.clicked {
+            background: #ff6666;
+            box-shadow: 0 0 8px #ff6666;
+            animation: none;
+        }
+
+        @keyframes twinkle {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 1; }
+        }
+
+        .connection {
+            position: absolute;
+            height: 1px;
+            background: rgba(100, 150, 255, 0.6);
+            transform-origin: 0 0;
+            pointer-events: none;
+        }
+
+        #instructions {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 20, 0.8);
+            padding: 10px;
+            border-radius: 5px;
+            font-size: 12px;
+            text-align: center;
+            max-width: 200px;
+        }
+    </style>
+</head>
+<body>
+    <div id="instructions">
+        Click stars to connect constellations.<br>
+        Discover patterns in the void.
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div id="info"></div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const info = document.getElementById('info');
+
+        // Set canvas size
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Star data
+        const stars = [];
+        const connections = [];
+        const clickedStars = new Set();
+
+        // Constellation patterns and information
+        const constellations = {
+            'orion': {
+                stars: [0, 1, 2, 3, 4, 5, 6],
+                name: 'Orion the Hunter',
+                info: 'A prominent constellation representing a hunter with his belt and sword. In Greek mythology, Orion was a giant huntsman placed among the stars by Zeus.'
+            },
+            'ursa-major': {
+                stars: [7, 8, 9, 10, 11, 12, 13],
+                name: 'Ursa Major (Big Bear)',
+                info: 'Contains the Big Dipper asterism. In mythology, this represents Callisto, a nymph transformed into a bear by Hera.'
+            },
+            'cassiopeia': {
+                stars: [14, 15, 16, 17, 18],
+                name: 'Cassiopeia',
+                info: 'Named after the vain queen from Greek mythology who boasted that her daughter Andromeda was more beautiful than the Nereids.'
+            },
+            'lyra': {
+                stars: [19, 20, 21, 22],
+                name: 'Lyra',
+                info: 'Represents the lyre of Orpheus, the legendary musician. Contains the bright star Vega, one of the vertices of the Summer Triangle.'
+            }
+        };
+
+        // Initialize stars
+        function createStars() {
+            for (let i = 0; i < 25; i++) {
+                stars.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height,
+                    brightness: Math.random(),
+                    id: i
+                });
+            }
+        }
+
+        // Draw stars
+        function drawStars() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            stars.forEach(star => {
+                const size = star.brightness > 0.7 ? 4 : 2;
+                const alpha = clickedStars.has(star.id) ? 1 : (0.3 + star.brightness * 0.7);
+
+                ctx.fillStyle = clickedStars.has(star.id) ? '#ff6666' : '#ffffff';
+                ctx.globalAlpha = alpha;
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, size, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (clickedStars.has(star.id)) {
+                    ctx.shadowColor = '#ff6666';
+                    ctx.shadowBlur = 8;
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+            });
+
+            ctx.globalAlpha = 1;
+        }
+
+        // Draw connections
+        function drawConnections() {
+            connections.forEach(conn => {
+                const star1 = stars[conn[0]];
+                const star2 = stars[conn[1]];
+
+                const dx = star2.x - star1.x;
+                const dy = star2.y - star1.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                const angle = Math.atan2(dy, dx);
+
+                ctx.save();
+                ctx.translate(star1.x, star1.y);
+                ctx.rotate(angle);
+                ctx.strokeStyle = 'rgba(100, 150, 255, 0.6)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(distance, 0);
+                ctx.stroke();
+                ctx.restore();
+            });
+        }
+
+        // Check if constellation is complete
+        function checkConstellations() {
+            for (const [key, constell] of Object.entries(constellations)) {
+                const allClicked = constell.stars.every(starId => clickedStars.has(starId));
+                if (allClicked) {
+                    // Connect the constellation
+                    for (let i = 0; i < constell.stars.length - 1; i++) {
+                        connections.push([constell.stars[i], constell.stars[i + 1]]);
+                    }
+                    // Close the loop for some constellations
+                    if (key === 'cassiopeia' || key === 'lyra') {
+                        connections.push([constell.stars[constell.stars.length - 1], constell.stars[0]]);
+                    }
+
+                    // Show info
+                    info.textContent = `${constell.name}: ${constell.info}`;
+                    info.classList.add('visible');
+
+                    // Remove this constellation from future checks
+                    delete constellations[key];
+                    break;
+                }
+            }
+        }
+
+        // Handle clicks
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+
+            // Find closest star
+            let closestStar = null;
+            let minDistance = 20;
+
+            stars.forEach(star => {
+                const distance = Math.sqrt((star.x - clickX) ** 2 + (star.y - clickY) ** 2);
+                if (distance < minDistance) {
+                    minDistance = distance;
+                    closestStar = star;
+                }
+            });
+
+            if (closestStar) {
+                clickedStars.add(closestStar.id);
+                checkConstellations();
+                drawStars();
+                drawConnections();
+            }
+        });
+
+        // Animation loop
+        function animate() {
+            drawStars();
+            drawConnections();
+            requestAnimationFrame(animate);
+        }
+
+        // Initialize
+        createStars();
+        animate();
+
+        // Hide info after 8 seconds
+        setInterval(() => {
+            info.classList.remove('visible');
+        }, 8000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Seeker</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2a 50%, #0a0a0a 100%);
+            color: #00ff88;
+            min-height: 100vh;
+            overflow-x: hidden;
+            position: relative;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background:
+                radial-gradient(circle at 20% 80%, rgba(0, 255, 136, 0.1) 0%, transparent 50%),
+                radial-gradient(circle at 80% 20%, rgba(255, 0, 136, 0.1) 0%, transparent 50%);
+            pointer-events: none;
+            z-index: -1;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            opacity: 0;
+            animation: fadeIn 2s ease-out forwards;
+        }
+
+        .title {
+            font-size: clamp(2rem, 5vw, 3rem);
+            margin-bottom: 10px;
+            text-shadow: 0 0 20px rgba(0, 255, 136, 0.5);
+            letter-spacing: 2px;
+        }
+
+        .subtitle {
+            font-size: clamp(1rem, 2vw, 1.2rem);
+            color: #88ffaa;
+            opacity: 0.8;
+        }
+
+        .puzzle-area {
+            background: rgba(0, 255, 136, 0.05);
+            border: 1px solid rgba(0, 255, 136, 0.3);
+            border-radius: 10px;
+            padding: 20px;
+            margin: 20px 0;
+            backdrop-filter: blur(10px);
+            opacity: 0;
+            animation: slideUp 1s ease-out 1s forwards;
+        }
+
+        .statement {
+            font-size: clamp(1.2rem, 3vw, 1.8rem);
+            margin-bottom: 20px;
+            text-align: center;
+            line-height: 1.4;
+        }
+
+        .options {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            justify-content: center;
+            margin: 20px 0;
+        }
+
+        .option {
+            background: rgba(0, 255, 136, 0.1);
+            border: 2px solid rgba(0, 255, 136, 0.3);
+            border-radius: 8px;
+            padding: 12px 20px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: clamp(1rem, 2vw, 1.2rem);
+            min-width: 120px;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .option:hover {
+            background: rgba(0, 255, 136, 0.2);
+            border-color: rgba(0, 255, 136, 0.8);
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0, 255, 136, 0.2);
+        }
+
+        .option:active {
+            transform: translateY(0);
+        }
+
+        .option.correct {
+            background: rgba(0, 255, 136, 0.3);
+            border-color: #00ff88;
+            box-shadow: 0 0 20px rgba(0, 255, 136, 0.5);
+        }
+
+        .option.incorrect {
+            background: rgba(255, 0, 136, 0.2);
+            border-color: #ff0088;
+            opacity: 0.6;
+        }
+
+        .feedback {
+            text-align: center;
+            margin: 20px 0;
+            min-height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .feedback-text {
+            font-size: clamp(1rem, 2vw, 1.2rem);
+            max-width: 600px;
+            line-height: 1.4;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            margin-top: 20px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            background: rgba(0, 255, 136, 0.1);
+            border: 1px solid rgba(0, 255, 136, 0.5);
+            color: #00ff88;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+        }
+
+        .btn:hover {
+            background: rgba(0, 255, 136, 0.2);
+            transform: translateY(-1px);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .progress {
+            text-align: center;
+            margin: 20px 0;
+            font-size: 1.1rem;
+            color: #88ffaa;
+        }
+
+        .matrix-bg {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: -2;
+            opacity: 0.1;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(30px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @media (max-width: 600px) {
+            .container {
+                padding: 15px;
+            }
+
+            .options {
+                flex-direction: column;
+                align-items: center;
+            }
+
+            .option {
+                width: 100%;
+                max-width: 300px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1 class="title">TRUTH SEEKER</h1>
+            <p class="subtitle">Navigate the labyrinth of logic and find your way to truth</p>
+        </div>
+
+        <div class="puzzle-area">
+            <div class="statement" id="statement">Loading truth puzzle...</div>
+
+            <div class="options" id="options"></div>
+
+            <div class="feedback">
+                <div class="feedback-text" id="feedback"></div>
+            </div>
+
+            <div class="controls">
+                <button class="btn" id="next-btn" disabled>Next Puzzle</button>
+                <button class="btn" id="reset-btn">Start Over</button>
+            </div>
+        </div>
+
+        <div class="progress" id="progress">Puzzle 1 of 5</div>
+    </div>
+
+    <canvas class="matrix-bg" id="matrix-bg"></canvas>
+
+    <script>
+        // Matrix rain background effect
+        const canvas = document.getElementById('matrix-bg');
+        const ctx = canvas.getContext('2d');
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        const chars = '01アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン';
+        const fontSize = 14;
+        const columns = canvas.width / fontSize;
+        const drops = [];
+
+        for (let x = 0; x < columns; x++) {
+            drops[x] = 1;
+        }
+
+        function draw() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.04)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = 'rgba(0, 255, 136, 0.3)';
+            ctx.font = fontSize + 'px monospace';
+
+            for (let i = 0; i < drops.length; i++) {
+                const text = chars.charAt(Math.floor(Math.random() * chars.length));
+                ctx.fillText(text, i * fontSize, drops[i] * fontSize);
+
+                if (drops[i] * fontSize > canvas.height && Math.random() > 0.975) {
+                    drops[i] = 0;
+                }
+                drops[i]++;
+            }
+        }
+
+        setInterval(draw, 35);
+
+        // Truth puzzles
+        const puzzles = [
+            {
+                statement: "This statement is false.",
+                options: ["True", "False", "Both", "Neither"],
+                correct: 1, // False (because if it were true, it would be false, creating a paradox)
+                explanation: "This is the liar paradox. If the statement is true, then it's false. If it's false, then the statement about it being false must be true. Choose the path that breaks the cycle."
+            },
+            {
+                statement: "All statements in this puzzle are true, except this one.",
+                options: ["This is true", "This is false", "Both are true", "Both are false"],
+                correct: 0,
+                explanation: "If 'This is true' is true, then all statements are true, but the main statement says 'except this one.' So 'This is true' must be the exception that is false."
+            },
+            {
+                statement: "The next statement is true. The previous statement is false.",
+                options: ["First true, second false", "First false, second true", "Both true", "Both false"],
+                correct: 1,
+                explanation: "If the first statement is true, then the second must be true too. But if both are true, the second statement says the first is false, creating a contradiction."
+            },
+            {
+                statement: "Exactly one of these statements is true: Statement A: Both are true. Statement B: Neither is true.",
+                options: ["A is true", "B is true", "Both true", "Neither true"],
+                correct: 1,
+                explanation: "If A is true, then both should be true, but the problem says exactly one is true. If both are true, A would be false. If neither is true, then B would be true."
+            },
+            {
+                statement: "I always lie. Trust me on this one.",
+                options: ["He's lying", "He's telling truth", "Can't determine", "Paradox"],
+                correct: 0,
+                explanation: "If he always lies, then his statement 'I always lie' would be a lie, meaning he sometimes tells the truth. Therefore, he must be lying about always lying."
+            }
+        ];
+
+        let currentPuzzle = 0;
+        let score = 0;
+        const totalPuzzles = puzzles.length;
+
+        function loadPuzzle(index) {
+            const puzzle = puzzles[index];
+            document.getElementById('statement').textContent = puzzle.statement;
+
+            const optionsContainer = document.getElementById('options');
+            optionsContainer.innerHTML = '';
+
+            puzzle.options.forEach((option, i) => {
+                const optionEl = document.createElement('div');
+                optionEl.className = 'option';
+                optionEl.textContent = option;
+                optionEl.onclick = () => checkAnswer(i, puzzle);
+                optionsContainer.appendChild(optionEl);
+            });
+
+            document.getElementById('feedback').textContent = '';
+            document.getElementById('progress').textContent = `Puzzle ${index + 1} of ${totalPuzzles}`;
+            document.getElementById('next-btn').disabled = true;
+        }
+
+        function checkAnswer(selectedIndex, puzzle) {
+            const options = document.querySelectorAll('.option');
+
+            options.forEach((option, i) => {
+                option.onclick = null; // Disable further clicks
+                if (i === puzzle.correct) {
+                    option.classList.add('correct');
+                } else if (i === selectedIndex && i !== puzzle.correct) {
+                    option.classList.add('incorrect');
+                }
+            });
+
+            if (selectedIndex === puzzle.correct) {
+                score++;
+                document.getElementById('feedback').textContent = `Correct! ${puzzle.explanation}`;
+            } else {
+                document.getElementById('feedback').textContent = `Not quite. ${puzzle.explanation}`;
+            }
+
+            document.getElementById('next-btn').disabled = false;
+        }
+
+        function nextPuzzle() {
+            currentPuzzle++;
+            if (currentPuzzle < totalPuzzles) {
+                loadPuzzle(currentPuzzle);
+            } else {
+                showFinalScore();
+            }
+        }
+
+        function showFinalScore() {
+            document.getElementById('statement').textContent = `Journey Complete! You found ${score} truths out of ${totalPuzzles}.`;
+            document.getElementById('options').innerHTML = '';
+            document.getElementById('feedback').textContent = score === totalPuzzles ?
+                'Perfect! You have mastered the art of truth-seeking.' :
+                'Well done! Truth is a path, not a destination.';
+            document.getElementById('next-btn').style.display = 'none';
+            document.getElementById('progress').textContent = `Final Score: ${score}/${totalPuzzles}`;
+        }
+
+        function resetGame() {
+            currentPuzzle = 0;
+            score = 0;
+            document.getElementById('next-btn').style.display = 'inline-block';
+            loadPuzzle(0);
+        }
+
+        // Event listeners
+        document.getElementById('next-btn').onclick = nextPuzzle;
+        document.getElementById('reset-btn').onclick = resetGame;
+
+        // Start the game
+        loadPuzzle(0);
+    </script>
+</body>
+</html>

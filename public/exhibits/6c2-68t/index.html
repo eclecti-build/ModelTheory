@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resonance Fields</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0f;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        #canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 32px;
+            padding: 16px 32px;
+            background: rgba(15, 15, 25, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 8px;
+            backdrop-filter: blur(12px);
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+
+        body:hover .controls {
+            opacity: 1;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .control-label {
+            color: #7a7a8e;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+
+        input[type="range"] {
+            width: 120px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            background: #e8e8ed;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            background: #e8e8ed;
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+
+        .toggle-audio {
+            position: absolute;
+            top: 24px;
+            right: 24px;
+            padding: 10px 20px;
+            background: rgba(15, 15, 25, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 6px;
+            color: #7a7a8e;
+            font-size: 12px;
+            letter-spacing: 0.05em;
+            cursor: pointer;
+            backdrop-filter: blur(12px);
+            transition: all 0.2s ease;
+            opacity: 0;
+        }
+
+        body:hover .toggle-audio {
+            opacity: 1;
+        }
+
+        .toggle-audio:hover {
+            color: #e8e8ed;
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .toggle-audio.active {
+            color: #e8e8ed;
+            border-color: rgba(100, 200, 255, 0.4);
+        }
+
+        .info {
+            position: absolute;
+            top: 24px;
+            left: 24px;
+            color: #4a4a5e;
+            font-size: 12px;
+            letter-spacing: 0.02em;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+            pointer-events: none;
+        }
+
+        body:hover .info {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    
+    <div class="info">Move cursor to shift the field</div>
+    
+    <button class="toggle-audio" id="audioBtn">Enable Audio</button>
+    
+    <div class="controls">
+        <div class="control-group">
+            <span class="control-label">Frequency A</span>
+            <input type="range" id="freqA" min="0.5" max="4" step="0.1" value="1.5">
+        </div>
+        <div class="control-group">
+            <span class="control-label">Frequency B</span>
+            <input type="range" id="freqB" min="0.5" max="4" step="0.1" value="2.3">
+        </div>
+        <div class="control-group">
+            <span class="control-label">Amplitude</span>
+            <input type="range" id="amp" min="10" max="80" step="5" value="40">
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let mouseX = 0.5, mouseY = 0.5;
+        let time = 0;
+        
+        // Parameters
+        let freqA = 1.5;
+        let freqB = 2.3;
+        let amplitude = 40;
+        
+        // Audio context
+        let audioCtx = null;
+        let oscA = null;
+        let oscB = null;
+        let gainNode = null;
+        let audioEnabled = false;
+        
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        
+        resize();
+        window.addEventListener('resize', resize);
+        
+        // Track mouse for field distortion
+        document.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX / width;
+            mouseY = e.clientY / height;
+        });
+        
+        // Touch support
+        document.addEventListener('touchmove', (e) => {
+            if (e.touches.length > 0) {
+                mouseX = e.touches[0].clientX / width;
+                mouseY = e.touches[0].clientY / height;
+            }
+        });
+        
+        // Controls
+        document.getElementById('freqA').addEventListener('input', (e) => {
+            freqA = parseFloat(e.target.value);
+            if (oscA) oscA.frequency.setValueAtTime(freqA * 110, audioCtx.currentTime);
+        });
+        
+        document.getElementById('freqB').addEventListener('input', (e) => {
+            freqB = parseFloat(e.target.value);
+            if (oscB) oscB.frequency.setValueAtTime(freqB * 110, audioCtx.currentTime);
+        });
+        
+        document.getElementById('amp').addEventListener('input', (e) => {
+            amplitude = parseFloat(e.target.value);
+        });
+        
+        // Audio toggle
+        document.getElementById('audioBtn').addEventListener('click', async () => {
+            const btn = document.getElementById('audioBtn');
+            
+            if (!audioEnabled) {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    
+                    oscA = audioCtx.createOscillator();
+                    oscB = audioCtx.createOscillator();
+                    gainNode = audioCtx.createGain();
+                    
+                    oscA.type = 'sine';
+                    oscB.type = 'sine';
+                    
+                    oscA.frequency.value = freqA * 110;
+                    oscB.frequency.value = freqB * 110;
+                    
+                    gainNode.gain.value = 0.03;
+                    
+                    oscA.connect(gainNode);
+                    oscB.connect(gainNode);
+                    gainNode.connect(audioCtx.destination);
+                    
+                    oscA.start();
+                    oscB.start();
+                }
+                
+                await audioCtx.resume();
+                audioEnabled = true;
+                btn.textContent = 'Disable Audio';
+                btn.classList.add('active');
+            } else {
+                await audioCtx.suspend();
+                audioEnabled = false;
+                btn.textContent = 'Enable Audio';
+                btn.classList.remove('active');
+            }
+        });
+        
+        // Color palette
+        function getColor(intensity, t) {
+            const hue = (t * 10 + intensity * 40) % 360;
+            const sat = 60 + intensity * 20;
+            const light = 15 + intensity * 25;
+            return `hsla(${hue}, ${sat}%, ${light}%, ${0.3 + intensity * 0.4})`;
+        }
+        
+        // Wave field calculation
+        function waveField(x, y, t) {
+            const dx = x - mouseX;
+            const dy = y - mouseY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            
+            // Two interfering waves
+            const waveA = Math.sin(x * freqA * Math.PI * 2 + t * 0.8) * 
+                          Math.cos(y * freqA * Math.PI * 2 - t * 0.5);
+            const waveB = Math.sin(x * freqB * Math.PI * 2 - t * 0.6) * 
+                          Math.cos(y * freqB * Math.PI * 2 + t * 0.7);
+            
+            // Mouse influence creates a local disturbance
+            const disturbance = Math.exp(-dist * 3) * Math.sin(dist * 10 - t * 2);
+            
+            return (waveA + waveB * 0.7 + disturbance * 0.5) / 2.2;
+        }
+        
+        function draw() {
+            time += 0.016;
+            
+            // Fade effect
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+            
+            const cols = Math.ceil(width / amplitude) + 1;
+            const rows = Math.ceil(height / amplitude) + 1;
+            const cellSize = amplitude;
+            
+            // Draw interference pattern as dots
+            for (let row = 0; row < rows; row++) {
+                for (let col = 0; col < cols; col++) {
+                    const x = col / cols;
+                    const y = row / rows;
+                    
+                    const value = waveField(x, y, time);
+                    const intensity = (value + 1) / 2; // Normalize to 0-1
+                    
+                    const px = col * cellSize + cellSize / 2;
+                    const py = row * cellSize + cellSize / 2;
+                    
+                    const radius = cellSize * 0.35 * (0.3 + intensity * 0.7);
+                    
+                    ctx.beginPath();
+                    ctx.arc(px, py, radius, 0, Math.PI * 2);
+                    ctx.fillStyle = getColor(intensity, time);
+                    ctx.fill();
+                }
+            }
+            
+            // Draw connecting lines between nearby high-intensity points
+            ctx.strokeStyle = 'rgba(100, 150, 200, 0.08)';
+            ctx.lineWidth = 1;
+            
+            for (let row = 0; row < rows; row++) {
+                for (let col = 0; col < cols; col++) {
+                    const x = col / cols;
+                    const y = row / rows;
+                    const value = waveField(x, y, time);
+                    
+                    if (value > 0.3) {
+                        const px = col * cellSize + cellSize / 2;
+                        const py = row * cellSize + cellSize / 2;
+                        
+                        // Connect to neighbors with high values
+                        const neighbors = [
+                            [col + 1, row],
+                            [col, row + 1],
+                            [col + 1, row + 1],
+                            [col - 1, row + 1]
+                        ];
+                        
+                        for (const [nc, nr] of neighbors) {
+                            if (nc >= 0 && nc < cols && nr >= 0 && nr < rows) {
+                                const nx = nc / cols;
+                                const ny = nr / rows;
+                                const nval = waveField(nx, ny, time);
+                                
+                                if (nval > 0.3) {
+                                    const npx = nc * cellSize + cellSize / 2;
+                                    const npy = nr * cellSize + cellSize / 2;
+                                    
+                                    const alpha = (value + nval) / 2 * 0.15;
+                                    ctx.strokeStyle = `rgba(120, 160, 210, ${alpha})`;
+                                    ctx.beginPath();
+                                    ctx.moveTo(px, py);
+                                    ctx.lineTo(npx, npy);
+                                    ctx.stroke();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            requestAnimationFrame(draw);
+        }
+        
+        draw();
+    </script>
+</body>
+</html>

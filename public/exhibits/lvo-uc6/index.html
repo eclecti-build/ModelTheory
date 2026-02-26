@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Night Bloom Field</title>
+  <style>
+    :root {
+      --bg: #05060f;
+      --fg: #d9e8ff;
+      --muted: #8ea4c8;
+      --accent: #7de2ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden;
+    }
+
+    #wrap {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      min-height: 70vh;
+      background: radial-gradient(circle at 20% 20%, #0a1230 0%, #05060f 60%);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .hud {
+      position: absolute;
+      left: clamp(10px, 2vw, 24px);
+      top: clamp(10px, 2vw, 24px);
+      max-width: min(560px, 92vw);
+      padding: 12px 14px;
+      border: 1px solid rgba(125, 226, 255, 0.2);
+      background: rgba(4, 8, 18, 0.56);
+      backdrop-filter: blur(3px);
+      border-radius: 12px;
+      line-height: 1.35;
+    }
+
+    .hud h1 {
+      margin: 0 0 6px;
+      font-size: clamp(15px, 2.2vw, 20px);
+      letter-spacing: 0.06em;
+      font-weight: 550;
+      color: var(--accent);
+    }
+
+    .hud p {
+      margin: 0;
+      color: var(--muted);
+      font-size: clamp(12px, 1.8vw, 14px);
+    }
+
+    .chip {
+      position: absolute;
+      right: clamp(10px, 2vw, 24px);
+      bottom: clamp(10px, 2vw, 24px);
+      border: 1px solid rgba(125, 226, 255, 0.25);
+      border-radius: 999px;
+      padding: 8px 12px;
+      background: rgba(4, 8, 18, 0.56);
+      color: #cce4ff;
+      font-size: 12px;
+      letter-spacing: 0.05em;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <main id="wrap" aria-label="Interactive particle field">
+    <canvas id="field"></canvas>
+    <section class="hud">
+      <h1>Night Bloom Field</h1>
+      <p>
+        Move your pointer to bend the wind. Click or tap to plant a pulse. The field keeps a soft memory of your path.
+      </p>
+    </section>
+    <div class="chip">drag • click • tap</div>
+  </main>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("field");
+      const ctx = canvas.getContext("2d");
+      const DPR = () => Math.min(window.devicePixelRatio || 1, 2);
+
+      let w = 0;
+      let h = 0;
+      let t = 0;
+
+      const pointer = {
+        x: 0,
+        y: 0,
+        tx: 0,
+        ty: 0,
+        active: false
+      };
+
+      const pulses = [];
+      const BLOOMS = 190;
+      const bloom = [];
+
+      function resize() {
+        w = window.innerWidth;
+        h = window.innerHeight;
+        const dpr = DPR();
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function makeBloom(i) {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.pow(Math.random(), 0.65) * Math.min(w, h) * 0.48;
+        return {
+          i,
+          ox: Math.cos(a) * r,
+          oy: Math.sin(a) * r,
+          sway: 0.5 + Math.random() * 1.4,
+          seed: Math.random() * 1000,
+          hue: 190 + Math.random() * 80,
+          size: 0.9 + Math.random() * 2.4
+        };
+      }
+
+      function resetBlooms() {
+        bloom.length = 0;
+        for (let i = 0; i < BLOOMS; i += 1) bloom.push(makeBloom(i));
+      }
+
+      function addPulse(x, y) {
+        pulses.push({
+          x,
+          y,
+          r: 8,
+          life: 1
+        });
+        if (pulses.length > 24) pulses.shift();
+      }
+
+      function onMove(x, y) {
+        pointer.tx = x;
+        pointer.ty = y;
+        if (!pointer.active) {
+          pointer.x = x;
+          pointer.y = y;
+        }
+        pointer.active = true;
+      }
+
+      window.addEventListener("mousemove", (e) => onMove(e.clientX, e.clientY), { passive: true });
+      window.addEventListener("touchmove", (e) => {
+        const p = e.touches[0];
+        if (p) onMove(p.clientX, p.clientY);
+      }, { passive: true });
+      window.addEventListener("mousedown", (e) => addPulse(e.clientX, e.clientY), { passive: true });
+      window.addEventListener("touchstart", (e) => {
+        const p = e.touches[0];
+        if (p) {
+          onMove(p.clientX, p.clientY);
+          addPulse(p.clientX, p.clientY);
+        }
+      }, { passive: true });
+      window.addEventListener("mouseleave", () => {
+        pointer.active = false;
+      });
+      window.addEventListener("resize", () => {
+        resize();
+        resetBlooms();
+      });
+
+      function drawBackground() {
+        const grad = ctx.createRadialGradient(
+          w * 0.5,
+          h * 0.5,
+          0,
+          w * 0.5,
+          h * 0.5,
+          Math.max(w, h) * 0.65
+        );
+        grad.addColorStop(0, "rgba(15,26,70,0.34)");
+        grad.addColorStop(1, "rgba(4,7,16,0.94)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      function drawPulse(p) {
+        const alpha = p.life * 0.22;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(140, 220, 255, ${alpha})`;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+
+      function frame() {
+        t += 0.012;
+        pointer.x += (pointer.tx - pointer.x) * 0.11;
+        pointer.y += (pointer.ty - pointer.y) * 0.11;
+
+        drawBackground();
+
+        for (let i = pulses.length - 1; i >= 0; i -= 1) {
+          const p = pulses[i];
+          p.r += 1.8;
+          p.life *= 0.966;
+          drawPulse(p);
+          if (p.life < 0.03) pulses.splice(i, 1);
+        }
+
+        const cx = w * 0.5;
+        const cy = h * 0.53;
+        for (let i = 0; i < bloom.length; i += 1) {
+          const b = bloom[i];
+          const wave = Math.sin(t * b.sway + b.seed) * 18;
+          let x = cx + b.ox + wave;
+          let y = cy + b.oy + Math.cos(t * b.sway * 0.8 + b.seed) * 9;
+
+          const dx = pointer.x - x;
+          const dy = pointer.y - y;
+          const dist = Math.hypot(dx, dy) + 0.001;
+          const force = pointer.active ? Math.max(0, 130 - dist) / 130 : 0;
+          const pull = force * force * 22;
+          x -= (dx / dist) * pull;
+          y -= (dy / dist) * pull;
+
+          for (let j = 0; j < pulses.length; j += 1) {
+            const p = pulses[j];
+            const pdx = x - p.x;
+            const pdy = y - p.y;
+            const pd = Math.hypot(pdx, pdy) + 0.001;
+            const push = Math.max(0, p.r * 2.2 - pd) / (p.r * 2.2);
+            if (push > 0) {
+              x += (pdx / pd) * push * 10;
+              y += (pdy / pd) * push * 10;
+            }
+          }
+
+          const glow = 0.14 + force * 0.72;
+          const r = b.size + force * 1.9;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fillStyle = `hsla(${b.hue}, 95%, 70%, ${glow})`;
+          ctx.fill();
+
+          if (i % 3 === 0) {
+            ctx.beginPath();
+            ctx.arc(x, y, r * 2.8, 0, Math.PI * 2);
+            ctx.strokeStyle = `hsla(${b.hue}, 95%, 70%, ${glow * 0.18})`;
+            ctx.lineWidth = 0.6;
+            ctx.stroke();
+          }
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      resize();
+      pointer.x = w * 0.5;
+      pointer.y = h * 0.5;
+      pointer.tx = pointer.x;
+      pointer.ty = pointer.y;
+      resetBlooms();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

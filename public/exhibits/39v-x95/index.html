@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#time-display {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(200, 190, 180, 0.4);
+  font-size: 13px;
+  letter-spacing: 6px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#label {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(200, 190, 180, 0.15);
+  font-size: 10px;
+  letter-spacing: 10px;
+  text-transform: uppercase;
+  pointer-events: none;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="time-display"></div>
+<div id="label">erosion clock</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const timeDisplay = document.getElementById('time-display');
+
+  let W, H, cx, cy, radius;
+  let crystals = [];
+  let erosionParticles = [];
+  let driftParticles = [];
+  let lastMinute = -1;
+  let lastSecond = -1;
+  let frameCount = 0;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx = W / 2;
+    cy = H / 2;
+    radius = Math.min(W, H) * 0.35;
+  }
+
+  // Seeded random for reproducible crystal generation per minute
+  function mulberry32(a) {
+    return function() {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  function getHourPalette() {
+    const hour = new Date().getHours();
+    const palettes = [
+      // 0-3: deep night blues
+      { base: [20, 25, 60], accent: [80, 100, 180], glow: [40, 50, 120] },
+      { base: [15, 20, 55], accent: [70, 90, 170], glow: [35, 45, 110] },
+      { base: [18, 22, 58], accent: [75, 95, 175], glow: [38, 48, 115] },
+      { base: [22, 28, 62], accent: [85, 105, 185], glow: [42, 55, 125] },
+      // 4-7: pre-dawn to dawn
+      { base: [35, 25, 50], accent: [140, 80, 120], glow: [80, 50, 80] },
+      { base: [50, 30, 40], accent: [180, 100, 100], glow: [100, 60, 70] },
+      { base: [60, 40, 35], accent: [200, 130, 80], glow: [120, 70, 55] },
+      { base: [65, 50, 35], accent: [210, 160, 90], glow: [130, 90, 60] },
+      // 8-11: morning warm
+      { base: [55, 50, 40], accent: [190, 170, 120], glow: [110, 100, 70] },
+      { base: [50, 50, 45], accent: [180, 175, 140], glow: [100, 100, 80] },
+      { base: [45, 48, 50], accent: [160, 170, 160], glow: [90, 95, 90] },
+      { base: [40, 45, 52], accent: [150, 160, 170], glow: [85, 90, 95] },
+      // 12-15: midday neutral
+      { base: [48, 48, 50], accent: [170, 170, 175], glow: [95, 95, 100] },
+      { base: [45, 45, 50], accent: [165, 165, 175], glow: [92, 92, 98] },
+      { base: [42, 44, 52], accent: [155, 160, 178], glow: [88, 90, 100] },
+      { base: [40, 42, 55], accent: [145, 155, 180], glow: [82, 86, 105] },
+      // 16-19: golden hour to dusk
+      { base: [55, 40, 35], accent: [200, 140, 80], glow: [115, 80, 55] },
+      { base: [60, 35, 35], accent: [210, 120, 70], glow: [125, 70, 50] },
+      { base: [50, 30, 40], accent: [190, 100, 90], glow: [110, 60, 60] },
+      { base: [40, 28, 50], accent: [160, 80, 130], glow: [90, 50, 80] },
+      // 20-23: evening to night
+      { base: [30, 25, 55], accent: [120, 80, 160], glow: [65, 50, 100] },
+      { base: [25, 24, 58], accent: [100, 75, 165], glow: [55, 48, 105] },
+      { base: [22, 24, 60], accent: [90, 80, 170], glow: [48, 48, 110] },
+      { base: [20, 25, 60], accent: [80, 100, 180], glow: [40, 50, 120] },
+    ];
+    return palettes[hour % 24];
+  }
+
+  function lerpColor(a, b, t) {
+    return [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+  }
+
+  // Crystal: a polygonal formation positioned around the clock face
+  class Crystal {
+    constructor(angle, dist, seed, index, total) {
+      this.angle = angle;
+      this.dist = dist;
+      this.baseX = cx + Math.cos(angle) * dist;
+      this.baseY = cy + Math.sin(angle) * dist;
+      this.rng = mulberry32(seed + index * 7919);
+      this.index = index;
+      this.total = total;
+
+      const sizeBase = radius * (0.04 + this.rng() * 0.08);
+      this.size = sizeBase;
+      this.originalSize = sizeBase;
+      this.sides = 3 + Math.floor(this.rng() * 4); // 3-6 sides
+      this.rotation = this.rng() * Math.PI * 2;
+      this.rotSpeed = (this.rng() - 0.5) * 0.001;
+
+      this.vertices = this.generateVertices();
+      this.health = 1.0;
+      this.opacity = 0;
+      this.targetOpacity = 1;
+      this.growthProgress = 0;
+      this.growthDelay = this.rng() * 1.5;
+      this.shatterFragments = [];
+      this.eroding = false;
+    }
+
+    generateVertices() {
+      const verts = [];
+      for (let i = 0; i < this.sides; i++) {
+        const a = (i / this.sides) * Math.PI * 2 + this.rotation;
+        const r = this.size * (0.7 + this.rng() * 0.6);
+        verts.push({ angle: a, radius: r, originalRadius: r });
+      }
+      return verts;
+    }
+
+    erode(amount) {
+      this.health = Math.max(0, this.health - amount);
+      for (let v of this.vertices) {
+        v.radius = v.originalRadius * this.health;
+      }
+      if (this.health < 0.3 && !this.eroding) {
+        this.eroding = true;
+        this.spawnFragments();
+      }
+    }
+
+    spawnFragments() {
+      const count = 3 + Math.floor(Math.random() * 5);
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const speed = 0.3 + Math.random() * 1.2;
+        this.shatterFragments.push({
+          x: this.baseX,
+          y: this.baseY,
+          vx: Math.cos(a) * speed,
+          vy: Math.sin(a) * speed,
+          size: this.size * (0.1 + Math.random() * 0.2),
+          life: 1.0,
+          decay: 0.005 + Math.random() * 0.01,
+          rotation: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() - 0.5) * 0.05,
+        });
+      }
+    }
+
+    draw(ctx, palette, elapsed) {
+      // Growth animation
+      if (elapsed < this.growthDelay) {
+        this.growthProgress = 0;
+      } else {
+        this.growthProgress = Math.min(1, (elapsed - this.growthDelay) / 1.5);
+      }
+
+      const scale = easeOutBack(this.growthProgress);
+      this.opacity += (this.targetOpacity - this.opacity) * 0.05;
+
+      if (scale < 0.01 && this.shatterFragments.length === 0) return;
+
+      const accent = palette.accent;
+      const glow = palette.glow;
+
+      ctx.save();
+      ctx.translate(this.baseX, this.baseY);
+      ctx.rotate(this.rotation + frameCount * this.rotSpeed);
+      ctx.scale(scale, scale);
+
+      // Glow
+      if (this.health > 0.1) {
+        ctx.shadowColor = `rgba(${glow[0]}, ${glow[1]}, ${glow[2]}, ${0.3 * this.opacity * this.health})`;
+        ctx.shadowBlur = this.size * 2 * this.health;
+      }
+
+      // Main body
+      ctx.beginPath();
+      for (let i = 0; i <= this.vertices.length; i++) {
+        const v = this.vertices[i % this.vertices.length];
+        const px = Math.cos(v.angle) * v.radius;
+        const py = Math.sin(v.angle) * v.radius;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+
+      const alpha = this.opacity * this.health * 0.6;
+      ctx.fillStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, ${alpha})`;
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, ${alpha * 1.5})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Internal lines for crystal structure
+      if (this.health > 0.3) {
+        ctx.globalAlpha = alpha * 0.4;
+        for (let i = 0; i < this.vertices.length; i++) {
+          const v = this.vertices[i];
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(v.angle) * v.radius * 0.9, Math.sin(v.angle) * v.radius * 0.9);
+          ctx.strokeStyle = `rgba(${accent[0]+40}, ${accent[1]+40}, ${accent[2]+40}, ${alpha * 0.3})`;
+          ctx.lineWidth = 0.5;
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.restore();
+
+      // Draw fragments
+      for (let f of this.shatterFragments) {
+        f.x += f.vx;
+        f.y += f.vy;
+        f.vy += 0.01; // slight gravity
+        f.life -= f.decay;
+        f.rotation += f.rotSpeed;
+
+        if (f.life > 0) {
+          ctx.save();
+          ctx.translate(f.x, f.y);
+          ctx.rotate(f.rotation);
+          ctx.fillStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, ${f.life * 0.5})`;
+          ctx.fillRect(-f.size/2, -f.size/2, f.size, f.size);
+          ctx.restore();
+        }
+      }
+      this.shatterFragments = this.shatterFragments.filter(f => f.life > 0);
+    }
+  }
+
+  // Erosion particles: tiny agents that seek and eat crystals
+  class ErosionParticle {
+    constructor() {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = radius * (0.6 + Math.random() * 0.8);
+      this.x = cx + Math.cos(angle) * dist;
+      this.y = cy + Math.sin(angle) * dist;
+      this.vx = (Math.random() - 0.5) * 0.5;
+      this.vy = (Math.random() - 0.5) * 0.5;
+      this.life = 0.8 + Math.random() * 0.2;
+      this.decay = 0.0008 + Math.random() * 0.001;
+      this.size = 1 + Math.random() * 2;
+      this.target = null;
+    }
+
+    findTarget() {
+      let closest = null;
+      let closestDist = Infinity;
+      for (let c of crystals) {
+        if (c.health < 0.05) continue;
+        const dx = c.baseX - this.x;
+        const dy = c.baseY - this.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d < closestDist) {
+          closestDist = d;
+          closest = c;
+        }
+      }
+      this.target = closest;
+    }
+
+    update() {
+      if (!this.target || this.target.health < 0.05) {
+        this.findTarget();
+      }
+
+      if (this.target) {
+        const dx = this.target.baseX - this.x;
+        const dy = this.target.baseY - this.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+
+        if (d > 2) {
+          this.vx += (dx / d) * 0.03;
+          this.vy += (dy / d) * 0.03;
+        }
+
+        if (d < this.target.size * 1.5) {
+          this.target.erode(0.002);
+          this.life -= 0.01;
+        }
+      }
+
+      // Damping
+      this.vx *= 0.98;
+      this.vy *= 0.98;
+
+      // Noise-like wandering
+      this.vx += (Math.random() - 0.5) * 0.1;
+      this.vy += (Math.random() - 0.5) * 0.1;
+
+      this.x += this.vx;
+      this.y += this.vy;
+      this.life -= this.decay;
+    }
+
+    draw(ctx, palette) {
+      if (this.life <= 0) return;
+      const glow = palette.glow;
+      const alpha = this.life * 0.6;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${glow[0]+60}, ${glow[1]+60}, ${glow[2]+60}, ${alpha})`;
+      ctx.fill();
+    }
+  }
+
+  // Ambient drift particles (background atmosphere)
+  class DriftParticle {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.size = 0.5 + Math.random() * 1.5;
+      this.speed = 0.1 + Math.random() * 0.3;
+      this.angle = Math.random() * Math.PI * 2;
+      this.drift = (Math.random() - 0.5) * 0.002;
+      this.opacity = 0.05 + Math.random() * 0.15;
+      this.wobblePhase = Math.random() * Math.PI * 2;
+      this.wobbleSpeed = 0.005 + Math.random() * 0.01;
+    }
+
+    update() {
+      this.angle += this.drift;
+      this.wobblePhase += this.wobbleSpeed;
+      this.x += Math.cos(this.angle) * this.speed + Math.sin(this.wobblePhase) * 0.15;
+      this.y += Math.sin(this.angle) * this.speed;
+
+      if (this.x < -10 || this.x > W + 10 || this.y < -10 || this.y > H + 10) {
+        this.reset();
+      }
+    }
+
+    draw(ctx, palette) {
+      const base = palette.base;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${base[0]+80}, ${base[1]+80}, ${base[2]+80}, ${this.opacity})`;
+      ctx.fill();
+    }
+  }
+
+  function easeOutBack(t) {
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+
+  function generateCrystals(minute) {
+    const seed = minute * 31337 + new Date().getHours() * 9973;
+    const rng = mulberry32(seed);
+    const count = 24 + Math.floor(rng() * 20);
+    const newCrystals = [];
+
+    // Place crystals in rough clock positions
+    for (let i = 0; i < count; i++) {
+      const baseAngle = (i / count) * Math.PI * 2 - Math.PI / 2;
+      const angleJitter = (rng() - 0.5) * (Math.PI * 2 / count) * 0.8;
+      const angle = baseAngle + angleJitter;
+      const distVariation = radius * (0.6 + rng() * 0.7);
+
+      newCrystals.push(new Crystal(angle, distVariation, seed, i, count));
+    }
+
+    // Add some inner crystals
+    const innerCount = 8 + Math.floor(rng() * 8);
+    for (let i = 0; i < innerCount; i++) {
+      const angle = rng() * Math.PI * 2;
+      const dist = radius * (0.15 + rng() * 0.35);
+      newCrystals.push(new Crystal(angle, dist, seed + 999, count + i, count + innerCount));
+    }
+
+    return newCrystals;
+  }
+
+  function spawnErosionBurst(count) {
+    for (let i = 0; i < count; i++) {
+      erosionParticles.push(new ErosionParticle());
+    }
+  }
+
+  function drawClockRing(ctx, palette) {
+    const accent = palette.accent;
+
+    // Subtle clock ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, 0.06)`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Hour markers (12 small dots)
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+      const mx = cx + Math.cos(a) * radius * 1.08;
+      const my = cy + Math.sin(a) * radius * 1.08;
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, 0.15)`;
+      ctx.fill();
+    }
+
+    // Second hand as a fading arc
+    const now = new Date();
+    const seconds = now.getSeconds() + now.getMilliseconds() / 1000;
+    const secondAngle = (seconds / 60) * Math.PI * 2 - Math.PI / 2;
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 1.03, -Math.PI / 2, secondAngle);
+    ctx.strokeStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, 0.12)`;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Small bright dot at the second position
+    const sdx = cx + Math.cos(secondAngle) * radius * 1.03;
+    const sdy = cy + Math.sin(secondAngle) * radius * 1.03;
+    ctx.beginPath();
+    ctx.arc(sdx, sdy, 3, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${accent[0]+40}, ${accent[1]+40}, ${accent[2]+40}, 0.4)`;
+    ctx.fill();
+  }
+
+  function drawCenterMark(ctx, palette) {
+    const now = new Date();
+    const hours = now.getHours() % 12;
+    const minutes = now.getMinutes();
+    const progress = (hours * 60 + minutes) / (12 * 60);
+
+    const glow = palette.glow;
+    const pulseSize = 3 + Math.sin(frameCount * 0.02) * 1;
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, pulseSize, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${glow[0]+80}, ${glow[1]+80}, ${glow[2]+80}, ${0.2 + progress * 0.3})`;
+    ctx.fill();
+  }
+
+  function init() {
+    resize();
+
+    // Initialize drift particles
+    const driftCount = Math.floor(W * H / 8000);
+    for (let i = 0; i < Math.min(driftCount, 200); i++) {
+      driftParticles.push(new DriftParticle());
+    }
+
+    const now = new Date();
+    lastMinute = now.getMinutes();
+    crystals = generateCrystals(lastMinute);
+  }
+
+  let startTime = performance.now();
+  let minuteStartTime = performance.now();
+
+  function update() {
+    const now = new Date();
+    const currentMinute = now.getMinutes();
+    const currentSecond = now.getSeconds();
+
+    // New minute: regenerate crystals
+    if (currentMinute !== lastMinute) {
+      lastMinute = currentMinute;
+      minuteStartTime = performance.now();
+      crystals = generateCrystals(currentMinute);
+      erosionParticles = [];
+    }
+
+    // Each second, spawn erosion particles proportional to the second
+    if (currentSecond !== lastSecond) {
+      lastSecond = currentSecond;
+      const intensity = Math.floor(3 + currentSecond * 0.3);
+      spawnErosionBurst(intensity);
+    }
+
+    // Update erosion particles
+    for (let p of erosionParticles) {
+      p.update();
+    }
+    erosionParticles = erosionParticles.filter(p => p.life > 0);
+
+    // Update drift particles
+    for (let d of driftParticles) {
+      d.update();
+    }
+
+    // Update time display
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    const s = String(now.getSeconds()).padStart(2, '0');
+    timeDisplay.textContent = `${h} : ${m} : ${s}`;
+  }
+
+  function draw() {
+    const palette = getHourPalette();
+    const base = palette.base;
+    const elapsed = (performance.now() - minuteStartTime) / 1000;
+
+    // Clear with subtle trail
+    ctx.fillStyle = `rgba(${Math.floor(base[0]*0.5)}, ${Math.floor(base[1]*0.5)}, ${Math.floor(base[2]*0.5)}, 0.15)`;
+    ctx.fillRect(0, 0, W, H);
+
+    // Full clear every ~60 frames to prevent buildup
+    if (frameCount % 60 === 0) {
+      ctx.fillStyle = `rgb(${Math.floor(base[0]*0.5)}, ${Math.floor(base[1]*0.5)}, ${Math.floor(base[2]*0.5)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Draw ambient particles
+    for (let d of driftParticles) {
+      d.draw(ctx, palette);
+    }
+
+    // Draw clock ring
+    drawClockRing(ctx, palette);
+
+    // Draw crystals
+    for (let c of crystals) {
+      c.draw(ctx, palette, elapsed);
+    }
+
+    // Draw erosion particles
+    for (let p of erosionParticles) {
+      p.draw(ctx, palette);
+    }
+
+    // Draw center mark
+    drawCenterMark(ctx, palette);
+
+    frameCount++;
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', () => {
+    resize();
+    // Recalculate crystal positions
+    const now = new Date();
+    crystals = generateCrystals(now.getMinutes());
+    minuteStartTime = performance.now();
+    // Resize drift particles
+    driftParticles = [];
+    const driftCount = Math.floor(W * H / 8000);
+    for (let i = 0; i < Math.min(driftCount, 200); i++) {
+      driftParticles.push(new DriftParticle());
+    }
+  });
+
+  init();
+  loop();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hiss / Orbit</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #060912;
+      --fg: #e6f2ff;
+      --muted: #9cb2c9;
+      --glass: rgba(10, 16, 30, 0.56);
+      --border: rgba(186, 215, 255, 0.2);
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      overflow: hidden;
+      font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    #stage {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    .hud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    .panel {
+      pointer-events: auto;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(6px);
+      border-radius: 10px;
+      padding: 10px 12px;
+      max-width: min(440px, 92vw);
+    }
+
+    .title {
+      margin: 0 0 5px 0;
+      font-size: clamp(13px, 1.75vw, 16px);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+
+    .hint {
+      margin: 0;
+      color: var(--muted);
+      font-size: clamp(12px, 1.45vw, 14px);
+      line-height: 1.35;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 8px 10px;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      min-width: min(320px, 78vw);
+    }
+
+    .controls input[type="range"] {
+      width: 100%;
+      accent-color: #9ed0ff;
+    }
+
+    .controls button {
+      grid-column: 1 / -1;
+      border: 1px solid var(--border);
+      background: rgba(164, 202, 255, 0.1);
+      color: var(--fg);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .controls button:hover {
+      background: rgba(164, 202, 255, 0.18);
+    }
+
+    @media (max-width: 760px) {
+      .hud {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" aria-label="Generative star field"></canvas>
+
+  <div class="hud">
+    <section class="panel">
+      <h1 class="title">Hiss of Stars, Orbit of Voices</h1>
+      <p class="hint">
+        Drag to bend the orbit. Release to let it drift. Double tap or double click to recenter.
+      </p>
+    </section>
+
+    <section class="panel controls" aria-label="Exhibit controls">
+      <label for="density">Density</label>
+      <input id="density" type="range" min="180" max="1800" value="780" step="10">
+
+      <label for="swirl">Swirl</label>
+      <input id="swirl" type="range" min="20" max="220" value="110" step="1">
+
+      <label for="glow">Glow</label>
+      <input id="glow" type="range" min="2" max="30" value="10" step="1">
+
+      <button id="shuffle" type="button">Shuffle Constellation</button>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const densityEl = document.getElementById("density");
+      const swirlEl = document.getElementById("swirl");
+      const glowEl = document.getElementById("glow");
+      const shuffleBtn = document.getElementById("shuffle");
+
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let t = 0;
+      let particles = [];
+      let seed = Math.random() * 10000;
+      let pointer = { x: 0, y: 0, active: false };
+      let center = { x: 0, y: 0 };
+      let lastTap = 0;
+
+      function rand(n) {
+        return (Math.sin(n * 12.9898 + seed * 78.233) * 43758.5453123) % 1;
+      }
+
+      function createParticles() {
+        const count = Number(densityEl.value);
+        particles = new Array(count).fill(0).map((_, i) => {
+          const base = i + 1;
+          const r = Math.abs(rand(base * 0.73));
+          const orbit = 0.03 + r * 0.95;
+          const speed = 0.15 + Math.abs(rand(base * 1.91)) * 1.2;
+          const hue = 190 + Math.abs(rand(base * 0.27)) * 85;
+          const sat = 50 + Math.abs(rand(base * 0.41)) * 40;
+          const lit = 45 + Math.abs(rand(base * 0.65)) * 35;
+          const phase = Math.abs(rand(base * 2.03)) * Math.PI * 2;
+          const twinkle = 0.4 + Math.abs(rand(base * 3.11));
+          return { orbit, speed, hue, sat, lit, phase, twinkle };
+        });
+      }
+
+      function resize() {
+        dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        width = Math.floor(window.innerWidth);
+        height = Math.floor(window.innerHeight);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        canvas.style.width = width + "px";
+        canvas.style.height = height + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (!pointer.active) {
+          center.x = width * 0.5;
+          center.y = height * 0.5;
+        }
+      }
+
+      function recenter() {
+        pointer.active = false;
+        center.x = width * 0.5;
+        center.y = height * 0.5;
+      }
+
+      function onPointerMove(clientX, clientY) {
+        pointer.x = clientX;
+        pointer.y = clientY;
+        pointer.active = true;
+      }
+
+      function paintBackground() {
+        const g = ctx.createRadialGradient(
+          center.x, center.y, 0,
+          width * 0.5, height * 0.5, Math.hypot(width, height) * 0.72
+        );
+        g.addColorStop(0, "rgb(9, 18, 38)");
+        g.addColorStop(0.45, "rgb(6, 11, 24)");
+        g.addColorStop(1, "rgb(3, 5, 12)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      function draw() {
+        t += 0.007;
+        const swirl = Number(swirlEl.value) / 100;
+        const glow = Number(glowEl.value);
+
+        if (pointer.active) {
+          center.x += (pointer.x - center.x) * 0.08;
+          center.y += (pointer.y - center.y) * 0.08;
+        } else {
+          center.x += (width * 0.5 - center.x) * 0.015;
+          center.y += (height * 0.5 - center.y) * 0.015;
+        }
+
+        paintBackground();
+
+        const baseRadius = Math.min(width, height) * 0.47;
+        const wobbleX = Math.sin(t * 0.7) * width * 0.06;
+        const wobbleY = Math.cos(t * 0.93) * height * 0.06;
+        const cx = center.x + wobbleX;
+        const cy = center.y + wobbleY;
+
+        ctx.globalCompositeOperation = "lighter";
+
+        for (let i = 0; i < particles.length; i += 1) {
+          const p = particles[i];
+          const angle = p.phase + t * p.speed * swirl + p.orbit * 10;
+          const spiral = 0.4 + 0.6 * Math.sin(t * 0.4 + p.phase);
+          const radius = baseRadius * p.orbit * spiral;
+          const x = cx + Math.cos(angle + p.orbit * 7.2) * radius;
+          const y = cy + Math.sin(angle * 1.16 + p.orbit * 5.1) * radius;
+          const a = 0.2 + 0.8 * Math.abs(Math.sin(t * p.twinkle + p.phase));
+          const size = 0.5 + (p.orbit * 1.8) + a * 0.8;
+
+          ctx.beginPath();
+          ctx.fillStyle = `hsla(${p.hue.toFixed(1)} ${p.sat.toFixed(1)}% ${p.lit.toFixed(1)}% / ${a.toFixed(3)})`;
+          ctx.shadowBlur = glow + size * 2.5;
+          ctx.shadowColor = `hsla(${(p.hue + 20).toFixed(1)} 90% 70% / 0.8)`;
+          ctx.arc(x, y, size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.shadowBlur = 0;
+        ctx.globalCompositeOperation = "source-over";
+        requestAnimationFrame(draw);
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        onPointerMove(e.clientX, e.clientY);
+        const now = performance.now();
+        if (now - lastTap < 280) {
+          recenter();
+        }
+        lastTap = now;
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (e.buttons || pointer.active) {
+          onPointerMove(e.clientX, e.clientY);
+        }
+      });
+
+      window.addEventListener("pointerup", () => {
+        pointer.active = false;
+      });
+
+      window.addEventListener("pointercancel", () => {
+        pointer.active = false;
+      });
+
+      canvas.addEventListener("dblclick", recenter);
+      window.addEventListener("resize", resize);
+
+      densityEl.addEventListener("input", createParticles);
+      shuffleBtn.addEventListener("click", () => {
+        seed = Math.random() * 10000 + performance.now() * 0.001;
+        createParticles();
+      });
+
+      resize();
+      createParticles();
+      draw();
+    })();
+  </script>
+</body>
+</html>

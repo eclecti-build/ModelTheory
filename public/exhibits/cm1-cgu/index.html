@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Back-and-Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="c" aria-hidden="true"></canvas>
+
+    <div id="ui" role="group" aria-label="Back-and-Forth controls">
+      <div id="top">
+        <div id="title">
+          <div class="kicker">A tiny matching game</div>
+          <div class="h1">Back-and-Forth</div>
+        </div>
+
+        <div id="buttons">
+          <button id="btnNew" type="button" title="New worlds (N)">New</button>
+          <button id="btnReset" type="button" title="Reset mapping (R)">Reset</button>
+          <button id="btnAuto" type="button" aria-pressed="false" title="Auto play (A)">
+            Auto
+          </button>
+          <button id="btnSound" type="button" aria-pressed="false" title="Sound (S)">
+            Sound
+          </button>
+          <button id="btnHelp" type="button" aria-expanded="false" title="Help (?)">
+            Help
+          </button>
+        </div>
+      </div>
+
+      <div id="status" aria-live="polite">
+        <div class="row">
+          <div class="label">Round</div>
+          <div class="value" id="round">0</div>
+        </div>
+        <div class="row">
+          <div class="label">Pairs</div>
+          <div class="value" id="pairs">0</div>
+        </div>
+        <div class="row">
+          <div class="label">Fit</div>
+          <div class="value">
+            <span id="fitText">1.00</span>
+            <span id="fitBar" aria-hidden="true"><i></i></span>
+          </div>
+        </div>
+      </div>
+
+      <details id="panel" class="panel">
+        <summary>Settings</summary>
+        <div class="grid">
+          <label>
+            <span>Density</span>
+            <input id="density" type="range" min="18" max="80" step="1" value="42" />
+          </label>
+          <label>
+            <span>Motion</span>
+            <input id="motion" type="range" min="0" max="100" step="1" value="45" />
+          </label>
+          <label>
+            <span>Edges</span>
+            <input id="edges" type="range" min="0" max="100" step="1" value="55" />
+          </label>
+          <label>
+            <span>Tolerance</span>
+            <input id="tolerance" type="range" min="0" max="100" step="1" value="40" />
+          </label>
+        </div>
+        <div class="hint">
+          Click a point on either side. The other side answers with its closest match. Keep
+          going and watch the fit drift.
+        </div>
+      </details>
+
+      <div id="help" class="panel" hidden>
+        <div class="helpText">
+          <p>
+            Two drifting "structures" live side by side. When you select an element on one
+            side, the other side tries to reply with something that looks the same under a
+            small set of invariants.
+          </p>
+          <p>
+            Keys: <kbd>N</kbd> new, <kbd>R</kbd> reset, <kbd>A</kbd> auto, <kbd>S</kbd>
+            sound, <kbd>?</kbd> toggle help.
+          </p>
+          <p class="dim">
+            Tip: increase Tolerance if the mapping feels too strict, or raise Edges for
+            busier local neighborhoods.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <noscript>
+      <div id="noscript">
+        This exhibit needs JavaScript enabled.
+      </div>
+    </noscript>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

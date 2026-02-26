@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Resonant Lattice</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #080810;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+
+    #app {
+      width: 100%;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    #canvas {
+      width: 100%;
+      flex: 1;
+      display: block;
+      cursor: crosshair;
+    }
+
+    #ui {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      background: linear-gradient(transparent, rgba(8, 8, 16, 0.92));
+      pointer-events: none;
+    }
+
+    #ui > * {
+      pointer-events: auto;
+    }
+
+    .label {
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      color: rgba(160, 160, 220, 0.5);
+      text-transform: uppercase;
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+
+    button {
+      background: none;
+      border: 1px solid rgba(160, 160, 220, 0.25);
+      color: rgba(160, 160, 220, 0.7);
+      font-family: 'Courier New', monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      padding: 5px 12px;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: all 0.15s;
+    }
+
+    button:hover {
+      border-color: rgba(160, 160, 220, 0.6);
+      color: rgba(200, 200, 255, 0.95);
+      background: rgba(160, 160, 220, 0.07);
+    }
+
+    button.active {
+      border-color: rgba(140, 200, 255, 0.5);
+      color: rgba(140, 200, 255, 0.9);
+      background: rgba(140, 200, 255, 0.08);
+    }
+
+    #title {
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      color: rgba(160, 160, 220, 0.4);
+    }
+
+    #gen-label {
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      color: rgba(160, 160, 220, 0.35);
+      min-width: 80px;
+      text-align: right;
+    }
+
+    #rule-select {
+      background: none;
+      border: 1px solid rgba(160, 160, 220, 0.25);
+      color: rgba(160, 160, 220, 0.7);
+      font-family: 'Courier New', monospace;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      padding: 5px 8px;
+      cursor: pointer;
+      text-transform: uppercase;
+      outline: none;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+
+    #rule-select option {
+      background: #080810;
+      color: rgba(160, 160, 220, 0.9);
+    }
+
+    #hint {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      color: rgba(160, 160, 220, 0.3);
+      text-transform: uppercase;
+      pointer-events: none;
+      transition: opacity 1s;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="canvas"></canvas>
+    <div id="hint">click to draw — cells sing when alive</div>
+    <div id="ui">
+      <span id="title">Resonant Lattice</span>
+      <div class="controls">
+        <select id="rule-select">
+          <option value="life">Conway</option>
+          <option value="highlife">HighLife</option>
+          <option value="seeds">Seeds</option>
+          <option value="daynight">Day&Night</option>
+          <option value="replicator">Replicator</option>
+        </select>
+        <button id="btn-sound" class="active">Sound On</button>
+        <button id="btn-pause">Pause</button>
+        <button id="btn-clear">Clear</button>
+        <button id="btn-random">Random</button>
+      </div>
+      <span id="gen-label">GEN 0</span>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const btnSound = document.getElementById('btn-sound');
+    const btnPause = document.getElementById('btn-pause');
+    const btnClear = document.getElementById('btn-clear');
+    const btnRandom = document.getElementById('btn-random');
+    const ruleSelect = document.getElementById('rule-select');
+    const genLabel = document.getElementById('gen-label');
+    const hint = document.getElementById('hint');
+
+    // Config
+    const CELL = 14;
+    let COLS, ROWS;
+    let grid, nextGrid, ageGrid;
+    let generation = 0;
+    let running = true;
+    let soundOn = true;
+    let lastStepTime = 0;
+    const STEP_MS = 120;
+
+    // Audio
+    let audioCtx = null;
+    const activeTones = new Map();
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    // Musical scale: pentatonic minor across 3 octaves, mapped to grid columns
+    function colToFreq(col, row) {
+      // Pentatonic minor: 0, 3, 5, 7, 10 semitones
+      const penta = [0, 3, 5, 7, 10];
+      const baseNote = 48; // C3
+      const octaveSpan = 3;
+      const totalNotes = penta.length * octaveSpan;
+      const t = col / (COLS - 1 || 1);
+      const noteIdx = Math.floor(t * (totalNotes - 1));
+      const octave = Math.floor(noteIdx / penta.length);
+      const degree = noteIdx % penta.length;
+      const semitone = baseNote + octave * 12 + penta[degree];
+      return 440 * Math.pow(2, (semitone - 69) / 12);
+    }
+
+    function startTone(key, freq) {
+      if (!audioCtx || activeTones.has(key)) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0, audioCtx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.025, audioCtx.currentTime + 0.04);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      activeTones.set(key, { osc, gain });
+    }
+
+    function stopTone(key) {
+      const tone = activeTones.get(key);
+      if (!tone) return;
+      const { osc, gain } = tone;
+      const t = audioCtx.currentTime;
+      gain.gain.setValueAtTime(gain.gain.value, t);
+      gain.gain.linearRampToValueAtTime(0, t + 0.18);
+      osc.stop(t + 0.2);
+      activeTones.delete(key);
+    }
+
+    function stopAllTones() {
+      for (const key of activeTones.keys()) {
+        stopTone(key);
+      }
+    }
+
+    // Rules
+    const RULES = {
+      life: {
+        birth: new Set([3]),
+        survive: new Set([2, 3])
+      },
+      highlife: {
+        birth: new Set([3, 6]),
+        survive: new Set([2, 3])
+      },
+      seeds: {
+        birth: new Set([2]),
+        survive: new Set()
+      },
+      daynight: {
+        birth: new Set([3, 6, 7, 8]),
+        survive: new Set([3, 4, 6, 7, 8])
+      },
+      replicator: {
+        birth: new Set([1, 3, 5, 7]),
+        survive: new Set([1, 3, 5, 7])
+      }
+    };
+
+    function getCurrentRule() {
+      return RULES[ruleSelect.value] || RULES.life;
+    }
+
+    function countNeighbors(g, r, c) {
+      let n = 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const nr = (r + dr + ROWS) % ROWS;
+          const nc = (c + dc + COLS) % COLS;
+          if (g[nr * COLS + nc]) n++;
+        }
+      }
+      return n;
+    }
+
+    function step() {
+      const rule = getCurrentRule();
+      let changed = false;
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const idx = r * COLS + c;
+          const alive = grid[idx];
+          const n = countNeighbors(grid, r, c);
+          let next;
+          if (alive) {
+            next = rule.survive.has(n) ? 1 : 0;
+          } else {
+            next = rule.birth.has(n) ? 1 : 0;
+          }
+          nextGrid[idx] = next;
+          if (next) {
+            ageGrid[idx] = alive ? Math.min(ageGrid[idx] + 1, 255) : 1;
+          } else {
+            ageGrid[idx] = 0;
+          }
+          if (next !== alive) changed = true;
+        }
+      }
+      // swap
+      const tmp = grid;
+      grid = nextGrid;
+      nextGrid = tmp;
+      generation++;
+      genLabel.textContent = `GEN ${generation}`;
+      return changed;
+    }
+
+    // Color based on age
+    function cellColor(age) {
+      if (age <= 0) return null;
+      // Young cells: bright cyan-white, older cells drift to deep violet
+      const t = Math.min(age / 60, 1);
+      // Hue: 195 (cyan) -> 280 (violet)
+      const h = 195 + t * 85;
+      // Saturation: 80 -> 60
+      const s = 80 - t * 20;
+      // Lightness: 75 -> 45
+      const l = 75 - t * 30;
+      return `hsl(${h},${s}%,${l}%)`;
+    }
+
+    function draw() {
+      ctx.fillStyle = '#080810';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const idx = r * COLS + c;
+          const age = ageGrid[idx];
+          if (!age) continue;
+          const color = cellColor(age);
+          ctx.fillStyle = color;
+          const x = c * CELL + 1;
+          const y = r * CELL + 1;
+          ctx.fillRect(x, y, CELL - 2, CELL - 2);
+
+          // Glow for young cells
+          if (age <= 3) {
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 8;
+            ctx.fillRect(x, y, CELL - 2, CELL - 2);
+            ctx.shadowBlur = 0;
+          }
+        }
+      }
+    }
+
+    function updateSound() {
+      if (!soundOn || !audioCtx) {
+        stopAllTones();
+        return;
+      }
+
+      // Collect alive cells by column, pick representative row per column
+      const colMap = new Map();
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (grid[r * COLS + c]) {
+            if (!colMap.has(c)) colMap.set(c, r);
+          }
+        }
+      }
+
+      // Limit concurrent tones to avoid cacophony
+      const maxTones = 8;
+      const sortedCols = Array.from(colMap.keys()).sort((a, b) => a - b);
+      // Pick evenly spaced cols if too many
+      let selectedCols;
+      if (sortedCols.length <= maxTones) {
+        selectedCols = sortedCols;
+      } else {
+        const step = sortedCols.length / maxTones;
+        selectedCols = [];
+        for (let i = 0; i < maxTones; i++) {
+          selectedCols.push(sortedCols[Math.floor(i * step)]);
+        }
+      }
+
+      const selectedSet = new Set(selectedCols);
+
+      // Stop tones not in selected
+      for (const key of activeTones.keys()) {
+        if (!selectedSet.has(parseInt(key))) {
+          stopTone(key);
+        }
+      }
+
+      // Start new tones
+      for (const c of selectedCols) {
+        if (!activeTones.has(c)) {
+          const r = colMap.get(c);
+          const freq = colToFreq(c, r);
+          startTone(c, freq);
+        }
+      }
+    }
+
+    function resize() {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      canvas.width = w;
+      canvas.height = h;
+      const newCols = Math.floor(w / CELL);
+      const newRows = Math.floor(h / CELL);
+
+      const oldGrid = grid;
+      const oldAge = ageGrid;
+      const oldCols = COLS;
+      const oldRows = ROWS;
+
+      COLS = newCols;
+      ROWS = newRows;
+      grid = new Uint8Array(COLS * ROWS);
+      nextGrid = new Uint8Array(COLS * ROWS);
+      ageGrid = new Uint16Array(COLS * ROWS);
+
+      if (oldGrid && oldCols && oldRows) {
+        const cCols = Math.min(oldCols, COLS);
+        const cRows = Math.min(oldRows, ROWS);
+        for (let r = 0; r < cRows; r++) {
+          for (let c = 0; c < cCols; c++) {
+            grid[r * COLS + c] = oldGrid[r * oldCols + c];
+            ageGrid[r * COLS + c] = oldAge[r * oldCols + c];
+          }
+        }
+      }
+    }
+
+    function randomize() {
+      const density = 0.22;
+      for (let i = 0; i < COLS * ROWS; i++) {
+        grid[i] = Math.random() < density ? 1 : 0;
+        ageGrid[i] = grid[i] ? Math.floor(Math.random() * 20) + 1 : 0;
+      }
+      generation = 0;
+      genLabel.textContent = 'GEN 0';
+    }
+
+    function clear() {
+      grid.fill(0);
+      nextGrid.fill(0);
+      ageGrid.fill(0);
+      generation = 0;
+      genLabel.textContent = 'GEN 0';
+      stopAllTones();
+    }
+
+    // Drawing interaction
+    let painting = false;
+    let paintValue = 1;
+    let lastPaintCell = null;
+
+    function getCellAt(e) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      let cx, cy;
+      if (e.touches) {
+        cx = (e.touches[0].clientX - rect.left) * scaleX;
+        cy = (e.touches[0].clientY - rect.top) * scaleY;
+      } else {
+        cx = (e.clientX - rect.left) * scaleX;
+        cy = (e.clientY - rect.top) * scaleY;
+      }
+      return {
+        col: Math.floor(cx / CELL),
+        row: Math.floor(cy / CELL)
+      };
+    }
+
+    function paintCell(col, row, val) {
+      if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return;
+      const idx = row * COLS + col;
+      grid[idx] = val;
+      ageGrid[idx] = val ? 1 : 0;
+    }
+
+    canvas.addEventListener('mousedown', e => {
+      ensureAudio();
+      const { col, row } = getCellAt(e);
+      const idx = row * COLS + col;
+      paintValue = grid[idx] ? 0 : 1;
+      painting = true;
+      lastPaintCell = { col, row };
+      paintCell(col, row, paintValue);
+      // Dismiss hint
+      hint.style.opacity = '0';
+    });
+
+    canvas.addEventListener('mousemove', e => {
+      if (!painting) return;
+      const { col, row } = getCellAt(e);
+      if (lastPaintCell && lastPaintCell.col === col && lastPaintCell.row === row) return;
+      lastPaintCell = { col, row };
+      paintCell(col, row, paintValue);
+    });
+
+    window.addEventListener('mouseup', () => { painting = false; });
+
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      ensureAudio();
+      const { col, row } = getCellAt(e);
+      const idx = row * COLS + col;
+      paintValue = grid[idx] ? 0 : 1;
+      painting = true;
+      lastPaintCell = { col, row };
+      paintCell(col, row, paintValue);
+      hint.style.opacity = '0';
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', e => {
+      e.preventDefault();
+      if (!painting) return;
+      const { col, row } = getCellAt(e);
+      if (lastPaintCell && lastPaintCell.col === col && lastPaintCell.row === row) return;
+      lastPaintCell = { col, row };
+      paintCell(col, row, paintValue);
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', () => { painting = false; });
+
+    btnSound.addEventListener('click', () => {
+      soundOn = !soundOn;
+      if (soundOn) {
+        ensureAudio();
+        btnSound.textContent = 'Sound On';
+        btnSound.classList.add('active');
+      } else {
+        btnSound.textContent = 'Sound Off';
+        btnSound.classList.remove('active');
+        stopAllTones();
+      }
+    });
+
+    btnPause.addEventListener('click', () => {
+      running = !running;
+      btnPause.textContent = running ? 'Pause' : 'Resume';
+      if (!running) stopAllTones();
+    });
+
+    btnClear.addEventListener('click', () => {
+      clear();
+    });
+
+    btnRandom.addEventListener('click', () => {
+      ensureAudio();
+      randomize();
+      hint.style.opacity = '0';
+    });
+
+    // Main loop
+    let lastSoundUpdate = 0;
+    function loop(ts) {
+      requestAnimationFrame(loop);
+      if (running && ts - lastStepTime >= STEP_MS) {
+        step();
+        lastStepTime = ts;
+      }
+      draw();
+      if (soundOn && ts - lastSoundUpdate > 150) {
+        if (audioCtx) updateSound();
+        lastSoundUpdate = ts;
+      }
+    }
+
+    // Init
+    resize();
+    randomize();
+
+    window.addEventListener('resize', () => {
+      resize();
+    });
+
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

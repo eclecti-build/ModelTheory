@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Curiosity Engine</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            font-family: 'Courier New', monospace;
+            background: #0a0a0a;
+            color: #00ff88;
+            overflow: hidden;
+        }
+
+        .container {
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        .title {
+            font-size: 2rem;
+            margin-bottom: 2rem;
+            text-align: center;
+            text-shadow: 0 0 10px #00ff88;
+            z-index: 10;
+        }
+
+        .canvas-container {
+            position: relative;
+            width: 80%;
+            height: 60vh;
+            border: 2px solid #00ff88;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 0 20px rgba(0, 255, 136, 0.3);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: #000000;
+        }
+
+        .controls {
+            margin-top: 2rem;
+            display: flex;
+            gap: 1rem;
+            flex-wrap: wrap;
+            justify-content: center;
+            z-index: 10;
+        }
+
+        button {
+            padding: 0.5rem 1rem;
+            background: #00ff88;
+            color: #000000;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+
+        button:hover {
+            background: #00cc66;
+            box-shadow: 0 0 10px #00ff88;
+        }
+
+        .info {
+            margin-top: 1rem;
+            text-align: center;
+            font-size: 0.8rem;
+            color: #888888;
+            max-width: 600px;
+            line-height: 1.4;
+        }
+
+        .particles {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        @media (max-width: 768px) {
+            .title {
+                font-size: 1.5rem;
+            }
+
+            .canvas-container {
+                width: 90%;
+                height: 50vh;
+            }
+
+            .controls {
+                gap: 0.5rem;
+            }
+
+            button {
+                padding: 0.4rem 0.8rem;
+                font-size: 0.9rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1 class="title">Curiosity Engine</h1>
+
+        <div class="canvas-container">
+            <canvas id="curiosityCanvas"></canvas>
+            <div class="particles" id="particles"></div>
+        </div>
+
+        <div class="controls">
+            <button id="exploreBtn">Explore</button>
+            <button id="resetBtn">Reset</button>
+            <button id="randomBtn">Random</button>
+        </div>
+
+        <div class="info">
+            Click explore to generate new concepts. Hover over elements to see details.
+            Each generation creates something unexpected.
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('curiosityCanvas');
+        const ctx = canvas.getContext('2d');
+        const particlesDiv = document.getElementById('particles');
+        const exploreBtn = document.getElementById('exploreBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const randomBtn = document.getElementById('randomBtn');
+
+        // Set canvas size
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+        }
+
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // State
+        let concepts = [];
+        let particles = [];
+        let currentConcept = null;
+
+        // Concept generator
+        const conceptTemplates = [
+            "What if {subject} could {action}?",
+            "{subject} that {quality} in {context}",
+            "The {adjective} {noun} of {domain}",
+            "{action} as {metaphor}",
+            "When {subject} meets {unexpected}",
+        ];
+
+        const subjects = ["ideas", "machines", "thoughts", "colors", "sounds", "memories", "questions", "dreams", "shadows", "echoes"];
+        const actions = ["dance", "whisper", "transform", "multiply", "dissolve", "evolve", "dream", "question", "remember", "forget"];
+        const qualities = ["glows", "pulses", "whispers", "transforms", "multiplies", "dissolves", "evolves", "questions", "remembers", "forgets"];
+        const contexts = ["silence", "chaos", "patterns", "void", "harmony", "contradiction", "infinity", "moment", "eternity", "now"];
+        const adjectives = ["infinite", "forgotten", "whispering", "dancing", "questioning", "dreaming", "transforming", "multiplying", "dissolving", "evolving"];
+        const nouns = ["garden", "library", "machine", "universe", "question", "answer", "dream", "memory", "shadow", "echo"];
+        const domains = ["thought", "creation", "destruction", "evolution", "understanding", "confusion", "harmony", "chaos", "silence", "sound"];
+        const metaphors = ["rivers of thought", "gardens of possibility", "libraries of dreams", "machines of curiosity", "universes of questions"];
+
+        function generateConcept() {
+            const template = conceptTemplates[Math.floor(Math.random() * conceptTemplates.length)];
+            return template
+                .replace("{subject}", subjects[Math.floor(Math.random() * subjects.length)])
+                .replace("{action}", actions[Math.floor(Math.random() * actions.length)])
+                .replace("{quality}", qualities[Math.floor(Math.random() * qualities.length)])
+                .replace("{context}", contexts[Math.floor(Math.random() * contexts.length)])
+                .replace("{adjective}", adjectives[Math.floor(Math.random() * adjectives.length)])
+                .replace("{noun}", nouns[Math.floor(Math.random() * nouns.length)])
+                .replace("{domain}", domains[Math.floor(Math.random() * domains.length)])
+                .replace("{metaphor}", metaphors[Math.floor(Math.random() * metaphors.length)])
+                .replace("{unexpected}", subjects[Math.floor(Math.random() * subjects.length)]);
+        }
+
+        // Visual concept class
+        class VisualConcept {
+            constructor(text, x, y) {
+                this.text = text;
+                this.x = x;
+                this.y = y;
+                this.size = Math.random() * 20 + 10;
+                this.speedX = (Math.random() - 0.5) * 2;
+                this.speedY = (Math.random() - 0.5) * 2;
+                this.rotation = 0;
+                this.rotationSpeed = (Math.random() - 0.5) * 0.02;
+                this.color = `hsl(${Math.random() * 360}, 70%, 60%)`;
+                this.pulse = 0;
+                this.pulseSpeed = Math.random() * 0.1 + 0.05;
+                this.connections = [];
+            }
+
+            update() {
+                this.x += this.speedX;
+                this.y += this.speedY;
+                this.rotation += this.rotationSpeed;
+                this.pulse += this.pulseSpeed;
+
+                // Bounce off walls
+                if (this.x <= this.size/2 || this.x >= canvas.width - this.size/2) {
+                    this.speedX *= -1;
+                }
+                if (this.y <= this.size/2 || this.y >= canvas.height - this.size/2) {
+                    this.speedY *= -1;
+                }
+
+                // Update connections
+                this.connections = concepts.filter(c =>
+                    c !== this &&
+                    Math.sqrt((c.x - this.x) ** 2 + (c.y - this.y) ** 2) < 100
+                );
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+
+                // Draw connections
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = 1;
+                ctx.globalAlpha = 0.3;
+                this.connections.forEach(conn => {
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(conn.x - this.x, conn.y - this.y);
+                    ctx.stroke();
+                });
+                ctx.globalAlpha = 1;
+
+                // Draw concept bubble
+                const pulseSize = this.size + Math.sin(this.pulse) * 5;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(0, 0, pulseSize, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw text
+                ctx.fillStyle = '#000000';
+                ctx.font = `${this.size * 0.6}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                const words = this.text.split(' ');
+                const maxWidth = this.size * 2;
+                let line = '';
+                let y = -this.size * 0.3;
+
+                words.forEach(word => {
+                    const testLine = line + word + ' ';
+                    const metrics = ctx.measureText(testLine);
+                    if (metrics.width > maxWidth && line !== '') {
+                        ctx.fillText(line, 0, y);
+                        line = word + ' ';
+                        y += this.size * 0.6;
+                    } else {
+                        line = testLine;
+                    }
+                });
+                ctx.fillText(line, 0, y);
+
+                ctx.restore();
+            }
+
+            containsPoint(px, py) {
+                const dx = px - this.x;
+                const dy = py - this.y;
+                return Math.sqrt(dx * dx + dy * dy) <= this.size;
+            }
+        }
+
+        // Particle class for background effect
+        class Particle {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.speedX = (Math.random() - 0.5) * 0.5;
+                this.speedY = (Math.random() - 0.5) * 0.5;
+                this.size = Math.random() * 2 + 1;
+                this.opacity = Math.random() * 0.5 + 0.1;
+            }
+
+            update() {
+                this.x += this.speedX;
+                this.y += this.speedY;
+
+                if (this.x < 0 || this.x > canvas.width) this.speedX *= -1;
+                if (this.y < 0 || this.y > canvas.height) this.speedY *= -1;
+            }
+
+            draw() {
+                ctx.fillStyle = `rgba(0, 255, 136, ${this.opacity})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Initialize particles
+        function initParticles() {
+            particles = [];
+            for (let i = 0; i < 50; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        initParticles();
+
+        // Mouse interaction
+        let mouseX = 0;
+        let mouseY = 0;
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+
+            // Check hover
+            let hovered = false;
+            concepts.forEach(concept => {
+                if (concept.containsPoint(mouseX, mouseY)) {
+                    canvas.style.cursor = 'pointer';
+                    hovered = true;
+                }
+            });
+            if (!hovered) {
+                canvas.style.cursor = 'default';
+            }
+        });
+
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+
+            concepts.forEach(concept => {
+                if (concept.containsPoint(clickX, clickY)) {
+                    alert(`"${concept.text}"\n\nClick explore to generate more concepts!`);
+                }
+            });
+        });
+
+        // Animation loop
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw particles
+            particles.forEach(particle => {
+                particle.update();
+                particle.draw();
+            });
+
+            // Update and draw concepts
+            concepts.forEach(concept => {
+                concept.update();
+                concept.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+
+        // Event handlers
+        exploreBtn.addEventListener('click', () => {
+            const newConcept = new VisualConcept(
+                generateConcept(),
+                Math.random() * (canvas.width - 100) + 50,
+                Math.random() * (canvas.height - 100) + 50
+            );
+            concepts.push(newConcept);
+
+            // Limit number of concepts
+            if (concepts.length > 8) {
+                concepts.shift();
+            }
+        });
+
+        resetBtn.addEventListener('click', () => {
+            concepts = [];
+        });
+
+        randomBtn.addEventListener('click', () => {
+            concepts = [];
+            for (let i = 0; i < Math.floor(Math.random() * 5) + 3; i++) {
+                const concept = new VisualConcept(
+                    generateConcept(),
+                    Math.random() * (canvas.width - 100) + 50,
+                    Math.random() * (canvas.height - 100) + 50
+                );
+                concepts.push(concept);
+            }
+        });
+
+        // Generate initial concept
+        exploreBtn.click();
+    </script>
+</body>
+</html>

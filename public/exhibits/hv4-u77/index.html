@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0c14;
+    font-family: 'Georgia', 'Times New Roman', serif;
+    cursor: crosshair;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #shore-text {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .shore-fragment {
+    position: absolute;
+    color: rgba(180, 195, 210, 0.0);
+    font-size: 13px;
+    white-space: nowrap;
+    transition: color 8s ease-in, transform 4s ease-out;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    user-select: none;
+  }
+
+  .shore-fragment.settled {
+    color: rgba(140, 160, 178, 0.55);
+  }
+
+  .shore-fragment.fading {
+    color: rgba(140, 160, 178, 0.0);
+    transform: translateY(20px);
+  }
+
+  #title-overlay {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: rgba(180, 200, 220, 0.0);
+    font-size: 14px;
+    letter-spacing: 0.35em;
+    text-transform: uppercase;
+    font-weight: 300;
+    pointer-events: none;
+    z-index: 3;
+    transition: color 6s ease-in;
+    font-family: 'Georgia', serif;
+  }
+
+  #title-overlay.visible {
+    color: rgba(180, 200, 220, 0.18);
+  }
+
+  #instructions {
+    position: absolute;
+    bottom: 20px;
+    right: 24px;
+    color: rgba(120, 140, 160, 0.0);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    pointer-events: none;
+    z-index: 3;
+    transition: color 4s ease-in;
+    font-family: 'Georgia', serif;
+  }
+
+  #instructions.visible {
+    color: rgba(120, 140, 160, 0.25);
+  }
+</style>
+</head>
+<body>
+<canvas id="ocean"></canvas>
+<div id="shore-text"></div>
+<div id="title-overlay">Tidal Memory</div>
+<div id="instructions">move to disturb the water</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('ocean');
+  const ctx = canvas.getContext('2d');
+  const shoreContainer = document.getElementById('shore-text');
+
+  let W, H;
+  let time = 0;
+  let mouseX = -1000, mouseY = -1000;
+  let mouseActive = false;
+  let lastMouseMove = 0;
+
+  const fragments = [
+    'the name I kept forgetting',
+    'a door left open',
+    'something about light',
+    'the sound of it',
+    'we said we would',
+    'not yet',
+    'almost familiar',
+    'salt on the window',
+    'three days of rain',
+    'the color of that morning',
+    'I think it was Tuesday',
+    'a voice from downstairs',
+    'the shape of the room',
+    'before the letter came',
+    'you were sleeping',
+    'the last warm night',
+    'I kept the receipt',
+    'half a conversation',
+    'the street was wet',
+    'that particular silence',
+    'a kitchen in winter',
+    'what the tide brought',
+    'the weight of the key',
+    'counting backwards',
+    'a train I missed',
+    'the dog next door',
+    'smoke from somewhere',
+    'her handwriting',
+    'the second floor',
+    'ordinary wednesday',
+    'it sounded like home',
+    'a book left open',
+    'the hour before dawn',
+    'rust on the gate',
+    'I promised I would',
+    'a list on the fridge',
+    'the pattern on the wall',
+    'we never went back',
+    'someone was singing',
+    'the green of it',
+    'a single photograph',
+    'fingerprints on glass',
+    'the thing I meant to say',
+    'cold hands',
+    'the road after the storm',
+    'a drawer full of string',
+    'morning without coffee',
+    'the other side of town',
+    'an envelope, unopened',
+    'dust in the sunlight',
+    'the hum of the fridge',
+    'yellow curtains',
+    'a bridge in fog',
+    'the wrong shoes',
+    'one candle',
+    'all those Sundays',
+    'the smell of the hallway',
+    'a clock that stopped',
+    'the map was wrong',
+    'blue at the edges',
+  ];
+
+  const ripples = [];
+  const floatingTexts = [];
+  const shoreFragments = [];
+  let shoreLineY = 0;
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    shoreLineY = H * 0.78;
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Ripple from mouse interaction
+  function addRipple(x, y) {
+    ripples.push({
+      x, y,
+      radius: 0,
+      maxRadius: 60 + Math.random() * 80,
+      strength: 0.6 + Math.random() * 0.4,
+      born: time
+    });
+    if (ripples.length > 20) ripples.shift();
+  }
+
+  // Mouse/touch handling
+  function onPointerMove(x, y) {
+    const dx = x - mouseX;
+    const dy = y - mouseY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    mouseX = x;
+    mouseY = y;
+    mouseActive = true;
+    lastMouseMove = time;
+
+    if (dist > 15) {
+      addRipple(x, y);
+    }
+  }
+
+  canvas.addEventListener('mousemove', (e) => onPointerMove(e.clientX, e.clientY));
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    onPointerMove(t.clientX, t.clientY);
+  }, { passive: false });
+  canvas.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    onPointerMove(t.clientX, t.clientY);
+  });
+
+  // Wave functions
+  function waveHeight(x, t) {
+    const w1 = Math.sin(x * 0.003 + t * 0.4) * 18;
+    const w2 = Math.sin(x * 0.007 - t * 0.25) * 12;
+    const w3 = Math.sin(x * 0.0015 + t * 0.15) * 25;
+    const w4 = Math.sin(x * 0.012 + t * 0.6) * 5;
+
+    // Tidal cycle: slow rise and fall
+    const tide = Math.sin(t * 0.03) * 40 + Math.sin(t * 0.011) * 20;
+
+    return w1 + w2 + w3 + w4 + tide;
+  }
+
+  function rippleDisplacement(x, y, t) {
+    let disp = 0;
+    for (let i = 0; i < ripples.length; i++) {
+      const r = ripples[i];
+      const age = t - r.born;
+      const dx = x - r.x;
+      const dy = y - r.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const waveFront = r.radius;
+      const diff = Math.abs(dist - waveFront);
+
+      if (diff < 30) {
+        const fade = Math.max(0, 1 - age * 0.4);
+        const ring = Math.cos(diff * 0.2) * fade * r.strength;
+        disp += ring * 15;
+      }
+    }
+    return disp;
+  }
+
+  // Spawn floating text fragments
+  function spawnFloatingText() {
+    const text = fragments[Math.floor(Math.random() * fragments.length)];
+    const startX = Math.random() * W;
+    const startY = -20;
+
+    floatingTexts.push({
+      text,
+      x: startX,
+      y: startY,
+      baseSpeed: 0.15 + Math.random() * 0.25,
+      drift: (Math.random() - 0.5) * 0.3,
+      wobblePhase: Math.random() * Math.PI * 2,
+      wobbleAmp: 8 + Math.random() * 15,
+      opacity: 0,
+      fadeIn: true,
+      maxOpacity: 0.15 + Math.random() * 0.25,
+      born: time,
+      settled: false,
+      fontSize: 11 + Math.random() * 5
+    });
+  }
+
+  // Deposit text on shore
+  function depositOnShore(ft) {
+    if (shoreFragments.length > 25) {
+      const oldest = shoreFragments.shift();
+      if (oldest.el && oldest.el.parentNode) {
+        oldest.el.classList.add('fading');
+        setTimeout(() => {
+          if (oldest.el.parentNode) oldest.el.parentNode.removeChild(oldest.el);
+        }, 5000);
+      }
+    }
+
+    const el = document.createElement('div');
+    el.className = 'shore-fragment';
+    el.textContent = ft.text;
+    el.style.fontSize = ft.fontSize + 'px';
+
+    const xPos = Math.max(20, Math.min(W - 200, ft.x - 40));
+    const yOffset = Math.random() * 60;
+    el.style.left = xPos + 'px';
+    el.style.bottom = (H - shoreLineY + yOffset - 20) + 'px';
+
+    shoreContainer.appendChild(el);
+
+    requestAnimationFrame(() => {
+      el.classList.add('settled');
+    });
+
+    shoreFragments.push({ el, text: ft.text, depositTime: time });
+  }
+
+  // Drawing
+  function drawOcean(t) {
+    // Sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.4);
+    skyGrad.addColorStop(0, '#0a0c14');
+    skyGrad.addColorStop(1, '#0e1220');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, H * 0.4);
+
+    // Water
+    const waterTop = H * 0.25;
+    const step = 2;
+
+    for (let x = 0; x < W; x += step) {
+      const wave = waveHeight(x, t);
+      const ripple = rippleDisplacement(x, waterTop + wave, t);
+      const surfaceY = waterTop + wave + ripple;
+
+      // Depth column
+      const colGrad = ctx.createLinearGradient(0, surfaceY, 0, H);
+
+      // Color shifts with depth and wave position
+      const hueShift = Math.sin(x * 0.002 + t * 0.1) * 8;
+      const baseHue = 210 + hueShift;
+      const lightness = 8 + Math.sin(x * 0.005 + t * 0.3) * 2;
+
+      colGrad.addColorStop(0, `hsla(${baseHue}, 35%, ${lightness + 6}%, 0.95)`);
+      colGrad.addColorStop(0.15, `hsla(${baseHue + 3}, 30%, ${lightness + 2}%, 0.9)`);
+      colGrad.addColorStop(0.5, `hsla(${baseHue + 5}, 25%, ${lightness}%, 0.85)`);
+      colGrad.addColorStop(1, `hsla(${baseHue + 8}, 20%, ${lightness - 3}%, 0.8)`);
+
+      ctx.fillStyle = colGrad;
+      ctx.fillRect(x, surfaceY, step + 1, H - surfaceY);
+    }
+
+    // Foam / surface highlights
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    for (let x = 0; x < W; x += 3) {
+      const wave = waveHeight(x, t);
+      const ripple = rippleDisplacement(x, waterTop + wave, t);
+      const surfaceY = waterTop + wave + ripple;
+
+      const foamIntensity = Math.max(0,
+        Math.sin(x * 0.01 + t * 0.5) * 0.5 +
+        Math.sin(x * 0.025 - t * 0.35) * 0.3
+      );
+
+      if (foamIntensity > 0.3) {
+        const alpha = (foamIntensity - 0.3) * 0.15;
+        ctx.fillStyle = `rgba(180, 200, 220, ${alpha})`;
+        ctx.fillRect(x, surfaceY - 1, 3, 2);
+      }
+    }
+    ctx.restore();
+
+    // Shore zone: where waves break
+    drawShoreWaves(t, waterTop);
+
+    // Moonlight reflection
+    drawMoonlight(t, waterTop);
+  }
+
+  function drawShoreWaves(t, waterTop) {
+    const breakY = shoreLineY;
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    for (let i = 0; i < 3; i++) {
+      const wavePhase = t * (0.2 + i * 0.07) + i * 2.1;
+      const waveCycle = (Math.sin(wavePhase) + 1) / 2;
+      const waveReach = waveCycle * 60;
+
+      ctx.beginPath();
+      ctx.moveTo(0, breakY);
+
+      for (let x = 0; x < W; x += 4) {
+        const localWave = Math.sin(x * 0.008 + wavePhase * 1.3) * 8;
+        const y = breakY - waveReach + localWave;
+        ctx.lineTo(x, y);
+      }
+
+      ctx.lineTo(W, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+
+      const alpha = 0.03 + waveCycle * 0.04;
+      ctx.fillStyle = `rgba(200, 215, 230, ${alpha})`;
+      ctx.fill();
+
+      // Foam line at the breaking edge
+      ctx.beginPath();
+      for (let x = 0; x < W; x += 2) {
+        const localWave = Math.sin(x * 0.008 + wavePhase * 1.3) * 8;
+        const y = breakY - waveReach + localWave;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = `rgba(220, 230, 240, ${0.06 + waveCycle * 0.1})`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Shore/sand beneath the water
+    const sandGrad = ctx.createLinearGradient(0, breakY, 0, H);
+    sandGrad.addColorStop(0, 'rgba(15, 18, 28, 0.0)');
+    sandGrad.addColorStop(0.3, 'rgba(18, 20, 30, 0.4)');
+    sandGrad.addColorStop(1, 'rgba(12, 14, 22, 0.95)');
+    ctx.fillStyle = sandGrad;
+    ctx.fillRect(0, breakY - 10, W, H - breakY + 10);
+  }
+
+  function drawMoonlight(t, waterTop) {
+    const moonX = W * 0.65;
+    const reflectionWidth = 120;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    for (let y = waterTop; y < shoreLineY; y += 2) {
+      const depth = (y - waterTop) / (shoreLineY - waterTop);
+      const shimmer = Math.sin(y * 0.03 + t * 0.8) * 15 + Math.sin(y * 0.07 - t * 0.5) * 8;
+      const spread = reflectionWidth * (0.3 + depth * 0.7);
+      const cx = moonX + shimmer;
+
+      const alpha = 0.02 * (1 - depth * 0.6) * (0.7 + Math.sin(y * 0.05 + t * 0.3) * 0.3);
+
+      const grad = ctx.createRadialGradient(cx, y, 0, cx, y, spread);
+      grad.addColorStop(0, `rgba(200, 210, 230, ${alpha})`);
+      grad.addColorStop(0.5, `rgba(180, 195, 215, ${alpha * 0.4})`);
+      grad.addColorStop(1, 'rgba(180, 195, 215, 0)');
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - spread, y, spread * 2, 3);
+    }
+
+    // Moon itself (subtle)
+    const moonGrad = ctx.createRadialGradient(moonX, H * 0.08, 0, moonX, H * 0.08, 30);
+    moonGrad.addColorStop(0, 'rgba(220, 225, 235, 0.15)');
+    moonGrad.addColorStop(0.5, 'rgba(200, 210, 225, 0.05)');
+    moonGrad.addColorStop(1, 'rgba(200, 210, 225, 0)');
+    ctx.fillStyle = moonGrad;
+    ctx.beginPath();
+    ctx.arc(moonX, H * 0.08, 30, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawFloatingTexts(t) {
+    ctx.save();
+    ctx.font = '13px Georgia, serif';
+    ctx.textBaseline = 'middle';
+
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      if (ft.settled) continue;
+
+      const age = t - ft.born;
+
+      // Fade in
+      if (ft.fadeIn && ft.opacity < ft.maxOpacity) {
+        ft.opacity = Math.min(ft.maxOpacity, ft.opacity + 0.002);
+        if (ft.opacity >= ft.maxOpacity) ft.fadeIn = false;
+      }
+
+      // Movement: drift down like carried by current
+      const wave = waveHeight(ft.x, t) * 0.3;
+      const wobble = Math.sin(t * 0.5 + ft.wobblePhase) * ft.wobbleAmp;
+
+      ft.y += ft.baseSpeed;
+      ft.x += ft.drift + Math.sin(t * 0.2 + ft.wobblePhase) * 0.3;
+
+      const drawX = ft.x + wobble;
+      const drawY = ft.y + wave;
+
+      // Mouse repulsion
+      if (mouseActive) {
+        const dx = drawX - mouseX;
+        const dy = drawY - mouseY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 120 && dist > 0) {
+          const force = (120 - dist) / 120;
+          ft.x += (dx / dist) * force * 2;
+          ft.y += (dy / dist) * force * 1.5;
+        }
+      }
+
+      // Check if it reaches the shore
+      if (drawY > shoreLineY - 30) {
+        if (Math.random() < 0.4) {
+          depositOnShore(ft);
+        }
+        ft.settled = true;
+        continue;
+      }
+
+      // Remove if off screen
+      if (drawY > H + 50 || drawX < -200 || drawX > W + 200) {
+        floatingTexts.splice(i, 1);
+        continue;
+      }
+
+      // Draw with water-like coloring
+      const depthRatio = Math.max(0, drawY / shoreLineY);
+      ctx.font = `${ft.fontSize}px Georgia, serif`;
+      ctx.fillStyle = `rgba(160, 180, 200, ${ft.opacity * (0.5 + depthRatio * 0.5)})`;
+      ctx.fillText(ft.text, drawX, drawY);
+    }
+
+    ctx.restore();
+
+    // Clean up settled texts
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      if (floatingTexts[i].settled) floatingTexts.splice(i, 1);
+    }
+  }
+
+  // Stars
+  const stars = [];
+  function initStars() {
+    for (let i = 0; i < 80; i++) {
+      stars.push({
+        x: Math.random() * W,
+        y: Math.random() * H * 0.3,
+        size: Math.random() * 1.2 + 0.3,
+        twinklePhase: Math.random() * Math.PI * 2,
+        twinkleSpeed: 0.3 + Math.random() * 0.5
+      });
+    }
+  }
+
+  function drawStars(t) {
+    ctx.save();
+    for (const s of stars) {
+      const twinkle = 0.3 + (Math.sin(t * s.twinkleSpeed + s.twinklePhase) + 1) / 2 * 0.7;
+      ctx.fillStyle = `rgba(200, 210, 230, ${twinkle * 0.4})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Particle spray when waves break
+  const particles = [];
+
+  function spawnSpray(t) {
+    for (let i = 0; i < 3; i++) {
+      const wavePhase = t * 0.2 + i * 2.1;
+      const waveCycle = (Math.sin(wavePhase) + 1) / 2;
+      if (waveCycle > 0.85 && Math.random() < 0.3) {
+        const x = Math.random() * W;
+        particles.push({
+          x,
+          y: shoreLineY - waveCycle * 60,
+          vx: (Math.random() - 0.5) * 1.5,
+          vy: -Math.random() * 2 - 0.5,
+          life: 1,
+          decay: 0.01 + Math.random() * 0.02,
+          size: 1 + Math.random() * 1.5
+        });
+      }
+    }
+  }
+
+  function drawParticles() {
+    ctx.save();
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.02;
+      p.life -= p.decay;
+
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+
+      ctx.fillStyle = `rgba(210, 220, 235, ${p.life * 0.3})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    if (particles.length > 200) particles.splice(0, 50);
+  }
+
+  // Main loop
+  let lastSpawnTime = 0;
+  let frameCount = 0;
+
+  function animate() {
+    time += 0.016;
+    frameCount++;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Background fill
+    ctx.fillStyle = '#0a0c14';
+    ctx.fillRect(0, 0, W, H);
+
+    drawStars(time);
+    drawOcean(time);
+    drawParticles();
+    spawnSpray(time);
+    drawFloatingTexts(time);
+
+    // Spawn new floating text periodically
+    if (time - lastSpawnTime > 2.5 + Math.random() * 3) {
+      spawnFloatingText();
+      lastSpawnTime = time;
+    }
+
+    // Update ripples
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i];
+      const age = time - r.born;
+      r.radius += 1.5;
+      if (age > 3 || r.radius > r.maxRadius) {
+        ripples.splice(i, 1);
+      }
+    }
+
+    // Deactivate mouse after idle
+    if (mouseActive && time - lastMouseMove > 2) {
+      mouseActive = false;
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  // Init
+  initStars();
+
+  // Delayed UI fade-in
+  setTimeout(() => {
+    document.getElementById('title-overlay').classList.add('visible');
+  }, 2000);
+
+  setTimeout(() => {
+    document.getElementById('instructions').classList.add('visible');
+  }, 4000);
+
+  // Start spawning initial texts
+  for (let i = 0; i < 5; i++) {
+    setTimeout(() => spawnFloatingText(), i * 800);
+  }
+
+  animate();
+})();
+</script>
+</body>
+</html>

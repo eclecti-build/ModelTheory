@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Constraint Fog</title>
+    <meta
+      name="description"
+      content="A small world of particles trying to agree with the axioms you place."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Constraint Fog">
+      <canvas id="c" class="stage" aria-label="Simulation canvas"></canvas>
+
+      <section class="hud" aria-label="Controls">
+        <header class="hud__header">
+          <div class="hud__title">Constraint Fog</div>
+          <div class="hud__sub">Click to place an axiom.</div>
+        </header>
+
+        <div class="hud__row">
+          <label class="hud__label" for="pop">Population</label>
+          <input id="pop" class="hud__range" type="range" min="80" max="900" step="10" value="420" />
+          <output id="popOut" class="hud__out" for="pop">420</output>
+        </div>
+
+        <div class="hud__row">
+          <label class="hud__label" for="temp">Temperature</label>
+          <input id="temp" class="hud__range" type="range" min="0" max="100" step="1" value="46" />
+          <output id="tempOut" class="hud__out" for="temp">46</output>
+        </div>
+
+        <div class="hud__row">
+          <label class="hud__label" for="fade">Trail</label>
+          <input id="fade" class="hud__range" type="range" min="0" max="100" step="1" value="82" />
+          <output id="fadeOut" class="hud__out" for="fade">82</output>
+        </div>
+
+        <div class="hud__row hud__row--buttons">
+          <button id="newAxiom" class="hud__btn" type="button">New axiom</button>
+          <button id="pause" class="hud__btn" type="button">Pause</button>
+          <button id="reset" class="hud__btn" type="button">Reset</button>
+        </div>
+
+        <div class="hud__legend" aria-label="Legend">
+          <div class="hud__legendTitle">Mode</div>
+          <div class="hud__chips" role="group" aria-label="Axiom type">
+            <button id="chip0" class="chip" type="button" aria-pressed="true">
+              <span class="chip__dot chip__dot--a"></span> A
+            </button>
+            <button id="chip1" class="chip" type="button" aria-pressed="false">
+              <span class="chip__dot chip__dot--b"></span> B
+            </button>
+            <button id="chip2" class="chip" type="button" aria-pressed="false">
+              <span class="chip__dot chip__dot--c"></span> C
+            </button>
+          </div>
+          <div class="hud__help">
+            <div><span class="kbd">Click</span> attract</div>
+            <div><span class="kbd">Shift</span> + click repel</div>
+            <div><span class="kbd">Alt</span> + click remove nearest</div>
+            <div><span class="kbd">Space</span> pause</div>
+            <div><span class="kbd">H</span> help</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="help" class="help" aria-label="Help" hidden>
+        <div class="help__panel">
+          <div class="help__title">How it works</div>
+          <p class="help__p">
+            Each particle carries a tiny “type”. Each axiom you place is a field that attracts its own type and
+            pushes against the others. The fog is the compromise.
+          </p>
+          <p class="help__p">
+            Try making two distant axioms of the same type, then add a third type between them. Watch the borders
+            form and dissolve.
+          </p>
+          <div class="help__row">
+            <button id="closeHelp" class="hud__btn" type="button">Close</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

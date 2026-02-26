@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drift</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #07070f;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+
+    #canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #ui {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    #rule-display {
+      color: rgba(180, 180, 220, 0.5);
+      font-size: 11px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+    }
+
+    #hint {
+      color: rgba(120, 120, 160, 0.3);
+      font-size: 10px;
+      letter-spacing: 0.12em;
+    }
+
+    #title-block {
+      position: absolute;
+      top: 20px;
+      left: 24px;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    #title-block h1 {
+      color: rgba(200, 200, 240, 0.15);
+      font-size: 11px;
+      letter-spacing: 0.3em;
+      font-weight: normal;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="title-block">
+    <h1>drift</h1>
+  </div>
+
+  <div id="ui">
+    <div id="rule-display">rule <span id="rule-num">30</span></div>
+    <div id="hint">click to seed &nbsp;|&nbsp; rules mutate over time</div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const ruleDisplay = document.getElementById('rule-num');
+
+    // -----------------------------------------------------------------------
+    // Config
+    // -----------------------------------------------------------------------
+    const CELL_SIZE = 4;
+    const FADE_ALPHA = 0.04;
+    const RULE_DRIFT_INTERVAL = 280;   // frames between rule mutations
+    const RULE_DRIFT_AMOUNT  = 1;      // how many bits flip per drift
+    const TRAIL_DECAY = 0.92;          // per-cell brightness decay
+    const SEED_RADIUS = 6;
+
+    // -----------------------------------------------------------------------
+    // State
+    // -----------------------------------------------------------------------
+    let cols, rows;
+    let cells, next, brightness;
+    let currentRule = 30;
+    let frameCount = 0;
+    let generation = 0;
+
+    // -----------------------------------------------------------------------
+    // Setup
+    // -----------------------------------------------------------------------
+    function resize() {
+      canvas.width  = canvas.offsetWidth;
+      canvas.height = canvas.offsetHeight;
+      cols = Math.floor(canvas.width  / CELL_SIZE);
+      rows = Math.floor(canvas.height / CELL_SIZE);
+
+      cells      = new Uint8Array(cols * rows);
+      next       = new Uint8Array(cols * rows);
+      brightness = new Float32Array(cols * rows);
+
+      // seed the middle row with a single live cell
+      const midRow = Math.floor(rows / 2);
+      cells[midRow * cols + Math.floor(cols / 2)] = 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // Cellular automaton
+    // -----------------------------------------------------------------------
+    function ruleResult(left, center, right) {
+      const index = (left << 2) | (center << 1) | right;
+      return (currentRule >> index) & 1;
+    }
+
+    function step() {
+      // 2D totalistic variant: each cell looks at its 8 neighbors plus itself
+      // but uses the 1D Wolfram rule as a "signature" mapped to neighbor sum
+      // For richness, we do: rule bit index = clamp(neighborSum, 0..7)
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          let sum = 0;
+          for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+              if (dr === 0 && dc === 0) continue;
+              const nr = (r + dr + rows) % rows;
+              const nc = (c + dc + cols) % cols;
+              sum += cells[nr * cols + nc];
+            }
+          }
+          const self = cells[r * cols + c];
+          // Use rule byte: index = neighbor_sum (0..8) mapped to bits 0..7
+          // For 9 possible sums we wrap: index = sum % 8
+          const idx = sum % 8;
+          const bit = (currentRule >> idx) & 1;
+
+          if (self === 1) {
+            // alive: stay alive if bit=1, else die
+            next[r * cols + c] = bit;
+          } else {
+            // dead: become alive if bit=1, else stay dead
+            next[r * cols + c] = bit;
+          }
+        }
+      }
+      // swap
+      const tmp = cells;
+      cells = next;
+      next = tmp;
+      generation++;
+    }
+
+    // -----------------------------------------------------------------------
+    // Rule mutation — drifts over time
+    // -----------------------------------------------------------------------
+    function driftRule() {
+      // flip a random bit in the rule byte (0..255)
+      const bit = Math.floor(Math.random() * 8);
+      currentRule = (currentRule ^ (1 << bit)) & 0xFF;
+      ruleDisplay.textContent = currentRule.toString().padStart(3, '0');
+
+      // occasionally re-seed to fight stagnation
+      if (Math.random() < 0.3) seedRandom();
+    }
+
+    // -----------------------------------------------------------------------
+    // Seeding
+    // -----------------------------------------------------------------------
+    function seedAt(cx, cy) {
+      for (let dr = -SEED_RADIUS; dr <= SEED_RADIUS; dr++) {
+        for (let dc = -SEED_RADIUS; dc <= SEED_RADIUS; dc++) {
+          if (dr * dr + dc * dc > SEED_RADIUS * SEED_RADIUS) continue;
+          const r = ((cy + dr) % rows + rows) % rows;
+          const c = ((cx + dc) % cols + cols) % cols;
+          cells[r * cols + c] = Math.random() < 0.55 ? 1 : 0;
+        }
+      }
+    }
+
+    function seedRandom() {
+      const r = Math.floor(Math.random() * rows);
+      const c = Math.floor(Math.random() * cols);
+      seedAt(r, c);
+    }
+
+    // -----------------------------------------------------------------------
+    // Rendering
+    // -----------------------------------------------------------------------
+    // Color palette: rule number maps to a hue shift
+    function cellColor(bright, rule) {
+      const hue = (rule * 1.41) % 360;
+      const sat = 60 + bright * 20;
+      const lit = 15 + bright * 55;
+      return `hsl(${hue.toFixed(1)}, ${sat.toFixed(0)}%, ${lit.toFixed(0)}%)`;
+    }
+
+    function draw() {
+      // fade background
+      ctx.fillStyle = `rgba(7, 7, 15, ${FADE_ALPHA})`;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const hue = (currentRule * 1.41) % 360;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const i = r * cols + c;
+          const alive = cells[i];
+
+          if (alive) {
+            brightness[i] = Math.min(1, brightness[i] + 0.6);
+          } else {
+            brightness[i] *= TRAIL_DECAY;
+          }
+
+          const b = brightness[i];
+          if (b < 0.01) continue;
+
+          const sat = 55 + b * 25;
+          const lit = 10 + b * 60;
+          ctx.fillStyle = `hsl(${hue.toFixed(0)}, ${sat.toFixed(0)}%, ${lit.toFixed(0)}%)`;
+          ctx.fillRect(c * CELL_SIZE, r * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+        }
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Main loop
+    // -----------------------------------------------------------------------
+    function loop() {
+      step();
+      draw();
+      frameCount++;
+
+      if (frameCount % RULE_DRIFT_INTERVAL === 0) {
+        driftRule();
+      }
+
+      // prevent total death: if population falls too low, reseed
+      let pop = 0;
+      for (let i = 0; i < cells.length; i++) pop += cells[i];
+      if (pop < cols * 0.5) {
+        seedRandom();
+        seedRandom();
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    // -----------------------------------------------------------------------
+    // Interaction
+    // -----------------------------------------------------------------------
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const c = Math.floor(px / CELL_SIZE);
+      const r = Math.floor(py / CELL_SIZE);
+      seedAt(r, c);
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      for (const t of e.touches) {
+        const c = Math.floor((t.clientX - rect.left)  / CELL_SIZE);
+        const r = Math.floor((t.clientY - rect.top)   / CELL_SIZE);
+        seedAt(r, c);
+      }
+    }, { passive: false });
+
+    // -----------------------------------------------------------------------
+    // Init
+    // -----------------------------------------------------------------------
+    resize();
+    window.addEventListener('resize', () => {
+      resize();
+    });
+
+    // warm start: scatter some initial life
+    for (let i = 0; i < 4; i++) seedRandom();
+
+    ruleDisplay.textContent = currentRule.toString().padStart(3, '0');
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

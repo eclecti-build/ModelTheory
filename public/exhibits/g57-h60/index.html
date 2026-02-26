@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Breathing Grid</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: #040712;
+        overflow: hidden;
+        font-family: Inter, Arial, sans-serif;
+      }
+
+      #stage {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .hud {
+        position: fixed;
+        left: 1rem;
+        bottom: 1rem;
+        color: #dbe8ff;
+        background: rgba(6, 10, 24, 0.58);
+        border: 1px solid rgba(160, 188, 255, 0.28);
+        border-radius: 10px;
+        padding: 0.6rem 0.8rem;
+        backdrop-filter: blur(4px);
+        max-width: min(24rem, 70vw);
+      }
+
+      .hud strong {
+        display: block;
+        font-size: 0.88rem;
+        letter-spacing: 0.05em;
+        margin-bottom: 0.3rem;
+      }
+
+      .hud p {
+        margin: 0;
+        font-size: 0.75rem;
+        line-height: 1.35;
+        color: #b5c6ea;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="stage" aria-label="interactive breathing grid"></canvas>
+    <div class="hud">
+      <strong>Breathing Grid</strong>
+      <p>Move to bend the field. Click or tap to drop pulses.</p>
+    </div>
+
+    <script>
+      (() => {
+        const canvas = document.getElementById("stage");
+        const ctx = canvas.getContext("2d");
+
+        let w = 0;
+        let h = 0;
+        let dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        let t = 0;
+
+        const pointer = {
+          x: 0.5,
+          y: 0.5,
+          active: false,
+          px: 0.5,
+          py: 0.5,
+        };
+
+        const pulses = [];
+
+        function resize() {
+          w = window.innerWidth;
+          h = window.innerHeight;
+          dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+          canvas.width = Math.floor(w * dpr);
+          canvas.height = Math.floor(h * dpr);
+          canvas.style.width = w + "px";
+          canvas.style.height = h + "px";
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function addPulse(x, y) {
+          pulses.push({
+            x,
+            y,
+            age: 0,
+            life: 1.8 + Math.random() * 1.6,
+            strength: 0.8 + Math.random() * 0.7,
+          });
+        }
+
+        function normPos(clientX, clientY) {
+          return {
+            x: Math.min(1, Math.max(0, clientX / w)),
+            y: Math.min(1, Math.max(0, clientY / h)),
+          };
+        }
+
+        window.addEventListener("resize", resize);
+
+        window.addEventListener("pointermove", (ev) => {
+          const p = normPos(ev.clientX, ev.clientY);
+          pointer.x = p.x;
+          pointer.y = p.y;
+          pointer.active = true;
+        });
+
+        window.addEventListener("pointerdown", (ev) => {
+          const p = normPos(ev.clientX, ev.clientY);
+          pointer.x = p.x;
+          pointer.y = p.y;
+          pointer.active = true;
+          addPulse(p.x, p.y);
+        });
+
+        window.addEventListener("pointerleave", () => {
+          pointer.active = false;
+        });
+
+        resize();
+
+        function drawCell(x, y, amp) {
+          const cx = x * w;
+          const cy = y * h;
+
+          const sx = (x - pointer.px) * w;
+          const sy = (y - pointer.py) * h;
+          const distToPointer = Math.hypot(sx, sy);
+          const pointerPush = pointer.active ? Math.exp(-distToPointer * 0.02) : 0;
+
+          let pulseLift = 0;
+          for (let i = pulses.length - 1; i >= 0; i -= 1) {
+            const p = pulses[i];
+            const dx = (x - p.x) * w;
+            const dy = (y - p.y) * h;
+            const dist = Math.hypot(dx, dy);
+            const ring = Math.cos(dist * 0.055 - p.age * 5.2);
+            const fade = Math.exp(-dist * 0.014) * (1 - p.age / p.life);
+            pulseLift += ring * fade * p.strength;
+          }
+
+          const wave = Math.sin(amp + t * 0.9) + Math.cos((x + y) * 7.5 - t * 0.6);
+          const v = wave * 0.45 + pulseLift * 0.85 + pointerPush * 1.6;
+          const glow = Math.max(0, v * 0.75 + 0.35);
+
+          const r = Math.floor(30 + glow * 80);
+          const g = Math.floor(65 + glow * 120);
+          const b = Math.floor(120 + glow * 135);
+          const a = 0.18 + glow * 0.62;
+
+          const size = 2.2 + glow * 2.8 + pointerPush * 1.5;
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+          ctx.fillRect(cx - size * 0.5, cy - size * 0.5, size, size);
+        }
+
+        function frame(now) {
+          const dt = Math.min(0.05, (now - t * 1000) / 1000 || 0.016);
+          t = now / 1000;
+
+          pointer.px += (pointer.x - pointer.px) * 0.06;
+          pointer.py += (pointer.y - pointer.py) * 0.06;
+
+          ctx.fillStyle = "rgba(4, 7, 18, 0.18)";
+          ctx.fillRect(0, 0, w, h);
+
+          const spacing = Math.max(16, Math.min(28, Math.floor(Math.min(w, h) / 26)));
+          const cols = Math.ceil(w / spacing);
+          const rows = Math.ceil(h / spacing);
+
+          for (let yi = 0; yi <= rows; yi += 1) {
+            for (let xi = 0; xi <= cols; xi += 1) {
+              const nx = xi / cols;
+              const ny = yi / rows;
+              const amp = nx * 8.6 + ny * 7.1;
+              drawCell(nx, ny, amp);
+            }
+          }
+
+          for (let i = pulses.length - 1; i >= 0; i -= 1) {
+            pulses[i].age += dt;
+            if (pulses[i].age >= pulses[i].life) {
+              pulses.splice(i, 1);
+            }
+          }
+
+          requestAnimationFrame(frame);
+        }
+
+        requestAnimationFrame(frame);
+      })();
+    </script>
+  </body>
+</html>

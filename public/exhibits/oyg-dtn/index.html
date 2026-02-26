@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Semantic Drift</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #0c0c14;
+    color: #e0dff0;
+    font-family: 'Georgia', serif;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  #canvas {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+  }
+
+  #ui {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 20px;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  #prompt {
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    color: rgba(180, 175, 220, 0.45);
+    margin-bottom: 10px;
+    text-transform: uppercase;
+    font-family: 'Courier New', monospace;
+    pointer-events: none;
+  }
+
+  #input-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    pointer-events: all;
+  }
+
+  #word-input {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(180, 175, 220, 0.2);
+    color: #e0dff0;
+    font-family: 'Georgia', serif;
+    font-size: 18px;
+    padding: 8px 16px;
+    border-radius: 4px;
+    outline: none;
+    width: 220px;
+    letter-spacing: 0.05em;
+    caret-color: rgba(180, 175, 220, 0.8);
+    transition: border-color 0.3s;
+  }
+
+  #word-input:focus {
+    border-color: rgba(180, 175, 220, 0.5);
+  }
+
+  #word-input::placeholder {
+    color: rgba(180, 175, 220, 0.25);
+  }
+
+  #submit-btn {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(180, 175, 220, 0.2);
+    color: rgba(180, 175, 220, 0.7);
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    padding: 9px 16px;
+    border-radius: 4px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.2s;
+    pointer-events: all;
+  }
+
+  #submit-btn:hover {
+    background: rgba(180, 175, 220, 0.1);
+    border-color: rgba(180, 175, 220, 0.4);
+    color: rgba(180, 175, 220, 1);
+  }
+
+  #title-label {
+    position: fixed;
+    top: 20px;
+    left: 24px;
+    font-size: 11px;
+    letter-spacing: 0.25em;
+    color: rgba(180, 175, 220, 0.3);
+    text-transform: uppercase;
+    font-family: 'Courier New', monospace;
+    pointer-events: none;
+  }
+
+  #subtitle-label {
+    position: fixed;
+    top: 38px;
+    left: 24px;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    color: rgba(180, 175, 220, 0.15);
+    font-family: 'Courier New', monospace;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="title-label">Semantic Drift</div>
+<div id="subtitle-label">words dissolve, meaning persists</div>
+
+<canvas id="canvas"></canvas>
+
+<div id="ui">
+  <div id="prompt">enter a word to release it</div>
+  <div id="input-row">
+    <input type="text" id="word-input" placeholder="language" maxlength="20" autocomplete="off" spellcheck="false">
+    <button id="submit-btn">release</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const input = document.getElementById('word-input');
+const btn = document.getElementById('submit-btn');
+
+let W = canvas.width = window.innerWidth;
+let H = canvas.height = window.innerHeight;
+
+window.addEventListener('resize', () => {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+});
+
+// Semantic associations - loosely connected word clusters
+const associations = {
+  // language & meaning
+  language: ['tongue', 'syntax', 'grammar', 'voice', 'silence', 'speak', 'write', 'read', 'sign', 'code', 'word'],
+  word: ['sound', 'letter', 'name', 'label', 'meaning', 'text', 'speak', 'page'],
+  meaning: ['sense', 'intent', 'truth', 'drift', 'context', 'signal', 'noise', 'void'],
+  silence: ['pause', 'breath', 'still', 'void', 'rest', 'gap', 'listen', 'empty'],
+  speak: ['voice', 'mouth', 'air', 'sound', 'breath', 'echo', 'call', 'say'],
+  write: ['ink', 'page', 'mark', 'trace', 'leave', 'record', 'letter', 'sign'],
+  // nature & time
+  water: ['flow', 'wave', 'drift', 'deep', 'still', 'rain', 'river', 'tide', 'blue'],
+  light: ['dark', 'shadow', 'glow', 'fade', 'shine', 'beam', 'warm', 'bright', 'dusk'],
+  dark: ['deep', 'night', 'void', 'shadow', 'still', 'cold', 'ink', 'quiet'],
+  time: ['past', 'now', 'soon', 'drift', 'slow', 'fast', 'wait', 'age', 'change', 'flow'],
+  rain: ['fall', 'wet', 'grey', 'cold', 'drop', 'flood', 'clean', 'grey', 'soak'],
+  fire: ['burn', 'heat', 'glow', 'ash', 'smoke', 'flame', 'warm', 'light', 'bright'],
+  // feelings & states
+  lost: ['drift', 'search', 'found', 'gone', 'far', 'alone', 'wander', 'seek'],
+  found: ['home', 'safe', 'here', 'still', 'anchor', 'hold', 'rest', 'known'],
+  alone: ['still', 'quiet', 'one', 'apart', 'far', 'silent', 'echo', 'hollow'],
+  dream: ['sleep', 'float', 'blur', 'fade', 'wake', 'wish', 'soft', 'haze', 'drift'],
+  fear: ['cold', 'still', 'close', 'dark', 'shrink', 'hold', 'freeze', 'small'],
+  // abstractions
+  void: ['empty', 'zero', 'null', 'gap', 'space', 'dark', 'still', 'silence', 'deep'],
+  echo: ['sound', 'repeat', 'fade', 'wave', 'bounce', 'hollow', 'again', 'mirror'],
+  drift: ['float', 'slow', 'away', 'current', 'gentle', 'lose', 'move', 'wander'],
+  truth: ['hard', 'cold', 'bare', 'clear', 'plain', 'sharp', 'raw', 'real', 'fact'],
+  // default fallbacks
+  default: ['drift', 'flow', 'echo', 'fade', 'change', 'shift', 'move', 'still', 'deep', 'quiet']
+};
+
+function getAssociation(word) {
+  const w = word.toLowerCase();
+  const list = associations[w] || associations.default;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+// Particle system
+class Particle {
+  constructor(x, y, char, color) {
+    this.x = x;
+    this.y = y;
+    this.tx = x; // target x
+    this.ty = y; // target y
+    this.char = char;
+    this.color = color;
+    this.alpha = 0;
+    this.targetAlpha = 1;
+    this.vx = 0;
+    this.vy = 0;
+    this.size = 0;
+    this.targetSize = 20 + Math.random() * 10;
+    this.phase = 'forming'; // forming | drifting | dissolving
+    this.age = 0;
+    this.lifespan = 180 + Math.random() * 120;
+    this.driftVx = (Math.random() - 0.5) * 0.4;
+    this.driftVy = -0.15 - Math.random() * 0.2;
+    this.wobble = Math.random() * Math.PI * 2;
+    this.wobbleSpeed = 0.015 + Math.random() * 0.01;
+  }
+
+  update() {
+    this.age++;
+    this.wobble += this.wobbleSpeed;
+
+    if (this.phase === 'forming') {
+      // Lerp toward target position
+      this.x += (this.tx - this.x) * 0.08;
+      this.y += (this.ty - this.y) * 0.08;
+      this.alpha += (this.targetAlpha - this.alpha) * 0.06;
+      this.size += (this.targetSize - this.size) * 0.1;
+
+      // Transition to drifting when close enough
+      if (Math.abs(this.x - this.tx) < 1 && Math.abs(this.y - this.ty) < 1) {
+        this.phase = 'drifting';
+      }
+    } else if (this.phase === 'drifting') {
+      this.x += this.driftVx + Math.sin(this.wobble) * 0.2;
+      this.y += this.driftVy;
+
+      if (this.age > this.lifespan) {
+        this.phase = 'dissolving';
+      }
+    } else if (this.phase === 'dissolving') {
+      this.alpha -= 0.015;
+      this.size += 0.3;
+      this.x += this.driftVx * 1.5;
+      this.y += this.driftVy * 0.8;
+    }
+  }
+
+  draw() {
+    if (this.alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, this.alpha);
+    ctx.font = `${Math.round(this.size)}px Georgia, serif`;
+    ctx.fillStyle = this.color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.char, this.x, this.y);
+    ctx.restore();
+  }
+
+  isDead() {
+    return this.phase === 'dissolving' && this.alpha <= 0;
+  }
+}
+
+// Word group: a word that explodes into particles and reassembles as a different word
+class WordBurst {
+  constructor(word, cx, cy) {
+    this.word = word;
+    this.cx = cx;
+    this.cy = cy;
+    this.particles = [];
+    this.phase = 'assembling'; // assembling | waiting | disassembling | reassembling | done
+    this.age = 0;
+    this.waitDuration = 90 + Math.random() * 60;
+    this.targetWord = getAssociation(word);
+    this.color = this.pickColor();
+    this.secondColor = this.pickColor();
+
+    this._buildInitialParticles();
+  }
+
+  pickColor() {
+    const palettes = [
+      'rgba(180, 175, 240, 1)',
+      'rgba(200, 160, 220, 1)',
+      'rgba(140, 200, 220, 1)',
+      'rgba(220, 190, 140, 1)',
+      'rgba(170, 220, 170, 1)',
+      'rgba(240, 160, 160, 1)',
+    ];
+    return palettes[Math.floor(Math.random() * palettes.length)];
+  }
+
+  _buildInitialParticles() {
+    const word = this.word;
+    const charSpacing = Math.min(24, (W * 0.6) / Math.max(word.length, 1));
+    const totalW = (word.length - 1) * charSpacing;
+    const startX = this.cx - totalW / 2;
+
+    for (let i = 0; i < word.length; i++) {
+      const tx = startX + i * charSpacing;
+      const ty = this.cy;
+      // Start from a random scatter position
+      const sx = tx + (Math.random() - 0.5) * 200;
+      const sy = ty + (Math.random() - 0.5) * 200;
+      const p = new Particle(sx, sy, word[i], this.color);
+      p.tx = tx;
+      p.ty = ty;
+      p.targetSize = 22 + Math.random() * 8;
+      this.particles.push(p);
+    }
+  }
+
+  _reassemble() {
+    const word = this.targetWord;
+    const charSpacing = Math.min(24, (W * 0.6) / Math.max(word.length, 1));
+    const totalW = (word.length - 1) * charSpacing;
+    const cx = this.cx + (Math.random() - 0.5) * 60;
+    const cy = this.cy;
+    const startX = cx - totalW / 2;
+
+    // Kill old particles
+    for (const p of this.particles) {
+      p.phase = 'dissolving';
+    }
+    this.particles = [];
+
+    for (let i = 0; i < word.length; i++) {
+      const tx = startX + i * charSpacing;
+      const ty = cy;
+      const sx = tx + (Math.random() - 0.5) * 300;
+      const sy = ty + (Math.random() - 0.5) * 150;
+      const p = new Particle(sx, sy, word[i], this.secondColor);
+      p.tx = tx;
+      p.ty = ty;
+      p.targetSize = 22 + Math.random() * 8;
+      this.particles.push(p);
+    }
+
+    this.word = word;
+    this.targetWord = getAssociation(word);
+    this.color = this.secondColor;
+    this.secondColor = this.pickColor();
+    this.phase = 'assembling';
+    this.age = 0;
+  }
+
+  update() {
+    this.age++;
+
+    for (const p of this.particles) {
+      p.update();
+    }
+    this.particles = this.particles.filter(p => !p.isDead());
+
+    if (this.phase === 'assembling') {
+      const allFormed = this.particles.every(p => p.phase !== 'forming');
+      if (allFormed) {
+        this.phase = 'waiting';
+        this.age = 0;
+        // Set all particles to drift
+        for (const p of this.particles) {
+          p.phase = 'drifting';
+        }
+      }
+    } else if (this.phase === 'waiting') {
+      if (this.age > this.waitDuration) {
+        this.phase = 'disassembling';
+        for (const p of this.particles) {
+          p.phase = 'dissolving';
+        }
+        this.age = 0;
+      }
+    } else if (this.phase === 'disassembling') {
+      if (this.particles.length === 0 || this.age > 60) {
+        this._reassemble();
+      }
+    }
+  }
+
+  draw() {
+    for (const p of this.particles) {
+      p.draw();
+    }
+  }
+
+  // True done: no particles and past reassemble count
+  isExhausted() {
+    return false; // word groups live until manually removed
+  }
+}
+
+// Background ambient particles
+class AmbientChar {
+  constructor() {
+    this.reset(true);
+  }
+
+  reset(init) {
+    this.x = Math.random() * W;
+    this.y = init ? Math.random() * H : H + 20;
+    this.char = String.fromCharCode(97 + Math.floor(Math.random() * 26));
+    this.alpha = 0;
+    this.targetAlpha = 0.04 + Math.random() * 0.06;
+    this.size = 10 + Math.random() * 18;
+    this.vy = -0.1 - Math.random() * 0.15;
+    this.vx = (Math.random() - 0.5) * 0.1;
+    this.life = 0;
+    this.maxLife = 400 + Math.random() * 300;
+  }
+
+  update() {
+    this.life++;
+    this.x += this.vx;
+    this.y += this.vy;
+    if (this.life < 40) {
+      this.alpha += (this.targetAlpha - this.alpha) * 0.05;
+    } else if (this.life > this.maxLife - 60) {
+      this.alpha *= 0.96;
+    }
+  }
+
+  draw() {
+    if (this.alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = this.alpha;
+    ctx.font = `${Math.round(this.size)}px Georgia, serif`;
+    ctx.fillStyle = '#b4aff0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.char, this.x, this.y);
+    ctx.restore();
+  }
+
+  isDead() {
+    return this.life > this.maxLife || this.y < -30;
+  }
+}
+
+// State
+let wordBursts = [];
+let ambientChars = [];
+const MAX_BURSTS = 8;
+const AMBIENT_COUNT = 40;
+
+// Seed ambient characters
+for (let i = 0; i < AMBIENT_COUNT; i++) {
+  ambientChars.push(new AmbientChar());
+}
+
+// Add initial word to demonstrate
+function addWord(text) {
+  if (!text.trim()) return;
+  const word = text.trim().toLowerCase().replace(/[^a-z]/g, '').slice(0, 20);
+  if (!word) return;
+
+  // If too many, remove the oldest
+  if (wordBursts.length >= MAX_BURSTS) {
+    wordBursts.shift();
+  }
+
+  const margin = 80;
+  const cx = margin + Math.random() * (W - margin * 2);
+  const cy = H * 0.2 + Math.random() * (H * 0.55);
+  wordBursts.push(new WordBurst(word, cx, cy));
+}
+
+// Start with a seed word
+setTimeout(() => addWord('drift'), 500);
+
+// Input handling
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const val = input.value;
+    input.value = '';
+    addWord(val);
+  }
+});
+
+btn.addEventListener('click', () => {
+  const val = input.value;
+  input.value = '';
+  addWord(val);
+});
+
+// Animation loop
+function frame() {
+  requestAnimationFrame(frame);
+
+  // Subtle trail
+  ctx.fillStyle = 'rgba(12, 12, 20, 0.25)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Ambient background chars
+  for (const c of ambientChars) {
+    c.update();
+    c.draw();
+  }
+  // Remove dead, add new
+  for (let i = ambientChars.length - 1; i >= 0; i--) {
+    if (ambientChars[i].isDead()) {
+      ambientChars[i].reset(false);
+    }
+  }
+
+  // Word bursts
+  for (const wb of wordBursts) {
+    wb.update();
+    wb.draw();
+  }
+}
+
+frame();
+</script>
+</body>
+</html>

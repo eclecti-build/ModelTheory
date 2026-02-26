@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Pebble Game</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="c" aria-label="Two graphs for a pebble game"></canvas>
+
+    <div id="ui" role="group" aria-label="Pebble game controls">
+      <div class="top">
+        <div class="title">
+          <div class="name">Pebble Game</div>
+          <div class="sub">Click a node in either graph. The other side answers.</div>
+        </div>
+        <div class="buttons">
+          <button id="new" type="button" title="New random graphs">New graphs</button>
+          <button id="reset" type="button" title="Reset pebbles on current graphs">Reset game</button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <label class="field">
+          <span class="k">Rounds</span>
+          <input id="kRounds" type="range" min="1" max="8" step="1" value="5" />
+          <span id="kRoundsV" class="v" aria-live="polite">5</span>
+        </label>
+        <label class="field">
+          <span class="k">Size</span>
+          <input id="nSize" type="range" min="5" max="11" step="1" value="8" />
+          <span id="nSizeV" class="v" aria-live="polite">8</span>
+        </label>
+        <label class="field">
+          <span class="k">Density</span>
+          <input id="pEdge" type="range" min="0.10" max="0.75" step="0.01" value="0.30" />
+          <span id="pEdgeV" class="v" aria-live="polite">0.30</span>
+        </label>
+        <label class="field checkbox">
+          <input id="labels" type="checkbox" checked />
+          <span class="k">Labels</span>
+        </label>
+      </div>
+
+      <div class="statusRow">
+        <div id="status" class="status" aria-live="polite"></div>
+        <div class="hint" aria-hidden="true">
+          Keys: <span class="mono">N</span> new, <span class="mono">R</span> reset, <span class="mono">L</span> labels
+        </div>
+      </div>
+
+      <details class="help">
+        <summary>What is this?</summary>
+        <div class="helpBody">
+          <p>
+            This is a small Ehrenfeucht-Fraïssé pebble game on two random graphs. You play Spoiler.
+            Each round you pick a node in either graph. Duplicator replies in the other graph.
+          </p>
+          <p>
+            Duplicator wins if the pebbled nodes can still be matched by a partial isomorphism when rounds run out.
+            You win if you force a mismatch.
+          </p>
+          <p class="dim">
+            Tip: try picking two nodes that are connected on one side but not the other. The reply is computed by a fast
+            local lookahead, not a perfect solver.
+          </p>
+        </div>
+      </details>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

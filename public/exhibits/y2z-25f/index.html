@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Semantic Drift</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #08060f;
+      overflow: hidden;
+      font-family: 'Georgia', serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #ui {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    #hint {
+      position: absolute;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(180, 160, 220, 0.35);
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      pointer-events: none;
+      font-family: 'Courier New', monospace;
+    }
+
+    #word-input {
+      pointer-events: all;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(180, 140, 255, 0.2);
+      color: rgba(220, 200, 255, 0.8);
+      padding: 7px 14px;
+      font-size: 13px;
+      letter-spacing: 0.1em;
+      font-family: 'Courier New', monospace;
+      outline: none;
+      border-radius: 2px;
+      width: 180px;
+      transition: border-color 0.3s;
+    }
+
+    #word-input::placeholder {
+      color: rgba(180, 140, 255, 0.25);
+    }
+
+    #word-input:focus {
+      border-color: rgba(180, 140, 255, 0.5);
+    }
+
+    #add-btn {
+      pointer-events: all;
+      background: rgba(130, 80, 200, 0.15);
+      border: 1px solid rgba(180, 140, 255, 0.3);
+      color: rgba(200, 180, 255, 0.7);
+      padding: 7px 16px;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      font-family: 'Courier New', monospace;
+      cursor: pointer;
+      border-radius: 2px;
+      text-transform: uppercase;
+      transition: background 0.3s, border-color 0.3s;
+    }
+
+    #add-btn:hover {
+      background: rgba(130, 80, 200, 0.3);
+      border-color: rgba(180, 140, 255, 0.55);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="hint">click canvas to add — words drift and connect</div>
+  <div id="ui">
+    <input id="word-input" type="text" maxlength="20" placeholder="type a word..." spellcheck="false" />
+    <button id="add-btn">Seed</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const input = document.getElementById('word-input');
+    const addBtn = document.getElementById('add-btn');
+
+    // Word pools organized by loosely related clusters
+    // These drift between clusters, simulating semantic drift
+    const wordPools = [
+      ['light','shadow','ghost','flicker','fade','glow','pale','dim','bright','lucid'],
+      ['root','branch','soil','seed','grow','wither','bloom','sap','bark','leaf'],
+      ['wave','shore','deep','drift','current','foam','tide','still','ocean','salt'],
+      ['memory','echo','trace','remain','vanish','linger','recall','forget','imprint','blur'],
+      ['signal','noise','static','pulse','frequency','channel','transmit','receive','void','resonance'],
+      ['skin','bone','nerve','pulse','breath','weight','hollow','dense','warm','cold'],
+      ['hunger','absence','longing','reach','gap','void','ache','near','far','between'],
+      ['map','edge','border','territory','unknown','here','elsewhere','passage','threshold','crossing'],
+    ];
+
+    let W, H;
+    const nodes = [];
+    const MAX_NODES = 55;
+    const EDGE_DIST = 160;
+    let frameCount = 0;
+
+    function resize() {
+      W = canvas.width = canvas.offsetWidth;
+      H = canvas.height = canvas.offsetHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    class WordNode {
+      constructor(word, x, y, clusterIdx) {
+        this.word = word;
+        this.x = x !== undefined ? x : Math.random() * W * 0.8 + W * 0.1;
+        this.y = y !== undefined ? y : Math.random() * H * 0.8 + H * 0.1;
+        this.vx = (Math.random() - 0.5) * 0.35;
+        this.vy = (Math.random() - 0.5) * 0.35;
+        this.cluster = clusterIdx !== undefined ? clusterIdx : Math.floor(Math.random() * wordPools.length);
+        this.age = 0;
+        this.maxAge = 600 + Math.random() * 900;
+        this.opacity = 0;
+        this.size = 11 + Math.random() * 4;
+        this.morphTimer = 200 + Math.random() * 400;
+        this.morphCountdown = this.morphTimer;
+        this.transforming = false;
+        this.transformProgress = 0;
+        this.nextWord = null;
+        this.nextCluster = null;
+        // slight wobble
+        this.wobblePhase = Math.random() * Math.PI * 2;
+        this.wobbleAmp = 0.08 + Math.random() * 0.12;
+        this.wobbleFreq = 0.008 + Math.random() * 0.006;
+      }
+
+      update() {
+        this.age++;
+        // Fade in/out
+        if (this.age < 60) {
+          this.opacity = this.age / 60;
+        } else if (this.age > this.maxAge - 60) {
+          this.opacity = (this.maxAge - this.age) / 60;
+        } else {
+          this.opacity = 1;
+        }
+
+        // Gentle drift with wobble
+        this.vx += (Math.random() - 0.5) * 0.015;
+        this.vy += (Math.random() - 0.5) * 0.015;
+        this.vx *= 0.985;
+        this.vy *= 0.985;
+
+        this.x += this.vx + Math.sin(frameCount * this.wobbleFreq + this.wobblePhase) * this.wobbleAmp;
+        this.y += this.vy + Math.cos(frameCount * this.wobbleFreq * 0.7 + this.wobblePhase) * this.wobbleAmp;
+
+        // Soft boundary repulsion
+        const margin = 60;
+        if (this.x < margin) this.vx += 0.05;
+        if (this.x > W - margin) this.vx -= 0.05;
+        if (this.y < margin) this.vy += 0.05;
+        if (this.y > H - margin) this.vy -= 0.05;
+
+        // Morphing logic
+        this.morphCountdown--;
+        if (this.morphCountdown <= 0 && !this.transforming) {
+          this.transforming = true;
+          this.transformProgress = 0;
+          // Pick next word: sometimes stay in cluster, sometimes drift to adjacent
+          const drift = Math.random() < 0.35;
+          this.nextCluster = drift
+            ? (this.cluster + 1) % wordPools.length
+            : this.cluster;
+          const pool = wordPools[this.nextCluster];
+          this.nextWord = pool[Math.floor(Math.random() * pool.length)];
+          this.morphCountdown = this.morphTimer;
+        }
+
+        if (this.transforming) {
+          this.transformProgress += 0.025;
+          if (this.transformProgress >= 1) {
+            this.word = this.nextWord;
+            this.cluster = this.nextCluster;
+            this.transforming = false;
+            this.transformProgress = 0;
+          }
+        }
+      }
+
+      draw() {
+        if (this.opacity <= 0) return;
+
+        const alpha = this.opacity;
+
+        // Glow halo based on cluster
+        const hue = (this.cluster / wordPools.length) * 300 + 200; // 200..500 hue range
+        const hueStr = `hsl(${hue % 360}, 70%, 65%)`;
+
+        // During transform, crossfade
+        let displayWord = this.word;
+        let wordAlpha = alpha;
+
+        if (this.transforming) {
+          const t = this.transformProgress;
+          if (t < 0.5) {
+            wordAlpha = alpha * (1 - t * 2);
+          } else {
+            displayWord = this.nextWord;
+            wordAlpha = alpha * ((t - 0.5) * 2);
+          }
+        }
+
+        ctx.save();
+
+        // Soft glow
+        ctx.shadowColor = hueStr;
+        ctx.shadowBlur = 12 + Math.sin(frameCount * 0.02 + this.wobblePhase) * 4;
+
+        ctx.globalAlpha = wordAlpha * 0.85;
+        ctx.fillStyle = hueStr;
+        ctx.font = `${this.transforming ? 'italic ' : ''}${this.size}px Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(displayWord, this.x, this.y);
+
+        ctx.restore();
+      }
+
+      isDead() {
+        return this.age >= this.maxAge;
+      }
+    }
+
+    function pickWord(clusterIdx) {
+      const pool = wordPools[clusterIdx !== undefined ? clusterIdx : Math.floor(Math.random() * wordPools.length)];
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    function spawnNode(x, y, word, clusterIdx) {
+      if (nodes.length >= MAX_NODES) return;
+      const ci = clusterIdx !== undefined ? clusterIdx : Math.floor(Math.random() * wordPools.length);
+      const w = word || pickWord(ci);
+      nodes.push(new WordNode(w, x, y, ci));
+    }
+
+    // Seed initial nodes
+    for (let i = 0; i < 22; i++) {
+      spawnNode();
+    }
+
+    function drawEdges() {
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j];
+          const dx = a.x - b.x;
+          const dy = a.y - b.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist > EDGE_DIST) continue;
+
+          const sameCluster = a.cluster === b.cluster;
+          const proximity = 1 - dist / EDGE_DIST;
+          const edgeAlpha = proximity * proximity * Math.min(a.opacity, b.opacity) * 0.4;
+
+          if (edgeAlpha < 0.01) continue;
+
+          const hueA = (a.cluster / wordPools.length) * 300 + 200;
+          const hueB = (b.cluster / wordPools.length) * 300 + 200;
+
+          ctx.save();
+          const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+          grad.addColorStop(0, `hsla(${hueA % 360}, 60%, 60%, ${edgeAlpha})`);
+          grad.addColorStop(1, `hsla(${hueB % 360}, 60%, 60%, ${edgeAlpha})`);
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = sameCluster ? 0.8 : 0.4;
+          ctx.shadowColor = `hsla(${((hueA + hueB) / 2) % 360}, 70%, 60%, 0.3)`;
+          ctx.shadowBlur = sameCluster ? 6 : 2;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+
+          // Slight curve for same-cluster edges
+          if (sameCluster) {
+            const mx = (a.x + b.x) / 2 + (Math.random() - 0.5) * 20;
+            const my = (a.y + b.y) / 2 + (Math.random() - 0.5) * 20;
+            ctx.quadraticCurveTo(mx, my, b.x, b.y);
+          } else {
+            ctx.lineTo(b.x, b.y);
+          }
+
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    // Background dust particles
+    const dust = [];
+    for (let i = 0; i < 80; i++) {
+      dust.push({
+        x: Math.random() * 2000,
+        y: Math.random() * 2000,
+        r: Math.random() * 1.2,
+        speed: 0.05 + Math.random() * 0.1,
+        angle: Math.random() * Math.PI * 2,
+        alpha: 0.03 + Math.random() * 0.08,
+      });
+    }
+
+    function drawDust() {
+      ctx.save();
+      for (const d of dust) {
+        d.x += Math.cos(d.angle) * d.speed;
+        d.y += Math.sin(d.angle) * d.speed;
+        if (d.x < 0) d.x = W;
+        if (d.x > W) d.x = 0;
+        if (d.y < 0) d.y = H;
+        if (d.y > H) d.y = 0;
+        ctx.beginPath();
+        ctx.arc(d.x % W, d.y % H, d.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(160, 130, 220, ${d.alpha})`;
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    let lastSpawn = 0;
+
+    function loop() {
+      frameCount++;
+
+      // Fade background
+      ctx.fillStyle = 'rgba(8, 6, 15, 0.18)';
+      ctx.fillRect(0, 0, W, H);
+
+      drawDust();
+
+      // Spawn new nodes periodically
+      if (frameCount - lastSpawn > 90 && nodes.length < MAX_NODES) {
+        spawnNode();
+        lastSpawn = frameCount;
+      }
+
+      // Remove dead nodes
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        if (nodes[i].isDead()) nodes.splice(i, 1);
+      }
+
+      // Update and draw
+      for (const n of nodes) n.update();
+
+      drawEdges();
+
+      for (const n of nodes) n.draw();
+
+      requestAnimationFrame(loop);
+    }
+
+    // Interaction: click on canvas to spawn at that point
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = W / rect.width;
+      const scaleY = H / rect.height;
+      const cx = (e.clientX - rect.left) * scaleX;
+      const cy = (e.clientY - rect.top) * scaleY;
+      spawnNode(cx, cy);
+    });
+
+    // Add word button
+    function addWord() {
+      const val = input.value.trim();
+      if (!val) return;
+      // Spawn near center with typed word
+      const x = W * 0.3 + Math.random() * W * 0.4;
+      const y = H * 0.3 + Math.random() * H * 0.4;
+      const ci = Math.floor(Math.random() * wordPools.length);
+      // Inject word into a random cluster pool temporarily
+      wordPools[ci].push(val);
+      spawnNode(x, y, val, ci);
+      input.value = '';
+      input.blur();
+    }
+
+    addBtn.addEventListener('click', addWord);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') addWord();
+    });
+
+    loop();
+  </script>
+</body>
+</html>

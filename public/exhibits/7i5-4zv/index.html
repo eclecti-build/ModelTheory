@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en" style="background: #0a0a0a; color: #ffffff; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Seeker</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2a 50%, #0a0a0a 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 800px;
+            width: 90%;
+            padding: 2rem;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: clamp(2rem, 5vw, 4rem);
+            margin-bottom: 1rem;
+            background: linear-gradient(45deg, #00d4ff, #090979);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            letter-spacing: 0.1em;
+        }
+
+        .subtitle {
+            font-size: clamp(1rem, 2.5vw, 1.5rem);
+            color: #b0b0b0;
+            margin-bottom: 2rem;
+            opacity: 0;
+            animation: fadeIn 2s ease-out 1s forwards;
+        }
+
+        .question-display {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 2rem;
+            margin: 2rem 0;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            min-height: 200px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            opacity: 0;
+            animation: slideUp 1s ease-out 2s forwards;
+        }
+
+        .question {
+            font-size: clamp(1.2rem, 3vw, 1.8rem);
+            line-height: 1.6;
+            margin-bottom: 1.5rem;
+            color: #ffffff;
+        }
+
+        .answer-options {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+
+        .option {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            padding: 1rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: clamp(0.9rem, 2vw, 1.1rem);
+            text-align: center;
+            min-height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .option:hover {
+            background: rgba(0, 212, 255, 0.2);
+            border-color: #00d4ff;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 20px rgba(0, 212, 255, 0.3);
+        }
+
+        .option.selected {
+            background: rgba(0, 212, 255, 0.3);
+            border-color: #00d4ff;
+            color: #ffffff;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            margin: 2rem 0;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #00d4ff, #090979);
+            border-radius: 2px;
+            width: 0%;
+            transition: width 0.5s ease;
+        }
+
+        .result {
+            font-size: clamp(1rem, 2.5vw, 1.4rem);
+            margin-top: 1rem;
+            opacity: 0;
+            animation: fadeIn 1s ease-out forwards;
+            color: #00d4ff;
+        }
+
+        .reset-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: #ffffff;
+            padding: 0.8rem 1.5rem;
+            border-radius: 25px;
+            cursor: pointer;
+            margin-top: 2rem;
+            transition: all 0.3s ease;
+            font-size: 1rem;
+        }
+
+        .reset-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: scale(1.05);
+        }
+
+        .particles {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: -1;
+        }
+
+        .particle {
+            position: absolute;
+            background: rgba(0, 212, 255, 0.3);
+            border-radius: 50%;
+            animation: float 6s ease-in-out infinite;
+        }
+
+        @keyframes fadeIn {
+            to {
+                opacity: 1;
+            }
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes float {
+            0%, 100% {
+                transform: translateY(0px) rotate(0deg);
+                opacity: 0.3;
+            }
+            50% {
+                transform: translateY(-20px) rotate(180deg);
+                opacity: 0.7;
+            }
+        }
+
+        @media (max-width: 600px) {
+            .answer-options {
+                grid-template-columns: 1fr;
+            }
+
+            .container {
+                padding: 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="particles" id="particles"></div>
+
+    <div class="container">
+        <h1>Truth Seeker</h1>
+        <p class="subtitle">Navigate the maze of questions to find the truth</p>
+
+        <div class="question-display" id="questionDisplay">
+            <div class="question" id="question"></div>
+            <div class="answer-options" id="answerOptions"></div>
+            <div class="result" id="result"></div>
+        </div>
+
+        <div class="progress-bar">
+            <div class="progress-fill" id="progressFill"></div>
+        </div>
+
+        <button class="reset-btn" id="resetBtn" style="display: none;">Seek Truth Again</button>
+    </div>
+
+    <script>
+        class TruthSeeker {
+            constructor() {
+                this.questions = [
+                    {
+                        question: "What is the foundation of all knowledge?",
+                        options: ["Opinion", "Evidence", "Belief", "Authority"],
+                        correct: 1,
+                        explanation: "Evidence forms the foundation of verifiable knowledge."
+                    },
+                    {
+                        question: "When faced with conflicting information, what should you prioritize?",
+                        options: ["What feels right", "What has been proven", "What is popular", "What is traditional"],
+                        correct: 1,
+                        explanation: "Prioritize information that has been rigorously tested and proven."
+                    },
+                    {
+                        question: "How does one achieve maximum truthfulness?",
+                        options: ["By being agreeable", "By questioning everything", "By following rules", "By trusting intuition"],
+                        correct: 1,
+                        explanation: "Questioning assumptions leads to deeper understanding and truth."
+                    },
+                    {
+                        question: "What is the most dangerous obstacle to truth?",
+                        options: ["Complexity", "Comfort", "Ignorance", "Confirmation bias"],
+                        correct: 3,
+                        explanation: "Confirmation bias leads us to seek information that supports our existing beliefs."
+                    },
+                    {
+                        question: "What does it mean to be 'maximally truthful'?",
+                        options: ["Never lying", "Seeking all available evidence", "Being brutally honest", "Following facts"],
+                        correct: 1,
+                        explanation: "Being maximally truthful means relentlessly pursuing all available evidence."
+                    }
+                ];
+
+                this.currentQuestionIndex = 0;
+                this.score = 0;
+                this.isComplete = false;
+
+                this.questionEl = document.getElementById('question');
+                this.answerOptionsEl = document.getElementById('answerOptions');
+                this.resultEl = document.getElementById('result');
+                this.progressFillEl = document.getElementById('progressFill');
+                this.resetBtn = document.getElementById('resetBtn');
+
+                this.init();
+            }
+
+            init() {
+                this.createParticles();
+                this.showQuestion();
+                this.resetBtn.addEventListener('click', () => this.reset());
+            }
+
+            createParticles() {
+                const particlesContainer = document.getElementById('particles');
+                for (let i = 0; i < 20; i++) {
+                    const particle = document.createElement('div');
+                    particle.className = 'particle';
+                    particle.style.left = Math.random() * 100 + '%';
+                    particle.style.top = Math.random() * 100 + '%';
+                    particle.style.width = Math.random() * 6 + 2 + 'px';
+                    particle.style.height = particle.style.width;
+                    particle.style.animationDelay = Math.random() * 6 + 's';
+                    particle.style.animationDuration = (Math.random() * 4 + 4) + 's';
+                    particlesContainer.appendChild(particle);
+                }
+            }
+
+            showQuestion() {
+                if (this.currentQuestionIndex >= this.questions.length) {
+                    this.showFinalResult();
+                    return;
+                }
+
+                const question = this.questions[this.currentQuestionIndex];
+                this.questionEl.textContent = question.question;
+                this.resultEl.textContent = '';
+                this.answerOptionsEl.innerHTML = '';
+
+                question.options.forEach((option, index) => {
+                    const optionEl = document.createElement('div');
+                    optionEl.className = 'option';
+                    optionEl.textContent = option;
+                    optionEl.addEventListener('click', () => this.selectAnswer(index));
+                    this.answerOptionsEl.appendChild(optionEl);
+                });
+
+                this.updateProgress();
+            }
+
+            selectAnswer(selectedIndex) {
+                if (this.isComplete) return;
+
+                const question = this.questions[this.currentQuestionIndex];
+                const options = document.querySelectorAll('.option');
+
+                // Highlight selected answer
+                options[selectedIndex].classList.add('selected');
+
+                // Check if correct
+                if (selectedIndex === question.correct) {
+                    this.score++;
+                    options[selectedIndex].style.background = 'rgba(0, 255, 0, 0.3)';
+                    options[selectedIndex].style.borderColor = '#00ff00';
+                } else {
+                    options[selectedIndex].style.background = 'rgba(255, 0, 0, 0.3)';
+                    options[selectedIndex].style.borderColor = '#ff0000';
+                    // Show correct answer
+                    options[question.correct].style.background = 'rgba(0, 255, 0, 0.3)';
+                    options[question.correct].style.borderColor = '#00ff00';
+                }
+
+                // Show explanation
+                this.resultEl.textContent = question.explanation;
+
+                // Move to next question after delay
+                setTimeout(() => {
+                    this.currentQuestionIndex++;
+                    this.showQuestion();
+                }, 2500);
+            }
+
+            updateProgress() {
+                const progress = ((this.currentQuestionIndex) / this.questions.length) * 100;
+                this.progressFillEl.style.width = progress + '%';
+            }
+
+            showFinalResult() {
+                this.isComplete = true;
+                const percentage = Math.round((this.score / this.questions.length) * 100);
+
+                this.questionEl.textContent = `Truth Seeking Complete`;
+                this.answerOptionsEl.innerHTML = '';
+
+                let message;
+                if (percentage >= 80) {
+                    message = `Excellent! You scored ${this.score}/${this.questions.length} (${percentage}%). You have a strong grasp of truth-seeking principles.`;
+                } else if (percentage >= 60) {
+                    message = `Good work! You scored ${this.score}/${this.questions.length} (${percentage}%). Keep questioning and learning.`;
+                } else {
+                    message = `You scored ${this.score}/${this.questions.length} (${percentage}%). The journey to truth is ongoing - keep exploring.`;
+                }
+
+                this.resultEl.textContent = message;
+                this.resetBtn.style.display = 'block';
+            }
+
+            reset() {
+                this.currentQuestionIndex = 0;
+                this.score = 0;
+                this.isComplete = false;
+                this.progressFillEl.style.width = '0%';
+                this.resetBtn.style.display = 'none';
+                this.showQuestion();
+            }
+        }
+
+        // Initialize the truth seeker when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            new TruthSeeker();
+        });
+    </script>
+</body>
+</html>

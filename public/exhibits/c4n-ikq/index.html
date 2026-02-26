@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resonance Field</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0f;
+            font-family: 'Courier New', monospace;
+        }
+
+        #canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui {
+            position: fixed;
+            bottom: 30px;
+            left: 30px;
+            color: #4a4a5e;
+            font-size: 12px;
+            letter-spacing: 0.1em;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        #input-container {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 20;
+            opacity: 1;
+            transition: opacity 0.5s ease;
+        }
+
+        #input-container.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        #seed-input {
+            background: transparent;
+            border: 1px solid #2a2a3e;
+            color: #8a8a9e;
+            padding: 15px 25px;
+            font-size: 14px;
+            font-family: 'Courier New', monospace;
+            letter-spacing: 0.05em;
+            width: 300px;
+            outline: none;
+            text-align: center;
+        }
+
+        #seed-input::placeholder {
+            color: #4a4a5e;
+        }
+
+        #seed-input:focus {
+            border-color: #5a5a6e;
+            color: #c8c8cd;
+        }
+
+        #hint {
+            text-align: center;
+            margin-top: 15px;
+            color: #3a3a4e;
+            font-size: 11px;
+            letter-spacing: 0.15em;
+        }
+
+        .fade-in {
+            animation: fadeIn 2s ease forwards;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    
+    <div id="input-container">
+        <input type="text" id="seed-input" placeholder="a word, a thought..." autocomplete="off">
+        <div id="hint">press enter to resonate</div>
+    </div>
+    
+    <div id="ui">
+        <div>RESONANCE FIELD</div>
+        <div style="margin-top: 5px; font-size: 10px;">move to disturb / click to awaken</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const inputContainer = document.getElementById('input-container');
+        const seedInput = document.getElementById('seed-input');
+
+        let width, height;
+        let particles = [];
+        let connections = [];
+        let mouse = { x: -1000, y: -1000, active: false };
+        let seedText = '';
+        let started = false;
+        let time = 0;
+
+        const palette = [
+            '#1a1a2e', '#2d1b4e', '#1e3a5f', '#0f3460',
+            '#533483', '#f39422', '#16c79a', '#ef476f'
+        ];
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        class Particle {
+            constructor(x, y, char) {
+                this.x = x;
+                this.y = y;
+                this.originX = x;
+                this.originY = y;
+                this.vx = 0;
+                this.vy = 0;
+                this.char = char || '';
+                this.size = Math.random() * 2 + 1;
+                this.maxSize = this.size;
+                this.life = 1;
+                this.decay = Math.random() * 0.002 + 0.001;
+                this.color = palette[Math.floor(Math.random() * palette.length)];
+                this.pulse = Math.random() * Math.PI * 2;
+                this.pulseSpeed = Math.random() * 0.02 + 0.01;
+            }
+
+            update() {
+                this.pulse += this.pulseSpeed;
+
+                // Return to origin force
+                const dx = this.originX - this.x;
+                const dy = this.originY - this.y;
+                this.vx += dx * 0.001;
+                this.vy += dy * 0.001;
+
+                // Mouse repulsion
+                if (mouse.active) {
+                    const mdx = this.x - mouse.x;
+                    const mdy = this.y - mouse.y;
+                    const dist = Math.sqrt(mdx * mdx + mdy * mdy);
+                    if (dist < 150) {
+                        const force = (150 - dist) / 150;
+                        this.vx += (mdx / dist) * force * 2;
+                        this.vy += (mdy / dist) * force * 2;
+                    }
+                }
+
+                // Damping
+                this.vx *= 0.95;
+                this.vy *= 0.95;
+
+                // Apply velocity
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Size pulsing
+                this.size = this.maxSize * (0.8 + Math.sin(this.pulse) * 0.2);
+
+                // Life decay for spawned particles
+                if (!this.char) {
+                    this.life -= this.decay;
+                }
+            }
+
+            draw() {
+                ctx.globalAlpha = Math.max(0, this.life * (0.3 + Math.sin(this.pulse) * 0.2));
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (this.char && this.life > 0.5) {
+                    ctx.globalAlpha = Math.max(0, (this.life - 0.5) * 2);
+                    ctx.fillStyle = '#c8c8cd';
+                    ctx.font = '10px Courier New';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(this.char, this.x, this.y + 3);
+                }
+            }
+        }
+
+        function createField() {
+            particles = [];
+            const spacing = 40;
+            const cols = Math.ceil(width / spacing) + 2;
+            const rows = Math.ceil(height / spacing) + 2;
+
+            for (let i = -1; i < cols; i++) {
+                for (let j = -1; j < rows; j++) {
+                    const x = i * spacing + (Math.random() - 0.5) * 20;
+                    const y = j * spacing + (Math.random() - 0.5) * 20;
+                    particles.push(new Particle(x, y));
+                }
+            }
+        }
+
+        function spawnTextParticles(text) {
+            const chars = text.split('').filter(c => c.trim());
+            const centerX = width / 2;
+            const centerY = height / 2;
+            const spread = Math.min(width, height) * 0.3;
+
+            chars.forEach((char, i) => {
+                const angle = (i / chars.length) * Math.PI * 2 + time * 0.001;
+                const radius = spread * (0.5 + Math.random() * 0.5);
+                const x = centerX + Math.cos(angle) * radius;
+                const y = centerY + Math.sin(angle) * radius;
+                const p = new Particle(x, y, char);
+                p.vx = (Math.random() - 0.5) * 4;
+                p.vy = (Math.random() - 0.5) * 4;
+                particles.push(p);
+            });
+
+            // Spawn additional energy particles
+            for (let i = 0; i < 30; i++) {
+                const x = centerX + (Math.random() - 0.5) * spread * 2;
+                const y = centerY + (Math.random() - 0.5) * spread * 2;
+                const p = new Particle(x, y);
+                p.vx = (Math.random() - 0.5) * 6;
+                p.vy = (Math.random() - 0.5) * 6;
+                p.life = 1;
+                p.decay = 0.005;
+                particles.push(p);
+            }
+        }
+
+        function drawConnections() {
+            ctx.lineWidth = 0.5;
+            const connectionDistance = 100;
+
+            for (let i = 0; i < particles.length; i++) {
+                let connections = 0;
+                for (let j = i + 1; j < particles.length && connections < 3; j++) {
+                    const dx = particles[i].x - particles[j].x;
+                    const dy = particles[i].y - particles[j].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < connectionDistance) {
+                        const alpha = (1 - dist / connectionDistance) * 0.15 * particles[i].life * particles[j].life;
+                        ctx.strokeStyle = `rgba(100, 100, 120, ${alpha})`;
+                        ctx.beginPath();
+                        ctx.moveTo(particles[i].x, particles[i].y);
+                        ctx.lineTo(particles[j].x, particles[j].y);
+                        ctx.stroke();
+                        connections++;
+                    }
+                }
+            }
+        }
+
+        function animate() {
+            time++;
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.3)';
+            ctx.fillRect(0, 0, width, height);
+
+            // Update and draw particles
+            particles = particles.filter(p => p.life > 0);
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            // Draw connections between nearby particles
+            drawConnections();
+
+            // Spawn ambient particles occasionally
+            if (started && Math.random() < 0.02) {
+                const x = Math.random() * width;
+                const y = Math.random() * height;
+                const p = new Particle(x, y);
+                p.life = 0.5;
+                p.decay = 0.01;
+                particles.push(p);
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // Event listeners
+        window.addEventListener('resize', () => {
+            resize();
+            if (!started) createField();
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+        });
+
+        window.addEventListener('mouseleave', () => {
+            mouse.active = false;
+        });
+
+        window.addEventListener('click', (e) => {
+            if (!started) return;
+            
+            // Spawn burst at click location
+            for (let i = 0; i < 8; i++) {
+                const p = new Particle(e.clientX, e.clientY);
+                const angle = (i / 8) * Math.PI * 2;
+                const speed = 3 + Math.random() * 2;
+                p.vx = Math.cos(angle) * speed;
+                p.vy = Math.sin(angle) * speed;
+                p.life = 1;
+                p.decay = 0.008;
+                p.color = palette[Math.floor(Math.random() * palette.length)];
+                particles.push(p);
+            }
+        });
+
+        seedInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && seedInput.value.trim()) {
+                seedText = seedInput.value.trim();
+                inputContainer.classList.add('hidden');
+                started = true;
+                spawnTextParticles(seedText);
+            }
+        });
+
+        // Initialize
+        resize();
+        createField();
+        animate();
+    </script>
+</body>
+</html>

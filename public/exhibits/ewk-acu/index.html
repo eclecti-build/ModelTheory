@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Echo Well</title>
+  <style>
+    :root {
+      --bg-a: #040611;
+      --bg-b: #0b1130;
+      --ink: #d9e6ff;
+      --dim: #8fa7d4;
+      --accent: #78f0ff;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 20% 10%, #101d49 0%, var(--bg-a) 45%, #02030a 100%);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+
+    .hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.85rem 1rem;
+      pointer-events: none;
+      user-select: none;
+      background: linear-gradient(to bottom, rgba(4, 8, 24, 0.55), rgba(4, 8, 24, 0));
+      font-size: clamp(12px, 1.4vw, 14px);
+      letter-spacing: 0.02em;
+    }
+
+    .title {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .hint {
+      color: var(--dim);
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" aria-label="Interactive particle field"></canvas>
+  <div class="hud">
+    <div class="title">Echo Well</div>
+    <div class="hint">move to bend light • click or tap to drop a well • press C to clear</div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d", { alpha: true });
+
+    const state = {
+      dpr: Math.max(1, Math.min(2, window.devicePixelRatio || 1)),
+      w: 0,
+      h: 0,
+      t: 0,
+      wells: [],
+      pointer: { x: 0, y: 0, active: false },
+      particles: []
+    };
+
+    const config = {
+      baseCount: 900,
+      minCount: 450,
+      speed: 0.6,
+      drag: 0.984,
+      pointerMass: 2600,
+      wellMass: 5200,
+      maxWells: 8
+    };
+
+    function rand(min, max) {
+      return min + Math.random() * (max - min);
+    }
+
+    function makeParticle() {
+      const x = Math.random() * state.w;
+      const y = Math.random() * state.h;
+      return {
+        x,
+        y,
+        vx: rand(-0.2, 0.2),
+        vy: rand(-0.2, 0.2),
+        hue: rand(190, 250),
+        size: rand(0.8, 2.2),
+        life: rand(0.4, 1.0)
+      };
+    }
+
+    function resize() {
+      state.w = window.innerWidth;
+      state.h = window.innerHeight;
+      canvas.width = Math.floor(state.w * state.dpr);
+      canvas.height = Math.floor(state.h * state.dpr);
+      canvas.style.width = state.w + "px";
+      canvas.style.height = state.h + "px";
+      ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+      const target = Math.max(
+        config.minCount,
+        Math.floor((state.w * state.h) / 1900)
+      );
+
+      if (state.particles.length < target) {
+        while (state.particles.length < target) state.particles.push(makeParticle());
+      } else {
+        state.particles.length = target;
+      }
+    }
+
+    function setPointer(e) {
+      const r = canvas.getBoundingClientRect();
+      state.pointer.x = e.clientX - r.left;
+      state.pointer.y = e.clientY - r.top;
+      state.pointer.active = true;
+    }
+
+    function endPointer() {
+      state.pointer.active = false;
+    }
+
+    function addWell(x, y) {
+      state.wells.unshift({
+        x,
+        y,
+        mass: config.wellMass,
+        age: 0,
+        ttl: 1100 + Math.random() * 500
+      });
+      if (state.wells.length > config.maxWells) state.wells.length = config.maxWells;
+    }
+
+    canvas.addEventListener("pointermove", setPointer);
+    canvas.addEventListener("pointerdown", (e) => {
+      setPointer(e);
+      addWell(state.pointer.x, state.pointer.y);
+    });
+    canvas.addEventListener("pointerup", endPointer);
+    canvas.addEventListener("pointerleave", endPointer);
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key.toLowerCase() === "c") state.wells.length = 0;
+    });
+
+    function forceFrom(mx, my, mass, p) {
+      const dx = mx - p.x;
+      const dy = my - p.y;
+      const d2 = dx * dx + dy * dy + 24;
+      const inv = 1 / Math.sqrt(d2);
+      const f = (mass / d2) * config.speed;
+      p.vx += dx * inv * f;
+      p.vy += dy * inv * f;
+    }
+
+    function step(dt) {
+      state.t += dt;
+
+      for (const well of state.wells) {
+        well.age += dt;
+      }
+      state.wells = state.wells.filter((w) => w.age < w.ttl);
+
+      for (let i = 0; i < state.particles.length; i++) {
+        const p = state.particles[i];
+
+        if (state.pointer.active) {
+          forceFrom(state.pointer.x, state.pointer.y, config.pointerMass, p);
+        }
+
+        for (let j = 0; j < state.wells.length; j++) {
+          const w = state.wells[j];
+          const fade = 1 - w.age / w.ttl;
+          forceFrom(w.x, w.y, w.mass * fade, p);
+        }
+
+        p.vx *= config.drag;
+        p.vy *= config.drag;
+        p.x += p.vx * dt * 0.06;
+        p.y += p.vy * dt * 0.06;
+
+        if (p.x < 0) p.x += state.w;
+        if (p.x > state.w) p.x -= state.w;
+        if (p.y < 0) p.y += state.h;
+        if (p.y > state.h) p.y -= state.h;
+      }
+    }
+
+    function render() {
+      ctx.fillStyle = "rgba(3, 7, 18, 0.18)";
+      ctx.fillRect(0, 0, state.w, state.h);
+
+      for (let i = 0; i < state.wells.length; i++) {
+        const w = state.wells[i];
+        const a = 1 - w.age / w.ttl;
+        const radius = 8 + (1 - a) * 140;
+        const g = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, radius);
+        g.addColorStop(0, "rgba(120, 240, 255," + (0.25 * a) + ")");
+        g.addColorStop(1, "rgba(120, 240, 255,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(w.x, w.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = 0; i < state.particles.length; i++) {
+        const p = state.particles[i];
+        const speed = Math.hypot(p.vx, p.vy);
+        const alpha = Math.min(0.85, 0.22 + speed * 0.33);
+        const r = p.size + speed * 0.05;
+        ctx.fillStyle = "hsla(" + p.hue + ", 100%, 70%, " + alpha + ")";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    let last = performance.now();
+    function frame(now) {
+      const dt = Math.min(33, now - last);
+      last = now;
+      step(dt);
+      render();
+      requestAnimationFrame(frame);
+    }
+
+    resize();
+    ctx.fillStyle = "#02030a";
+    ctx.fillRect(0, 0, state.w, state.h);
+    requestAnimationFrame(frame);
+    window.addEventListener("resize", resize);
+  </script>
+</body>
+</html>

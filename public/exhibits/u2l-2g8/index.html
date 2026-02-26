@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en" style="background: #0a0a15;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>u2l-2g8</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0a0a15;
+            color: #e8e8ed;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #canvas {
+            flex: 1;
+            display: block;
+            cursor: crosshair;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(10, 10, 21, 0.8);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #1a1a2e;
+            font-size: 12px;
+            z-index: 10;
+        }
+
+        .control-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .control-row:last-child {
+            margin-bottom: 0;
+        }
+
+        label {
+            min-width: 60px;
+            color: #7a7a8e;
+        }
+
+        input[type="range"] {
+            width: 100px;
+        }
+
+        button {
+            background: #1a1a2e;
+            border: 1px solid #2a2a4e;
+            color: #e8e8ed;
+            padding: 4px 8px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 11px;
+        }
+
+        button:hover {
+            background: #2a2a4e;
+        }
+
+        .info {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(10, 10, 21, 0.8);
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #1a1a2e;
+            font-size: 11px;
+            color: #7a7a8e;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+    <div class="info">
+        Click and drag to create connections<br>
+        Use controls to adjust behavior
+    </div>
+
+    <div class="controls">
+        <div class="control-row">
+            <label>Speed:</label>
+            <input type="range" id="speedSlider" min="0.1" max="5" step="0.1" value="1">
+        </div>
+        <div class="control-row">
+            <label>Density:</label>
+            <input type="range" id="densitySlider" min="1" max="20" step="1" value="8">
+        </div>
+        <div class="control-row">
+            <label>Radius:</label>
+            <input type="range" id="radiusSlider" min="50" max="200" step="10" value="100">
+        </div>
+        <div class="control-row">
+            <button id="clearBtn">Clear</button>
+            <button id="randomBtn">Random</button>
+        </div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const speedSlider = document.getElementById('speedSlider');
+        const densitySlider = document.getElementById('densitySlider');
+        const radiusSlider = document.getElementById('radiusSlider');
+        const clearBtn = document.getElementById('clearBtn');
+        const randomBtn = document.getElementById('randomBtn');
+
+        // Set canvas size
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Particle system
+        class Particle {
+            constructor(x, y, isStatic = false) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.isStatic = isStatic;
+                this.connections = [];
+                this.color = `hsl(${Math.random() * 360}, 70%, 60%)`;
+            }
+
+            update() {
+                if (this.isStatic) return;
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Bounce off edges
+                if (this.x < 0 || this.x > canvas.width) this.vx *= -1;
+                if (this.y < 0 || this.y > canvas.height) this.vy *= -1;
+
+                // Keep particles in bounds
+                this.x = Math.max(0, Math.min(canvas.width, this.x));
+                this.y = Math.max(0, Math.min(canvas.height, this.y));
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+        }
+
+        let particles = [];
+        let connections = [];
+        let isDrawing = false;
+        let mouseX = 0;
+        let mouseY = 0;
+
+        // Initialize particles
+        function initParticles() {
+            particles = [];
+            for (let i = 0; i < parseInt(densitySlider.value); i++) {
+                particles.push(new Particle(
+                    Math.random() * canvas.width,
+                    Math.random() * canvas.height
+                ));
+            }
+        }
+
+        initParticles();
+
+        // Mouse events
+        canvas.addEventListener('mousedown', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            particles.push(new Particle(mouseX, mouseY, true));
+            isDrawing = true;
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+
+            if (isDrawing) {
+                particles.push(new Particle(mouseX, mouseY, true));
+            }
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            isDrawing = false;
+        });
+
+        // Control events
+        speedSlider.addEventListener('input', () => {
+            particles.forEach(p => {
+                if (!p.isStatic) {
+                    p.vx = (Math.random() - 0.5) * 2 * parseFloat(speedSlider.value);
+                    p.vy = (Math.random() - 0.5) * 2 * parseFloat(speedSlider.value);
+                }
+            });
+        });
+
+        densitySlider.addEventListener('input', initParticles);
+
+        clearBtn.addEventListener('click', () => {
+            particles = particles.filter(p => !p.isStatic);
+        });
+
+        randomBtn.addEventListener('click', () => {
+            particles.forEach(p => {
+                if (!p.isStatic) {
+                    p.x = Math.random() * canvas.width;
+                    p.y = Math.random() * canvas.height;
+                }
+            });
+        });
+
+        // Animation loop
+        function animate() {
+            // Clear canvas with slight trail effect
+            ctx.fillStyle = 'rgba(10, 10, 21, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Update and draw particles
+            particles.forEach(particle => {
+                particle.update();
+                particle.draw();
+            });
+
+            // Draw connections
+            const radius = parseInt(radiusSlider.value);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.lineWidth = 1;
+
+            for (let i = 0; i < particles.length; i++) {
+                for (let j = i + 1; j < particles.length; j++) {
+                    const dx = particles[i].x - particles[j].x;
+                    const dy = particles[i].y - particles[j].y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < radius) {
+                        ctx.beginPath();
+                        ctx.moveTo(particles[i].x, particles[i].y);
+                        ctx.lineTo(particles[j].x, particles[j].y);
+                        ctx.stroke();
+                    }
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>

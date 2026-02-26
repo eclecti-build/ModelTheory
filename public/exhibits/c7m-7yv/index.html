@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Emergence</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #08080f;
+    color: #d0d0e8;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  #container {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100vh;
+  }
+
+  #header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    border-bottom: 1px solid #1a1a30;
+    flex-shrink: 0;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  #title-area {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  #title {
+    font-size: 13px;
+    letter-spacing: 0.18em;
+    color: #a0a0c8;
+    text-transform: uppercase;
+  }
+
+  #subtitle {
+    font-size: 10px;
+    color: #404060;
+    letter-spacing: 0.1em;
+  }
+
+  #controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    background: transparent;
+    border: 1px solid #2a2a45;
+    color: #8080a8;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    padding: 5px 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    text-transform: uppercase;
+  }
+
+  .btn:hover {
+    border-color: #5050a0;
+    color: #c0c0e8;
+    background: #12122a;
+  }
+
+  .btn.active {
+    border-color: #6060c0;
+    color: #c0c0ff;
+    background: #15153a;
+  }
+
+  #rule-display {
+    font-size: 10px;
+    color: #404060;
+    letter-spacing: 0.06em;
+    padding: 4px 10px;
+    border: 1px solid #1a1a2a;
+    background: #0a0a18;
+    white-space: nowrap;
+  }
+
+  #rule-display span {
+    color: #7070b0;
+  }
+
+  #canvas-area {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    cursor: crosshair;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #info-overlay {
+    position: absolute;
+    bottom: 12px;
+    left: 16px;
+    font-size: 10px;
+    color: #303050;
+    letter-spacing: 0.05em;
+    line-height: 1.7;
+    pointer-events: none;
+  }
+
+  #generation-counter {
+    position: absolute;
+    bottom: 12px;
+    right: 16px;
+    font-size: 10px;
+    color: #303050;
+    letter-spacing: 0.1em;
+    pointer-events: none;
+  }
+
+  #rule-panel {
+    position: absolute;
+    top: 12px;
+    right: 16px;
+    background: rgba(8, 8, 20, 0.92);
+    border: 1px solid #1a1a30;
+    padding: 14px 16px;
+    font-size: 10px;
+    color: #606088;
+    letter-spacing: 0.06em;
+    line-height: 2;
+    display: none;
+    backdrop-filter: blur(4px);
+    min-width: 200px;
+  }
+
+  #rule-panel.visible {
+    display: block;
+  }
+
+  #rule-panel h3 {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: #8080b0;
+    margin-bottom: 10px;
+  }
+
+  .rule-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .rule-label {
+    width: 100px;
+    color: #404060;
+  }
+
+  .rule-val {
+    color: #a0a0c8;
+  }
+
+  .rule-bits {
+    display: flex;
+    gap: 3px;
+  }
+
+  .bit {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #2a2a40;
+    cursor: pointer;
+    font-size: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.1s;
+    color: #303050;
+  }
+
+  .bit.on {
+    background: #4040c0;
+    border-color: #6060e0;
+    color: #c0c0ff;
+  }
+
+  .bit:hover {
+    border-color: #5050a0;
+  }
+
+  #palette-select {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #1a1a2a;
+  }
+
+  .palette-swatch {
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    transition: all 0.15s;
+  }
+
+  .palette-swatch.selected {
+    border-color: #8080c0;
+    transform: scale(1.15);
+  }
+
+  #speed-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #1a1a2a;
+  }
+
+  #speed-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 90px;
+    height: 2px;
+    background: #2a2a40;
+    outline: none;
+  }
+
+  #speed-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #6060c0;
+    cursor: pointer;
+  }
+
+  .fade-in {
+    animation: fadeIn 0.3s ease;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+</style>
+</head>
+<body>
+<div id="container">
+  <div id="header">
+    <div id="title-area">
+      <div id="title">Emergence</div>
+      <div id="subtitle">cellular automaton / rule explorer</div>
+    </div>
+    <div id="controls">
+      <div id="rule-display">B<span id="birth-display">3</span>/S<span id="survive-display">23</span></div>
+      <button class="btn" id="btn-pause">Pause</button>
+      <button class="btn" id="btn-step">Step</button>
+      <button class="btn" id="btn-clear">Clear</button>
+      <button class="btn" id="btn-random">Random</button>
+      <button class="btn" id="btn-rules">Rules</button>
+      <button class="btn" id="btn-presets">Preset</button>
+    </div>
+  </div>
+
+  <div id="canvas-area">
+    <canvas id="canvas"></canvas>
+
+    <div id="rule-panel">
+      <h3>Rule Editor</h3>
+
+      <div class="rule-row">
+        <div class="rule-label">Birth (B)</div>
+      </div>
+      <div class="rule-bits" id="birth-bits"></div>
+
+      <div class="rule-row" style="margin-top: 12px;">
+        <div class="rule-label">Survive (S)</div>
+      </div>
+      <div class="rule-bits" id="survive-bits"></div>
+
+      <div id="palette-select">
+      </div>
+
+      <div id="speed-row">
+        <span class="rule-label">Speed</span>
+        <input type="range" id="speed-slider" min="1" max="20" value="8">
+        <span class="rule-val" id="speed-val">8</span>
+      </div>
+    </div>
+
+    <div id="info-overlay">
+      click + drag to draw &nbsp;|&nbsp; right-click to erase &nbsp;|&nbsp; scroll to zoom
+    </div>
+
+    <div id="generation-counter">gen <span id="gen-num">0</span></div>
+  </div>
+</div>
+
+<script>
+(function() {
+
+// ---- CONFIG ----
+const CELL_SIZE = 8;
+
+// Palettes: [dead, alive_young, alive_mid, alive_old]
+const PALETTES = [
+  { name: 'void',   dead: '#08080f', colors: ['#2020a0','#4040e0','#8080ff','#c0c0ff'] },
+  { name: 'ember',  dead: '#0a0605', colors: ['#6b1a00','#cc4400','#ff8800','#ffe0a0'] },
+  { name: 'growth', dead: '#04080a', colors: ['#003320','#00884a','#00cc70','#a0ffc0'] },
+  { name: 'slate',  dead: '#080c10', colors: ['#203060','#507090','#80b0d0','#d0e8f0'] },
+  { name: 'bloom',  dead: '#0c0610', colors: ['#550055','#aa00aa','#ee44ee','#ffccff'] },
+];
+
+let palIdx = 0;
+
+// B/S rule (Conway default: B3/S23)
+let birthRule  = new Set([3]);
+let surviveRule = new Set([2, 3]);
+
+// Grid
+let cols, rows;
+let grid, ageGrid;
+let nextGrid, nextAge;
+
+// State
+let running = true;
+let generation = 0;
+let speed = 8;          // generations per second target
+let lastTime = 0;
+let accum = 0;
+
+// Drawing
+let isDrawing = false;
+let drawMode = 1; // 1 = place, 0 = erase
+let lastDrawCell = null;
+
+// Zoom / pan
+let zoom = 1.0;
+let panX = 0, panY = 0;
+let isPanning = false;
+let panStart = null;
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+// ---- INIT ----
+
+function resize() {
+  const area = document.getElementById('canvas-area');
+  canvas.width = area.clientWidth;
+  canvas.height = area.clientHeight;
+
+  const newCols = Math.floor(canvas.width / CELL_SIZE) + 4;
+  const newRows = Math.floor(canvas.height / CELL_SIZE) + 4;
+
+  if (newCols !== cols || newRows !== rows) {
+    cols = newCols;
+    rows = newRows;
+    initGrids();
+    randomize(0.25);
+  }
+}
+
+function initGrids() {
+  grid     = new Uint8Array(cols * rows);
+  ageGrid  = new Uint16Array(cols * rows);
+  nextGrid = new Uint8Array(cols * rows);
+  nextAge  = new Uint16Array(cols * rows);
+  generation = 0;
+  updateGenDisplay();
+}
+
+function randomize(density) {
+  for (let i = 0; i < grid.length; i++) {
+    grid[i]    = Math.random() < density ? 1 : 0;
+    ageGrid[i] = grid[i] ? 1 : 0;
+  }
+}
+
+function clearGrid() {
+  grid.fill(0);
+  ageGrid.fill(0);
+  generation = 0;
+  updateGenDisplay();
+}
+
+// ---- STEP ----
+
+function step() {
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const idx = y * cols + x;
+      let neighbors = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = (x + dx + cols) % cols;
+          const ny = (y + dy + rows) % rows;
+          neighbors += grid[ny * cols + nx];
+        }
+      }
+      const alive = grid[idx] === 1;
+      let next;
+      if (alive) {
+        next = surviveRule.has(neighbors) ? 1 : 0;
+      } else {
+        next = birthRule.has(neighbors) ? 1 : 0;
+      }
+      nextGrid[idx] = next;
+      nextAge[idx] = next === 1 ? (alive ? ageGrid[idx] + 1 : 1) : 0;
+    }
+  }
+  [grid, nextGrid] = [nextGrid, grid];
+  [ageGrid, nextAge] = [nextAge, ageGrid];
+  generation++;
+  updateGenDisplay();
+}
+
+// ---- DRAW ----
+
+function draw() {
+  const pal = PALETTES[palIdx];
+  ctx.fillStyle = pal.dead;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const cs = CELL_SIZE * zoom;
+  const offX = panX % cs;
+  const offY = panY % cs;
+
+  const startCol = Math.floor(-panX / cs) - 1;
+  const startRow = Math.floor(-panY / cs) - 1;
+  const endCol = startCol + Math.ceil(canvas.width / cs) + 2;
+  const endRow = startRow + Math.ceil(canvas.height / cs) + 2;
+
+  for (let row = startRow; row <= endRow; row++) {
+    for (let col = startCol; col <= endCol; col++) {
+      const gx = ((col % cols) + cols) % cols;
+      const gy = ((row % rows) + rows) % rows;
+      const idx = gy * cols + gx;
+
+      if (grid[idx] === 0) continue;
+
+      const age = ageGrid[idx];
+      const colorIdx = age < 3 ? 0 : age < 8 ? 1 : age < 20 ? 2 : 3;
+      ctx.fillStyle = pal.colors[colorIdx];
+
+      const px = col * cs + panX;
+      const py = row * cs + panY;
+      ctx.fillRect(px + 0.5, py + 0.5, cs - 1, cs - 1);
+    }
+  }
+}
+
+// ---- MAIN LOOP ----
+
+function loop(ts) {
+  requestAnimationFrame(loop);
+
+  if (running) {
+    const dt = ts - lastTime;
+    lastTime = ts;
+    const interval = 1000 / speed;
+    accum += dt;
+    // Run multiple steps if behind, but cap to avoid spiral
+    let steps = 0;
+    while (accum >= interval && steps < 5) {
+      step();
+      accum -= interval;
+      steps++;
+    }
+    if (accum > interval * 3) accum = 0; // reset if too far behind
+  } else {
+    lastTime = ts;
+  }
+
+  draw();
+}
+
+// ---- COORDINATE HELPERS ----
+
+function canvasToGrid(cx, cy) {
+  const cs = CELL_SIZE * zoom;
+  const gx = Math.floor((cx - panX) / cs);
+  const gy = Math.floor((cy - panY) / cs);
+  const col = ((gx % cols) + cols) % cols;
+  const row = ((gy % rows) + rows) % rows;
+  return { col, row };
+}
+
+function setCell(col, row, val) {
+  const idx = row * cols + col;
+  if (grid[idx] !== val) {
+    grid[idx] = val;
+    ageGrid[idx] = val ? 1 : 0;
+  }
+}
+
+// ---- INPUT ----
+
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 1) {
+    isPanning = true;
+    panStart = { x: e.clientX - panX, y: e.clientY - panY };
+    e.preventDefault();
+    return;
+  }
+  isDrawing = true;
+  drawMode = e.button === 2 ? 0 : 1;
+  const rect = canvas.getBoundingClientRect();
+  const { col, row } = canvasToGrid(e.clientX - rect.left, e.clientY - rect.top);
+  setCell(col, row, drawMode);
+  lastDrawCell = { col, row };
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  if (isPanning) {
+    panX = e.clientX - panStart.x;
+    panY = e.clientY - panStart.y;
+    return;
+  }
+  if (!isDrawing) return;
+  const { col, row } = canvasToGrid(e.clientX - rect.left, e.clientY - rect.top);
+  if (!lastDrawCell || col !== lastDrawCell.col || row !== lastDrawCell.row) {
+    setCell(col, row, drawMode);
+    lastDrawCell = { col, row };
+  }
+});
+
+canvas.addEventListener('mouseup', (e) => {
+  isDrawing = false;
+  isPanning = false;
+  lastDrawCell = null;
+});
+
+canvas.addEventListener('mouseleave', () => {
+  isDrawing = false;
+  isPanning = false;
+});
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const factor = e.deltaY < 0 ? 1.12 : 0.89;
+  const newZoom = Math.max(0.3, Math.min(4.0, zoom * factor));
+  panX = mx - (mx - panX) * (newZoom / zoom);
+  panY = my - (my - panY) * (newZoom / zoom);
+  zoom = newZoom;
+}, { passive: false });
+
+// ---- RULE PANEL ----
+
+function buildRuleBits() {
+  const birthContainer = document.getElementById('birth-bits');
+  const surviveContainer = document.getElementById('survive-bits');
+  birthContainer.innerHTML = '';
+  surviveContainer.innerHTML = '';
+
+  for (let n = 0; n <= 8; n++) {
+    const b = document.createElement('div');
+    b.className = 'bit' + (birthRule.has(n) ? ' on' : '');
+    b.textContent = n;
+    b.addEventListener('click', () => {
+      if (birthRule.has(n)) birthRule.delete(n); else birthRule.add(n);
+      b.classList.toggle('on');
+      updateRuleDisplay();
+    });
+    birthContainer.appendChild(b);
+
+    const s = document.createElement('div');
+    s.className = 'bit' + (surviveRule.has(n) ? ' on' : '');
+    s.textContent = n;
+    s.addEventListener('click', () => {
+      if (surviveRule.has(n)) surviveRule.delete(n); else surviveRule.add(n);
+      s.classList.toggle('on');
+      updateRuleDisplay();
+    });
+    surviveContainer.appendChild(s);
+  }
+
+  // Palette swatches
+  const pal = document.getElementById('palette-select');
+  pal.innerHTML = '';
+  PALETTES.forEach((p, i) => {
+    const sw = document.createElement('div');
+    sw.className = 'palette-swatch' + (i === palIdx ? ' selected' : '');
+    sw.style.background = `linear-gradient(135deg, ${p.dead} 40%, ${p.colors[3]})`;
+    sw.title = p.name;
+    sw.addEventListener('click', () => {
+      palIdx = i;
+      document.querySelectorAll('.palette-swatch').forEach((el, j) => {
+        el.classList.toggle('selected', j === i);
+      });
+    });
+    pal.appendChild(sw);
+  });
+}
+
+function updateRuleDisplay() {
+  const bs = [...birthRule].sort((a,b) => a-b).join('');
+  const ss = [...surviveRule].sort((a,b) => a-b).join('');
+  document.getElementById('birth-display').textContent = bs;
+  document.getElementById('survive-display').textContent = ss;
+}
+
+function updateGenDisplay() {
+  document.getElementById('gen-num').textContent = generation;
+}
+
+// ---- BUTTONS ----
+
+const pauseBtn = document.getElementById('btn-pause');
+pauseBtn.addEventListener('click', () => {
+  running = !running;
+  pauseBtn.textContent = running ? 'Pause' : 'Play';
+  pauseBtn.classList.toggle('active', !running);
+});
+
+document.getElementById('btn-step').addEventListener('click', () => {
+  if (running) {
+    running = false;
+    pauseBtn.textContent = 'Play';
+    pauseBtn.classList.add('active');
+  }
+  step();
+});
+
+document.getElementById('btn-clear').addEventListener('click', () => {
+  clearGrid();
+});
+
+document.getElementById('btn-random').addEventListener('click', () => {
+  randomize(0.3);
+  generation = 0;
+  updateGenDisplay();
+});
+
+const rulesBtn = document.getElementById('btn-rules');
+const rulePanel = document.getElementById('rule-panel');
+rulesBtn.addEventListener('click', () => {
+  rulePanel.classList.toggle('visible');
+  if (rulePanel.classList.contains('visible')) {
+    rulePanel.classList.add('fade-in');
+    rulesBtn.classList.add('active');
+    buildRuleBits();
+  } else {
+    rulesBtn.classList.remove('active');
+  }
+});
+
+// Presets
+const PRESETS = [
+  { name: "Life",        birth: [3],      survive: [2,3] },
+  { name: "HighLife",    birth: [3,6],    survive: [2,3] },
+  { name: "Day&Night",   birth: [3,6,7,8],survive: [3,4,6,7,8] },
+  { name: "Seeds",       birth: [2],      survive: [] },
+  { name: "Maze",        birth: [3],      survive: [1,2,3,4,5] },
+  { name: "Coral",       birth: [3],      survive: [4,5,6,7,8] },
+  { name: "Anneal",      birth: [4,6,7,8],survive: [3,5,6,7,8] },
+  { name: "Amoeba",      birth: [3,5,7],  survive: [1,3,5,8] },
+];
+
+let presetIdx = 0;
+document.getElementById('btn-presets').addEventListener('click', () => {
+  const p = PRESETS[presetIdx % PRESETS.length];
+  presetIdx++;
+  birthRule  = new Set(p.birth);
+  surviveRule = new Set(p.survive);
+  updateRuleDisplay();
+  if (rulePanel.classList.contains('visible')) buildRuleBits();
+  randomize(0.3);
+  generation = 0;
+  updateGenDisplay();
+});
+
+document.getElementById('speed-slider').addEventListener('input', (e) => {
+  speed = parseInt(e.target.value);
+  document.getElementById('speed-val').textContent = speed;
+  accum = 0;
+});
+
+// ---- START ----
+
+window.addEventListener('resize', () => {
+  const old = { cols, rows, grid: grid ? grid.slice() : null, age: ageGrid ? ageGrid.slice() : null };
+  const area = document.getElementById('canvas-area');
+  canvas.width = area.clientWidth;
+  canvas.height = area.clientHeight;
+  const newCols = Math.floor(canvas.width / CELL_SIZE) + 4;
+  const newRows = Math.floor(canvas.height / CELL_SIZE) + 4;
+  if (newCols === cols && newRows === rows) return;
+  const prevCols = cols, prevRows = rows;
+  const prevGrid = grid ? grid.slice() : null;
+  const prevAge  = ageGrid ? ageGrid.slice() : null;
+  cols = newCols;
+  rows = newRows;
+  grid     = new Uint8Array(cols * rows);
+  ageGrid  = new Uint16Array(cols * rows);
+  nextGrid = new Uint8Array(cols * rows);
+  nextAge  = new Uint16Array(cols * rows);
+  // Copy old content
+  if (prevGrid) {
+    const copyRows = Math.min(prevRows, rows);
+    const copyCols = Math.min(prevCols, cols);
+    for (let r = 0; r < copyRows; r++) {
+      for (let c = 0; c < copyCols; c++) {
+        grid[r * cols + c] = prevGrid[r * prevCols + c];
+        ageGrid[r * cols + c] = prevAge[r * prevCols + c];
+      }
+    }
+  }
+});
+
+// Initial setup
+(function init() {
+  const area = document.getElementById('canvas-area');
+  canvas.width = area.clientWidth;
+  canvas.height = area.clientHeight;
+  cols = Math.floor(canvas.width / CELL_SIZE) + 4;
+  rows = Math.floor(canvas.height / CELL_SIZE) + 4;
+  grid     = new Uint8Array(cols * rows);
+  ageGrid  = new Uint16Array(cols * rows);
+  nextGrid = new Uint8Array(cols * rows);
+  nextAge  = new Uint16Array(cols * rows);
+  randomize(0.28);
+  updateRuleDisplay();
+  requestAnimationFrame(loop);
+})();
+
+})();
+</script>
+</body>
+</html>

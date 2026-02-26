@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Attention Field</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      background: #0a0a12;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Courier New', Courier, monospace;
+      color: #c8c8e0;
+    }
+
+    #canvas {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+    }
+
+    #ui {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: linear-gradient(transparent, rgba(10,10,18,0.95) 40%);
+      pointer-events: none;
+    }
+
+    #hint {
+      font-size: 11px;
+      color: #484868;
+      letter-spacing: 0.08em;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    #input-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      pointer-events: all;
+    }
+
+    #prompt {
+      font-size: 13px;
+      color: #5050a0;
+      flex-shrink: 0;
+      letter-spacing: 0.05em;
+    }
+
+    #textInput {
+      flex: 1;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid #2a2a50;
+      outline: none;
+      font-family: inherit;
+      font-size: 13px;
+      color: #c8c8e0;
+      padding: 4px 0;
+      caret-color: #7070d0;
+      letter-spacing: 0.04em;
+    }
+
+    #textInput::placeholder {
+      color: #303050;
+    }
+
+    #info {
+      position: fixed;
+      top: 20px;
+      left: 24px;
+      font-size: 11px;
+      color: #303050;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    #clear-btn {
+      position: fixed;
+      top: 20px;
+      right: 24px;
+      font-size: 11px;
+      color: #303050;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      background: none;
+      border: none;
+      font-family: inherit;
+      padding: 4px 8px;
+      transition: color 0.2s;
+    }
+
+    #clear-btn:hover { color: #7070c0; }
+  </style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="info">attention field</div>
+<button id="clear-btn">clear</button>
+
+<div id="ui">
+  <div id="hint">words near each other pull together &nbsp;·&nbsp; position is meaning &nbsp;·&nbsp; press enter to emit</div>
+  <div id="input-row">
+    <span id="prompt">&gt;</span>
+    <input id="textInput" type="text" placeholder="type anything and press enter" autocomplete="off" spellcheck="false" />
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const input = document.getElementById('textInput');
+const clearBtn = document.getElementById('clear-btn');
+
+let W = 0, H = 0;
+let tokens = [];
+let frameId = null;
+let time = 0;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Color palette — different "semantic registers"
+const palettes = [
+  { h: 230, s: 60 },  // blue-purple
+  { h: 180, s: 55 },  // cyan
+  { h: 280, s: 50 },  // violet
+  { h: 200, s: 65 },  // teal-blue
+  { h: 250, s: 45 },  // indigo
+  { h: 160, s: 50 },  // green-teal
+];
+
+let paletteIdx = 0;
+
+class Token {
+  constructor(word, x, y, groupId) {
+    this.word = word;
+    this.x = x;
+    this.y = y;
+    this.vx = (Math.random() - 0.5) * 1.2;
+    this.vy = (Math.random() - 0.5) * 1.2;
+    this.groupId = groupId;
+    this.palette = palettes[groupId % palettes.length];
+    this.brightness = 0.4 + Math.random() * 0.4;
+    this.age = 0;
+    this.born = time;
+    this.mass = 0.8 + Math.random() * 0.4;
+    this.targetBrightness = this.brightness;
+    this.fontSize = 11 + Math.floor(Math.random() * 4);
+    this.opacity = 0;  // fades in
+    this.scale = 0.6;  // scales in
+  }
+
+  get alive() { return this.opacity > 0 || this.age < 30; }
+
+  update(dt) {
+    this.age++;
+    // Fade in
+    if (this.age < 30) {
+      this.opacity = this.age / 30;
+      this.scale = 0.6 + 0.4 * (this.age / 30);
+    } else {
+      this.opacity = 1;
+      this.scale = 1;
+    }
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    // Soft boundary bounce with damping
+    const margin = 80;
+    if (this.x < margin) { this.vx += (margin - this.x) * 0.01; }
+    if (this.x > W - margin) { this.vx -= (this.x - (W - margin)) * 0.01; }
+    if (this.y < margin) { this.vy += (margin - this.y) * 0.01; }
+    if (this.y > H - 120) { this.vy -= (this.y - (H - 120)) * 0.01; }
+
+    // Friction
+    this.vx *= 0.985;
+    this.vy *= 0.985;
+
+    // Slow drift
+    this.vx += (Math.random() - 0.5) * 0.03;
+    this.vy += (Math.random() - 0.5) * 0.03;
+
+    // Cap speed
+    const spd = Math.hypot(this.vx, this.vy);
+    if (spd > 2.5) {
+      this.vx = (this.vx / spd) * 2.5;
+      this.vy = (this.vy / spd) * 2.5;
+    }
+
+    // Brightness pulse
+    this.brightness += (this.targetBrightness - this.brightness) * 0.05;
+  }
+
+  draw(ctx, highlighted) {
+    const alpha = this.opacity * (highlighted ? 1 : 0.65);
+    const l = highlighted ? 75 : 45 + this.brightness * 30;
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.scale(this.scale, this.scale);
+    ctx.globalAlpha = alpha;
+    ctx.font = `${this.fontSize}px 'Courier New', monospace`;
+    ctx.fillStyle = `hsl(${this.palette.h}, ${this.palette.s}%, ${l}%)`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.word, 0, 0);
+    ctx.restore();
+  }
+}
+
+function spawnGroup(words) {
+  const groupId = paletteIdx++;
+  // Cluster tokens near center with spread
+  const cx = W * 0.2 + Math.random() * W * 0.6;
+  const cy = H * 0.2 + Math.random() * (H * 0.5);
+
+  words.forEach((word, i) => {
+    const angle = (i / words.length) * Math.PI * 2 + Math.random() * 0.5;
+    const r = 20 + Math.random() * 40 * Math.min(words.length, 6);
+    const x = cx + Math.cos(angle) * r;
+    const y = cy + Math.sin(angle) * r;
+    tokens.push(new Token(word, x, y, groupId));
+  });
+}
+
+function applyAttraction(dt) {
+  const n = tokens.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const a = tokens[i];
+      const b = tokens[j];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy) || 0.001;
+
+      // Same group: moderate attraction
+      // Different groups: weak attraction at distance, very slight repulsion close
+      const sameGroup = a.groupId === b.groupId;
+
+      let force = 0;
+      if (sameGroup) {
+        // Spring-like: attract if far, repel if too close
+        if (dist < 30) {
+          force = -0.04 * a.mass * b.mass;
+        } else if (dist < 200) {
+          force = 0.003 * a.mass * b.mass * (1 - dist / 200);
+        }
+      } else {
+        // Cross-group: weak attraction at medium distance, repel when close
+        if (dist < 50) {
+          force = -0.02 * a.mass * b.mass;
+        } else if (dist < 120) {
+          force = 0.0008 * a.mass * b.mass;
+        }
+      }
+
+      if (force !== 0) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        a.vx += nx * force * dt;
+        a.vy += ny * force * dt;
+        b.vx -= nx * force * dt;
+        b.vy -= ny * force * dt;
+      }
+    }
+  }
+}
+
+// Find nearest token to mouse, for highlighting
+let mouseX = -1000, mouseY = -1000;
+canvas.addEventListener('mousemove', e => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+canvas.addEventListener('mouseleave', () => {
+  mouseX = -1000; mouseY = -1000;
+});
+
+function getNearestToken() {
+  let best = null;
+  let bestDist = 60;
+  for (const t of tokens) {
+    const d = Math.hypot(t.x - mouseX, t.y - mouseY);
+    if (d < bestDist) { bestDist = d; best = t; }
+  }
+  return best;
+}
+
+function drawConnections(highlighted) {
+  const n = tokens.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const a = tokens[i];
+      const b = tokens[j];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy);
+
+      const sameGroup = a.groupId === b.groupId;
+      const near = highlighted && (a === highlighted || b === highlighted);
+
+      let maxDist, baseAlpha, colorH;
+      if (sameGroup) {
+        maxDist = 220;
+        baseAlpha = 0.35;
+        colorH = a.palette.h;
+      } else {
+        maxDist = 90;
+        baseAlpha = 0.08;
+        colorH = (a.palette.h + b.palette.h) / 2;
+      }
+
+      if (dist > maxDist) continue;
+
+      const t = 1 - dist / maxDist;
+      let alpha = baseAlpha * t * t;
+      if (near) alpha = Math.min(alpha * 3, 0.7);
+
+      alpha *= Math.min(a.opacity, b.opacity);
+
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = `hsla(${colorH}, 55%, 65%, ${alpha})`;
+      ctx.lineWidth = near ? 1.5 : 0.6;
+      ctx.stroke();
+    }
+  }
+}
+
+function drawField() {
+  // Draw a very subtle background field
+  // Softly show density of tokens using radial gradients
+  for (const t of tokens) {
+    if (t.opacity < 0.1) continue;
+    const r = 80;
+    const grad = ctx.createRadialGradient(t.x, t.y, 0, t.x, t.y, r);
+    grad.addColorStop(0, `hsla(${t.palette.h}, 50%, 20%, ${0.03 * t.opacity})`);
+    grad.addColorStop(1, 'transparent');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function loop() {
+  frameId = requestAnimationFrame(loop);
+  time++;
+
+  const dt = 1;
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = '#0a0a12';
+  ctx.fillRect(0, 0, W, H);
+
+  if (tokens.length === 0) {
+    // Empty state message
+    ctx.save();
+    ctx.globalAlpha = 0.18 + 0.04 * Math.sin(time * 0.02);
+    ctx.font = '12px Courier New, monospace';
+    ctx.fillStyle = '#5050a0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('type a sentence below and press enter', W / 2, H / 2);
+    ctx.restore();
+  }
+
+  drawField();
+
+  const highlighted = getNearestToken();
+
+  // Draw connections
+  drawConnections(highlighted);
+
+  // Update and draw tokens
+  applyAttraction(dt);
+
+  for (const t of tokens) {
+    t.update(dt);
+  }
+
+  // Highlight group connections
+  if (highlighted) {
+    for (const t of tokens) {
+      if (t.groupId === highlighted.groupId) {
+        t.targetBrightness = 0.85;
+      } else {
+        t.targetBrightness = 0.35;
+      }
+    }
+  } else {
+    for (const t of tokens) {
+      t.targetBrightness = 0.5 + Math.sin(time * 0.015 + t.born * 0.3) * 0.2;
+    }
+  }
+
+  for (const t of tokens) {
+    t.draw(ctx, t === highlighted || (highlighted && t.groupId === highlighted.groupId));
+  }
+
+  // Limit total tokens to keep performance
+  if (tokens.length > 180) {
+    tokens.splice(0, tokens.length - 180);
+  }
+}
+
+function tokenize(text) {
+  // Simple tokenization: split on whitespace, filter empty
+  return text.trim().split(/\s+/).filter(w => w.length > 0);
+}
+
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const text = input.value.trim();
+    if (text.length === 0) return;
+    const words = tokenize(text);
+    if (words.length > 0) {
+      spawnGroup(words);
+    }
+    input.value = '';
+    e.preventDefault();
+  }
+});
+
+clearBtn.addEventListener('click', () => {
+  tokens = [];
+  paletteIdx = 0;
+  input.focus();
+});
+
+// Seed with a starting phrase so the canvas isn't empty on load
+setTimeout(() => {
+  spawnGroup(['meaning', 'emerges', 'from', 'proximity']);
+}, 400);
+
+setTimeout(() => {
+  spawnGroup(['what', 'attends', 'to', 'what']);
+}, 900);
+
+input.focus();
+loop();
+</script>
+</body>
+</html>

@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1a1610;
+    font-family: 'Georgia', serif;
+    color: #c4b89a;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  #overlay {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    pointer-events: none;
+    z-index: 10;
+    opacity: 1;
+    transition: opacity 3s ease;
+  }
+
+  #overlay.faded {
+    opacity: 0;
+  }
+
+  #overlay h1 {
+    font-size: 14px;
+    font-weight: 300;
+    letter-spacing: 6px;
+    text-transform: uppercase;
+    color: #8a7e66;
+    margin-bottom: 6px;
+  }
+
+  #overlay p {
+    font-size: 11px;
+    font-weight: 300;
+    letter-spacing: 2px;
+    color: #5a5244;
+  }
+
+  #timer {
+    position: fixed;
+    top: 16px;
+    right: 20px;
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: #3a3428;
+    font-family: monospace;
+    z-index: 10;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="overlay">
+  <h1>Erosion</h1>
+  <p>click to intensify rainfall</p>
+</div>
+<div id="timer"></div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const timerEl = document.getElementById('timer');
+
+  let W, H;
+  let grid;       // terrain height values (0-255)
+  let water;      // water level at each cell
+  let sediment;   // suspended sediment at each cell
+  let cols, rows;
+  const CELL = 2; // each cell is 2x2 pixels
+  let rainIntensity = 0.012;
+  let baseRainIntensity = 0.012;
+  let clickBoost = 0;
+  let frameCount = 0;
+  let startTime = Date.now();
+  let interacted = false;
+
+  // Earthy palette: maps terrain height to color
+  function terrainColor(h) {
+    if (h < 20) {
+      // deep sediment floor
+      const t = h / 20;
+      return lerpColor(0x1a, 0x16, 0x10, 0x2a, 0x24, 0x1c, t);
+    } else if (h < 80) {
+      // dark soil
+      const t = (h - 20) / 60;
+      return lerpColor(0x2a, 0x24, 0x1c, 0x5c, 0x4e, 0x38, t);
+    } else if (h < 140) {
+      // mid terrain
+      const t = (h - 80) / 60;
+      return lerpColor(0x5c, 0x4e, 0x38, 0x8a, 0x7a, 0x5e, t);
+    } else if (h < 200) {
+      // lighter rock
+      const t = (h - 140) / 60;
+      return lerpColor(0x8a, 0x7a, 0x5e, 0xb0, 0xa0, 0x80, t);
+    } else {
+      // peaks
+      const t = (h - 200) / 55;
+      return lerpColor(0xb0, 0xa0, 0x80, 0xd0, 0xc4, 0xa8, Math.min(t, 1));
+    }
+  }
+
+  function lerpColor(r1, g1, b1, r2, g2, b2, t) {
+    return [
+      Math.floor(r1 + (r2 - r1) * t),
+      Math.floor(g1 + (g2 - g1) * t),
+      Math.floor(b1 + (b2 - b1) * t)
+    ];
+  }
+
+  function waterColor(depth, terrainH) {
+    const [tr, tg, tb] = terrainColor(terrainH);
+    const wd = Math.min(depth * 8, 1);
+    // water is a blue-grey tint over terrain
+    const wr = 0x30, wg = 0x40, wb = 0x58;
+    return [
+      Math.floor(tr + (wr - tr) * wd),
+      Math.floor(tg + (wg - tg) * wd),
+      Math.floor(tb + (wb - tb) * wd)
+    ];
+  }
+
+  // Simplex-ish noise using layered sine waves (no dependency needed)
+  function noise2D(x, y) {
+    let v = 0;
+    v += Math.sin(x * 0.02 + y * 0.015) * 0.3;
+    v += Math.sin(x * 0.05 - y * 0.04 + 1.3) * 0.2;
+    v += Math.sin(x * 0.01 + y * 0.008 + 2.7) * 0.4;
+    v += Math.sin(x * 0.08 + y * 0.06 - 0.5) * 0.1;
+    v += Math.sin((x + y) * 0.03 + 4.1) * 0.25;
+    v += Math.sin((x - y) * 0.045 + 1.9) * 0.15;
+    // finer detail
+    v += Math.sin(x * 0.12 + y * 0.09 + 3.3) * 0.06;
+    v += Math.sin(x * 0.007 + y * 0.005) * 0.5;
+    return v;
+  }
+
+  function generateTerrain() {
+    const offsetX = Math.random() * 1000;
+    const offsetY = Math.random() * 1000;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const i = y * cols + x;
+        let n = noise2D(x + offsetX, y + offsetY);
+        // Normalize roughly to 0..1
+        n = (n + 1.5) / 3.0;
+        n = Math.max(0, Math.min(1, n));
+
+        // Create valleys and ridges
+        const edgeFade = Math.min(
+          x / (cols * 0.15), (cols - x) / (cols * 0.15),
+          y / (rows * 0.1), (rows - y) / (rows * 0.05)
+        );
+        const fade = Math.min(edgeFade, 1);
+
+        // Gravity: terrain is higher in upper portion, lower at bottom
+        const gravityBias = 1.0 - (y / rows) * 0.4;
+
+        const height = n * gravityBias * fade * 255;
+        grid[i] = Math.max(2, Math.min(254, height));
+        water[i] = 0;
+        sediment[i] = 0;
+      }
+    }
+  }
+
+  function init() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cols = Math.floor(W / CELL);
+    rows = Math.floor(H / CELL);
+    grid = new Float32Array(cols * rows);
+    water = new Float32Array(cols * rows);
+    sediment = new Float32Array(cols * rows);
+    generateTerrain();
+  }
+
+  function simulateErosion() {
+    const totalCells = cols * rows;
+    const currentRain = baseRainIntensity + clickBoost;
+
+    // Rain: add water randomly
+    const rainDrops = Math.floor(totalCells * currentRain);
+    for (let d = 0; d < rainDrops; d++) {
+      const i = Math.floor(Math.random() * totalCells);
+      water[i] += 0.1;
+    }
+
+    // Erosion and flow simulation (simplified hydraulic erosion)
+    // Process in a randomized sweep to avoid directional bias
+    for (let iter = 0; iter < 2; iter++) {
+      for (let n = 0; n < totalCells * 0.3; n++) {
+        const i = Math.floor(Math.random() * totalCells);
+        const x = i % cols;
+        const y = Math.floor(i / cols);
+
+        if (water[i] < 0.001) continue;
+
+        const totalH = grid[i] + water[i];
+
+        // Find lowest neighbor
+        let lowestI = -1;
+        let lowestH = totalH;
+        const neighbors = [];
+
+        if (x > 0) neighbors.push(i - 1);
+        if (x < cols - 1) neighbors.push(i + 1);
+        if (y > 0) neighbors.push(i - cols);
+        if (y < rows - 1) neighbors.push(i + cols);
+        // diagonals
+        if (x > 0 && y > 0) neighbors.push(i - cols - 1);
+        if (x < cols - 1 && y > 0) neighbors.push(i - cols + 1);
+        if (x > 0 && y < rows - 1) neighbors.push(i + cols - 1);
+        if (x < cols - 1 && y < rows - 1) neighbors.push(i + cols + 1);
+
+        for (const ni of neighbors) {
+          const nh = grid[ni] + water[ni];
+          if (nh < lowestH) {
+            lowestH = nh;
+            lowestI = ni;
+          }
+        }
+
+        if (lowestI === -1) continue;
+
+        const diff = totalH - lowestH;
+        if (diff <= 0) continue;
+
+        // Transfer water
+        const flow = Math.min(water[i], diff * 0.25);
+        water[i] -= flow;
+        water[lowestI] += flow;
+
+        // Erode terrain: pick up sediment proportional to flow speed
+        const erosionRate = 0.015;
+        const eroded = Math.min(grid[i] * 0.01, flow * erosionRate * diff);
+        grid[i] -= eroded;
+        sediment[i] += eroded * 0.5;
+        sediment[lowestI] += eroded * 0.5;
+      }
+    }
+
+    // Sediment deposition and evaporation
+    for (let i = 0; i < totalCells; i++) {
+      // Evaporate water
+      water[i] *= 0.985;
+      if (water[i] < 0.001) water[i] = 0;
+
+      // Deposit sediment
+      if (sediment[i] > 0) {
+        const deposit = sediment[i] * 0.08;
+        grid[i] += deposit;
+        sediment[i] -= deposit;
+        if (sediment[i] < 0.001) sediment[i] = 0;
+      }
+
+      // Clamp
+      grid[i] = Math.max(1, Math.min(254, grid[i]));
+    }
+
+    // Decay click boost
+    if (clickBoost > 0) {
+      clickBoost *= 0.97;
+      if (clickBoost < 0.001) clickBoost = 0;
+    }
+  }
+
+  function render() {
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+
+    for (let cy = 0; cy < rows; cy++) {
+      for (let cx = 0; cx < cols; cx++) {
+        const i = cy * cols + cx;
+        const h = grid[i];
+        const w = water[i];
+
+        let r, g, b;
+        if (w > 0.05) {
+          [r, g, b] = waterColor(w, h);
+        } else {
+          [r, g, b] = terrainColor(h);
+        }
+
+        // Fill the CELL x CELL block of pixels
+        for (let py = 0; py < CELL; py++) {
+          for (let px = 0; px < CELL; px++) {
+            const screenX = cx * CELL + px;
+            const screenY = cy * CELL + py;
+            if (screenX >= W || screenY >= H) continue;
+            const pi = (screenY * W + screenX) * 4;
+            data[pi] = r;
+            data[pi + 1] = g;
+            data[pi + 2] = b;
+            data[pi + 3] = 255;
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    // Draw rain streaks when intensity is high
+    if (clickBoost > 0.01) {
+      ctx.strokeStyle = `rgba(120, 140, 160, ${Math.min(clickBoost * 2, 0.15)})`;
+      ctx.lineWidth = 1;
+      const streakCount = Math.floor(clickBoost * 500);
+      for (let s = 0; s < streakCount; s++) {
+        const sx = Math.random() * W;
+        const sy = Math.random() * H;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx - 1, sy + 6 + Math.random() * 8);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function updateTimer() {
+    const elapsed = Date.now() - startTime;
+    const seconds = Math.floor(elapsed / 1000);
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+
+    // Display as geological time (each real second = ~1000 years)
+    const years = seconds * 1000;
+    let timeStr;
+    if (years < 1000000) {
+      timeStr = (years / 1000).toFixed(0) + ',000 years';
+    } else {
+      timeStr = (years / 1000000).toFixed(1) + ' million years';
+    }
+    timerEl.textContent = timeStr;
+  }
+
+  function loop() {
+    simulateErosion();
+    render();
+
+    frameCount++;
+    if (frameCount % 30 === 0) {
+      updateTimer();
+    }
+
+    // Fade overlay after a few seconds
+    if (frameCount === 180) {
+      overlay.classList.add('faded');
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // Input: click or touch to add rain
+  function addRainAt(clientX, clientY) {
+    if (!interacted) {
+      interacted = true;
+      overlay.classList.add('faded');
+    }
+
+    clickBoost = 0.08;
+
+    // Add extra water near the click point
+    const rect = canvas.getBoundingClientRect();
+    const mx = Math.floor((clientX - rect.left) / CELL);
+    const my = Math.floor((clientY - rect.top) / CELL);
+    const radius = 20;
+
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const cx = mx + dx;
+        const cy = my + dy;
+        if (cx < 0 || cx >= cols || cy < 0 || cy >= rows) continue;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > radius) continue;
+        const strength = (1 - dist / radius) * 0.5;
+        water[cy * cols + cx] += strength;
+      }
+    }
+  }
+
+  canvas.addEventListener('mousedown', (e) => addRainAt(e.clientX, e.clientY));
+  canvas.addEventListener('mousemove', (e) => {
+    if (e.buttons === 1) addRainAt(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    for (const touch of e.touches) {
+      addRainAt(touch.clientX, touch.clientY);
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const touch of e.touches) {
+      addRainAt(touch.clientX, touch.clientY);
+    }
+  }, { passive: false });
+
+  window.addEventListener('resize', () => {
+    // Soft resize: re-init terrain
+    init();
+  });
+
+  init();
+  loop();
+})();
+</script>
+</body>
+</html>

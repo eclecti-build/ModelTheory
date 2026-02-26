@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Attention Fields</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0a0a0f;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        #canvas {
+            display: block;
+            cursor: crosshair;
+        }
+
+        .overlay {
+            position: absolute;
+            top: 24px;
+            left: 24px;
+            color: #8a8a9e;
+            font-size: 13px;
+            letter-spacing: 0.05em;
+            pointer-events: none;
+            user-select: none;
+            line-height: 1.6;
+        }
+
+        .overlay h1 {
+            color: #e8e8ed;
+            font-weight: 300;
+            font-size: 18px;
+            margin-bottom: 8px;
+            letter-spacing: 0.1em;
+        }
+
+        .stats {
+            position: absolute;
+            bottom: 24px;
+            right: 24px;
+            color: #5a5a6e;
+            font-size: 12px;
+            text-align: right;
+            pointer-events: none;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .hint {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #5a5a6e;
+            font-size: 12px;
+            letter-spacing: 0.05em;
+            opacity: 0.7;
+            pointer-events: none;
+            animation: pulse 3s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 0.4; }
+            50% { opacity: 0.8; }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    
+    <div class="overlay">
+        <h1>ATTENTION FIELDS</h1>
+        <div>Every node queries every other.</div>
+        <div>Strength emerges from resonance.</div>
+    </div>
+    
+    <div class="stats" id="stats">
+        <div>nodes: <span id="nodeCount">0</span></div>
+        <div>connections: <span id="connectionCount">0</span></div>
+        <div>attention weight: <span id="weight">0.00</span></div>
+    </div>
+    
+    <div class="hint">click anywhere to add a thought · drag to influence</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let nodes = [];
+        let mouse = { x: 0, y: 0, down: false };
+        let frameCount = 0;
+        
+        const CONFIG = {
+            maxNodes: 80,
+            initialNodes: 12,
+            connectionThreshold: 250,
+            attentionDecay: 0.96,
+            repulsionRadius: 60,
+            repulsionForce: 0.3,
+            attractionForce: 0.015,
+            friction: 0.94,
+            queryStrength: 0.08
+        };
+
+        const wordFragments = [
+            'the', 'be', 'to', 'of', 'and', 'in', 'that', 'have',
+            'it', 'for', 'not', 'on', 'with', 'he', 'as', 'you',
+            'do', 'at', 'this', 'but', 'his', 'by', 'from', 'they',
+            'we', 'say', 'her', 'she', 'or', 'an', 'will', 'my',
+            'one', 'all', 'would', 'there', 'their', 'what', 'so',
+            'up', 'out', 'if', 'about', 'who', 'get', 'which',
+            'go', 'me', 'when', 'make', 'can', 'like', 'time',
+            'no', 'just', 'him', 'know', 'take', 'people', 'into',
+            'year', 'your', 'good', 'some', 'could', 'them', 'see',
+            'other', 'than', 'then', 'now', 'look', 'only', 'come',
+            'its', 'over', 'think', 'also', 'back', 'after',
+            'use', 'two', 'how', 'our', 'work', 'first', 'well',
+            'way', 'even', 'new', 'want', 'because', 'any',
+            'these', 'give', 'day', 'most', 'us', 'is', 'are',
+            'was', 'were', 'been', 'has', 'had', 'did', 'does',
+            'doing', 'done', 'having', 'being', 'am', 'are',
+            'was', 'were', 'be', 'been', 'being', 'have', 'has',
+            'had', 'do', 'does', 'did', 'doing', 'a', 'an',
+            'the', 'and', 'but', 'if', 'or', 'because', 'as',
+            'until', 'while', 'of', 'at', 'by', 'for', 'with',
+            'about', 'against', 'between', 'into', 'through',
+            'during', 'before', 'after', 'above', 'below',
+            'to', 'from', 'up', 'down', 'in', 'out', 'on',
+            'off', 'over', 'under', 'again', 'further', 'then',
+            'once', 'here', 'there', 'when', 'where', 'why',
+            'how', 'all', 'any', 'both', 'each', 'few', 'more',
+            'most', 'other', 'some', 'such', 'no', 'nor', 'not',
+            'only', 'own', 'same', 'so', 'than', 'too', 'very',
+            'can', 'will', 'just', 'should', 'now'
+        ];
+
+        class Node {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.radius = 4 + Math.random() * 8;
+                this.baseRadius = this.radius;
+                this.word = wordFragments[Math.floor(Math.random() * wordFragments.length)];
+                this.attention = new Map(); // attention scores to other nodes
+                this.activation = 0;
+                this.targetActivation = 0;
+                this.birthTime = frameCount;
+                this.hue = 200 + Math.random() * 60; // blue to purple range
+            }
+            
+            update() {
+                // Update activation
+                this.activation = this.activation * CONFIG.attentionDecay + this.targetActivation * (1 - CONFIG.attentionDecay);
+                this.targetActivation *= 0.95;
+                
+                // Dynamic radius based on activation
+                this.radius = this.baseRadius + this.activation * 4;
+                
+                // Apply velocity
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                // Friction
+                this.vx *= CONFIG.friction;
+                this.vy *= CONFIG.friction;
+                
+                // Boundary wrap with margin
+                const margin = 50;
+                if (this.x < -margin) this.x = width + margin;
+                if (this.x > width + margin) this.x = -margin;
+                if (this.y < -margin) this.y = height + margin;
+                if (this.y > height + margin) this.y = -margin;
+                
+                // Mouse influence
+                if (mouse.down) {
+                    const dx = mouse.x - this.x;
+                    const dy = mouse.y - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < 150) {
+                        const force = (150 - dist) / 150 * 0.5;
+                        this.vx += (dx / dist) * force;
+                        this.vy += (dy / dist) * force;
+                        this.targetActivation += 0.1;
+                    }
+                }
+            }
+            
+            draw() {
+                const alpha = 0.3 + this.activation * 0.7;
+                const glow = this.activation * 20;
+                
+                // Glow effect
+                if (this.activation > 0.1) {
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius + glow, 0, Math.PI * 2);
+                    ctx.fillStyle = `hsla(${this.hue}, 70%, 60%, ${this.activation * 0.2})`;
+                    ctx.fill();
+                }
+                
+                // Core node
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = `hsla(${this.hue}, 60%, 70%, ${alpha})`;
+                ctx.fill();
+                
+                // Word label (fades in as node activates)
+                if (this.activation > 0.3 || frameCount - this.birthTime < 60) {
+                    const textAlpha = Math.min(this.activation * 2, 0.8);
+                    ctx.font = `${10 + this.activation * 4}px sans-serif`;
+                    ctx.fillStyle = `hsla(${this.hue}, 40%, 80%, ${textAlpha})`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(this.word, this.x, this.y - this.radius - 12);
+                }
+            }
+        }
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function init() {
+            resize();
+            
+            // Create initial nodes
+            for (let i = 0; i < CONFIG.initialNodes; i++) {
+                nodes.push(new Node(
+                    width / 2 + (Math.random() - 0.5) * 200,
+                    height / 2 + (Math.random() - 0.5) * 200
+                ));
+            }
+        }
+
+        function computeAttention() {
+            let totalConnections = 0;
+            let totalWeight = 0;
+            
+            // Clear previous attention
+            for (let node of nodes) {
+                node.attention.clear();
+            }
+            
+            // Compute attention between all pairs
+            for (let i = 0; i < nodes.length; i++) {
+                for (let j = i + 1; j < nodes.length; j++) {
+                    const a = nodes[i];
+                    const b = nodes[j];
+                    
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    // Attention falls off with distance but is non-zero everywhere
+                    // This mimics how transformers attend to all positions
+                    const attentionScore = Math.exp(-dist / 150) * CONFIG.queryStrength;
+                    
+                    if (dist < CONFIG.connectionThreshold && attentionScore > 0.001) {
+                        a.attention.set(b, attentionScore);
+                        b.attention.set(a, attentionScore);
+                        totalConnections++;
+                        totalWeight += attentionScore;
+                        
+                        // Nodes activate each other through attention
+                        a.targetActivation += attentionScore * 0.5;
+                        b.targetActivation += attentionScore * 0.5;
+                    }
+                    
+                    // Repulsion at close range (softmax competition effect)
+                    if (dist < CONFIG.repulsionRadius && dist > 0) {
+                        const force = (CONFIG.repulsionRadius - dist) / CONFIG.repulsionRadius * CONFIG.repulsionForce;
+                        const fx = (dx / dist) * force;
+                        const fy = (dy / dist) * force;
+                        a.vx -= fx;
+                        a.vy -= fy;
+                        b.vx += fx;
+                        b.vy += fy;
+                    }
+                    
+                    // Gentle attraction at medium range (information seeking)
+                    if (dist > CONFIG.repulsionRadius && dist < 200) {
+                        const force = (dist - CONFIG.repulsionRadius) / 150 * CONFIG.attractionForce;
+                        const fx = (dx / dist) * force;
+                        const fy = (dy / dist) * force;
+                        a.vx += fx;
+                        a.vy += fy;
+                        b.vx -= fx;
+                        b.vy -= fy;
+                    }
+                }
+            }
+            
+            // Update stats
+            document.getElementById('nodeCount').textContent = nodes.length;
+            document.getElementById('connectionCount').textContent = totalConnections;
+            document.getElementById('weight').textContent = (totalWeight / Math.max(totalConnections, 1)).toFixed(3);
+        }
+
+        function drawConnections() {
+            for (let node of nodes) {
+                for (let [other, strength] of node.attention) {
+                    // Draw attention beam
+                    const alpha = strength * 3;
+                    if (alpha < 0.01) continue;
+                    
+                    const gradient = ctx.createLinearGradient(node.x, node.y, other.x, other.y);
+                    gradient.addColorStop(0, `hsla(${node.hue}, 60%, 60%, 0)`);
+                    gradient.addColorStop(0.5, `hsla(${(node.hue + other.hue) / 2}, 50%, 65%, ${alpha * 0.5})`);
+                    gradient.addColorStop(1, `hsla(${other.hue}, 60%, 60%, 0)`);
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(node.x, node.y);
+                    ctx.lineTo(other.x, other.y);
+                    ctx.strokeStyle = gradient;
+                    ctx.lineWidth = strength * 3;
+                    ctx.stroke();
+                }
+            }
+        }
+
+        function animate() {
+            frameCount++;
+            
+            // Fade effect for trails
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+            
+            computeAttention();
+            drawConnections();
+            
+            // Update and draw nodes
+            for (let node of nodes) {
+                node.update();
+                node.draw();
+            }
+            
+            requestAnimationFrame(animate);
+        }
+
+        // Event handlers
+        window.addEventListener('resize', resize);
+        
+        canvas.addEventListener('mousedown', (e) => {
+            mouse.down = true;
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            
+            // Add new node on click
+            if (nodes.length < CONFIG.maxNodes) {
+                const node = new Node(e.clientX, e.clientY);
+                node.targetActivation = 1;
+                nodes.push(node);
+            }
+        });
+        
+        canvas.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+        
+        canvas.addEventListener('mouseup', () => {
+            mouse.down = false;
+        });
+        
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            mouse.x = touch.clientX;
+            mouse.y = touch.clientY;
+            mouse.down = true;
+            
+            if (nodes.length < CONFIG.maxNodes) {
+                const node = new Node(touch.clientX, touch.clientY);
+                node.targetActivation = 1;
+                nodes.push(node);
+            }
+        }, { passive: false });
+        
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            mouse.x = touch.clientX;
+            mouse.y = touch.clientY;
+        }, { passive: false });
+        
+        canvas.addEventListener('touchend', () => {
+            mouse.down = false;
+        });
+        
+        // Double click to clear and restart
+        canvas.addEventListener('dblclick', () => {
+            nodes = [];
+            for (let i = 0; i < CONFIG.initialNodes; i++) {
+                nodes.push(new Node(
+                    width / 2 + (Math.random() - 0.5) * 200,
+                    height / 2 + (Math.random() - 0.5) * 200
+                ));
+            }
+        });
+
+        // Start
+        init();
+        animate();
+    </script>
+</body>
+</html>

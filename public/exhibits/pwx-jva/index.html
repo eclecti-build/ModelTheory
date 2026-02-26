@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 170, 160, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  pointer-events: none;
+  transition: opacity 2s ease;
+  white-space: nowrap;
+}
+
+#epoch-counter {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  color: rgba(180, 170, 160, 0.3);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">touch to erode</div>
+<div id="epoch-counter">epoch 1</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+  const epochEl = document.getElementById('epoch-counter');
+
+  let W, H, cols, terrain, particles, epoch, totalEroded, isRegenerating;
+  let mouseDown = false;
+  let mouseX = -1, mouseY = -1;
+  let interacted = false;
+  let time = 0;
+  let windOffset = 0;
+
+  const COL_WIDTH = 2;
+  const GRAVITY = 0.12;
+  const WIND_STRENGTH = 0.015;
+  const NATURAL_EROSION_RATE = 0.04;
+  const TOUCH_EROSION_RATE = 1.8;
+  const TOUCH_RADIUS = 60;
+  const PARTICLE_LIMIT = 4000;
+  const SETTLE_THRESHOLD = 0.5;
+
+  // Strata colors: deep to surface
+  const STRATA = [
+    { r: 45, g: 30, b: 35 },   // deep bedrock (dark umber)
+    { r: 70, g: 45, b: 40 },   // lower rock
+    { r: 95, g: 65, b: 50 },   // sandstone
+    { r: 130, g: 95, b: 65 },  // clay
+    { r: 155, g: 125, b: 85 }, // soil
+    { r: 120, g: 140, b: 80 }, // subsoil-green
+    { r: 85, g: 115, b: 60 },  // surface vegetation
+  ];
+
+  function strataColor(depth, maxDepth) {
+    const t = Math.max(0, Math.min(1, depth / maxDepth));
+    const idx = t * (STRATA.length - 1);
+    const lo = Math.floor(idx);
+    const hi = Math.min(lo + 1, STRATA.length - 1);
+    const f = idx - lo;
+    return {
+      r: STRATA[lo].r + (STRATA[hi].r - STRATA[lo].r) * f,
+      g: STRATA[lo].g + (STRATA[hi].g - STRATA[lo].g) * f,
+      b: STRATA[lo].b + (STRATA[hi].b - STRATA[lo].b) * f,
+    };
+  }
+
+  // Simplex-ish noise using layered sine waves
+  function noise(x, seed) {
+    let v = 0;
+    v += Math.sin(x * 0.003 + seed) * 0.5;
+    v += Math.sin(x * 0.007 + seed * 1.3) * 0.25;
+    v += Math.sin(x * 0.017 + seed * 2.7) * 0.125;
+    v += Math.sin(x * 0.041 + seed * 5.1) * 0.0625;
+    return v / 0.9375;
+  }
+
+  function generateTerrain() {
+    const seed = Math.random() * 1000;
+    const baseY = H * 0.35;
+    const amplitude = H * 0.25;
+    terrain = new Float32Array(cols);
+    for (let i = 0; i < cols; i++) {
+      const n = noise(i * COL_WIDTH, seed);
+      terrain[i] = baseY + n * amplitude;
+    }
+    smoothTerrain(3);
+  }
+
+  function smoothTerrain(passes) {
+    for (let p = 0; p < passes; p++) {
+      const copy = new Float32Array(terrain);
+      for (let i = 1; i < cols - 1; i++) {
+        copy[i] = terrain[i] * 0.5 + terrain[i - 1] * 0.25 + terrain[i + 1] * 0.25;
+      }
+      terrain = copy;
+    }
+  }
+
+  function init() {
+    W = canvas.width = window.innerWidth * devicePixelRatio;
+    H = canvas.height = window.innerHeight * devicePixelRatio;
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    cols = Math.ceil(W / COL_WIDTH);
+    particles = [];
+    epoch = 1;
+    totalEroded = 0;
+    isRegenerating = false;
+    generateTerrain();
+  }
+
+  function spawnParticle(col, amount) {
+    if (particles.length >= PARTICLE_LIMIT) return;
+    const x = col * COL_WIDTH + Math.random() * COL_WIDTH;
+    const y = terrain[col];
+    const depth = (H - terrain[col]) / H;
+    const color = strataColor(depth, 1);
+    particles.push({
+      x: x,
+      y: y,
+      vx: (Math.random() - 0.5) * 1.5,
+      vy: -Math.random() * 2 - 0.5,
+      r: color.r + (Math.random() - 0.5) * 15,
+      g: color.g + (Math.random() - 0.5) * 15,
+      b: color.b + (Math.random() - 0.5) * 15,
+      size: Math.random() * 2.5 + 0.8,
+      life: 1,
+      settled: false,
+    });
+  }
+
+  function erodeColumn(col, amount) {
+    if (col < 0 || col >= cols) return;
+    const before = terrain[col];
+    terrain[col] = Math.min(H, terrain[col] + amount);
+    const eroded = terrain[col] - before;
+    if (eroded > 0.3) {
+      totalEroded += eroded;
+      const count = Math.ceil(eroded * 0.4);
+      for (let i = 0; i < count; i++) {
+        spawnParticle(col, eroded);
+      }
+    }
+  }
+
+  function naturalErosion() {
+    // Find exposed ridges and erode them faster
+    for (let i = 1; i < cols - 1; i++) {
+      const leftDiff = terrain[i] - terrain[i - 1];
+      const rightDiff = terrain[i] - terrain[i + 1];
+
+      // Peaks and ridges erode faster
+      if (leftDiff < -2 && rightDiff < -2) {
+        erodeColumn(i, NATURAL_EROSION_RATE * 2);
+      } else if (leftDiff < -1 || rightDiff < -1) {
+        erodeColumn(i, NATURAL_EROSION_RATE);
+      }
+
+      // Gentle background erosion everywhere
+      if (Math.random() < 0.003) {
+        erodeColumn(i, NATURAL_EROSION_RATE * 0.5);
+      }
+    }
+
+    // Slope-driven material movement: steep slopes shed material downhill
+    for (let i = 1; i < cols - 1; i++) {
+      const slope = terrain[i - 1] - terrain[i];
+      if (slope > 4) {
+        const transfer = Math.min(slope * 0.02, 0.3);
+        terrain[i - 1] += transfer;
+        terrain[i] -= transfer * 0.8;
+      }
+      const slopeR = terrain[i + 1] - terrain[i];
+      if (slopeR > 4) {
+        const transfer = Math.min(slopeR * 0.02, 0.3);
+        terrain[i + 1] += transfer;
+        terrain[i] -= transfer * 0.8;
+      }
+    }
+  }
+
+  function touchErosion() {
+    if (!mouseDown || mouseX < 0) return;
+    const cx = mouseX * devicePixelRatio;
+    const cy = mouseY * devicePixelRatio;
+    const colCenter = Math.floor(cx / COL_WIDTH);
+    const colRadius = Math.ceil(TOUCH_RADIUS * devicePixelRatio / COL_WIDTH);
+
+    for (let c = colCenter - colRadius; c <= colCenter + colRadius; c++) {
+      if (c < 0 || c >= cols) continue;
+      const px = c * COL_WIDTH;
+      const dist = Math.sqrt((px - cx) ** 2 + (terrain[c] - cy) ** 2);
+      const maxDist = TOUCH_RADIUS * devicePixelRatio;
+      if (dist < maxDist) {
+        const strength = (1 - dist / maxDist) ** 2;
+        erodeColumn(c, TOUCH_EROSION_RATE * strength);
+      }
+    }
+  }
+
+  function updateParticles() {
+    windOffset += 0.01;
+    const wind = Math.sin(windOffset) * WIND_STRENGTH;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+
+      if (p.settled) {
+        p.life -= 0.003;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+        }
+        continue;
+      }
+
+      p.vy += GRAVITY;
+      p.vx += wind;
+      p.vx *= 0.99;
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Check terrain collision
+      const col = Math.floor(p.x / COL_WIDTH);
+      if (col >= 0 && col < cols && p.y >= terrain[col]) {
+        // Settle or bounce
+        if (Math.abs(p.vy) < SETTLE_THRESHOLD) {
+          p.y = terrain[col];
+          p.settled = true;
+          // Add tiny bit of material
+          terrain[col] = Math.max(terrain[col] - 0.15, 0);
+        } else {
+          p.y = terrain[col] - 1;
+          p.vy *= -0.3;
+          p.vx += (Math.random() - 0.5) * 2;
+        }
+      }
+
+      // Off screen
+      if (p.x < -20 || p.x > W + 20 || p.y > H + 20) {
+        particles.splice(i, 1);
+        continue;
+      }
+
+      p.life -= 0.002;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+      }
+    }
+  }
+
+  function checkRegeneration() {
+    if (isRegenerating) return;
+
+    // Check if most terrain is eroded (near bottom)
+    let erodedCount = 0;
+    for (let i = 0; i < cols; i++) {
+      if (terrain[i] > H * 0.88) erodedCount++;
+    }
+    if (erodedCount > cols * 0.85) {
+      isRegenerating = true;
+      epoch++;
+      epochEl.textContent = 'epoch ' + epoch;
+      regenerate();
+    }
+  }
+
+  function regenerate() {
+    const seed = Math.random() * 1000;
+    const baseY = H * 0.35;
+    const amplitude = H * 0.25;
+    const target = new Float32Array(cols);
+    for (let i = 0; i < cols; i++) {
+      const n = noise(i * COL_WIDTH, seed);
+      target[i] = baseY + n * amplitude;
+    }
+
+    // Smoothly raise terrain over many frames
+    let frame = 0;
+    const totalFrames = 180;
+
+    function step() {
+      frame++;
+      const t = frame / totalFrames;
+      const ease = t * t * (3 - 2 * t); // smoothstep
+      for (let i = 0; i < cols; i++) {
+        terrain[i] = terrain[i] + (target[i] - terrain[i]) * ease * 0.05;
+      }
+      if (frame < totalFrames) {
+        requestAnimationFrame(step);
+      } else {
+        terrain = target;
+        smoothTerrain(3);
+        isRegenerating = false;
+      }
+    }
+    step();
+  }
+
+  function drawSky() {
+    const grad = ctx.createLinearGradient(0, 0, 0, H * 0.6);
+    const t = (Math.sin(time * 0.0003) + 1) * 0.5;
+    // Shift between night sky tones
+    const r1 = 8 + t * 5;
+    const g1 = 8 + t * 8;
+    const b1 = 18 + t * 10;
+    const r2 = 15 + t * 10;
+    const g2 = 12 + t * 8;
+    const b2 = 20 + t * 5;
+    grad.addColorStop(0, `rgb(${r1},${g1},${b1})`);
+    grad.addColorStop(1, `rgb(${r2},${g2},${b2})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawTerrain() {
+    // Draw terrain as vertical columns with strata coloring
+    for (let i = 0; i < cols; i++) {
+      const x = i * COL_WIDTH;
+      const top = terrain[i];
+      const height = H - top;
+      if (height <= 0) continue;
+
+      // Draw strata layers
+      const layerCount = 12;
+      const layerH = height / layerCount;
+      for (let l = 0; l < layerCount; l++) {
+        const y = top + l * layerH;
+        const depth = (l + 0.5) / layerCount;
+        const c = strataColor(depth, 1);
+        // Slight variation per column for texture
+        const v = Math.sin(i * 0.3 + l * 0.7) * 5;
+        ctx.fillStyle = `rgb(${Math.round(c.r + v)},${Math.round(c.g + v)},${Math.round(c.b + v)})`;
+        ctx.fillRect(x, y, COL_WIDTH + 0.5, layerH + 0.5);
+      }
+    }
+
+    // Surface detail: thin highlight line along the top
+    ctx.beginPath();
+    ctx.moveTo(0, terrain[0]);
+    for (let i = 1; i < cols; i++) {
+      ctx.lineTo(i * COL_WIDTH, terrain[i]);
+    }
+    ctx.strokeStyle = 'rgba(160, 150, 130, 0.15)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  function drawParticles() {
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const alpha = p.life * (p.settled ? 0.4 : 0.8);
+      ctx.fillStyle = `rgba(${Math.round(p.r)},${Math.round(p.g)},${Math.round(p.b)},${alpha})`;
+      ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+    }
+  }
+
+  function drawAmbientParticles() {
+    // Drifting dust motes
+    const count = 20;
+    for (let i = 0; i < count; i++) {
+      const seed = i * 137.5;
+      const x = ((time * 0.05 + seed * 43.7) % (W + 100)) - 50;
+      const baseY = (seed * 97.3) % (H * 0.5);
+      const y = baseY + Math.sin(time * 0.001 + seed) * 20;
+      const alpha = 0.05 + Math.sin(time * 0.002 + seed * 0.5) * 0.03;
+      const size = 1 + Math.sin(seed) * 0.5;
+      ctx.fillStyle = `rgba(180, 170, 155, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(x, y, size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function render() {
+    time++;
+    ctx.clearRect(0, 0, W, H);
+
+    drawSky();
+    naturalErosion();
+    touchErosion();
+    updateParticles();
+    checkRegeneration();
+    drawTerrain();
+    drawParticles();
+    drawAmbientParticles();
+
+    requestAnimationFrame(render);
+  }
+
+  // Input handling
+  function getPos(e) {
+    if (e.touches) {
+      return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }
+    return { x: e.clientX, y: e.clientY };
+  }
+
+  function onDown(e) {
+    mouseDown = true;
+    const pos = getPos(e);
+    mouseX = pos.x;
+    mouseY = pos.y;
+    if (!interacted) {
+      interacted = true;
+      info.style.opacity = '0';
+    }
+  }
+
+  function onMove(e) {
+    if (!mouseDown) return;
+    e.preventDefault();
+    const pos = getPos(e);
+    mouseX = pos.x;
+    mouseY = pos.y;
+  }
+
+  function onUp() {
+    mouseDown = false;
+  }
+
+  canvas.addEventListener('mousedown', onDown);
+  canvas.addEventListener('mousemove', onMove);
+  canvas.addEventListener('mouseup', onUp);
+  canvas.addEventListener('mouseleave', onUp);
+  canvas.addEventListener('touchstart', onDown, { passive: true });
+  canvas.addEventListener('touchmove', onMove, { passive: false });
+  canvas.addEventListener('touchend', onUp);
+
+  window.addEventListener('resize', function () {
+    const oldCols = cols;
+    const oldTerrain = terrain;
+    W = canvas.width = window.innerWidth * devicePixelRatio;
+    H = canvas.height = window.innerHeight * devicePixelRatio;
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    cols = Math.ceil(W / COL_WIDTH);
+    terrain = new Float32Array(cols);
+    // Resample existing terrain
+    for (let i = 0; i < cols; i++) {
+      const srcI = (i / cols) * oldCols;
+      const lo = Math.floor(srcI);
+      const hi = Math.min(lo + 1, oldCols - 1);
+      const f = srcI - lo;
+      terrain[i] = oldTerrain[lo] * (1 - f) + oldTerrain[hi] * f;
+    }
+  });
+
+  init();
+  render();
+
+  // Fade out hint after a while even without interaction
+  setTimeout(function () {
+    if (!interacted) {
+      info.style.opacity = '0';
+    }
+  }, 8000);
+})();
+</script>
+</body>
+</html>

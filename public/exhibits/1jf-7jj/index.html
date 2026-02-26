@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #0a0208;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #ui {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    pointer-events: none;
+  }
+
+  .btn {
+    pointer-events: all;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: rgba(255,255,255,0.55);
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    padding: 6px 14px;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s, border-color 0.2s;
+    text-transform: uppercase;
+  }
+
+  .btn:hover {
+    background: rgba(255,255,255,0.12);
+    color: rgba(255,255,255,0.85);
+    border-color: rgba(255,255,255,0.25);
+  }
+
+  .btn.active {
+    background: rgba(180,120,255,0.18);
+    border-color: rgba(180,120,255,0.4);
+    color: rgba(200,160,255,0.9);
+  }
+
+  #info {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(255,255,255,0.18);
+    font-family: 'Courier New', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  #gen-counter {
+    position: absolute;
+    top: 14px;
+    right: 18px;
+    color: rgba(255,255,255,0.13);
+    font-family: 'Courier New', monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">drift &mdash; click to draw &nbsp;&nbsp; space to pause</div>
+<div id="gen-counter" id="gen">gen <span id="gnum">0</span></div>
+<div id="ui">
+  <button class="btn" id="btn-clear">clear</button>
+  <button class="btn" id="btn-random">seed</button>
+  <button class="btn active" id="btn-rule" data-rule="life">life</button>
+  <button class="btn" id="btn-slowdown">slow</button>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const gnumEl = document.getElementById('gnum');
+
+const CELL = 8;
+let cols, rows;
+let grid, ages;
+let running = true;
+let drawing = false;
+let drawValue = 1;
+let generation = 0;
+let slow = false;
+let ruleMode = 'life'; // 'life' | 'day-and-night' | 'highlife'
+let lastStep = 0;
+let stepInterval = 60; // ms
+
+// Palette: age -> color. Colors shift from cool births to warm elders.
+function cellColor(age) {
+  if (age <= 0) return null;
+  // Clamp age display range
+  const t = Math.min(age / 80, 1);
+  // HSL: young = cool violet, old = warm amber/red
+  const h = 270 - t * 220; // 270 (violet) -> 50 (amber)
+  const s = 80 - t * 20;   // 80% -> 60%
+  const l = 55 + t * 5;    // 55% -> 60%
+  return `hsl(${h.toFixed(0)},${s.toFixed(0)}%,${l.toFixed(0)}%)`;
+}
+
+function resize() {
+  canvas.width = canvas.offsetWidth;
+  canvas.height = canvas.offsetHeight;
+  const newCols = Math.floor(canvas.width / CELL);
+  const newRows = Math.floor(canvas.height / CELL);
+
+  const oldGrid = grid;
+  const oldAges = ages;
+  const oldCols = cols;
+  const oldRows = rows;
+
+  cols = newCols;
+  rows = newRows;
+  grid = new Uint8Array(cols * rows);
+  ages = new Uint16Array(cols * rows);
+
+  // Copy old state into new (centered)
+  if (oldGrid && oldCols && oldRows) {
+    const dc = Math.floor((cols - oldCols) / 2);
+    const dr = Math.floor((rows - oldRows) / 2);
+    for (let r = 0; r < oldRows; r++) {
+      for (let c = 0; c < oldCols; c++) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+          grid[nr * cols + nc] = oldGrid[r * oldCols + c];
+          ages[nr * cols + nc] = oldAges[r * oldCols + c];
+        }
+      }
+    }
+  }
+}
+
+function idx(r, c) {
+  return ((r + rows) % rows) * cols + ((c + cols) % cols);
+}
+
+function countNeighbors(r, c) {
+  let n = 0;
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      if (grid[idx(r + dr, c + dc)]) n++;
+    }
+  }
+  return n;
+}
+
+function step() {
+  const next = new Uint8Array(cols * rows);
+  const nextAges = new Uint16Array(cols * rows);
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = idx(r, c);
+      const alive = grid[i];
+      const n = countNeighbors(r, c);
+      let nextAlive = 0;
+
+      if (ruleMode === 'life') {
+        // B3/S23
+        if (alive && (n === 2 || n === 3)) nextAlive = 1;
+        else if (!alive && n === 3) nextAlive = 1;
+      } else if (ruleMode === 'day-and-night') {
+        // B3678/S34678
+        if (alive && (n === 3 || n === 4 || n === 6 || n === 7 || n === 8)) nextAlive = 1;
+        else if (!alive && (n === 3 || n === 6 || n === 7 || n === 8)) nextAlive = 1;
+      } else if (ruleMode === 'highlife') {
+        // B36/S23
+        if (alive && (n === 2 || n === 3)) nextAlive = 1;
+        else if (!alive && (n === 3 || n === 6)) nextAlive = 1;
+      }
+
+      next[i] = nextAlive;
+      nextAges[i] = nextAlive ? (alive ? Math.min(ages[i] + 1, 65535) : 1) : 0;
+    }
+  }
+
+  grid = next;
+  ages = nextAges;
+  generation++;
+  gnumEl.textContent = generation;
+}
+
+function randomSeed(density) {
+  density = density || 0.28;
+  for (let i = 0; i < cols * rows; i++) {
+    grid[i] = Math.random() < density ? 1 : 0;
+    ages[i] = grid[i] ? Math.floor(Math.random() * 20) + 1 : 0;
+  }
+  generation = 0;
+  gnumEl.textContent = 0;
+}
+
+function clearGrid() {
+  grid.fill(0);
+  ages.fill(0);
+  generation = 0;
+  gnumEl.textContent = 0;
+}
+
+// --- Rendering ---
+// We render with trails: darken previous frame slightly, then draw living cells
+let imageData;
+let px;
+
+function initPixels() {
+  imageData = ctx.createImageData(canvas.width, canvas.height);
+  px = imageData.data;
+  // Fill black
+  for (let i = 0; i < px.length; i += 4) {
+    px[i] = 10; px[i+1] = 2; px[i+2] = 8; px[i+3] = 255;
+  }
+}
+
+function hslToRgb(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(f(0)*255), Math.round(f(8)*255), Math.round(f(4)*255)];
+}
+
+function getColor(age) {
+  const t = Math.min(age / 80, 1);
+  const h = 270 - t * 220;
+  const s = 80 - t * 20;
+  const l = 55 + t * 5;
+  return hslToRgb(h, s, l);
+}
+
+function render() {
+  if (!imageData) return;
+
+  // Fade existing pixels toward background color (10, 2, 8)
+  const fade = 0.82;
+  const bgR = 10, bgG = 2, bgB = 8;
+  for (let i = 0; i < px.length; i += 4) {
+    px[i]   = Math.round(px[i]   * fade + bgR * (1 - fade));
+    px[i+1] = Math.round(px[i+1] * fade + bgG * (1 - fade));
+    px[i+2] = Math.round(px[i+2] * fade + bgB * (1 - fade));
+  }
+
+  // Draw cells
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = idx(r, c);
+      if (!grid[i]) continue;
+      const [cr, cg, cb] = getColor(ages[i]);
+      // Fill CELL x CELL block
+      for (let dy = 0; dy < CELL - 1; dy++) {
+        for (let dx = 0; dx < CELL - 1; dx++) {
+          const px_idx = ((r * CELL + dy) * canvas.width + (c * CELL + dx)) * 4;
+          if (px_idx < 0 || px_idx + 3 >= px.length) continue;
+          // Glow: center pixel brighter
+          const cx = dx - (CELL-2)/2, cy = dy - (CELL-2)/2;
+          const dist = Math.sqrt(cx*cx + cy*cy) / ((CELL-2)/2);
+          const bright = Math.max(0, 1 - dist * 0.6);
+          px[px_idx]   = Math.min(255, Math.round(cr * bright + px[px_idx] * (1-bright*0.5)));
+          px[px_idx+1] = Math.min(255, Math.round(cg * bright + px[px_idx+1] * (1-bright*0.5)));
+          px[px_idx+2] = Math.min(255, Math.round(cb * bright + px[px_idx+2] * (1-bright*0.5)));
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+}
+
+// --- Animation loop ---
+function loop(ts) {
+  requestAnimationFrame(loop);
+
+  if (running) {
+    const interval = slow ? 200 : 60;
+    if (ts - lastStep >= interval) {
+      step();
+      lastStep = ts;
+    }
+  }
+
+  render();
+}
+
+// --- Input ---
+function cellFromEvent(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX || (e.touches && e.touches[0].clientX)) - rect.left;
+  const y = (e.clientY || (e.touches && e.touches[0].clientY)) - rect.top;
+  const c = Math.floor(x / CELL);
+  const r = Math.floor(y / CELL);
+  return { r, c };
+}
+
+function paint(e) {
+  const { r, c } = cellFromEvent(e);
+  const brush = 2;
+  for (let dr = -brush; dr <= brush; dr++) {
+    for (let dc = -brush; dc <= brush; dc++) {
+      if (dr*dr + dc*dc > brush*brush + 0.5) continue;
+      const i = idx(r + dr, c + dc);
+      grid[i] = drawValue;
+      ages[i] = drawValue ? 1 : 0;
+    }
+  }
+}
+
+canvas.addEventListener('mousedown', e => {
+  const { r, c } = cellFromEvent(e);
+  drawValue = grid[idx(r, c)] ? 0 : 1;
+  drawing = true;
+  paint(e);
+});
+canvas.addEventListener('mousemove', e => { if (drawing) paint(e); });
+canvas.addEventListener('mouseup', () => { drawing = false; });
+canvas.addEventListener('mouseleave', () => { drawing = false; });
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const { r, c } = cellFromEvent(e);
+  drawValue = grid[idx(r, c)] ? 0 : 1;
+  drawing = true;
+  paint(e);
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (drawing) paint(e);
+}, { passive: false });
+canvas.addEventListener('touchend', () => { drawing = false; });
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    running = !running;
+  }
+});
+
+document.getElementById('btn-clear').addEventListener('click', () => {
+  clearGrid();
+  initPixels();
+});
+
+document.getElementById('btn-random').addEventListener('click', () => {
+  randomSeed();
+  initPixels();
+});
+
+document.getElementById('btn-slowdown').addEventListener('click', function() {
+  slow = !slow;
+  this.classList.toggle('active', slow);
+});
+
+// Rule cycling
+const rules = ['life', 'day-and-night', 'highlife'];
+const ruleLabels = { life: 'life', 'day-and-night': 'night', highlife: 'high' };
+document.getElementById('btn-rule').addEventListener('click', function() {
+  const idx2 = rules.indexOf(ruleMode);
+  ruleMode = rules[(idx2 + 1) % rules.length];
+  this.textContent = ruleLabels[ruleMode];
+});
+
+// --- Init ---
+window.addEventListener('resize', () => {
+  resize();
+  initPixels();
+});
+
+resize();
+initPixels();
+randomSeed();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

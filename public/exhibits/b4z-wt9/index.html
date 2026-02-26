@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cellular Memory</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #020408;
+      overflow: hidden;
+      font-family: 'Courier New', Courier, monospace;
+    }
+
+    #canvas {
+      display: block;
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    #ui {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .label {
+      color: rgba(100, 200, 180, 0.45);
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .btn {
+      pointer-events: all;
+      background: transparent;
+      border: 1px solid rgba(100, 200, 180, 0.25);
+      color: rgba(100, 200, 180, 0.55);
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      padding: 5px 12px;
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s;
+    }
+
+    .btn:hover {
+      border-color: rgba(100, 200, 180, 0.6);
+      color: rgba(100, 200, 180, 0.9);
+    }
+
+    #title-block {
+      position: absolute;
+      top: 18px;
+      left: 22px;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    #title-block .title {
+      color: rgba(100, 200, 180, 0.28);
+      font-size: 10px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+    }
+
+    #title-block .gen {
+      color: rgba(100, 200, 180, 0.15);
+      font-size: 9px;
+      letter-spacing: 0.12em;
+      margin-top: 3px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="title-block">
+    <div class="title">Cellular Memory</div>
+    <div class="gen" id="gen-counter">generation 0</div>
+  </div>
+
+  <div id="ui">
+    <span class="label">click to seed &nbsp;·&nbsp;</span>
+    <button class="btn" id="btn-clear">clear</button>
+    <button class="btn" id="btn-reset">random</button>
+    <button class="btn" id="btn-pause">pause</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const genEl = document.getElementById('gen-counter');
+
+    // Grid config
+    const CELL = 7;
+    let cols, rows;
+
+    // Each cell: { alive: bool, age: int, memory: [r,g,b] decaying }
+    let grid, memoryGrid;
+
+    // Sim state
+    let generation = 0;
+    let paused = false;
+    let animId;
+    let lastStep = 0;
+    const STEP_MS = 80; // ms per generation
+
+    // Palette: deep bioluminescent spectrum
+    // Color is determined by cell's neighborhood density at birth
+    function birthColor(neighbors) {
+      // neighbors 2 or 3 give different hues
+      const palettes = [
+        [0,   200, 180],  // teal
+        [40,  180, 220],  // cyan-blue
+        [120, 240, 160],  // green
+        [200, 100, 240],  // violet
+        [240, 180,  60],  // amber
+      ];
+      const idx = (neighbors + generation) % palettes.length;
+      return palettes[idx];
+    }
+
+    function resize() {
+      canvas.width  = window.innerWidth;
+      canvas.height = window.innerHeight;
+      cols = Math.ceil(canvas.width  / CELL) + 1;
+      rows = Math.ceil(canvas.height / CELL) + 1;
+      initGrids();
+    }
+
+    function initGrids() {
+      grid       = new Uint8Array(cols * rows);
+      memoryGrid = [];
+      for (let i = 0; i < cols * rows; i++) {
+        memoryGrid.push({ r: 0, g: 0, b: 0, age: 0, decay: 0 });
+      }
+    }
+
+    function idx(x, y) { return y * cols + x; }
+
+    function randomize() {
+      generation = 0;
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = idx(x, y);
+          grid[i] = Math.random() < 0.22 ? 1 : 0;
+          if (grid[i]) {
+            const [r, g, b] = birthColor(3);
+            memoryGrid[i] = { r, g, b, age: 0, decay: 255 };
+          }
+        }
+      }
+    }
+
+    function clearGrid() {
+      generation = 0;
+      for (let i = 0; i < cols * rows; i++) {
+        grid[i] = 0;
+      }
+    }
+
+    function countNeighbors(x, y) {
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = (x + dx + cols) % cols;
+          const ny = (y + dy + rows) % rows;
+          n += grid[idx(nx, ny)];
+        }
+      }
+      return n;
+    }
+
+    function step() {
+      const next = new Uint8Array(cols * rows);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i   = idx(x, y);
+          const n   = countNeighbors(x, y);
+          const was = grid[i];
+
+          if (was) {
+            // Survival: 2 or 3 neighbors
+            next[i] = (n === 2 || n === 3) ? 1 : 0;
+            if (next[i]) {
+              memoryGrid[i].age++;
+              // Slowly shift hue with age
+              const shift = (memoryGrid[i].age * 0.4) % 360;
+              const [r, g, b] = hsvToRgb(shift, 0.75, 0.9);
+              memoryGrid[i].r = r;
+              memoryGrid[i].g = g;
+              memoryGrid[i].b = b;
+              memoryGrid[i].decay = 255;
+            } else {
+              // Cell died — leave memory trace
+              memoryGrid[i].decay = 220;
+            }
+          } else {
+            // Birth: exactly 3 neighbors
+            next[i] = (n === 3) ? 1 : 0;
+            if (next[i]) {
+              const [r, g, b] = birthColor(n);
+              memoryGrid[i] = { r, g, b, age: 0, decay: 255 };
+            }
+          }
+        }
+      }
+
+      grid = next;
+      generation++;
+    }
+
+    function hsvToRgb(h, s, v) {
+      h = ((h % 360) + 360) % 360;
+      const c  = v * s;
+      const x  = c * (1 - Math.abs((h / 60) % 2 - 1));
+      const m  = v - c;
+      let r=0, g=0, b=0;
+      if      (h <  60) { r=c; g=x; b=0; }
+      else if (h < 120) { r=x; g=c; b=0; }
+      else if (h < 180) { r=0; g=c; b=x; }
+      else if (h < 240) { r=0; g=x; b=c; }
+      else if (h < 300) { r=x; g=0; b=c; }
+      else              { r=c; g=0; b=x; }
+      return [Math.round((r+m)*255), Math.round((g+m)*255), Math.round((b+m)*255)];
+    }
+
+    function render() {
+      // Deep fade — don't fully clear, let memory linger
+      ctx.fillStyle = 'rgba(2, 4, 8, 0.35)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i   = idx(x, y);
+          const mem = memoryGrid[i];
+
+          if (grid[i]) {
+            // Living cell — bright
+            const alpha = 0.82 + 0.18 * Math.sin(generation * 0.07 + i * 0.003);
+            ctx.fillStyle = `rgba(${mem.r},${mem.g},${mem.b},${alpha.toFixed(3)})`;
+            const px = x * CELL;
+            const py = y * CELL;
+            ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
+          } else if (mem.decay > 2) {
+            // Memory trace — fading ghost
+            const a = (mem.decay / 255) * 0.35;
+            ctx.fillStyle = `rgba(${mem.r},${mem.g},${mem.b},${a.toFixed(3)})`;
+            ctx.fillRect(x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2);
+            mem.decay *= 0.88; // memory decay rate
+          }
+        }
+      }
+
+      genEl.textContent = `generation ${generation}`;
+    }
+
+    function loop(ts) {
+      animId = requestAnimationFrame(loop);
+      if (!paused) {
+        if (ts - lastStep >= STEP_MS) {
+          step();
+          lastStep = ts;
+        }
+        render();
+      }
+    }
+
+    // Mouse/touch seeding
+    function seedAt(cx, cy, radius) {
+      const gx = Math.floor(cx / CELL);
+      const gy = Math.floor(cy / CELL);
+      const r  = radius || 2;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (dx*dx + dy*dy > r*r) continue;
+          const nx = (gx + dx + cols) % cols;
+          const ny = (gy + dy + rows) % rows;
+          const i  = idx(nx, ny);
+          if (Math.random() < 0.65) {
+            grid[i] = 1;
+            const [rv, gv, bv] = birthColor(3);
+            memoryGrid[i] = { r: rv, g: gv, b: bv, age: 0, decay: 255 };
+          }
+        }
+      }
+    }
+
+    let drawing = false;
+    canvas.addEventListener('mousedown', e => {
+      drawing = true;
+      seedAt(e.clientX, e.clientY, 3);
+    });
+    canvas.addEventListener('mousemove', e => {
+      if (drawing) seedAt(e.clientX, e.clientY, 2);
+    });
+    canvas.addEventListener('mouseup',   () => { drawing = false; });
+    canvas.addEventListener('mouseleave',() => { drawing = false; });
+
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      const t = e.touches[0];
+      seedAt(t.clientX, t.clientY, 3);
+    }, { passive: false });
+    canvas.addEventListener('touchmove', e => {
+      e.preventDefault();
+      const t = e.touches[0];
+      seedAt(t.clientX, t.clientY, 2);
+    }, { passive: false });
+
+    // Controls
+    document.getElementById('btn-clear').addEventListener('click', () => {
+      clearGrid();
+    });
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      randomize();
+    });
+    const pauseBtn = document.getElementById('btn-pause');
+    pauseBtn.addEventListener('click', () => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? 'resume' : 'pause';
+      if (!paused) lastStep = performance.now();
+    });
+
+    window.addEventListener('resize', resize);
+
+    // Boot
+    resize();
+    randomize();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

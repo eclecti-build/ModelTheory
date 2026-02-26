@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Traces</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0a0a0f;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+
+    #canvas {
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    #ui {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 14px 20px;
+      background: linear-gradient(transparent, rgba(10, 10, 15, 0.95));
+      pointer-events: none;
+    }
+
+    #ui > * {
+      pointer-events: all;
+    }
+
+    .btn {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: rgba(255, 255, 255, 0.6);
+      padding: 6px 16px;
+      font-family: 'Courier New', monospace;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      cursor: pointer;
+      transition: all 0.15s;
+      text-transform: uppercase;
+    }
+
+    .btn:hover {
+      border-color: rgba(255, 255, 255, 0.45);
+      color: rgba(255, 255, 255, 0.9);
+    }
+
+    .btn.active {
+      border-color: rgba(140, 200, 255, 0.6);
+      color: rgba(140, 200, 255, 0.9);
+    }
+
+    #status {
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      color: rgba(255, 255, 255, 0.25);
+      min-width: 120px;
+      text-align: center;
+    }
+
+    #hint {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: rgba(255, 255, 255, 0.12);
+      font-size: 12px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      pointer-events: none;
+      transition: opacity 0.8s;
+      text-align: center;
+      line-height: 2;
+    }
+
+    #hint.hidden {
+      opacity: 0;
+    }
+
+    #gen-counter {
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      color: rgba(255, 255, 255, 0.2);
+      min-width: 80px;
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="hint">
+    draw to begin<br>
+    <span style="font-size:10px; opacity:0.7">life leaves traces</span>
+  </div>
+
+  <div id="ui">
+    <button class="btn" id="btn-clear">Clear</button>
+    <button class="btn active" id="btn-pause">Pause</button>
+    <button class="btn" id="btn-random">Seed</button>
+    <span id="status">PAUSED</span>
+    <span id="gen-counter">gen 0</span>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const hint = document.getElementById('hint');
+    const statusEl = document.getElementById('status');
+    const genCounter = document.getElementById('gen-counter');
+    const btnPause = document.getElementById('btn-pause');
+    const btnClear = document.getElementById('btn-clear');
+    const btnRandom = document.getElementById('btn-random');
+
+    const CELL = 8;
+    let cols, rows;
+    let grid, trace;
+    let running = false;
+    let generation = 0;
+    let lastStep = 0;
+    const STEP_INTERVAL = 100; // ms per generation
+    const TRACE_DECAY = 0.93;
+    let hasDrawn = false;
+    let animId;
+
+    function init() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      cols = Math.floor(canvas.width / CELL);
+      rows = Math.floor(canvas.height / CELL);
+      grid = new Uint8Array(cols * rows);
+      trace = new Float32Array(cols * rows * 3); // r, g, b per cell
+    }
+
+    function idx(x, y) {
+      return y * cols + x;
+    }
+
+    function countNeighbors(x, y) {
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = (x + dx + cols) % cols;
+          const ny = (y + dy + rows) % rows;
+          if (grid[idx(nx, ny)]) n++;
+        }
+      }
+      return n;
+    }
+
+    function neighborColor(x, y) {
+      // blend colors of living neighbors
+      let r = 0, g = 0, b = 0, count = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = (x + dx + cols) % cols;
+          const ny = (y + dy + rows) % rows;
+          if (grid[idx(nx, ny)]) {
+            const i = idx(nx, ny) * 3;
+            r += trace[i];
+            g += trace[i + 1];
+            b += trace[i + 2];
+            count++;
+          }
+        }
+      }
+      if (count === 0) return [0.4, 0.7, 1.0]; // default birth color
+      return [r / count, g / count, b / count];
+    }
+
+    function step() {
+      const next = new Uint8Array(cols * rows);
+      const nextTrace = new Float32Array(cols * rows * 3);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = idx(x, y);
+          const n = countNeighbors(x, y);
+          const alive = grid[i] === 1;
+
+          if (alive && (n === 2 || n === 3)) {
+            // survive: slightly shift hue over time
+            next[i] = 1;
+            const ti = i * 3;
+            // age the color: drift toward warm
+            nextTrace[ti]     = Math.min(1, trace[ti]     * 0.98 + 0.005);
+            nextTrace[ti + 1] = trace[ti + 1] * 0.99;
+            nextTrace[ti + 2] = trace[ti + 2] * 0.995;
+          } else if (!alive && n === 3) {
+            // birth: blend from neighbors
+            next[i] = 1;
+            const [nr, ng, nb] = neighborColor(x, y);
+            const ti = i * 3;
+            nextTrace[ti]     = Math.max(0.1, Math.min(1, nr));
+            nextTrace[ti + 1] = Math.max(0.1, Math.min(1, ng));
+            nextTrace[ti + 2] = Math.max(0.1, Math.min(1, nb));
+          } else {
+            // dead: decay the trace
+            next[i] = 0;
+            const ti = i * 3;
+            nextTrace[ti]     = trace[ti]     * TRACE_DECAY;
+            nextTrace[ti + 1] = trace[ti + 1] * TRACE_DECAY;
+            nextTrace[ti + 2] = trace[ti + 2] * TRACE_DECAY;
+          }
+        }
+      }
+
+      grid = next;
+      trace = nextTrace;
+      generation++;
+    }
+
+    function render() {
+      ctx.fillStyle = '#0a0a0f';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = idx(x, y);
+          const ti = i * 3;
+          const r = trace[ti];
+          const g = trace[ti + 1];
+          const b = trace[ti + 2];
+
+          if (r < 0.004 && g < 0.004 && b < 0.004) continue;
+
+          const alive = grid[i] === 1;
+          const alpha = alive ? 1.0 : Math.max(0, r * 0.4 + g * 0.3 + b * 0.3);
+
+          if (alpha < 0.003) continue;
+
+          const ri = Math.round(r * 255);
+          const gi = Math.round(g * 255);
+          const bi = Math.round(b * 255);
+
+          if (alive) {
+            ctx.fillStyle = `rgb(${ri},${gi},${bi})`;
+          } else {
+            ctx.fillStyle = `rgba(${ri},${gi},${bi},${alpha.toFixed(3)})`;
+          }
+
+          ctx.fillRect(x * CELL, y * CELL, CELL - 1, CELL - 1);
+        }
+      }
+    }
+
+    function loop(ts) {
+      animId = requestAnimationFrame(loop);
+
+      if (running && ts - lastStep >= STEP_INTERVAL) {
+        step();
+        lastStep = ts;
+        genCounter.textContent = `gen ${generation}`;
+      }
+
+      render();
+    }
+
+    function setCell(px, py, value) {
+      const x = Math.floor(px / CELL);
+      const y = Math.floor(py / CELL);
+      if (x < 0 || x >= cols || y < 0 || y >= rows) return;
+      const i = idx(x, y);
+      grid[i] = value;
+      if (value) {
+        const t = generation / 80;
+        const ti = i * 3;
+        // drawing color rotates slowly with time
+        trace[ti]     = 0.3 + 0.5 * Math.sin(t + 0.0);
+        trace[ti + 1] = 0.5 + 0.4 * Math.sin(t + 2.1);
+        trace[ti + 2] = 0.7 + 0.3 * Math.sin(t + 4.2);
+      }
+    }
+
+    // Input handling
+    let isDrawing = false;
+    let drawValue = 1;
+    let lastPaintX = -1, lastPaintY = -1;
+
+    function paintAt(px, py) {
+      // paint a small brush
+      const cx = Math.floor(px / CELL);
+      const cy = Math.floor(py / CELL);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx * dx + dy * dy <= 1) {
+            setCell((cx + dx) * CELL, (cy + dy) * CELL, drawValue);
+          }
+        }
+      }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+      isDrawing = true;
+      const x = Math.floor(e.offsetX / CELL);
+      const y = Math.floor(e.offsetY / CELL);
+      drawValue = grid[idx(
+        Math.max(0, Math.min(cols - 1, x)),
+        Math.max(0, Math.min(rows - 1, y))
+      )] ? 0 : 1;
+      paintAt(e.offsetX, e.offsetY);
+      if (!hasDrawn) {
+        hasDrawn = true;
+        hint.classList.add('hidden');
+      }
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+      if (!isDrawing) return;
+      paintAt(e.offsetX, e.offsetY);
+    });
+
+    canvas.addEventListener('mouseup', () => { isDrawing = false; });
+    canvas.addEventListener('mouseleave', () => { isDrawing = false; });
+
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      isDrawing = true;
+      const t = e.touches[0];
+      const rect = canvas.getBoundingClientRect();
+      const px = t.clientX - rect.left;
+      const py = t.clientY - rect.top;
+      const x = Math.floor(px / CELL);
+      const y = Math.floor(py / CELL);
+      drawValue = grid[idx(
+        Math.max(0, Math.min(cols - 1, x)),
+        Math.max(0, Math.min(rows - 1, y))
+      )] ? 0 : 1;
+      paintAt(px, py);
+      if (!hasDrawn) {
+        hasDrawn = true;
+        hint.classList.add('hidden');
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (!isDrawing) return;
+      const t = e.touches[0];
+      const rect = canvas.getBoundingClientRect();
+      paintAt(t.clientX - rect.left, t.clientY - rect.top);
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', () => { isDrawing = false; });
+
+    // Button controls
+    btnPause.addEventListener('click', () => {
+      running = !running;
+      if (running) {
+        btnPause.textContent = 'Pause';
+        btnPause.classList.add('active');
+        statusEl.textContent = 'RUNNING';
+      } else {
+        btnPause.textContent = 'Run';
+        btnPause.classList.remove('active');
+        statusEl.textContent = 'PAUSED';
+      }
+    });
+
+    btnClear.addEventListener('click', () => {
+      grid = new Uint8Array(cols * rows);
+      trace = new Float32Array(cols * rows * 3);
+      generation = 0;
+      genCounter.textContent = 'gen 0';
+      hint.classList.remove('hidden');
+      hasDrawn = false;
+    });
+
+    btnRandom.addEventListener('click', () => {
+      const density = 0.12;
+      for (let i = 0; i < cols * rows; i++) {
+        if (Math.random() < density) {
+          grid[i] = 1;
+          const t = Math.random() * Math.PI * 2;
+          const ti = i * 3;
+          trace[ti]     = 0.3 + 0.5 * Math.sin(t);
+          trace[ti + 1] = 0.3 + 0.5 * Math.sin(t + 2.1);
+          trace[ti + 2] = 0.5 + 0.5 * Math.sin(t + 4.2);
+        }
+      }
+      hint.classList.add('hidden');
+      hasDrawn = true;
+      if (!running) {
+        running = true;
+        btnPause.textContent = 'Pause';
+        btnPause.classList.add('active');
+        statusEl.textContent = 'RUNNING';
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      // preserve as much as possible on resize
+      const oldGrid = grid;
+      const oldTrace = trace;
+      const oldCols = cols;
+      const oldRows = rows;
+      init();
+      // copy over old state
+      for (let y = 0; y < Math.min(rows, oldRows); y++) {
+        for (let x = 0; x < Math.min(cols, oldCols); x++) {
+          const ni = idx(x, y);
+          const oi = y * oldCols + x;
+          grid[ni] = oldGrid[oi];
+          trace[ni * 3]     = oldTrace[oi * 3];
+          trace[ni * 3 + 1] = oldTrace[oi * 3 + 1];
+          trace[ni * 3 + 2] = oldTrace[oi * 3 + 2];
+        }
+      }
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        btnPause.click();
+      } else if (e.key === 'c' || e.key === 'C') {
+        btnClear.click();
+      } else if (e.key === 's' || e.key === 'S') {
+        btnRandom.click();
+      }
+    });
+
+    init();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

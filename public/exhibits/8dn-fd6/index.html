@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Constraint Weave</title>
+    <meta
+      name="description"
+      content="A tiny world of bits tries to satisfy a local theory. You can perturb it, pin facts, and watch the structure settle."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Constraint Weave">
+      <canvas id="c" aria-label="Simulation canvas"></canvas>
+
+      <section id="hud" role="group" aria-label="Controls">
+        <header class="hudHeader">
+          <div class="hudTitle">Constraint Weave</div>
+          <button id="toggleUi" class="ghost" type="button" title="Hide panel (H)">
+            Hide
+          </button>
+        </header>
+
+        <div class="hudBody">
+          <p class="blurb">
+            This is a finite structure with a local theory. It keeps flipping bits to reduce
+            contradictions.
+          </p>
+
+          <div class="grid">
+            <label class="row">
+              <span class="k">Size</span>
+              <input id="size" type="range" min="20" max="90" step="1" />
+              <span id="sizeVal" class="v"></span>
+            </label>
+
+            <label class="row">
+              <span class="k">Theory density</span>
+              <input id="density" type="range" min="0.20" max="0.80" step="0.01" />
+              <span id="densityVal" class="v"></span>
+            </label>
+
+            <label class="row">
+              <span class="k">Temperature</span>
+              <input id="temp" type="range" min="0" max="2.5" step="0.01" />
+              <span id="tempVal" class="v"></span>
+            </label>
+
+            <label class="row">
+              <span class="k">Speed</span>
+              <input id="speed" type="range" min="100" max="10000" step="50" />
+              <span id="speedVal" class="v"></span>
+            </label>
+
+            <label class="row">
+              <span class="k">Show contradictions</span>
+              <input id="showBad" type="checkbox" />
+              <span class="v" id="badVal"></span>
+            </label>
+          </div>
+
+          <div class="buttons">
+            <button id="newTheory" type="button">New theory</button>
+            <button id="randomize" type="button" class="ghost">Randomize world</button>
+            <button id="pause" type="button" class="ghost" title="Pause (Space)">Pause</button>
+            <button id="save" type="button" class="ghost">Save PNG</button>
+          </div>
+
+          <div class="stats">
+            <div class="stat">
+              <span class="k">Energy</span>
+              <span id="energy" class="v"></span>
+            </div>
+            <div class="stat">
+              <span class="k">Pinned facts</span>
+              <span id="pins" class="v"></span>
+            </div>
+          </div>
+
+          <details class="help">
+            <summary>How to interact</summary>
+            <ul>
+              <li><b>Click</b> to flip a cell.</li>
+              <li><b>Shift + click</b> to pin or unpin a fact at that cell.</li>
+              <li><b>Drag</b> to paint flips.</li>
+              <li><b>Space</b> pauses. <b>R</b> randomizes. <b>N</b> makes a new theory.</li>
+              <li><b>H</b> hides the panel.</li>
+            </ul>
+          </details>
+
+          <p class="foot">
+            Tip: set temperature near zero, then pin a few facts. The world will contort to fit.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

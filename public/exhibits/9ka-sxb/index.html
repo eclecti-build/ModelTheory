@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="c" aria-label="Two graphs for the game"></canvas>
+
+      <section id="ui" aria-label="Controls">
+        <header class="top">
+          <div class="brand">
+            <div class="title">Back and Forth</div>
+            <div class="subtitle">A small game about finite structures.</div>
+          </div>
+
+          <div class="controls">
+            <button id="newBtn" class="btn" type="button" title="New graphs (N)">
+              New duel
+            </button>
+            <button id="restartBtn" class="btn" type="button" title="Restart with same graphs (R)">
+              Restart
+            </button>
+            <button id="undoBtn" class="btn" type="button" title="Undo last round (U)">
+              Undo
+            </button>
+          </div>
+        </header>
+
+        <div class="panel">
+          <div class="row">
+            <div class="field">
+              <label for="roleSel">You play</label>
+              <select id="roleSel">
+                <option value="duplicator">Duplicator (respond)</option>
+                <option value="spoiler">Spoiler (choose)</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="roundsInp">Rounds</label>
+              <input id="roundsInp" type="number" min="1" max="12" step="1" value="6" />
+            </div>
+
+            <div class="field">
+              <label for="sizeInp">Size</label>
+              <input id="sizeInp" type="number" min="6" max="22" step="1" value="10" />
+            </div>
+
+            <div class="field">
+              <label for="densInp">Density</label>
+              <input id="densInp" type="number" min="0.05" max="0.7" step="0.05" value="0.25" />
+            </div>
+
+            <div class="field grow">
+              <label for="seedInp">Seed</label>
+              <input id="seedInp" type="text" inputmode="text" placeholder="any text" />
+            </div>
+          </div>
+
+          <div class="row helpRow">
+            <button id="helpBtn" class="link" type="button" aria-expanded="false">
+              How it works
+            </button>
+            <div id="status" class="status" role="status" aria-live="polite"></div>
+          </div>
+
+          <div id="help" class="help" hidden>
+            <p>
+              There are two random graphs. A round places a new pair of pebbles, one on each side.
+              The rule is simple: edges between pebbled nodes must match across the two graphs.
+            </p>
+            <p>
+              If you are the Duplicator, the computer picks a node on one side and you respond on the other.
+              Survive all rounds and you win. If an edge mismatch appears, you lose.
+            </p>
+            <p>
+              If you are the Spoiler, you try to force a mismatch. Pick a node on either side and the computer responds.
+            </p>
+            <p class="tiny">
+              Shortcuts: N new duel, R restart, U undo, S swap role. Hover to highlight neighborhoods.
+            </p>
+          </div>
+        </div>
+
+        <footer class="footer">
+          <div class="tiny">
+            Click nodes to place pebbles. No two pebbles on the same node.
+          </div>
+        </footer>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

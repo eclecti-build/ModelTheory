@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resonance Field</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: #0a0a0f;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 12px;
+            z-index: 10;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        body:hover .controls {
+            opacity: 1;
+        }
+
+        button {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: rgba(255, 255, 255, 0.7);
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            letter-spacing: 0.5px;
+            transition: all 0.2s ease;
+        }
+
+        button:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.3);
+            color: rgba(255, 255, 255, 0.95);
+        }
+
+        .hint {
+            position: absolute;
+            top: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255, 255, 255, 0.35);
+            font-size: 12px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            pointer-events: none;
+            opacity: 0.6;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="hint">Click or drag to create waves</div>
+    <div class="controls">
+        <button id="clear">Clear</button>
+        <button id="auto">Auto</button>
+        <button id="color">Shift</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let sources = [];
+        let time = 0;
+        let autoMode = false;
+        let hueBase = 200;
+        let animationId;
+
+        const config = {
+            waveSpeed: 2,
+            decay: 0.992,
+            maxSources: 8,
+            resolution: 1,
+            autoInterval: 180
+        };
+
+        function resize() {
+            width = canvas.width = window.innerWidth * config.resolution;
+            height = canvas.height = window.innerHeight * config.resolution;
+            canvas.style.width = window.innerWidth + 'px';
+            canvas.style.height = window.innerHeight + 'px';
+            ctx.scale(config.resolution, config.resolution);
+            width /= config.resolution;
+            height /= config.resolution;
+        }
+
+        class WaveSource {
+            constructor(x, y, hue) {
+                this.x = x;
+                this.y = y;
+                this.age = 0;
+                this.hue = hue;
+                this.amplitude = 1;
+                this.frequency = 0.02 + Math.random() * 0.01;
+            }
+
+            update() {
+                this.age += config.waveSpeed;
+                this.amplitude *= config.decay;
+                return this.amplitude > 0.01;
+            }
+        }
+
+        function addSource(x, y) {
+            if (sources.length >= config.maxSources) {
+                sources.shift();
+            }
+            sources.push(new WaveSource(x, y, hueBase + Math.random() * 40));
+        }
+
+        function clearSources() {
+            sources = [];
+        }
+
+        function shiftColor() {
+            hueBase = (hueBase + 60) % 360;
+        }
+
+        function toggleAuto() {
+            autoMode = !autoMode;
+        }
+
+        let isDragging = false;
+        let lastX, lastY;
+
+        canvas.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            addSource(e.clientX, e.clientY);
+            lastX = e.clientX;
+            lastY = e.clientY;
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (isDragging) {
+                const dx = e.clientX - lastX;
+                const dy = e.clientY - lastY;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist > 20) {
+                    addSource(e.clientX, e.clientY);
+                    lastX = e.clientX;
+                    lastY = e.clientY;
+                }
+            }
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            addSource(touch.clientX, touch.clientY);
+            lastX = touch.clientX;
+            lastY = touch.clientY;
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const dx = touch.clientX - lastX;
+            const dy = touch.clientY - lastY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist > 20) {
+                addSource(touch.clientX, touch.clientY);
+                lastX = touch.clientX;
+                lastY = touch.clientY;
+            }
+        }, { passive: false });
+
+        document.getElementById('clear').addEventListener('click', clearSources);
+        document.getElementById('auto').addEventListener('click', toggleAuto);
+        document.getElementById('color').addEventListener('click', shiftColor);
+
+        window.addEventListener('resize', resize);
+
+        function render() {
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+
+            sources = sources.filter(s => s.update());
+
+            if (autoMode && time % config.autoInterval === 0) {
+                const margin = 100;
+                addSource(
+                    margin + Math.random() * (width - margin * 2),
+                    margin + Math.random() * (height - margin * 2)
+                );
+            }
+
+            const imageData = ctx.getImageData(0, 0, width * config.resolution, height * config.resolution);
+            const data = imageData.data;
+
+            for (let y = 0; y < height; y += 2) {
+                for (let x = 0; x < width; x += 2) {
+                    let intensity = 0;
+
+                    for (const source of sources) {
+                        const dx = x - source.x;
+                        const dy = y - source.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        const wave = dist - source.age;
+
+                        if (Math.abs(wave) < 150) {
+                            const envelope = Math.exp(-Math.abs(wave) * 0.03);
+                            intensity += Math.sin(wave * source.frequency) * envelope * source.amplitude;
+                        }
+                    }
+
+                    intensity = Math.max(0, Math.min(1, (intensity + 1) * 0.5));
+
+                    const hue = hueBase + intensity * 60;
+                    const sat = 60 + intensity * 30;
+                    const light = 20 + intensity * 50;
+
+                    const rgb = hslToRgb(hue / 360, sat / 100, light / 100);
+
+                    const px = Math.floor(x * config.resolution);
+                    const py = Math.floor(y * config.resolution);
+                    const idx = (py * width * config.resolution + px) * 4;
+
+                    if (idx < data.length - 3) {
+                        data[idx] = rgb[0];
+                        data[idx + 1] = rgb[1];
+                        data[idx + 2] = rgb[2];
+                        data[idx + 3] = 255;
+                    }
+                }
+            }
+
+            ctx.putImageData(imageData, 0, 0);
+
+            time++;
+            animationId = requestAnimationFrame(render);
+        }
+
+        function hslToRgb(h, s, l) {
+            let r, g, b;
+
+            if (s === 0) {
+                r = g = b = l;
+            } else {
+                const hue2rgb = (p, q, t) => {
+                    if (t < 0) t += 1;
+                    if (t > 1) t -= 1;
+                    if (t < 1/6) return p + (q - p) * 6 * t;
+                    if (t < 1/2) return q;
+                    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+                    return p;
+                };
+
+                const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+                const p = 2 * l - q;
+                r = hue2rgb(p, q, h + 1/3);
+                g = hue2rgb(p, q, h);
+                b = hue2rgb(p, q, h - 1/3);
+            }
+
+            return [
+                Math.round(r * 255),
+                Math.round(g * 255),
+                Math.round(b * 255)
+            ];
+        }
+
+        resize();
+
+        addSource(width * 0.3, height * 0.4);
+        setTimeout(() => addSource(width * 0.7, height * 0.6), 500);
+
+        render();
+    </script>
+</body>
+</html>

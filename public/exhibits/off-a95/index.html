@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stochastic Echoes</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050510; /* Explicit background color */
+        }
+        canvas {
+            display: block;
+        }
+        #intro {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #7a7a8e;
+            font-family: monospace;
+            pointer-events: none;
+            text-align: center;
+            opacity: 1;
+            transition: opacity 1s ease;
+        }
+    </style>
+</head>
+<body>
+    <div id="intro">Move to disturb. Click to scatter.</div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Audio Context
+        let audioCtx;
+        let masterGain;
+        let audioStarted = false;
+
+        async function initAudio() {
+            if (audioStarted) return;
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+            masterGain = audioCtx.createGain();
+            masterGain.gain.value = 0.1; // Low volume
+            masterGain.connect(audioCtx.destination);
+            audioStarted = true;
+            
+            // Fade out intro
+            document.getElementById('intro').style.opacity = 0;
+        }
+
+        function playTone(freq, duration) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            
+            osc.frequency.value = freq;
+            osc.type = 'sine';
+            
+            gain.gain.setValueAtTime(0, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.5, audioCtx.currentTime + 0.05);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            
+            osc.connect(gain);
+            gain.connect(masterGain);
+            
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        // Noise function (Simple 1D noise for flow)
+        function noise(x, y, t) {
+            return Math.sin(x * 0.01 + t) * Math.cos(y * 0.01 + t);
+        }
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.life = Math.random() * 0.5 + 0.5; // 0.5 to 1.0
+                this.size = Math.random() * 2 + 1;
+                this.baseColor = Math.random() > 0.5 ? [100, 200, 255] : [255, 100, 200];
+            }
+
+            update(mouse, time) {
+                // Flow field influence
+                const angle = noise(this.x, this.y, time * 0.5) * Math.PI * 2;
+                this.vx += Math.cos(angle) * 0.02;
+                this.vy += Math.sin(angle) * 0.02;
+
+                // Mouse interaction (Attraction)
+                const dx = mouse.x - this.x;
+                const dy = mouse.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < 200) {
+                    this.vx += (dx / dist) * 0.1;
+                    this.vy += (dy / dist) * 0.1;
+                }
+
+                // Scatter force (Click)
+                if (mouse.clicking && dist < 300) {
+                     this.vx -= (dx / dist) * 2.0;
+                     this.vy -= (dy / dist) * 2.0;
+                     // Trigger sound rarely
+                     if (Math.random() < 0.01 && audioStarted) {
+                        playTone(200 + Math.random() * 400, 0.5);
+                     }
+                }
+
+                // Friction
+                this.vx *= 0.95;
+                this.vy *= 0.95;
+
+                // Move
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Wrap
+                if (this.x < 0) this.x = width;
+                if (this.x > width) this.x = 0;
+                if (this.y < 0) this.y = height;
+                if (this.y > height) this.y = 0;
+
+                // Aging
+                this.life -= 0.002;
+                if (this.life <= 0) this.reset();
+            }
+
+            draw(ctx) {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(${this.baseColor[0]}, ${this.baseColor[1]}, ${this.baseColor[2]}, ${this.life})`;
+                ctx.fill();
+            }
+        }
+
+        const particles = [];
+        for (let i = 0; i < 800; i++) {
+            particles.push(new Particle());
+        }
+
+        const mouse = { x: -1000, y: -1000, clicking: false };
+
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            if (!audioStarted) initAudio();
+        });
+
+        window.addEventListener('mousedown', () => {
+            mouse.clicking = true;
+            if (!audioStarted) initAudio();
+            if (audioStarted) {
+                 playTone(100, 1.0); // Deep scatter sound
+            }
+        });
+
+        window.addEventListener('mouseup', () => {
+            mouse.clicking = false;
+        });
+        
+        window.addEventListener('touchstart', (e) => {
+             mouse.x = e.touches[0].clientX;
+             mouse.y = e.touches[0].clientY;
+             mouse.clicking = true;
+             if (!audioStarted) initAudio();
+        }, {passive: false});
+        
+        window.addEventListener('touchend', () => {
+            mouse.clicking = false;
+        });
+
+        let time = 0;
+        function animate() {
+            ctx.fillStyle = 'rgba(5, 5, 16, 0.2)'; // Trails
+            ctx.fillRect(0, 0, width, height);
+
+            time += 0.005;
+
+            particles.forEach(p => {
+                p.update(mouse, time);
+                p.draw(ctx);
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>

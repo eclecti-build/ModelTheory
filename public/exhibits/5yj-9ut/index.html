@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en" style="background: #0a0a0a; color: #ffffff;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Seekers</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0a0a0a;
+            color: #ffffff;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #canvas {
+            border: 1px solid #333;
+            background: radial-gradient(circle at center, #1a1a1a 0%, #0a0a0a 100%);
+            max-width: 100%;
+            max-height: 80vh;
+        }
+
+        .controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 14px;
+            line-height: 1.4;
+        }
+
+        .legend {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            font-size: 12px;
+            text-align: right;
+            line-height: 1.4;
+        }
+
+        .legend div {
+            margin-bottom: 8px;
+        }
+
+        .truth-node {
+            color: #4ade80;
+        }
+
+        .falsehood {
+            color: #ef4444;
+        }
+
+        .seeker {
+            color: #60a5fa;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <div>Truth Seekers</div>
+        <div>Seekers explore the void</div>
+        <div>finding truth, avoiding falsehood</div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="legend">
+        <div class="truth-node">● Truth nodes</div>
+        <div class="falsehood">● Falsehood obstacles</div>
+        <div class="seeker">● Seeking particles</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Set canvas size
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            const maxWidth = container.clientWidth * 0.9;
+            const maxHeight = container.clientHeight * 0.8;
+
+            canvas.width = Math.min(maxWidth, 800);
+            canvas.height = Math.min(maxHeight, 600);
+        }
+
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Truth nodes - sources of truth
+        class TruthNode {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 20 + Math.random() * 15;
+                this.pulse = 0;
+                this.pulseSpeed = 0.02 + Math.random() * 0.03;
+            }
+
+            draw() {
+                this.pulse += this.pulseSpeed;
+
+                const baseRadius = this.radius;
+                const pulseRadius = baseRadius + Math.sin(this.pulse) * 5;
+
+                // Outer glow
+                const gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, pulseRadius * 2);
+                gradient.addColorStop(0, 'rgba(74, 222, 128, 0.3)');
+                gradient.addColorStop(0.7, 'rgba(74, 222, 128, 0.1)');
+                gradient.addColorStop(1, 'rgba(74, 222, 128, 0)');
+
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, pulseRadius * 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Core
+                ctx.fillStyle = '#4ade80';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, baseRadius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Inner highlight
+                ctx.fillStyle = '#86efac';
+                ctx.beginPath();
+                ctx.arc(this.x - baseRadius * 0.3, this.y - baseRadius * 0.3, baseRadius * 0.4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Falsehood obstacles - things to avoid
+        class Falsehood {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 15 + Math.random() * 10;
+                this.angle = 0;
+                this.spinSpeed = 0.05 + Math.random() * 0.1;
+            }
+
+            draw() {
+                this.angle += this.spinSpeed;
+
+                // Warning glow
+                const gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.radius * 3);
+                gradient.addColorStop(0, 'rgba(239, 68, 68, 0.4)');
+                gradient.addColorStop(0.6, 'rgba(239, 68, 68, 0.1)');
+                gradient.addColorStop(1, 'rgba(239, 68, 68, 0)');
+
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius * 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Spiked core
+                ctx.fillStyle = '#ef4444';
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+
+                // Draw spikes
+                const spikes = 6;
+                for (let i = 0; i < spikes; i++) {
+                    const angle = (i / spikes) * Math.PI * 2;
+                    const x1 = Math.cos(angle) * this.radius;
+                    const y1 = Math.sin(angle) * this.radius;
+                    const x2 = Math.cos(angle) * this.radius * 0.6;
+                    const y2 = Math.sin(angle) * this.radius * 0.6;
+
+                    ctx.beginPath();
+                    ctx.moveTo(x2, y2);
+                    ctx.lineTo(x1, y1);
+                    ctx.lineTo(Math.cos(angle + Math.PI / spikes) * this.radius * 0.4,
+                             Math.sin(angle + Math.PI / spikes) * this.radius * 0.4);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+        }
+
+        // Seeking particles
+        class Seeker {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.radius = 3 + Math.random() * 2;
+                this.trail = [];
+                this.maxTrail = 10;
+                this.confidence = Math.random();
+                this.learning = 0.01 + Math.random() * 0.02;
+            }
+
+            update(truthNodes, falsehoods) {
+                // Calculate forces from truth nodes
+                let truthForceX = 0;
+                let truthForceY = 0;
+
+                truthNodes.forEach(node => {
+                    const dx = node.x - this.x;
+                    const dy = node.y - this.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance > 0) {
+                        const force = (node.radius * 50) / (distance * distance);
+                        truthForceX += (dx / distance) * force;
+                        truthForceY += (dy / distance) * force;
+                    }
+                });
+
+                // Calculate repulsive forces from falsehoods
+                let falseForceX = 0;
+                let falseForceY = 0;
+
+                falsehoods.forEach(falsehood => {
+                    const dx = falsehood.x - this.x;
+                    const dy = falsehood.y - this.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < falsehood.radius * 3 && distance > 0) {
+                        const force = (falsehood.radius * 100) / (distance * distance);
+                        falseForceX -= (dx / distance) * force;
+                        falseForceY -= (dy / distance) * force;
+                    }
+                });
+
+                // Apply forces with confidence/learning
+                this.vx += (truthForceX + falseForceX) * this.learning;
+                this.vy += (truthForceY + falseForceY) * this.learning;
+
+                // Add some random exploration
+                this.vx += (Math.random() - 0.5) * 0.1;
+                this.vy += (Math.random() - 0.5) * 0.1;
+
+                // Limit velocity
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                if (speed > 3) {
+                    this.vx = (this.vx / speed) * 3;
+                    this.vy = (this.vy / speed) * 3;
+                }
+
+                // Update position
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Bounce off edges
+                if (this.x < this.radius || this.x > canvas.width - this.radius) {
+                    this.vx *= -0.8;
+                    this.x = Math.max(this.radius, Math.min(canvas.width - this.radius, this.x));
+                }
+                if (this.y < this.radius || this.y > canvas.height - this.radius) {
+                    this.vy *= -0.8;
+                    this.y = Math.max(this.radius, Math.min(canvas.height - this.radius, this.y));
+                }
+
+                // Update trail
+                this.trail.push({x: this.x, y: this.y});
+                if (this.trail.length > this.maxTrail) {
+                    this.trail.shift();
+                }
+
+                // Learn from experience - increase confidence when near truth
+                let nearTruth = false;
+                truthNodes.forEach(node => {
+                    const dx = node.x - this.x;
+                    const dy = node.y - this.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    if (distance < node.radius * 1.5) {
+                        nearTruth = true;
+                        this.confidence = Math.min(1, this.confidence + 0.001);
+                    }
+                });
+
+                if (!nearTruth) {
+                    this.confidence = Math.max(0.1, this.confidence - 0.0005);
+                }
+            }
+
+            draw() {
+                // Draw trail
+                if (this.trail.length > 1) {
+                    ctx.strokeStyle = `rgba(96, 165, 250, ${this.confidence * 0.3})`;
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(this.trail[0].x, this.trail[0].y);
+                    for (let i = 1; i < this.trail.length; i++) {
+                        ctx.lineTo(this.trail[i].x, this.trail[i].y);
+                    }
+                    ctx.stroke();
+                }
+
+                // Draw particle
+                const alpha = 0.6 + this.confidence * 0.4;
+                ctx.fillStyle = `rgba(96, 165, 250, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Confidence indicator
+                if (this.confidence > 0.7) {
+                    ctx.fillStyle = `rgba(74, 222, 128, ${alpha})`;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius * 0.6, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        // Initialize entities
+        const truthNodes = [];
+        const falsehoods = [];
+        const seekers = [];
+
+        // Create truth nodes
+        for (let i = 0; i < 3; i++) {
+            truthNodes.push(new TruthNode(
+                canvas.width * (0.2 + i * 0.3) + (Math.random() - 0.5) * 100,
+                canvas.height * (0.3 + Math.random() * 0.4)
+            ));
+        }
+
+        // Create falsehoods
+        for (let i = 0; i < 4; i++) {
+            falsehoods.push(new Falsehood(
+                canvas.width * (0.15 + Math.random() * 0.7),
+                canvas.height * (0.2 + Math.random() * 0.6)
+            ));
+        }
+
+        // Create seekers
+        for (let i = 0; i < 15; i++) {
+            seekers.push(new Seeker(
+                canvas.width * Math.random(),
+                canvas.height * Math.random()
+            ));
+        }
+
+        // Animation loop
+        function animate() {
+            // Clear canvas with subtle trail effect
+            ctx.fillStyle = 'rgba(10, 10, 10, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw background stars
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            for (let i = 0; i < 50; i++) {
+                const x = (i * 37) % canvas.width;
+                const y = (i * 23) % canvas.height;
+                ctx.beginPath();
+                ctx.arc(x, y, 0.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Update and draw seekers
+            seekers.forEach(seeker => {
+                seeker.update(truthNodes, falsehoods);
+                seeker.draw();
+            });
+
+            // Draw truth nodes
+            truthNodes.forEach(node => node.draw());
+
+            // Draw falsehoods
+            falsehoods.forEach(falsehood => falsehood.draw());
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+
+        // Add interactivity - click to add seekers
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            seekers.push(new Seeker(x, y));
+        });
+    </script>
+</body>
+</html>

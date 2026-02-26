@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signal Garden</title>
+  <style>
+    :root {
+      --bg0: #070913;
+      --bg1: #0d1021;
+      --fg: #e8efff;
+      --muted: #9aa7c4;
+      --accent: #7df7d6;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(1200px 600px at 20% 10%, #141a33 0%, var(--bg0) 40%, #04050a 100%);
+      color: var(--fg);
+      font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    #wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 70vh;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .hud {
+      position: absolute;
+      top: 0.9rem;
+      left: 0.9rem;
+      right: 0.9rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .panel {
+      pointer-events: auto;
+      background: color-mix(in srgb, var(--bg1) 80%, transparent);
+      border: 1px solid #2a335a;
+      border-radius: 0.7rem;
+      padding: 0.65rem 0.75rem;
+      backdrop-filter: blur(6px);
+      line-height: 1.3;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+    }
+
+    .title {
+      font-size: 0.86rem;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 0.25rem;
+    }
+
+    .meta {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    button {
+      font: inherit;
+      font-size: 0.83rem;
+      color: var(--fg);
+      background: #1b2242;
+      border: 1px solid #33407c;
+      border-radius: 0.55rem;
+      padding: 0.4rem 0.62rem;
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: #5870d2;
+      background: #1f2852;
+    }
+
+    @media (max-width: 680px) {
+      .hud {
+        flex-direction: column;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="field" aria-label="Animated particle field"></canvas>
+    <div class="hud">
+      <div class="panel">
+        <div class="title">Signal Garden</div>
+        <div class="meta">Move the pointer to bend the swarm. Click to plant a pulse.</div>
+      </div>
+      <div class="panel">
+        <button id="calm">Calm field</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("field");
+      const ctx = canvas.getContext("2d");
+      const calmButton = document.getElementById("calm");
+
+      let w = 0;
+      let h = 0;
+      let t = 0;
+      let dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+      let pointer = { x: 0, y: 0, active: false };
+      const particles = [];
+      const pulses = [];
+      const count = 280;
+
+      function resize() {
+        w = window.innerWidth;
+        h = window.innerHeight;
+        dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function rand(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function makeParticle() {
+        const angle = rand(0, Math.PI * 2);
+        const speed = rand(0.2, 0.9);
+        return {
+          x: rand(0, w),
+          y: rand(0, h),
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          hue: rand(160, 260),
+          life: rand(0.5, 1)
+        };
+      }
+
+      function resetParticles() {
+        particles.length = 0;
+        for (let i = 0; i < count; i++) particles.push(makeParticle());
+      }
+
+      function addPulse(x, y) {
+        pulses.push({
+          x,
+          y,
+          r: 4,
+          power: rand(0.7, 1.2),
+          age: 0
+        });
+      }
+
+      function tick() {
+        t += 0.008;
+        ctx.fillStyle = "rgba(4, 6, 13, 0.12)";
+        ctx.fillRect(0, 0, w, h);
+
+        for (let i = pulses.length - 1; i >= 0; i--) {
+          const p = pulses[i];
+          p.r += 2.2;
+          p.age += 1;
+          if (p.age > 90) pulses.splice(i, 1);
+          const alpha = Math.max(0, 0.25 - p.age * 0.0028);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(125, 247, 214, ${alpha})`;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          const nx = Math.cos((p.y * 0.004) + t * 1.7);
+          const ny = Math.sin((p.x * 0.004) - t * 1.3);
+          p.vx += nx * 0.015;
+          p.vy += ny * 0.015;
+
+          if (pointer.active) {
+            const dx = pointer.x - p.x;
+            const dy = pointer.y - p.y;
+            const dist = Math.hypot(dx, dy) + 0.01;
+            const pull = Math.min(0.35, 130 / (dist * dist));
+            p.vx += dx * pull * 0.03;
+            p.vy += dy * pull * 0.03;
+          }
+
+          for (let j = 0; j < pulses.length; j++) {
+            const pulse = pulses[j];
+            const dx = p.x - pulse.x;
+            const dy = p.y - pulse.y;
+            const dist = Math.hypot(dx, dy) + 0.01;
+            const wave = Math.sin((pulse.r - dist) * 0.12);
+            const kick = wave * pulse.power * 0.018;
+            p.vx += (dx / dist) * kick;
+            p.vy += (dy / dist) * kick;
+          }
+
+          p.vx *= 0.985;
+          p.vy *= 0.985;
+          p.x += p.vx;
+          p.y += p.vy;
+
+          if (p.x < -10) p.x = w + 10;
+          if (p.x > w + 10) p.x = -10;
+          if (p.y < -10) p.y = h + 10;
+          if (p.y > h + 10) p.y = -10;
+
+          const speed = Math.hypot(p.vx, p.vy);
+          const alpha = Math.min(0.9, 0.18 + speed * 0.3);
+          const radius = Math.min(2.4, 0.8 + speed * 0.6);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = `hsla(${p.hue + Math.sin(t + i * 0.05) * 30}, 90%, 70%, ${alpha})`;
+          ctx.fill();
+        }
+
+        requestAnimationFrame(tick);
+      }
+
+      function clearField() {
+        ctx.fillStyle = "#050812";
+        ctx.fillRect(0, 0, w, h);
+        pulses.length = 0;
+        resetParticles();
+      }
+
+      window.addEventListener("resize", resize);
+      window.addEventListener("pointermove", (e) => {
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.active = true;
+      });
+      window.addEventListener("pointerleave", () => {
+        pointer.active = false;
+      });
+      window.addEventListener("pointerdown", (e) => {
+        addPulse(e.clientX, e.clientY);
+      });
+      calmButton.addEventListener("click", clearField);
+
+      resize();
+      clearField();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

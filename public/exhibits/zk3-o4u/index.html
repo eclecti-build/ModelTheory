@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0a0f;
+    font-family: 'Courier New', monospace;
+    color: #c8c8d0;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  canvas {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+  }
+
+  #info {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 11px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: #4a4a5a;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  #time-display {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 13px;
+    letter-spacing: 6px;
+    color: #5a5a6a;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="time-display"></div>
+<div id="info">erosion clock</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const timeDisplay = document.getElementById('time-display');
+
+  let W, H, cx, cy, radius;
+  let clockPixels = null;
+  let revealPixels = null;
+  let particles = [];
+  let driftParticles = [];
+  let lastSecond = -1;
+  let totalErosion = 0;
+  let cycleCount = 0;
+  let rebuildProgress = 0;
+  let isRebuilding = false;
+  let rebuildStartTime = 0;
+
+  const EROSION_THRESHOLD = 0.72;
+  const REBUILD_DURATION = 4000;
+  const MAX_PARTICLES = 3000;
+  const MAX_DRIFT = 800;
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx = W / 2;
+    cy = H / 2;
+    radius = Math.min(W, H) * 0.35;
+    initClock();
+  }
+
+  function initClock() {
+    const size = Math.ceil(radius * 2) + 4;
+    clockPixels = new Float32Array(size * size);
+    revealPixels = new Float32Array(size * size);
+    clockPixels.fill(1.0);
+    revealPixels.fill(0.0);
+    totalErosion = 0;
+    particles = [];
+    driftParticles = [];
+    isRebuilding = false;
+    rebuildProgress = 0;
+  }
+
+  function pixelIndex(localX, localY) {
+    const size = Math.ceil(radius * 2) + 4;
+    const px = Math.floor(localX + radius + 2);
+    const py = Math.floor(localY + radius + 2);
+    if (px < 0 || px >= size || py < 0 || py >= size) return -1;
+    return py * size + px;
+  }
+
+  function erodeAt(angle, dist, strength) {
+    const lx = Math.cos(angle) * dist;
+    const ly = Math.sin(angle) * dist;
+    const brushSize = 2 + Math.random() * 4;
+
+    for (let dx = -brushSize; dx <= brushSize; dx++) {
+      for (let dy = -brushSize; dy <= brushSize; dy++) {
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > brushSize) continue;
+
+        const idx = pixelIndex(lx + dx, ly + dy);
+        if (idx < 0) continue;
+
+        const falloff = 1 - (d / brushSize);
+        const amount = strength * falloff * (0.5 + Math.random() * 0.5);
+
+        if (clockPixels[idx] > 0) {
+          const removed = Math.min(clockPixels[idx], amount);
+          clockPixels[idx] -= removed;
+          revealPixels[idx] = Math.min(1, revealPixels[idx] + removed * 0.7);
+          totalErosion += removed * 0.0001;
+
+          if (removed > 0.01 && particles.length < MAX_PARTICLES) {
+            particles.push({
+              x: cx + lx + dx,
+              y: cy + ly + dy,
+              vx: (Math.random() - 0.5) * 2 + Math.cos(angle) * 0.5,
+              vy: (Math.random() - 0.5) * 2 + Math.sin(angle) * 0.5 + 0.3,
+              life: 1.0,
+              decay: 0.005 + Math.random() * 0.015,
+              size: 0.5 + Math.random() * 1.5,
+              color: Math.random() > 0.5 ? 'surface' : 'reveal'
+            });
+          }
+        }
+      }
+    }
+  }
+
+  function secondErosion(now) {
+    const date = new Date();
+    const seconds = date.getSeconds();
+    const minutes = date.getMinutes();
+    const hours = date.getHours() % 12;
+
+    const secAngle = (seconds / 60) * Math.PI * 2 - Math.PI / 2;
+    const minAngle = (minutes / 60) * Math.PI * 2 - Math.PI / 2;
+    const hourAngle = ((hours + minutes / 60) / 12) * Math.PI * 2 - Math.PI / 2;
+
+    for (let i = 0; i < 12; i++) {
+      const dist = radius * 0.15 + Math.random() * radius * 0.8;
+      const spread = (Math.random() - 0.5) * 0.15;
+      erodeAt(secAngle + spread, dist, 0.15 + Math.random() * 0.1);
+    }
+
+    for (let i = 0; i < 6; i++) {
+      const dist = radius * 0.1 + Math.random() * radius * 0.65;
+      const spread = (Math.random() - 0.5) * 0.1;
+      erodeAt(minAngle + spread, dist, 0.08 + Math.random() * 0.06);
+    }
+
+    for (let i = 0; i < 4; i++) {
+      const dist = radius * 0.1 + Math.random() * radius * 0.45;
+      const spread = (Math.random() - 0.5) * 0.08;
+      erodeAt(hourAngle + spread, dist, 0.06 + Math.random() * 0.04);
+    }
+
+    for (let i = 0; i < 12; i++) {
+      const tickAngle = (i / 12) * Math.PI * 2 - Math.PI / 2;
+      if (Math.random() > 0.7) {
+        const dist = radius * 0.85 + Math.random() * radius * 0.12;
+        erodeAt(tickAngle, dist, 0.03);
+      }
+    }
+  }
+
+  function drawClock() {
+    const size = Math.ceil(radius * 2) + 4;
+    const imageData = ctx.createImageData(size, size);
+    const data = imageData.data;
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const lx = x - radius - 2;
+        const ly = y - radius - 2;
+        const dist = Math.sqrt(lx * lx + ly * ly);
+
+        if (dist > radius + 1) continue;
+
+        const idx = y * size + x;
+        const pxIdx = idx * 4;
+        const surface = clockPixels[idx];
+        const reveal = revealPixels[idx];
+
+        const edgeFade = dist > radius - 1 ? Math.max(0, radius + 1 - dist) : 1;
+
+        if (isRebuilding) {
+          const rebuildAlpha = rebuildProgress;
+          const sr = 22 + surface * 18;
+          const sg = 22 + surface * 20;
+          const sb = 30 + surface * 25;
+
+          const rr = 15 + reveal * 40;
+          const rg = 12 + reveal * 25;
+          const rb = 25 + reveal * 55;
+
+          const blendSurface = surface * (1 - rebuildAlpha) + rebuildAlpha;
+          const blendReveal = reveal * (1 - rebuildAlpha);
+
+          const r = sr * blendSurface + rr * blendReveal;
+          const g = sg * blendSurface + rg * blendReveal;
+          const b = sb * blendSurface + rb * blendReveal;
+
+          data[pxIdx] = Math.min(255, r) * edgeFade;
+          data[pxIdx + 1] = Math.min(255, g) * edgeFade;
+          data[pxIdx + 2] = Math.min(255, b) * edgeFade;
+          data[pxIdx + 3] = 255 * edgeFade;
+        } else {
+          const sr = 22 + surface * 18;
+          const sg = 22 + surface * 20;
+          const sb = 30 + surface * 25;
+
+          const rr = 15 + reveal * 40;
+          const rg = 12 + reveal * 25;
+          const rb = 25 + reveal * 55;
+
+          const r = sr * surface + rr * reveal * (1 - surface * 0.5);
+          const g = sg * surface + rg * reveal * (1 - surface * 0.5);
+          const b = sb * surface + rb * reveal * (1 - surface * 0.5);
+
+          data[pxIdx] = Math.min(255, r) * edgeFade;
+          data[pxIdx + 1] = Math.min(255, g) * edgeFade;
+          data[pxIdx + 2] = Math.min(255, b) * edgeFade;
+          data[pxIdx + 3] = 255 * edgeFade;
+        }
+      }
+    }
+
+    ctx.putImageData(imageData, cx - radius - 2, cy - radius - 2);
+  }
+
+  function drawHourMarkers() {
+    const date = new Date();
+    const hours = date.getHours() % 12;
+    const minutes = date.getMinutes();
+    const seconds = date.getSeconds();
+
+    for (let i = 0; i < 12; i++) {
+      const angle = (i / 12) * Math.PI * 2 - Math.PI / 2;
+      const inner = radius * 0.88;
+      const outer = radius * 0.95;
+
+      const localX = Math.cos(angle) * inner;
+      const localY = Math.sin(angle) * inner;
+      const idx = pixelIndex(localX, localY);
+      const remaining = idx >= 0 ? clockPixels[idx] : 0;
+
+      if (remaining < 0.15) continue;
+
+      ctx.beginPath();
+      ctx.moveTo(
+        cx + Math.cos(angle) * inner,
+        cy + Math.sin(angle) * inner
+      );
+      ctx.lineTo(
+        cx + Math.cos(angle) * outer,
+        cy + Math.sin(angle) * outer
+      );
+      ctx.strokeStyle = `rgba(100, 100, 120, ${remaining * 0.6})`;
+      ctx.lineWidth = i % 3 === 0 ? 2 : 1;
+      ctx.stroke();
+    }
+
+    const handAlpha = isRebuilding ? rebuildProgress * 0.4 : 0.4;
+
+    const secAngle = (seconds / 60) * Math.PI * 2 - Math.PI / 2;
+    drawHand(secAngle, radius * 0.82, 0.8, `rgba(120, 80, 80, ${handAlpha})`);
+
+    const minAngle = ((minutes + seconds / 60) / 60) * Math.PI * 2 - Math.PI / 2;
+    drawHand(minAngle, radius * 0.7, 1.2, `rgba(100, 100, 130, ${handAlpha})`);
+
+    const hourAngle = ((hours + minutes / 60) / 12) * Math.PI * 2 - Math.PI / 2;
+    drawHand(hourAngle, radius * 0.5, 1.8, `rgba(110, 110, 120, ${handAlpha})`);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(90, 90, 110, ${handAlpha})`;
+    ctx.fill();
+  }
+
+  function drawHand(angle, length, width, color) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(
+      cx + Math.cos(angle) * length,
+      cy + Math.sin(angle) * length
+    );
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  function drawRing() {
+    const erosionRatio = Math.min(1, totalErosion / EROSION_THRESHOLD);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius + 2, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(50, 50, 70, ${0.3 - erosionRatio * 0.2})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    if (erosionRatio > 0.1) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * erosionRatio);
+      ctx.strokeStyle = `rgba(80, 50, 50, ${0.15 + erosionRatio * 0.2})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  function updateParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.02;
+      p.life -= p.decay;
+
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+
+      const alpha = p.life * 0.6;
+      if (p.color === 'surface') {
+        ctx.fillStyle = `rgba(40, 40, 55, ${alpha})`;
+      } else {
+        ctx.fillStyle = `rgba(55, 37, 80, ${alpha})`;
+      }
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+  }
+
+  function updateDriftParticles() {
+    while (driftParticles.length < MAX_DRIFT) {
+      driftParticles.push(createDriftParticle());
+    }
+
+    for (let i = driftParticles.length - 1; i >= 0; i--) {
+      const p = driftParticles[i];
+      const angle = Math.atan2(p.y - cy, p.x - cx);
+      const dist = Math.sqrt((p.x - cx) ** 2 + (p.y - cy) ** 2);
+
+      p.x += Math.cos(p.angle) * p.speed;
+      p.y += Math.sin(p.angle) * p.speed;
+      p.angle += (Math.random() - 0.5) * 0.05;
+      p.life -= p.decay;
+
+      if (p.life <= 0 || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) {
+        driftParticles[i] = createDriftParticle();
+        continue;
+      }
+
+      const inClock = dist < radius;
+      const alpha = p.life * (inClock ? 0.02 : 0.06) * p.brightness;
+
+      ctx.fillStyle = `rgba(70, 65, 90, ${alpha})`;
+      ctx.fillRect(p.x, p.y, p.size, p.size);
+    }
+  }
+
+  function createDriftParticle() {
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      angle: Math.random() * Math.PI * 2,
+      speed: 0.1 + Math.random() * 0.3,
+      size: 0.5 + Math.random() * 1,
+      life: 0.5 + Math.random() * 0.5,
+      decay: 0.001 + Math.random() * 0.003,
+      brightness: 0.3 + Math.random() * 0.7
+    };
+  }
+
+  function checkRebuild(now) {
+    if (isRebuilding) {
+      const elapsed = now - rebuildStartTime;
+      rebuildProgress = Math.min(1, elapsed / REBUILD_DURATION);
+
+      if (rebuildProgress >= 1) {
+        isRebuilding = false;
+        rebuildProgress = 0;
+        initClock();
+        cycleCount++;
+      }
+      return;
+    }
+
+    if (totalErosion >= EROSION_THRESHOLD) {
+      isRebuilding = true;
+      rebuildStartTime = now;
+      rebuildProgress = 0;
+    }
+  }
+
+  function updateTimeDisplay() {
+    const date = new Date();
+    const h = String(date.getHours()).padStart(2, '0');
+    const m = String(date.getMinutes()).padStart(2, '0');
+    const s = String(date.getSeconds()).padStart(2, '0');
+    timeDisplay.textContent = `${h} : ${m} : ${s}`;
+  }
+
+  function render(now) {
+    ctx.clearRect(0, 0, W, H);
+
+    const date = new Date();
+    const currentSecond = date.getSeconds();
+
+    checkRebuild(now);
+
+    if (currentSecond !== lastSecond && !isRebuilding) {
+      lastSecond = currentSecond;
+      secondErosion(now);
+    }
+
+    if (isRebuilding) {
+      const size = Math.ceil(radius * 2) + 4;
+      const t = rebuildProgress;
+      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      for (let i = 0; i < clockPixels.length; i++) {
+        clockPixels[i] = Math.min(1, clockPixels[i] + ease * (1 - clockPixels[i]));
+        revealPixels[i] = Math.max(0, revealPixels[i] * (1 - ease));
+      }
+    }
+
+    updateDriftParticles();
+    drawClock();
+    drawHourMarkers();
+    drawRing();
+    updateParticles();
+    updateTimeDisplay();
+
+    requestAnimationFrame(render);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Thought Field</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #07080f;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+
+  #container {
+    width: 100vw;
+    height: 100vh;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  canvas {
+    display: block;
+    cursor: crosshair;
+    image-rendering: pixelated;
+  }
+
+  #label {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    letter-spacing: 0.25em;
+    color: #2a2d3a;
+    text-transform: uppercase;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  #title {
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    color: #1e2030;
+    text-transform: uppercase;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div id="container">
+  <canvas id="c"></canvas>
+  <div id="title">thought field</div>
+  <div id="label">click to seed &nbsp;/&nbsp; space to reset</div>
+</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  // Grid parameters
+  const CELL = 6;
+  let cols, rows;
+  let grid, nextGrid;
+  let imageData;
+  let running = true;
+
+  // State palette - each cell has a float [0,1] representing "charge"
+  // We use a custom multi-state rule inspired by Lenia / smoothlife ideas
+  // but implemented as a simple float grid for clarity and performance.
+
+  function resize() {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    cols = Math.floor(W / CELL);
+    rows = Math.floor(H / CELL);
+    canvas.width = cols * CELL;
+    canvas.height = rows * CELL;
+    canvas.style.width = canvas.width + 'px';
+    canvas.style.height = canvas.height + 'px';
+    allocate();
+    seed(0.08);
+  }
+
+  function allocate() {
+    grid = new Float32Array(cols * rows);
+    nextGrid = new Float32Array(cols * rows);
+    imageData = ctx.createImageData(canvas.width, canvas.height);
+    // Fill alpha channel fully opaque
+    for (let i = 3; i < imageData.data.length; i += 4) {
+      imageData.data[i] = 255;
+    }
+  }
+
+  function seed(density) {
+    for (let i = 0; i < grid.length; i++) {
+      grid[i] = Math.random() < density ? Math.random() : 0;
+    }
+  }
+
+  function idx(x, y) {
+    // wrap toroidal
+    x = (x + cols) % cols;
+    y = (y + rows) % rows;
+    return y * cols + x;
+  }
+
+  // Neighborhood sum (Moore 3x3, excluding center)
+  function neighborSum(x, y) {
+    let s = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        s += grid[idx(x + dx, y + dy)];
+      }
+    }
+    return s;
+  }
+
+  // A custom continuous automaton rule:
+  // - Cells with low charge that have neighbors in the "resonance band" ignite
+  // - Active cells decay unless they have the right neighborhood
+  // - Creates wave-like propagation with dissipation
+  function step() {
+    const lo = 1.4, hi = 3.6;   // ignition range
+    const slo = 2.8, shi = 5.2; // survival range
+    const ignite = 0.65;
+    const decay = 0.82;
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const i = y * cols + x;
+        const v = grid[i];
+        const ns = neighborSum(x, y);
+
+        let nv;
+        if (v < 0.1) {
+          // Dead / quiescent: ignite if neighborhood is in range
+          nv = (ns >= lo && ns <= hi) ? ignite : 0;
+        } else {
+          // Active: survive if neighborhood supports it, else decay
+          nv = (ns >= slo && ns <= shi) ? v + 0.04 : v * decay;
+          nv = Math.min(nv, 1.0);
+          if (nv < 0.05) nv = 0;
+        }
+
+        nextGrid[i] = nv;
+      }
+    }
+
+    // Swap buffers
+    const tmp = grid;
+    grid = nextGrid;
+    nextGrid = tmp;
+  }
+
+  // Color mapping: map charge [0,1] to a dark blue -> cyan -> white palette
+  // with subtle hue shifts to suggest depth of thought
+  function chargeToColor(v, out, offset) {
+    if (v <= 0) {
+      out[offset]   = 7;
+      out[offset+1] = 8;
+      out[offset+2] = 15;
+      return;
+    }
+
+    // Map to three-segment gradient
+    // 0.0 -> 0.3: dark navy to deep blue
+    // 0.3 -> 0.7: deep blue to cyan-teal
+    // 0.7 -> 1.0: teal to near-white with warm tint
+
+    let r, g, b;
+    if (v < 0.3) {
+      const t = v / 0.3;
+      r = Math.round(10 + t * 20);
+      g = Math.round(12 + t * 40);
+      b = Math.round(30 + t * 90);
+    } else if (v < 0.7) {
+      const t = (v - 0.3) / 0.4;
+      r = Math.round(30 + t * 30);
+      g = Math.round(52 + t * 120);
+      b = Math.round(120 + t * 80);
+    } else {
+      const t = (v - 0.7) / 0.3;
+      r = Math.round(60 + t * 185);
+      g = Math.round(172 + t * 68);
+      b = Math.round(200 + t * 45);
+    }
+
+    out[offset]   = Math.min(255, r);
+    out[offset+1] = Math.min(255, g);
+    out[offset+2] = Math.min(255, b);
+  }
+
+  function render() {
+    const data = imageData.data;
+    const cw = canvas.width;
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const v = grid[y * cols + x];
+        const px = x * CELL;
+        const py = y * CELL;
+
+        // Fill the CELL x CELL block in imageData
+        for (let dy = 0; dy < CELL; dy++) {
+          for (let dx = 0; dx < CELL; dx++) {
+            const off = ((py + dy) * cw + (px + dx)) * 4;
+            chargeToColor(v, data, off);
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  // Interaction: click seeds a small cluster
+  let painting = false;
+  let lastPaintX = -1, lastPaintY = -1;
+
+  function paintAt(cx, cy) {
+    const rect = canvas.getBoundingClientRect();
+    const px = cx - rect.left;
+    const py = cy - rect.top;
+    const gx = Math.floor(px / CELL);
+    const gy = Math.floor(py / CELL);
+
+    if (gx === lastPaintX && gy === lastPaintY) return;
+    lastPaintX = gx;
+    lastPaintY = gy;
+
+    const r = 3;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist <= r) {
+          const i = idx(gx + dx, gy + dy);
+          grid[i] = Math.min(1.0, grid[i] + 0.6 * (1 - dist/r));
+        }
+      }
+    }
+  }
+
+  canvas.addEventListener('mousedown', (e) => {
+    painting = true;
+    paintAt(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('mousemove', (e) => {
+    if (painting) paintAt(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('mouseup', () => { painting = false; lastPaintX = -1; lastPaintY = -1; });
+  canvas.addEventListener('mouseleave', () => { painting = false; lastPaintX = -1; lastPaintY = -1; });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    painting = true;
+    const t = e.touches[0];
+    paintAt(t.clientX, t.clientY);
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (painting) {
+      const t = e.touches[0];
+      paintAt(t.clientX, t.clientY);
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => { painting = false; lastPaintX = -1; lastPaintY = -1; });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      seed(0.08);
+    }
+  });
+
+  // Auto-reseed when the field goes quiet (< 0.2% active cells)
+  let quietFrames = 0;
+  function checkQuiet() {
+    let active = 0;
+    for (let i = 0; i < grid.length; i++) {
+      if (grid[i] > 0.05) active++;
+    }
+    if (active < grid.length * 0.002) {
+      quietFrames++;
+      if (quietFrames > 120) {
+        seed(0.06);
+        quietFrames = 0;
+      }
+    } else {
+      quietFrames = 0;
+    }
+  }
+
+  let frame = 0;
+  function loop() {
+    if (!running) return;
+    requestAnimationFrame(loop);
+
+    step();
+    render();
+
+    frame++;
+    if (frame % 60 === 0) checkQuiet();
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  loop();
+})();
+</script>
+</body>
+</html>

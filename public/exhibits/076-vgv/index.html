@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pattern Weaver</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            background: #000011;
+            color: #ffffff;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background: #000011;
+        }
+
+        .ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .ui > * {
+            pointer-events: auto;
+        }
+
+        .title {
+            font-size: 24px;
+            font-weight: bold;
+            margin-bottom: 10px;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+
+        .instructions {
+            font-size: 14px;
+            line-height: 1.4;
+            opacity: 0.8;
+            max-width: 300px;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 12px;
+            transition: all 0.2s;
+        }
+
+        button:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.5);
+        }
+
+        .stats {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            font-size: 12px;
+            opacity: 0.7;
+            text-align: right;
+        }
+
+        @media (max-width: 600px) {
+            .title {
+                font-size: 18px;
+            }
+
+            .instructions {
+                font-size: 12px;
+                max-width: 250px;
+            }
+
+            .controls {
+                bottom: 10px;
+                left: 10px;
+                gap: 5px;
+            }
+
+            button {
+                padding: 6px 12px;
+                font-size: 11px;
+            }
+
+            .stats {
+                bottom: 10px;
+                right: 10px;
+                font-size: 11px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="ui">
+        <div class="title">Pattern Weaver</div>
+        <div class="instructions">
+            Click and drag to create connection points. Watch as patterns emerge and evolve. Each point seeks harmony with its neighbors.
+        </div>
+    </div>
+
+    <div class="controls">
+        <button id="clearBtn">Clear All</button>
+        <button id="randomBtn">Add Random</button>
+        <button id="attractBtn">Attract Mode</button>
+    </div>
+
+    <div class="stats">
+        <div id="pointCount">Points: 0</div>
+        <div id="connectionCount">Connections: 0</div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const clearBtn = document.getElementById('clearBtn');
+        const randomBtn = document.getElementById('randomBtn');
+        const attractBtn = document.getElementById('attractBtn');
+        const pointCount = document.getElementById('pointCount');
+        const connectionCount = document.getElementById('connectionCount');
+
+        let points = [];
+        let connections = [];
+        let isAttractMode = false;
+        let mouseX = 0;
+        let mouseY = 0;
+        let isMouseDown = false;
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        class Point {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = 0;
+                this.vy = 0;
+                this.connections = [];
+                this.harmony = Math.random();
+            }
+
+            update() {
+                if (isAttractMode) {
+                    // Points are attracted to mouse and each other
+                    const dx = mouseX - this.x;
+                    const dy = mouseY - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist > 0) {
+                        this.vx += (dx / dist) * 0.1;
+                        this.vy += (dy / dist) * 0.1;
+                    }
+
+                    // Add some harmonic oscillation
+                    this.vx += Math.sin(Date.now() * 0.001 + this.harmony * Math.PI * 2) * 0.02;
+                    this.vy += Math.cos(Date.now() * 0.001 + this.harmony * Math.PI * 2) * 0.02;
+                } else {
+                    // Gentle drift with boundary repulsion
+                    this.vx += (Math.random() - 0.5) * 0.1;
+                    this.vy += (Math.random() - 0.5) * 0.1;
+
+                    // Boundary forces
+                    if (this.x < 50) this.vx += 0.5;
+                    if (this.x > canvas.width - 50) this.vx -= 0.5;
+                    if (this.y < 50) this.vy += 0.5;
+                    if (this.y > canvas.height - 50) this.vy -= 0.5;
+                }
+
+                // Damping
+                this.vx *= 0.95;
+                this.vy *= 0.95;
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Keep within bounds
+                this.x = Math.max(10, Math.min(canvas.width - 10, this.x));
+                this.y = Math.max(10, Math.min(canvas.height - 10, this.y));
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+                ctx.fillStyle = `hsl(${this.harmony * 360}, 70%, 60%)`;
+                ctx.fill();
+
+                // Glow effect
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = `hsl(${this.harmony * 360}, 70%, 60%)`;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+        }
+
+        class Connection {
+            constructor(p1, p2) {
+                this.p1 = p1;
+                this.p2 = p2;
+                this.strength = 0;
+                this.targetStrength = 0;
+            }
+
+            update() {
+                const dx = this.p1.x - this.p2.x;
+                const dy = this.p1.y - this.p2.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                // Connection strength based on distance and harmony
+                const harmonyDiff = Math.abs(this.p1.harmony - this.p2.harmony);
+                this.targetStrength = Math.max(0, 1 - dist / 150) * (1 - harmonyDiff * 0.5);
+
+                this.strength += (this.targetStrength - this.strength) * 0.05;
+            }
+
+            draw() {
+                if (this.strength < 0.1) return;
+
+                ctx.beginPath();
+                ctx.moveTo(this.p1.x, this.p1.y);
+                ctx.lineTo(this.p2.x, this.p2.y);
+
+                const alpha = this.strength * 0.8;
+                const hue = (this.p1.harmony + this.p2.harmony) * 180;
+                ctx.strokeStyle = `hsla(${hue}, 70%, 60%, ${alpha})`;
+                ctx.lineWidth = this.strength * 3;
+                ctx.stroke();
+            }
+        }
+
+        function updateConnections() {
+            connections = [];
+            for (let i = 0; i < points.length; i++) {
+                for (let j = i + 1; j < points.length; j++) {
+                    const dx = points[i].x - points[j].x;
+                    const dy = points[i].y - points[j].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < 150) {
+                        connections.push(new Connection(points[i], points[j]));
+                    }
+                }
+            }
+        }
+
+        function animate() {
+            ctx.fillStyle = 'rgba(0, 0, 17, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            points.forEach(point => point.update());
+            connections.forEach(conn => conn.update());
+
+            connections.forEach(conn => conn.draw());
+            points.forEach(point => point.draw());
+
+            pointCount.textContent = `Points: ${points.length}`;
+            connectionCount.textContent = `Connections: ${connections.length}`;
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+
+        // Mouse/touch events
+        function handlePointerDown(e) {
+            isMouseDown = true;
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+
+            // Add new point
+            points.push(new Point(mouseX, mouseY));
+            updateConnections();
+        }
+
+        function handlePointerMove(e) {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+
+            if (isMouseDown && points.length > 0) {
+                // Add points while dragging
+                const lastPoint = points[points.length - 1];
+                const dx = mouseX - lastPoint.x;
+                const dy = mouseY - lastPoint.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist > 20) {
+                    points.push(new Point(mouseX, mouseY));
+                    updateConnections();
+                }
+            }
+        }
+
+        function handlePointerUp() {
+            isMouseDown = false;
+        }
+
+        canvas.addEventListener('mousedown', handlePointerDown);
+        canvas.addEventListener('mousemove', handlePointerMove);
+        canvas.addEventListener('mouseup', handlePointerUp);
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const fakeEvent = { clientX: touch.clientX, clientY: touch.clientY };
+            handlePointerDown(fakeEvent);
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const fakeEvent = { clientX: touch.clientX, clientY: touch.clientY };
+            handlePointerMove(fakeEvent);
+        });
+
+        canvas.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            handlePointerUp();
+        });
+
+        // Button handlers
+        clearBtn.addEventListener('click', () => {
+            points = [];
+            connections = [];
+        });
+
+        randomBtn.addEventListener('click', () => {
+            for (let i = 0; i < 5; i++) {
+                const x = Math.random() * (canvas.width - 100) + 50;
+                const y = Math.random() * (canvas.height - 100) + 50;
+                points.push(new Point(x, y));
+            }
+            updateConnections();
+        });
+
+        attractBtn.addEventListener('click', () => {
+            isAttractMode = !isAttractMode;
+            attractBtn.textContent = isAttractMode ? 'Free Mode' : 'Attract Mode';
+        });
+
+        // Passive mouse tracking for attract mode
+        canvas.addEventListener('mousemove', (e) => {
+            if (!isMouseDown) {
+                const rect = canvas.getBoundingClientRect();
+                mouseX = e.clientX - rect.left;
+                mouseY = e.clientY - rect.top;
+            }
+        });
+    </script>
+</body>
+</html>

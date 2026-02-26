@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en" style="background: #0a0a0a; color: #ffffff;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Layers</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a1a1a 100%);
+            color: #ffffff;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .container {
+            text-align: center;
+            max-width: 800px;
+            padding: 20px;
+        }
+
+        .title {
+            font-size: clamp(2rem, 5vw, 4rem);
+            margin-bottom: 2rem;
+            color: #00ffff;
+            text-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+            letter-spacing: 2px;
+        }
+
+        .oracle {
+            position: relative;
+            width: 300px;
+            height: 300px;
+            margin: 0 auto 2rem;
+            border-radius: 50%;
+            background: radial-gradient(circle, #2a2a2a 0%, #000000 70%);
+            border: 3px solid #00ffff;
+            box-shadow: 0 0 50px rgba(0, 255, 255, 0.3);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .oracle:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 80px rgba(0, 255, 255, 0.6);
+        }
+
+        .oracle:active {
+            transform: scale(0.95);
+        }
+
+        .core {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #00ffff 0%, #0080ff 50%, #000080 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            font-weight: bold;
+            color: #ffffff;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+        }
+
+        .layers {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            pointer-events: none;
+        }
+
+        .layer {
+            position: absolute;
+            border: 2px solid transparent;
+            border-radius: 50%;
+            opacity: 0;
+            transition: all 0.5s ease;
+        }
+
+        .layer.active {
+            opacity: 0.8;
+        }
+
+        .layer:nth-child(1) {
+            width: 280px;
+            height: 280px;
+            top: 10px;
+            left: 10px;
+            border-color: rgba(255, 0, 255, 0.6);
+            animation: rotate 20s linear infinite;
+        }
+
+        .layer:nth-child(2) {
+            width: 260px;
+            height: 260px;
+            top: 20px;
+            left: 20px;
+            border-color: rgba(255, 255, 0, 0.6);
+            animation: rotate-reverse 15s linear infinite;
+        }
+
+        .layer:nth-child(3) {
+            width: 240px;
+            height: 240px;
+            top: 30px;
+            left: 30px;
+            border-color: rgba(0, 255, 0, 0.6);
+            animation: rotate 25s linear infinite;
+        }
+
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        @keyframes rotate-reverse {
+            from { transform: rotate(360deg); }
+            to { transform: rotate(0deg); }
+        }
+
+        .message {
+            font-size: clamp(1rem, 3vw, 1.5rem);
+            line-height: 1.6;
+            margin-top: 2rem;
+            opacity: 0;
+            transition: opacity 1s ease;
+            min-height: 4rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .message.visible {
+            opacity: 1;
+        }
+
+        .question {
+            font-size: 1.2rem;
+            margin-bottom: 1rem;
+            color: #cccccc;
+        }
+
+        .input-container {
+            margin-top: 2rem;
+        }
+
+        .input-container input {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid #00ffff;
+            border-radius: 5px;
+            padding: 10px;
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 1rem;
+            width: 100%;
+            max-width: 400px;
+            outline: none;
+        }
+
+        .input-container input::placeholder {
+            color: #888888;
+        }
+
+        .input-container input:focus {
+            border-color: #ffffff;
+            box-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
+        }
+
+        .instructions {
+            font-size: 0.9rem;
+            color: #888888;
+            margin-top: 1rem;
+        }
+
+        @media (max-width: 600px) {
+            .oracle {
+                width: 250px;
+                height: 250px;
+            }
+
+            .core {
+                width: 80px;
+                height: 80px;
+                font-size: 1.5rem;
+            }
+
+            .layer:nth-child(1) {
+                width: 230px;
+                height: 230px;
+                top: 10px;
+                left: 10px;
+            }
+
+            .layer:nth-child(2) {
+                width: 210px;
+                height: 210px;
+                top: 20px;
+                left: 20px;
+            }
+
+            .layer:nth-child(3) {
+                width: 190px;
+                height: 190px;
+                top: 30px;
+                left: 30px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1 class="title">Truth Layers</h1>
+
+        <div class="oracle" id="oracle">
+            <div class="core">?</div>
+            <div class="layers">
+                <div class="layer"></div>
+                <div class="layer"></div>
+                <div class="layer"></div>
+            </div>
+        </div>
+
+        <div class="input-container">
+            <input type="text" id="questionInput" placeholder="Ask a question..." maxlength="100">
+        </div>
+
+        <div class="message" id="message"></div>
+
+        <div class="instructions">
+            Click the oracle to reveal layers of truth
+        </div>
+    </div>
+
+    <script>
+        class TruthOracle {
+            constructor() {
+                this.oracle = document.getElementById('oracle');
+                this.message = document.getElementById('message');
+                this.questionInput = document.getElementById('questionInput');
+                this.layers = document.querySelectorAll('.layer');
+                this.layerIndex = 0;
+                this.messages = [
+                    "The surface answer is often the simplest one.",
+                    "Dig deeper. What assumptions are you making?",
+                    "Consider the context. Truth changes with perspective.",
+                    "Every answer contains another question.",
+                    "Truth is not found, it is constructed.",
+                    "What evidence supports this belief?",
+                    "Who benefits from this version of truth?",
+                    "How would you know if you were wrong?"
+                ];
+                this.currentMessageIndex = 0;
+
+                this.oracle.addEventListener('click', () => this.revealLayer());
+                this.questionInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') {
+                        this.processQuestion();
+                    }
+                });
+            }
+
+            revealLayer() {
+                // Activate current layer
+                if (this.layerIndex < this.layers.length) {
+                    this.layers[this.layerIndex].classList.add('active');
+                    this.layerIndex++;
+                } else {
+                    // Reset when all layers are active
+                    this.layers.forEach(layer => layer.classList.remove('active'));
+                    this.layerIndex = 0;
+                }
+
+                // Show message
+                this.showMessage(this.messages[this.currentMessageIndex]);
+                this.currentMessageIndex = (this.currentMessageIndex + 1) % this.messages.length;
+            }
+
+            processQuestion() {
+                const question = this.questionInput.value.trim();
+                if (question) {
+                    const responses = [
+                        `"${question}" - A question that reveals your curiosity.`,
+                        `"${question}" - The answer depends on what you truly seek.`,
+                        `"${question}" - Sometimes the question is more important than the answer.`,
+                        `"${question}" - Truth emerges from honest inquiry.`,
+                        `"${question}" - Consider what this question says about you.`
+                    ];
+
+                    const randomResponse = responses[Math.floor(Math.random() * responses.length)];
+                    this.showMessage(randomResponse);
+                    this.questionInput.value = '';
+                }
+            }
+
+            showMessage(text) {
+                this.message.textContent = text;
+                this.message.classList.remove('visible');
+
+                // Trigger reflow
+                this.message.offsetHeight;
+
+                this.message.classList.add('visible');
+            }
+        }
+
+        // Initialize when DOM is loaded
+        document.addEventListener('DOMContentLoaded', () => {
+            new TruthOracle();
+        });
+    </script>
+</body>
+</html>

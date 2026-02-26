@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Soft Orbit Field</title>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      min-height: 100%;
+      background: #03060d;
+      overflow: hidden;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+
+    #stage {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    .hud {
+      position: fixed;
+      left: 1rem;
+      bottom: 1rem;
+      z-index: 2;
+      background: rgba(5, 10, 18, 0.58);
+      border: 1px solid rgba(180, 220, 255, 0.2);
+      border-radius: 10px;
+      padding: 0.55rem 0.75rem;
+      color: #d8ecff;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      line-height: 1.45;
+      user-select: none;
+      backdrop-filter: blur(6px);
+    }
+
+    .hud strong {
+      color: #f3fbff;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" aria-label="Interactive particle field"></canvas>
+  <div class="hud">
+    <strong>Soft Orbit Field</strong><br>
+    Move pointer to bend the stream.<br>
+    Click to pulse, press space to reset.
+  </div>
+
+  <script>
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+
+    const state = {
+      particles: [],
+      pointer: { x: 0, y: 0, active: false, force: 0 },
+      t: 0
+    };
+
+    const rand = (min, max) => min + Math.random() * (max - min);
+    const TAU = Math.PI * 2;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(320, window.innerWidth);
+      const h = Math.max(320, window.innerHeight);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      canvas.style.width = w + "px";
+      canvas.style.height = h + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      seedParticles(w, h);
+    }
+
+    function seedParticles(w, h) {
+      const area = w * h;
+      const count = Math.floor(Math.max(240, Math.min(900, area / 2600)));
+      state.particles = Array.from({ length: count }, () => ({
+        x: rand(0, w),
+        y: rand(0, h),
+        vx: rand(-0.35, 0.35),
+        vy: rand(-0.35, 0.35),
+        life: rand(120, 280),
+        age: rand(0, 280),
+        hue: rand(180, 280),
+        size: rand(0.7, 2.1)
+      }));
+    }
+
+    function flowAt(x, y, t) {
+      const n1 = Math.sin((x * 0.0045) + t * 0.0011);
+      const n2 = Math.cos((y * 0.0051) - t * 0.0013);
+      const n3 = Math.sin((x + y) * 0.0028 + t * 0.0007);
+      const angle = (n1 + n2 + n3) * 1.45;
+      return { x: Math.cos(angle), y: Math.sin(angle) };
+    }
+
+    function pulse(force = 1) {
+      state.pointer.force = Math.min(220, state.pointer.force + 55 * force);
+    }
+
+    function reset() {
+      resize();
+      state.pointer.force = 0;
+    }
+
+    function tick() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      ctx.fillStyle = "rgba(3, 6, 13, 0.14)";
+      ctx.fillRect(0, 0, w, h);
+
+      state.pointer.force *= 0.93;
+      state.t += 1;
+
+      for (const p of state.particles) {
+        const flow = flowAt(p.x, p.y, state.t);
+        p.vx = p.vx * 0.94 + flow.x * 0.22;
+        p.vy = p.vy * 0.94 + flow.y * 0.22;
+
+        if (state.pointer.active || state.pointer.force > 0.1) {
+          const dx = state.pointer.x - p.x;
+          const dy = state.pointer.y - p.y;
+          const d2 = dx * dx + dy * dy + 0.001;
+          const dist = Math.sqrt(d2);
+          const pull = (state.pointer.active ? 42 : state.pointer.force) / d2;
+          p.vx += (dx / dist) * pull * 2.2;
+          p.vy += (dy / dist) * pull * 2.2;
+        }
+
+        p.x += p.vx;
+        p.y += p.vy;
+        p.age += 1;
+
+        if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20 || p.age > p.life) {
+          p.x = rand(0, w);
+          p.y = rand(0, h);
+          p.vx = rand(-0.25, 0.25);
+          p.vy = rand(-0.25, 0.25);
+          p.age = 0;
+          p.life = rand(120, 280);
+        }
+
+        const alpha = 0.1 + Math.sin((p.age / p.life) * Math.PI) * 0.55;
+        ctx.fillStyle = `hsla(${p.hue + Math.sin(state.t * 0.01 + p.x * 0.003) * 35}, 88%, 72%, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, TAU);
+        ctx.fill();
+      }
+
+      requestAnimationFrame(tick);
+    }
+
+    canvas.addEventListener("pointermove", (ev) => {
+      state.pointer.x = ev.clientX;
+      state.pointer.y = ev.clientY;
+      state.pointer.active = true;
+    });
+
+    canvas.addEventListener("pointerleave", () => {
+      state.pointer.active = false;
+    });
+
+    canvas.addEventListener("pointerdown", (ev) => {
+      state.pointer.x = ev.clientX;
+      state.pointer.y = ev.clientY;
+      state.pointer.active = true;
+      pulse(2.6);
+    });
+
+    window.addEventListener("keydown", (ev) => {
+      if (ev.code === "Space") {
+        ev.preventDefault();
+        reset();
+      } else if (ev.key.toLowerCase() === "p") {
+        pulse(1.4);
+      }
+    });
+
+    window.addEventListener("resize", resize);
+
+    resize();
+    ctx.fillStyle = "#03060d";
+    ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+    tick();
+  </script>
+</body>
+</html>
