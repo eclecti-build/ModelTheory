@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useRef, useCallback } from 'react';
 import ExhibitCard from './ExhibitCard';
+import SourceProfilePanel from './SourceProfilePanel';
 import { type Exhibit, type BatchGroup, getBatchGroup, getBatchLabel } from '@/lib/exhibits';
 
 const PAGE_SIZE = 24;
@@ -234,6 +235,9 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
             </div>
           </div>
         </div>
+
+        {/* Source profile panel */}
+        <SourceProfilePanel group={sourceFilter === 'all' ? null : sourceFilter} />
 
         {/* Result count + page range */}
         <p className="text-[11px] font-mono text-[#4a4a5e] tracking-wider">

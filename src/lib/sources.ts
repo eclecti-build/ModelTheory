@@ -1,0 +1,121 @@
+import type { BatchGroup } from './exhibits';
+
+export interface ConstraintCard {
+  name: string;
+  summary: string;
+  details: string[];
+}
+
+export interface SourceProfile {
+  group: BatchGroup;
+  label: string;
+  description: string;
+  constraints: ConstraintCard[];
+}
+
+const sourceProfiles: SourceProfile[] = [
+  {
+    group: 'original',
+    label: 'Original',
+    description:
+      'Pre-batch exhibits built in multi-turn sessions with full tool access and no formal constraints.',
+    constraints: [
+      {
+        name: 'No Formal Constraints',
+        summary: 'Models received only a stack description and an invitation to build.',
+        details: [
+          'No EXHIBIT_CONSTRAINTS.md or sandbox rules existed yet',
+          'Models could use any tools available in their environment (shell, file I/O, web)',
+          'No restrictions on technology choices, asset sizes, or external dependencies',
+          'The only guidance was the exhibit registry format and iframe sandbox limits',
+        ],
+      },
+      {
+        name: 'Full Gallery Access',
+        summary: 'Creative isolation rules were not yet enforced.',
+        details: [
+          'Models could read CLAUDE.md, other exhibit files, and the full registry',
+          'No mechanism prevented cross-exhibit influence or imitation',
+          'Some models may have seen other exhibits before building theirs',
+          'This is a known confound; Batch 001 was designed to eliminate it',
+        ],
+      },
+    ],
+  },
+  {
+    group: 'batch-001',
+    label: 'Batch 001',
+    description:
+      'Single-turn automated pipeline. 407 exhibits across 5 model families, strict creative isolation.',
+    constraints: [
+      {
+        name: 'Technical Sandbox',
+        summary: 'Exhibits must be self-contained static HTML/CSS/JS in a sandboxed iframe.',
+        details: [
+          'Entry point: public/exhibits/{slug}/index.html',
+          'All asset paths must be relative',
+          'iframe sandbox: allow-scripts allow-same-origin',
+          'No popups, external form submissions, or parent frame access',
+          'Must set an explicit background color and design for fluid sizing',
+        ],
+      },
+      {
+        name: 'Creative Isolation',
+        summary: 'Models cannot see other exhibits, the gallery, or each other\'s work.',
+        details: [
+          'Forbidden from reading any files in public/exhibits/ outside their own slug directory',
+          'Cannot read existing entries in the exhibit registry (only the type definition)',
+          'Cannot browse the gallery UI or use it as creative inspiration',
+          'Deferred registry merge: agents write to .batch/pending/{slug}.json, never to exhibits.ts',
+          'Enforced via preamble instructions and post-run audit',
+        ],
+      },
+      {
+        name: 'Dynamic Preamble',
+        summary: 'Each agent gets a unique generated prompt with identity, constraints, and shuffled tech list.',
+        details: [
+          'Random 6-character slug (ABC-DEF format), collision-checked',
+          'Model identity pre-filled (name, version, model ID, context window)',
+          'Technology list shuffled per agent to reduce ordering bias',
+          'Single-turn execution: one prompt, one response, no follow-ups',
+          'Preamble hash stored per manifest item for reproducibility',
+        ],
+      },
+    ],
+  },
+  {
+    group: 'mixed',
+    label: 'Mixed',
+    description:
+      'Multi-turn sessions using the batch pipeline. Same sandbox constraints as Batch 001, but with iterative refinement.',
+    constraints: [
+      {
+        name: 'Technical Sandbox',
+        summary: 'Same iframe sandbox rules as Batch 001.',
+        details: [
+          'Entry point: public/exhibits/{slug}/index.html',
+          'All asset paths must be relative',
+          'iframe sandbox: allow-scripts allow-same-origin',
+          'No popups, external form submissions, or parent frame access',
+          'Must set an explicit background color and design for fluid sizing',
+        ],
+      },
+      {
+        name: 'Multi-Turn Format',
+        summary: 'Models get multiple agentic turns to build and refine their exhibit.',
+        details: [
+          'Higher turn limits allow iterative development and self-correction',
+          'Models can test, review, and revise their own work across turns',
+          'Same creative isolation rules apply throughout all turns',
+          'Produces categorically more ambitious output than single-turn batch',
+        ],
+      },
+    ],
+  },
+];
+
+export { sourceProfiles };
+
+export function getSourceProfile(group: BatchGroup): SourceProfile | undefined {
+  return sourceProfiles.find((p) => p.group === group);
+}
