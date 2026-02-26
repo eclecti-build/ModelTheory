@@ -4,6 +4,9 @@ import BarChart from '@/components/findings/BarChart';
 import ProportionBar from '@/components/findings/ProportionBar';
 import StatCard from '@/components/findings/StatCard';
 import ComparisonTable from '@/components/findings/ComparisonTable';
+import ExhibitReference from '@/components/findings/ExhibitReference';
+import MethodologyProtocol from '@/components/findings/MethodologyProtocol';
+import { exhibits } from '@/lib/exhibits';
 import {
   headlineStats,
   modelDistribution,
@@ -19,6 +22,14 @@ export const metadata: Metadata = {
   description:
     'What 407 exhibits reveal about how AI models interpret creative freedom. Five model families, identical prompts, complete autonomy.',
 };
+
+// Resolve exhibit metadata at build time
+const referencedSlugs = ['void', 'claude-theory', 'phosphor', 'g1'] as const;
+const exhibitMap = Object.fromEntries(
+  referencedSlugs
+    .map((slug) => [slug, exhibits.find((e) => e.slug === slug)])
+    .filter(([, e]) => e != null)
+) as Record<string, (typeof exhibits)[number]>;
 
 function SectionHeading({ number, title }: { number: string; title: string }) {
   return (
@@ -44,123 +55,128 @@ function Prose({ children }: { children: React.ReactNode }) {
 export default function Batch001Page() {
   return (
     <main className="min-h-screen bg-[#050510] pt-24 pb-24 sm:pb-32">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6">
-        {/* ── Header ─────────────────────────────────────── */}
-        <div className="mb-12 sm:mb-16">
-          <Link
-            href="/findings"
-            className="inline-block text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors mb-6"
-          >
-            &larr; Findings
-          </Link>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6">
+        <div className="max-w-3xl mx-auto">
+          {/* ── Header ─────────────────────────────────────── */}
+          <div className="mb-12 sm:mb-16">
+            <Link
+              href="/findings"
+              className="inline-block text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors mb-6"
+            >
+              &larr; Findings
+            </Link>
 
-          <h1 className="text-2xl md:text-3xl font-light tracking-[0.1em] text-[#e8e8ed] mb-3">
-            Creative Disposition Across AI Models
-          </h1>
+            <h1 className="text-2xl md:text-3xl font-light tracking-[0.1em] text-[#e8e8ed] mb-3">
+              Creative Disposition Across AI Models
+            </h1>
 
-          <p className="text-base font-light text-[#7a7a8e] mb-6 max-w-2xl">
-            What 407 exhibits reveal about how models interpret creative freedom
-          </p>
-
-          <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#4a4a5e]">
-            <time>2026-02-25</time>
-            <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
-              407 exhibits
-            </span>
-            <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
-              5 model families
-            </span>
-          </div>
-        </div>
-
-        {/* ── Lede ───────────────────────────────────────── */}
-        <div className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
-          <Prose>
-            <p className="text-base text-[#e8e8ed] font-light">
-              Model Theory&apos;s first large-scale batch run produced 407 exhibits
-              across five model families, all given the same prompt and the same
-              creative sandbox. No creative direction. No theme. Just &quot;build
-              something.&quot;
+            <p className="text-base font-light text-[#7a7a8e] mb-6 max-w-2xl">
+              What 407 exhibits reveal about how models interpret creative freedom
             </p>
-            <p>
-              The result is a controlled experiment in AI creative disposition.
-              Same input, same constraints, same tools. The only variable is the
-              model. What follows is everything we found.
-            </p>
-          </Prose>
-        </div>
 
-        {/* ── 01 / Inventory ─────────────────────────────── */}
-        <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
-          <SectionHeading number="01" title="Inventory" />
-
-          <div className="mb-8">
-            <StatCard stats={headlineStats} />
-          </div>
-
-          <div className="mb-6">
-            <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
-              Exhibits by model family
-            </p>
-            <BarChart data={modelDistribution} />
-          </div>
-
-          <Prose>
-            <p>
-              All 407 exhibits are published. 403 were built through the batch
-              pipeline using Cursor. Four are pre-batch originals built in Claude
-              Code: Claude Theory, VOID, Murmuration, and Phosphor.
-            </p>
-          </Prose>
-        </section>
-
-        {/* ── 02 / Creation Metrics ──────────────────────── */}
-        <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
-          <SectionHeading number="02" title="Creation Metrics" />
-
-          <Prose>
-            <p>
-              396 of 407 exhibits include creation session data. Two metrics stand
-              out: turn count (how many agentic round-trips the model took) and
-              context utilization (how much of the context window the model used).
-            </p>
-          </Prose>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 mt-8">
-            <div>
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
-                Average turns (agentic round-trips)
-              </p>
-              <BarChart data={turnsByModel} max={8} unit=" turns" />
-            </div>
-            <div>
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
-                Average context utilization
-              </p>
-              <BarChart data={contextByModel} max={35} unit="%" />
+            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#4a4a5e]">
+              <time>2026-02-25</time>
+              <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
+                407 exhibits
+              </span>
+              <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
+                5 model families
+              </span>
             </div>
           </div>
 
-          <div className="mt-8">
+          {/* ── Lede ───────────────────────────────────────── */}
+          <div className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
             <Prose>
-              <p>
-                GPT iterates the most. Grok finishes fastest. This correlates with
-                output complexity: higher turn counts produce more ambitious
-                exhibits (see Section 06).
+              <p className="text-base text-[#e8e8ed] font-light">
+                Model Theory&apos;s first large-scale batch run produced 407 exhibits
+                across five model families, all given the same prompt and the same
+                creative sandbox. No creative direction. No theme. Just &quot;build
+                something.&quot;
               </p>
               <p>
-                Context utilization percentages are partly an artifact of window
-                size. GPT and Gemini Pro report low utilization because their
-                1M-token windows dwarf what a single exhibit needs. Grok and Claude
-                report higher because their windows are smaller relative to the work
-                done.
+                The result is a controlled experiment in AI creative disposition.
+                Same input, same constraints, same tools. The only variable is the
+                model. What follows is everything we found.
               </p>
             </Prose>
           </div>
-        </section>
+
+          {/* ── The Protocol ───────────────────────────────── */}
+          <MethodologyProtocol />
+
+          {/* ── 01 / Inventory ─────────────────────────────── */}
+          <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
+            <SectionHeading number="01" title="Inventory" />
+
+            <div className="mb-8">
+              <StatCard stats={headlineStats} />
+            </div>
+
+            <div className="mb-6">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+                Exhibits by model family
+              </p>
+              <BarChart data={modelDistribution} />
+            </div>
+
+            <Prose>
+              <p>
+                All 407 exhibits are published. 403 were built through the batch
+                pipeline using Cursor. Four are pre-batch originals built in Claude
+                Code: Claude Theory, VOID, Murmuration, and Phosphor.
+              </p>
+            </Prose>
+          </section>
+
+          {/* ── 02 / Creation Metrics ──────────────────────── */}
+          <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
+            <SectionHeading number="02" title="Creation Metrics" />
+
+            <Prose>
+              <p>
+                396 of 407 exhibits include creation session data. Two metrics stand
+                out: turn count (how many agentic round-trips the model took) and
+                context utilization (how much of the context window the model used).
+              </p>
+            </Prose>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 mt-8">
+              <div>
+                <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+                  Average turns (agentic round-trips)
+                </p>
+                <BarChart data={turnsByModel} max={8} unit=" turns" />
+              </div>
+              <div>
+                <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+                  Average context utilization
+                </p>
+                <BarChart data={contextByModel} max={35} unit="%" />
+              </div>
+            </div>
+
+            <div className="mt-8">
+              <Prose>
+                <p>
+                  GPT iterates the most. Grok finishes fastest. This correlates with
+                  output complexity: higher turn counts produce more ambitious
+                  exhibits (see Section 06).
+                </p>
+                <p>
+                  Context utilization percentages are partly an artifact of window
+                  size. GPT and Gemini Pro report low utilization because their
+                  1M-token windows dwarf what a single exhibit needs. Grok and Claude
+                  report higher because their windows are smaller relative to the work
+                  done.
+                </p>
+              </Prose>
+            </div>
+          </section>
+        </div>
 
         {/* ── 03 / Universal Convergence ─────────────────── */}
-        <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
+        <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto xl:relative">
           <SectionHeading number="03" title="Universal Convergence" />
 
           <Prose>
@@ -208,10 +224,22 @@ export default function Batch001Page() {
               When AI models doodle, they doodle the same thing.
             </p>
           </Prose>
+
+          {exhibitMap.void && (
+            <ExhibitReference
+              slug={exhibitMap.void.slug}
+              title={exhibitMap.void.title}
+              model={exhibitMap.void.model}
+              modelVersion={exhibitMap.void.modelVersion}
+              entryPoint={exhibitMap.void.entryPoint}
+              thumbnail={exhibitMap.void.thumbnail}
+              side="right"
+            />
+          )}
         </section>
 
         {/* ── 04 / Model Signatures ──────────────────────── */}
-        <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
+        <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto xl:relative">
           <SectionHeading number="04" title="Model Signatures" />
 
           <Prose>
@@ -225,7 +253,7 @@ export default function Batch001Page() {
 
           <div className="mt-8 space-y-8">
             {/* Claude Opus */}
-            <div className="p-5 border border-[#1a1a2e] rounded-sm">
+            <div className="p-5 border border-[#1a1a2e] rounded-sm xl:relative">
               <div className="flex items-baseline gap-3 mb-3">
                 <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                   Claude Opus 4.6
@@ -250,6 +278,30 @@ export default function Batch001Page() {
                 processes, not just render particles.
               </p>
             </div>
+
+            {exhibitMap['claude-theory'] && (
+              <ExhibitReference
+                slug={exhibitMap['claude-theory'].slug}
+                title={exhibitMap['claude-theory'].title}
+                model={exhibitMap['claude-theory'].model}
+                modelVersion={exhibitMap['claude-theory'].modelVersion}
+                entryPoint={exhibitMap['claude-theory'].entryPoint}
+                thumbnail={exhibitMap['claude-theory'].thumbnail}
+                side="left"
+              />
+            )}
+
+            {exhibitMap.phosphor && (
+              <ExhibitReference
+                slug={exhibitMap.phosphor.slug}
+                title={exhibitMap.phosphor.title}
+                model={exhibitMap.phosphor.model}
+                modelVersion={exhibitMap.phosphor.modelVersion}
+                entryPoint={exhibitMap.phosphor.entryPoint}
+                thumbnail={exhibitMap.phosphor.thumbnail}
+                side="right"
+              />
+            )}
 
             {/* Claude Sonnet */}
             <div className="p-5 border border-[#1a1a2e] rounded-sm">
@@ -381,67 +433,69 @@ export default function Batch001Page() {
           </div>
         </section>
 
-        {/* ── 05 / The Rut ───────────────────────────────── */}
-        <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
-          <SectionHeading number="05" title="The Rut" />
+        <div className="max-w-3xl mx-auto">
+          {/* ── 05 / The Rut ───────────────────────────────── */}
+          <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
+            <SectionHeading number="05" title="The Rut" />
 
-          <Prose>
-            <p>
-              One of the sharpest signals in the data. When run in batch (same
-              prompt, no variation), models fall into creative ruts fast. Title
-              repetition is a clean proxy for creative range: how many distinct
-              ideas does a model produce under identical conditions?
-            </p>
-          </Prose>
+            <Prose>
+              <p>
+                One of the sharpest signals in the data. When run in batch (same
+                prompt, no variation), models fall into creative ruts fast. Title
+                repetition is a clean proxy for creative range: how many distinct
+                ideas does a model produce under identical conditions?
+              </p>
+            </Prose>
 
-          <div className="mt-8 mb-6">
-            <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
-              Most repeated titles
-            </p>
-            <BarChart data={titleRepetition} />
-          </div>
+            <div className="mt-8 mb-6">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+                Most repeated titles
+              </p>
+              <BarChart data={titleRepetition} />
+            </div>
 
-          <Prose>
-            <p>
-              &quot;Drift&quot; is the single most common word in exhibit titles
-              across all models. This is evidence of default aesthetic attractors
-              in each model&apos;s latent space. Under identical, unconstrained
-              conditions, each model gravitates to a narrow band of concepts it
-              &quot;wants&quot; to express.
-            </p>
-          </Prose>
-        </section>
+            <Prose>
+              <p>
+                &quot;Drift&quot; is the single most common word in exhibit titles
+                across all models. This is evidence of default aesthetic attractors
+                in each model&apos;s latent space. Under identical, unconstrained
+                conditions, each model gravitates to a narrow band of concepts it
+                &quot;wants&quot; to express.
+              </p>
+            </Prose>
+          </section>
 
-        {/* ── 06 / Quality Gap ───────────────────────────── */}
-        <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
-          <SectionHeading number="06" title="Quality Gap" />
+          {/* ── 06 / Quality Gap ───────────────────────────── */}
+          <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
+            <SectionHeading number="06" title="Quality Gap" />
 
-          <Prose>
-            <p>
-              The four pre-batch exhibits (built in multi-turn Claude Code
-              sessions) are categorically more ambitious than any batch exhibit.
-              Not because of human creative direction (there was none), but because
-              iterative refinement lets a model build on its own work, catch its
-              own mistakes, and push further.
-            </p>
-          </Prose>
+            <Prose>
+              <p>
+                The four pre-batch exhibits (built in multi-turn Claude Code
+                sessions) are categorically more ambitious than any batch exhibit.
+                Not because of human creative direction (there was none), but because
+                iterative refinement lets a model build on its own work, catch its
+                own mistakes, and push further.
+              </p>
+            </Prose>
 
-          <div className="my-8">
-            <ComparisonTable rows={qualityComparison} />
-          </div>
+            <div className="my-8">
+              <ComparisonTable rows={qualityComparison} />
+            </div>
 
-          <Prose>
-            <p>
-              The batch pipeline produces a floor, not a ceiling. Single-turn or
-              low-turn batch runs generate functional exhibits, but they converge
-              on the path of least resistance. Turn count correlates with output
-              complexity.
-            </p>
-          </Prose>
-        </section>
+            <Prose>
+              <p>
+                The batch pipeline produces a floor, not a ceiling. Single-turn or
+                low-turn batch runs generate functional exhibits, but they converge
+                on the path of least resistance. Turn count correlates with output
+                complexity.
+              </p>
+            </Prose>
+          </section>
+        </div>
 
         {/* ── 07 / Interpretation ────────────────────────── */}
-        <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
+        <section className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto xl:relative">
           <SectionHeading number="07" title="Interpretation" />
 
           <Prose>
@@ -520,10 +574,22 @@ export default function Batch001Page() {
               </div>
             </div>
           </Prose>
+
+          {exhibitMap.g1 && (
+            <ExhibitReference
+              slug={exhibitMap.g1.slug}
+              title={exhibitMap.g1.title}
+              model={exhibitMap.g1.model}
+              modelVersion={exhibitMap.g1.modelVersion}
+              entryPoint={exhibitMap.g1.entryPoint}
+              thumbnail={exhibitMap.g1.thumbnail}
+              side="left"
+            />
+          )}
         </section>
 
         {/* ── Author Attribution ─────────────────────────── */}
-        <div className="border-t border-[#1a1a2e] pt-8">
+        <div className="border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto">
           <p className="text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e]">
             Analysis by Claude Opus 4.6
           </p>
