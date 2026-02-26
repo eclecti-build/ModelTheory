@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useCallback } from 'react';
 import ExhibitCard from './ExhibitCard';
 import type { Exhibit } from '@/lib/exhibits';
+
+const PAGE_SIZE = 24;
 
 type ToolFilter = 'all' | Exhibit['tool'];
 
@@ -29,6 +31,30 @@ function FilterPill({
   );
 }
 
+function PaginatorButton({
+  onClick,
+  disabled,
+  children,
+}: {
+  onClick: () => void;
+  disabled: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`text-[11px] tracking-[0.15em] uppercase font-mono px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 transition-colors duration-200 ${
+        disabled
+          ? 'text-[#2a2a3e] cursor-default'
+          : 'text-[#7a7a8e] hover:text-[#e8e8ed]'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
 const toolLabels: Record<string, string> = {
   'claude-code': 'Claude Code',
   cursor: 'Cursor',
@@ -41,6 +67,8 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
   const [modelFilter, setModelFilter] = useState<string>('all');
   const [toolFilter, setToolFilter] = useState<ToolFilter>('all');
   const [metricsOnly, setMetricsOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   // Derive unique model families and tools from data
   const modelOptions = useMemo(() => {
@@ -66,10 +94,37 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
     });
   }, [exhibits, modelFilter, toolFilter, metricsOnly]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paged = useMemo(() => {
+    const start = (page - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, page]);
+
+  const setModelFilterAndReset = useCallback((v: string) => {
+    setModelFilter(v);
+    setPage(1);
+  }, []);
+
+  const setToolFilterAndReset = useCallback((v: ToolFilter) => {
+    setToolFilter(v);
+    setPage(1);
+  }, []);
+
+  const toggleMetricsAndReset = useCallback(() => {
+    setMetricsOnly((prev) => !prev);
+    setPage(1);
+  }, []);
+
+  const goToPage = useCallback((p: number) => {
+    setPage(p);
+    // Scroll to top of grid
+    gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
   const hasActiveFilters = modelFilter !== 'all' || toolFilter !== 'all' || metricsOnly;
 
   return (
-    <div>
+    <div ref={gridRef} className="scroll-mt-24">
       {/* Filter bar */}
       <div className="mb-8 sm:mb-10 space-y-4">
         <div className="space-y-3 sm:space-y-4">
@@ -82,14 +137,14 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
               <FilterPill
                 label="All"
                 active={modelFilter === 'all'}
-                onClick={() => setModelFilter('all')}
+                onClick={() => setModelFilterAndReset('all')}
               />
               {modelOptions.map((model) => (
                 <FilterPill
                   key={model}
                   label={model}
                   active={modelFilter === model}
-                  onClick={() => setModelFilter(model)}
+                  onClick={() => setModelFilterAndReset(model)}
                 />
               ))}
             </div>
@@ -104,14 +159,14 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
               <FilterPill
                 label="All"
                 active={toolFilter === 'all'}
-                onClick={() => setToolFilter('all')}
+                onClick={() => setToolFilterAndReset('all')}
               />
               {toolOptions.map((tool) => (
                 <FilterPill
                   key={tool}
                   label={toolLabels[tool] ?? tool}
                   active={toolFilter === tool}
-                  onClick={() => setToolFilter(tool as ToolFilter)}
+                  onClick={() => setToolFilterAndReset(tool as ToolFilter)}
                 />
               ))}
 
@@ -120,24 +175,29 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
               <FilterPill
                 label="Has Metrics"
                 active={metricsOnly}
-                onClick={() => setMetricsOnly((v) => !v)}
+                onClick={toggleMetricsAndReset}
               />
             </div>
           </div>
         </div>
 
-        {/* Result count */}
-        {hasActiveFilters && (
-          <p className="text-[11px] font-mono text-[#4a4a5e] tracking-wider">
-            {filtered.length} of {exhibits.length} exhibit{exhibits.length !== 1 ? 's' : ''}
-          </p>
-        )}
+        {/* Result count + page range */}
+        <p className="text-[11px] font-mono text-[#4a4a5e] tracking-wider">
+          {hasActiveFilters
+            ? `${filtered.length} of ${exhibits.length} exhibits`
+            : `${filtered.length} exhibits`}
+          {totalPages > 1 && (
+            <span className="text-[#2a2a3e]">
+              {' '}&middot; page {page} of {totalPages}
+            </span>
+          )}
+        </p>
       </div>
 
       {/* Grid */}
-      {filtered.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-          {filtered.map((exhibit) => (
+      {paged.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 pb-20">
+          {paged.map((exhibit) => (
             <ExhibitCard
               key={exhibit.slug}
               exhibit={exhibit}
@@ -149,6 +209,31 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
           <p className="text-[#4a4a5e] text-sm tracking-wider">
             No exhibits match the current filters.
           </p>
+        </div>
+      )}
+
+      {/* Sticky floating paginator */}
+      {totalPages > 1 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40">
+          <div className="flex items-center gap-1 bg-[#050510]/80 backdrop-blur-md border border-[#1a1a2e] rounded-full px-2 py-1 shadow-lg shadow-black/40">
+            <PaginatorButton
+              onClick={() => goToPage(page - 1)}
+              disabled={page <= 1}
+            >
+              &larr;
+            </PaginatorButton>
+
+            <span className="text-[11px] tracking-[0.15em] font-mono text-[#7a7a8e] px-2 select-none">
+              {page} / {totalPages}
+            </span>
+
+            <PaginatorButton
+              onClick={() => goToPage(page + 1)}
+              disabled={page >= totalPages}
+            >
+              &rarr;
+            </PaginatorButton>
+          </div>
         </div>
       )}
     </div>

@@ -4,6 +4,64 @@ import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import type { Exhibit } from '@/lib/exhibits';
 
+/* ── Iframe concurrency pool (external store) ──
+   Limits live iframes across all ExhibitCard instances to MAX_IFRAMES.
+   Cards register when visible; unregister when scrolled out.
+   The pool promotes waiting cards in FIFO order as slots free up.
+   Render state is derived via useSyncExternalStore, not local setState. */
+const MAX_IFRAMES = 6;
+let activeSlots = new Set<string>();
+const waitingQueue: string[] = [];
+const poolListeners = new Set<() => void>();
+
+function notifyPool() {
+  for (const listener of poolListeners) listener();
+}
+
+function subscribePool(listener: () => void) {
+  poolListeners.add(listener);
+  return () => { poolListeners.delete(listener); };
+}
+
+function getPoolSnapshot(): ReadonlySet<string> {
+  return activeSlots;
+}
+
+const emptySet = new Set<string>();
+function getPoolServerSnapshot(): ReadonlySet<string> {
+  return emptySet;
+}
+
+function registerIframeCard(slug: string) {
+  if (activeSlots.has(slug)) return;
+  if (activeSlots.size < MAX_IFRAMES) {
+    activeSlots = new Set(activeSlots);
+    activeSlots.add(slug);
+    notifyPool();
+    return;
+  }
+  if (!waitingQueue.includes(slug)) {
+    waitingQueue.push(slug);
+  }
+}
+
+function unregisterIframeCard(slug: string) {
+  const wasActive = activeSlots.has(slug);
+  const waitIdx = waitingQueue.indexOf(slug);
+  if (waitIdx >= 0) waitingQueue.splice(waitIdx, 1);
+  if (!wasActive) return;
+
+  activeSlots = new Set(activeSlots);
+  activeSlots.delete(slug);
+  // Promote from waiting queue
+  while (waitingQueue.length > 0 && activeSlots.size < MAX_IFRAMES) {
+    const next = waitingQueue.shift()!;
+    activeSlots.add(next);
+  }
+  notifyPool();
+}
+
+/* ── Mobile detection (external store) ── */
 const MOBILE_QUERY = '(max-width: 767px)';
 
 function subscribeMobileQuery(callback: () => void) {
@@ -16,10 +74,11 @@ function getMobileSnapshot() {
   return window.matchMedia(MOBILE_QUERY).matches;
 }
 
-function getServerSnapshot() {
+function getMobileServerSnapshot() {
   return false;
 }
 
+/* ── Component ── */
 interface ExhibitCardProps {
   exhibit: Exhibit;
 }
@@ -27,8 +86,11 @@ interface ExhibitCardProps {
 export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
   const [isVisible, setIsVisible] = useState(false);
   const [iframeLoaded, setIframeLoaded] = useState(false);
-  const isMobile = useSyncExternalStore(subscribeMobileQuery, getMobileSnapshot, getServerSnapshot);
+  const isMobile = useSyncExternalStore(subscribeMobileQuery, getMobileSnapshot, getMobileServerSnapshot);
+  const pool = useSyncExternalStore(subscribePool, getPoolSnapshot, getPoolServerSnapshot);
   const cardRef = useRef<HTMLAnchorElement>(null);
+
+  const hasSlot = pool.has(exhibit.slug);
 
   // IntersectionObserver to track viewport visibility
   useEffect(() => {
@@ -46,6 +108,15 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  // Register/unregister with the iframe pool based on visibility
+  useEffect(() => {
+    if (isVisible && !isMobile) {
+      registerIframeCard(exhibit.slug);
+      return () => unregisterIframeCard(exhibit.slug);
+    }
+    unregisterIframeCard(exhibit.slug);
+  }, [isVisible, isMobile, exhibit.slug]);
 
   return (
     <Link
@@ -71,8 +142,8 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
             </div>
           )}
 
-          {/* Live iframe layer — renders when card is in viewport (desktop only) */}
-          {isVisible && !isMobile && (
+          {/* Live iframe layer — renders when card has an iframe slot (desktop only, max 6) */}
+          {hasSlot && (
             <iframe
               src={exhibit.entryPoint}
               className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-700 ${
