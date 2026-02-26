@@ -89,11 +89,11 @@ export default function Nav() {
 
       {/* Mobile menu overlay */}
       <div
-        className={`sm:hidden fixed inset-0 top-16 bg-[#050510]/95 backdrop-blur-md transition-opacity duration-300 ${
+        className={`sm:hidden fixed left-0 right-0 top-16 bottom-0 overflow-y-auto bg-[#050510]/95 backdrop-blur-md transition-opacity duration-300 ${
           menuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       >
-        <div className="flex flex-col items-center justify-center h-full gap-2 -mt-16">
+        <div className="flex flex-col items-center justify-center min-h-full gap-2 py-8">
           {NAV_LINKS.map(({ href, label }) => (
             <Link
               key={href}
