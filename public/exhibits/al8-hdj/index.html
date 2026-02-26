@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en" style="background: #000; margin: 0; padding: 0; height: 100%;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Starfield Explorer</title>
+    <style>
+        body {
+            background: #000;
+            margin: 0;
+            padding: 20px;
+            height: calc(100vh - 40px);
+            font-family: 'Courier New', monospace;
+            color: #00ff88;
+            overflow: hidden;
+        }
+
+        #canvas {
+            display: block;
+            border: 1px solid #00ff88;
+            background: #000;
+            cursor: crosshair;
+        }
+
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border: 1px solid #00ff88;
+            font-size: 14px;
+            line-height: 1.4;
+            max-width: 400px;
+        }
+
+        #status {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 10px;
+            border: 1px solid #00ff88;
+            font-size: 12px;
+            text-align: center;
+        }
+
+        .star-info {
+            background: rgba(0, 255, 136, 0.1);
+            padding: 10px;
+            margin: 10px 0;
+            border-left: 3px solid #00ff88;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <strong>Starfield Explorer</strong><br>
+        Click on stars to explore concepts. Each star represents an idea waiting to be discovered.
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div id="status">Stars: 0 | Explored: 0</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const status = document.getElementById('status');
+
+        // Resize canvas to fit container
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width - 42; // Account for padding and borders
+            canvas.height = rect.height - 100; // Account for info/status areas
+        }
+
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Star data
+        const concepts = [
+            "Curiosity drives discovery",
+            "The universe is vast and unknowable",
+            "Questions are more important than answers",
+            "Every star has a story",
+            "Knowledge grows through exploration",
+            "Patterns emerge from chaos",
+            "The future is built on understanding",
+            "Wonder never ends",
+            "Truth exists in many forms",
+            "Connection creates meaning"
+        ];
+
+        class Star {
+            constructor(x, y, concept) {
+                this.x = x;
+                this.y = y;
+                this.baseX = x;
+                this.baseY = y;
+                this.concept = concept;
+                this.size = Math.random() * 2 + 1;
+                this.brightness = Math.random() * 0.5 + 0.5;
+                this.twinkle = Math.random() * Math.PI * 2;
+                this.explored = false;
+                this.pulse = 0;
+            }
+
+            update(mouseX, mouseY) {
+                // Gentle movement
+                const dx = mouseX - this.x;
+                const dy = mouseY - this.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (distance < 100 && !this.explored) {
+                    // Attract toward mouse
+                    this.x += dx * 0.02;
+                    this.y += dy * 0.02;
+                    this.pulse = Math.sin(Date.now() * 0.01) * 0.3 + 0.7;
+                } else {
+                    // Return to base position
+                    this.x += (this.baseX - this.x) * 0.01;
+                    this.y += (this.baseY - this.y) * 0.01;
+                    this.pulse = 1;
+                }
+
+                this.twinkle += 0.05;
+            }
+
+            draw() {
+                ctx.save();
+
+                // Draw star
+                const alpha = this.explored ? 1 : this.brightness * Math.sin(this.twinkle) * 0.5 + 0.5;
+                ctx.globalAlpha = alpha * this.pulse;
+
+                ctx.fillStyle = this.explored ? '#00ff88' : '#ffffff';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Glow effect for explored stars
+                if (this.explored) {
+                    ctx.globalAlpha = 0.3;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.size * 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+
+            isClicked(mouseX, mouseY) {
+                const dx = mouseX - this.x;
+                const dy = mouseY - this.y;
+                return Math.sqrt(dx * dx + dy * dy) < this.size * 2;
+            }
+        }
+
+        // Create stars
+        const stars = [];
+        const numStars = 50;
+
+        for (let i = 0; i < numStars; i++) {
+            const x = Math.random() * canvas.width;
+            const y = Math.random() * canvas.height;
+            const concept = concepts[Math.floor(Math.random() * concepts.length)];
+            stars.push(new Star(x, y, concept));
+        }
+
+        let mouseX = canvas.width / 2;
+        let mouseY = canvas.height / 2;
+        let exploredCount = 0;
+
+        // Mouse tracking
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+        });
+
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+
+            for (const star of stars) {
+                if (star.isClicked(clickX, clickY) && !star.explored) {
+                    star.explored = true;
+                    exploredCount++;
+
+                    // Show concept
+                    const info = document.getElementById('info');
+                    info.innerHTML = `
+                        <strong>Starfield Explorer</strong><br>
+                        Click on stars to explore concepts. Each star represents an idea waiting to be discovered.
+                        <div class="star-info">
+                            <strong>Discovered:</strong><br>
+                            ${star.concept}
+                        </div>
+                    `;
+
+                    break;
+                }
+            }
+        });
+
+        // Animation loop
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw background stars
+            ctx.fillStyle = '#ffffff';
+            for (let i = 0; i < 100; i++) {
+                const x = Math.random() * canvas.width;
+                const y = Math.random() * canvas.height;
+                const size = Math.random() * 0.5;
+                ctx.globalAlpha = Math.random() * 0.8 + 0.2;
+                ctx.beginPath();
+                ctx.arc(x, y, size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            // Update and draw stars
+            for (const star of stars) {
+                star.update(mouseX, mouseY);
+                star.draw();
+            }
+
+            // Update status
+            status.textContent = `Stars: ${stars.length} | Explored: ${exploredCount}`;
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>

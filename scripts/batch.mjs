@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, createWriteStream } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, createWriteStream, renameSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { execSync, spawn } from 'node:child_process';
@@ -11,6 +11,7 @@ import {
   verifyPendingEntry,
   mergeRegistryEntries,
   createManifestWriter,
+  auditAgentLog,
 } from './batch-lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -320,6 +321,24 @@ async function cmdRun(args) {
 
   checkAgentCli();
 
+  const claudeMdPath = resolve(ROOT, 'CLAUDE.md');
+  const claudeMdBackup = resolve(ROOT, '.CLAUDE.md.batch-backup');
+  let claudeMdMoved = false;
+
+  // Safety net: restore stale backup from a previous crashed run
+  if (existsSync(claudeMdBackup) && !existsSync(claudeMdPath)) {
+    renameSync(claudeMdBackup, claudeMdPath);
+    process.stdout.write('Restored CLAUDE.md from stale backup (previous run crashed?).\n');
+  }
+
+  // Temporarily hide CLAUDE.md from agents
+  if (existsSync(claudeMdPath)) {
+    renameSync(claudeMdPath, claudeMdBackup);
+    claudeMdMoved = true;
+    process.stdout.write('CLAUDE.md temporarily hidden for batch isolation.\n');
+  }
+
+  try {
   const manifest = loadManifest(batchId);
   const queued = manifest.items.filter((i) => i.status === 'queued');
   if (queued.length === 0) {
@@ -384,6 +403,23 @@ async function cmdRun(args) {
       process.stdout.write(`[done]  ${item.slug} -> failed: ${item.error}\n`);
     }
 
+    // Post-run audit
+    try {
+      const audit = auditAgentLog(logFile, item.slug, ROOT);
+      item.audit = {
+        totalReads: audit.totalReads,
+        classifications: audit.classifications,
+        confoundFiles: audit.confoundFiles,
+        violations: audit.violations,
+        clean: audit.clean,
+      };
+      if (!audit.clean) {
+        process.stdout.write(`[warn]  ${item.slug} -> isolation violation detected\n`);
+      }
+    } catch (auditErr) {
+      item.audit = { error: auditErr.message };
+    }
+
     item.completedAt = new Date().toISOString();
     item.logFile = logFile;
     await manifestWriter(manifest, batchFilePath);
@@ -399,7 +435,7 @@ async function cmdRun(args) {
   // 5. Merge registry entries from pending JSON files
   if (completedSlugs.length > 0) {
     process.stdout.write(`\nMerging ${completedSlugs.length} exhibit(s) into registry...\n`);
-    const mergeResult = mergeRegistryEntries(completedSlugs, REGISTRY_PATH, PENDING_DIR);
+    const mergeResult = mergeRegistryEntries(completedSlugs, REGISTRY_PATH, PENDING_DIR, { batchId: manifest.batchId });
 
     if (mergeResult.merged.length > 0) {
       process.stdout.write(`  Merged: ${mergeResult.merged.join(', ')}\n`);
@@ -420,6 +456,12 @@ async function cmdRun(args) {
       process.stdout.write(`Build passed.\n`);
     } catch {
       process.stdout.write(`Build failed. Check errors before deploying.\n`);
+    }
+  }
+  } finally {
+    if (claudeMdMoved && existsSync(claudeMdBackup)) {
+      renameSync(claudeMdBackup, claudeMdPath);
+      process.stdout.write('CLAUDE.md restored.\n');
     }
   }
 }
@@ -452,7 +494,8 @@ async function cmdMerge(args) {
   }
 
   process.stdout.write(`Merging ${slugsToMerge.length} pending entry/entries into registry...\n`);
-  const result = mergeRegistryEntries(slugsToMerge, REGISTRY_PATH, PENDING_DIR);
+  const mergeOptions = batchId ? { batchId } : undefined;
+  const result = mergeRegistryEntries(slugsToMerge, REGISTRY_PATH, PENDING_DIR, mergeOptions);
 
   if (result.merged.length > 0) {
     process.stdout.write(`  Merged: ${result.merged.join(', ')}\n`);

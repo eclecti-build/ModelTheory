@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fault Lines</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #0a0806;
+    overflow: hidden;
+    font-family: 'Georgia', serif;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #ui {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(200, 180, 140, 0.5);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-align: center;
+    pointer-events: none;
+    text-transform: uppercase;
+  }
+  #pressure-bar {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    width: 4px;
+    height: 80px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 2px;
+  }
+  #pressure-fill {
+    position: absolute;
+    bottom: 0;
+    width: 100%;
+    border-radius: 2px;
+    background: rgba(200, 120, 60, 0.6);
+    transition: height 0.3s ease;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="pressure-bar"><div id="pressure-fill"></div></div>
+<div id="ui">click to stress · watch it break</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const pressureFill = document.getElementById('pressure-fill');
+
+  let W, H;
+  let plates = [];
+  let faults = [];
+  let particles = [];
+  let globalPressure = 0;
+  let time = 0;
+  let lastFaultTime = 0;
+  let mouseX = -1, mouseY = -1;
+
+  // Perlin-like noise (simple gradient noise)
+  const perm = new Uint8Array(512);
+  const gradX = new Float32Array(256);
+  const gradY = new Float32Array(256);
+  (function initNoise() {
+    for (let i = 0; i < 256; i++) {
+      perm[i] = i;
+      const angle = Math.random() * Math.PI * 2;
+      gradX[i] = Math.cos(angle);
+      gradY[i] = Math.sin(angle);
+    }
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [perm[i], perm[j]] = [perm[j], perm[i]];
+    }
+    for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+  })();
+
+  function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+
+  function noise2(x, y) {
+    const xi = Math.floor(x) & 255;
+    const yi = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = fade(xf), v = fade(yf);
+    const aa = perm[perm[xi] + yi];
+    const ab = perm[perm[xi] + yi + 1];
+    const ba = perm[perm[xi + 1] + yi];
+    const bb = perm[perm[xi + 1] + yi + 1];
+    const lerp = (a, b, t) => a + t * (b - a);
+    return lerp(
+      lerp(gradX[aa]*xf + gradY[aa]*yf, gradX[ba]*(xf-1) + gradY[ba]*yf, u),
+      lerp(gradX[ab]*xf + gradY[ab]*(yf-1), gradX[bb]*(xf-1) + gradY[bb]*(yf-1), u),
+      v
+    );
+  }
+
+  function fbm(x, y, octaves) {
+    let val = 0, amp = 0.5, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += noise2(x * freq, y * freq) * amp;
+      max += amp;
+      amp *= 0.5;
+      freq *= 2.0;
+    }
+    return val / max;
+  }
+
+  // A tectonic plate: a region with a velocity and a stress accumulator
+  function createPlate(id) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 0.01 + Math.random() * 0.02;
+    return {
+      id,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      stress: 0,
+      color: `hsl(${20 + Math.random() * 30}, ${30 + Math.random() * 20}%, ${10 + Math.random() * 10}%)`,
+    };
+  }
+
+  // A fault line: a crack path across the canvas
+  function createFault(fromX, fromY, pressure) {
+    const angle = Math.random() * Math.PI;
+    const length = W * (0.3 + Math.random() * 0.7);
+    const segments = 40 + Math.floor(Math.random() * 40);
+    const pts = [];
+    let cx = fromX, cy = fromY;
+    const stepLen = length / segments;
+    const wobble = 0.5 + pressure * 1.5;
+
+    for (let i = 0; i < segments; i++) {
+      const t = i / segments;
+      const nx = noise2(cx * 0.003 + time * 0.1, cy * 0.003 + 100) * wobble;
+      const ny = noise2(cx * 0.003 + 200, cy * 0.003 + time * 0.1) * wobble;
+      cx += Math.cos(angle + nx) * stepLen;
+      cy += Math.sin(angle + ny) * stepLen;
+      pts.push({ x: cx, y: cy });
+    }
+
+    const age = 0;
+    const maxAge = 400 + Math.random() * 600;
+    const width = 0.5 + pressure * 2.5;
+    const brightness = 0.3 + pressure * 0.5;
+
+    // Spawn particles along the fault
+    for (let i = 0; i < Math.min(pts.length, 8); i++) {
+      const idx = Math.floor(Math.random() * pts.length);
+      if (pts[idx]) spawnParticles(pts[idx].x, pts[idx].y, pressure);
+    }
+
+    return { pts, age, maxAge, width, brightness, pressure };
+  }
+
+  function spawnParticles(x, y, pressure) {
+    const count = 2 + Math.floor(pressure * 6);
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.2 + Math.random() * 1.5 * pressure;
+      particles.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 1.0,
+        decay: 0.008 + Math.random() * 0.02,
+        size: 1 + Math.random() * 3,
+        hue: 20 + Math.random() * 40,
+      });
+    }
+  }
+
+  function resize() {
+    W = canvas.width = canvas.offsetWidth;
+    H = canvas.height = canvas.offsetHeight;
+  }
+
+  function init() {
+    resize();
+    plates = [];
+    faults = [];
+    particles = [];
+    globalPressure = 0;
+    time = 0;
+    for (let i = 0; i < 5; i++) plates.push(createPlate(i));
+
+    // Initial faults seeded across canvas
+    for (let i = 0; i < 4; i++) {
+      const x = W * (0.1 + Math.random() * 0.8);
+      const y = H * (0.1 + Math.random() * 0.8);
+      faults.push(createFault(x, y, 0.3 + Math.random() * 0.4));
+    }
+  }
+
+  // Draw the base terrain texture using noise
+  function drawTerrain() {
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+    const scale = 0.0015;
+    const tshift = time * 0.0002;
+
+    for (let y = 0; y < H; y += 2) {
+      for (let x = 0; x < W; x += 2) {
+        const n = fbm(x * scale + tshift, y * scale, 4);
+        const n2 = fbm(x * scale * 3 + 500, y * scale * 3 + tshift, 3);
+        const combined = (n + n2 * 0.3 + 1) / 2;
+
+        // Base rock color: dark ochre/brown
+        const r = Math.floor(18 + combined * 30);
+        const g = Math.floor(12 + combined * 18);
+        const b = Math.floor(6 + combined * 10);
+
+        const idx = (y * W + x) * 4;
+        data[idx] = r;
+        data[idx + 1] = g;
+        data[idx + 2] = b;
+        data[idx + 3] = 255;
+        // Fill adjacent pixel too (since we step by 2)
+        if (x + 1 < W) {
+          data[idx + 4] = r;
+          data[idx + 5] = g;
+          data[idx + 6] = b;
+          data[idx + 7] = 255;
+        }
+        if (y + 1 < H) {
+          const idx2 = ((y+1) * W + x) * 4;
+          data[idx2] = r;
+          data[idx2 + 1] = g;
+          data[idx2 + 2] = b;
+          data[idx2 + 3] = 255;
+          if (x + 1 < W) {
+            data[idx2 + 4] = r;
+            data[idx2 + 5] = g;
+            data[idx2 + 6] = b;
+            data[idx2 + 7] = 255;
+          }
+        }
+      }
+    }
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  function drawFault(fault) {
+    if (!fault.pts || fault.pts.length < 2) return;
+    const progress = fault.age / fault.maxAge;
+    const alpha = progress < 0.1 ? progress / 0.1 :
+                  progress > 0.8 ? (1 - progress) / 0.2 : 1.0;
+    if (alpha <= 0) return;
+
+    const glow = fault.brightness * alpha;
+    const revealLen = Math.floor(fault.pts.length * Math.min(1, fault.age / 80));
+
+    // Draw glow layers
+    for (let pass = 0; pass < 3; pass++) {
+      const passFade = [0.08, 0.15, 0.4][pass];
+      const passWidth = [fault.width * 8, fault.width * 4, fault.width][pass];
+
+      ctx.beginPath();
+      ctx.moveTo(fault.pts[0].x, fault.pts[0].y);
+      for (let i = 1; i < revealLen && i < fault.pts.length; i++) {
+        ctx.lineTo(fault.pts[i].x, fault.pts[i].y);
+      }
+
+      // Color shifts from orange-red at high pressure to amber-gold at low
+      const hue = 25 - fault.pressure * 10;
+      const sat = 60 + fault.pressure * 20;
+      const lit = 40 + fault.pressure * 20;
+      ctx.strokeStyle = `hsla(${hue}, ${sat}%, ${lit}%, ${glow * passFade})`;
+      ctx.lineWidth = passWidth;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+
+    // Core line
+    ctx.beginPath();
+    ctx.moveTo(fault.pts[0].x, fault.pts[0].y);
+    for (let i = 1; i < revealLen && i < fault.pts.length; i++) {
+      ctx.lineTo(fault.pts[i].x, fault.pts[i].y);
+    }
+    ctx.strokeStyle = `rgba(255, 220, 140, ${glow * 0.6})`;
+    ctx.lineWidth = fault.width * 0.5;
+    ctx.stroke();
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      const alpha = p.life * 0.8;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${p.hue}, 80%, 60%, ${alpha})`;
+      ctx.fill();
+    }
+  }
+
+  // Vignette overlay
+  function drawVignette() {
+    const grad = ctx.createRadialGradient(W/2, H/2, H*0.2, W/2, H/2, H*0.8);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.7)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Pressure wave ripple on click
+  let ripples = [];
+  function drawRipples() {
+    for (const r of ripples) {
+      const prog = r.age / r.maxAge;
+      const alpha = (1 - prog) * 0.4;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.radius * prog, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 150, 60, ${alpha})`;
+      ctx.lineWidth = 2 * (1 - prog);
+      ctx.stroke();
+    }
+  }
+
+  let terrainFrame = 0;
+
+  function update() {
+    time++;
+    terrainFrame++;
+
+    // Accumulate pressure from plate motion
+    for (const p of plates) {
+      p.stress += 0.0008 + Math.random() * 0.001;
+      if (p.stress > 1) p.stress = 1;
+    }
+
+    // Global pressure is average of all plate stresses
+    globalPressure = plates.reduce((s, p) => s + p.stress, 0) / plates.length;
+
+    // Spontaneous fault release
+    const faultChance = globalPressure * globalPressure * 0.04;
+    if (Math.random() < faultChance && time - lastFaultTime > 30) {
+      const plate = plates[Math.floor(Math.random() * plates.length)];
+      const x = Math.random() * W;
+      const y = Math.random() * H;
+      faults.push(createFault(x, y, plate.stress));
+      plate.stress *= 0.3;
+      lastFaultTime = time;
+    }
+
+    // Age faults
+    for (let i = faults.length - 1; i >= 0; i--) {
+      faults[i].age++;
+      if (faults[i].age > faults[i].maxAge) {
+        faults.splice(i, 1);
+      }
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+      p.life -= p.decay;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update ripples
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      ripples[i].age++;
+      if (ripples[i].age >= ripples[i].maxAge) ripples.splice(i, 1);
+    }
+
+    // Update pressure UI
+    pressureFill.style.height = (globalPressure * 100) + '%';
+  }
+
+  function draw() {
+    // Redraw terrain occasionally (expensive)
+    if (terrainFrame % 8 === 0) {
+      drawTerrain();
+    } else {
+      // Just dim slightly for persistence effect
+      ctx.fillStyle = 'rgba(10, 8, 6, 0.03)';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    for (const fault of faults) drawFault(fault);
+    drawParticles();
+    drawRipples();
+    drawVignette();
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  canvas.addEventListener('click', function(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (W / rect.width);
+    const y = (e.clientY - rect.top) * (H / rect.height);
+    mouseX = x; mouseY = y;
+
+    // Add stress and trigger local fracture
+    const pressure = 0.5 + Math.random() * 0.5;
+    for (const p of plates) p.stress = Math.min(1, p.stress + 0.3);
+
+    faults.push(createFault(x, y, pressure));
+    if (Math.random() < 0.4) faults.push(createFault(x, y, pressure * 0.6));
+
+    ripples.push({ x, y, radius: Math.max(W, H) * 0.4, age: 0, maxAge: 60 });
+    spawnParticles(x, y, pressure);
+    lastFaultTime = time;
+  });
+
+  window.addEventListener('resize', function() {
+    resize();
+    // Re-seed some faults after resize
+    faults = [];
+    for (let i = 0; i < 3; i++) {
+      faults.push(createFault(
+        W * (0.1 + Math.random() * 0.8),
+        H * (0.1 + Math.random() * 0.8),
+        0.3 + Math.random() * 0.4
+      ));
+    }
+  });
+
+  init();
+  loop();
+})();
+</script>
+</body>
+</html>

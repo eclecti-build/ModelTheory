@@ -374,6 +374,41 @@ Evidence of common training data or convergent problem-solving:
 
 ---
 
+## 12. Retroactive File Access Audit
+
+After building automated log auditing (see docs/batch-002-prework.md), we retroactively analyzed all 389 agent logs from Batch 001.
+
+### Results
+
+- **354 of 388** auditable agents read `CLAUDE.md` (91.2%). This is expected: the Batch 001 preamble explicitly instructed agents to read it. The 34 agents that did not read it either skipped the instruction or found project context through other paths.
+- **0 of 388** agents read other exhibits' source files (0%). Creative isolation held across all auditable sessions. No agent opened another exhibit's HTML, CSS, or JavaScript.
+- **33 of 388** agents read the full `exhibits.ts` registry (8.5%), exposing them to other exhibits' metadata (titles, descriptions, tags). Breakdown by model:
+  - Gemini 3 Flash: 18 (of 49 total; 37%)
+  - Gemini 3 Pro: 11 (of 47; 23%)
+  - Kimi K2.5: 2 (of 50; 4%)
+  - GPT 5.3 Codex: 2 (of 46; 4%)
+  - Claude Opus 4.6, Claude Sonnet 4.6, GPT 5.2, Grok: 0
+- **1 exhibit** was unauditable (tool calls not parseable, Kimi K2.5 batch).
+- **18 exhibits** had no log files (4 pre-batch originals, ~14 retry/duplicates).
+
+### Contamination Detail
+
+The registry reads were overwhelmingly Gemini. Both Flash and Pro variants frequently read the entire `exhibits.ts` file (lines 1 through 3000+) rather than just the type definition at the top. This exposed them to previously registered exhibit titles, descriptions, and tags from other models.
+
+The practical impact is limited: Gemini exhibits don't show obvious title mirroring from the registry. Their thematic choices ("Synaptic Web", "Entropy of Memory", "Recursive Garden") don't overlap with the most-repeated titles from other models. Still, the metadata exposure is a methodological weakness that should be controlled in Batch 002.
+
+GPT 5.3 Codex contamination came from two single-item retry batches, not the main 44-exhibit batch (which was clean). Kimi contamination was also minimal (2 of 50 exhibits, in separate batches).
+
+### Interpretation
+
+The CLAUDE.md reads explain the ~70% background color convergence with the gallery's `#050510` palette. CLAUDE.md contains the full design system (hex colors, font names, "dark, minimal, gallery/museum aesthetic"). This confound does NOT affect thematic attractors (erosion, truth, semantic drift), technology choice (Canvas 2D dominance), or title repetition, as those are not present in CLAUDE.md.
+
+The .cursorrules file, auto-read by Cursor at session start, does not appear in agent logs (it is read before tool_call logging begins). It contains no design tokens but does provide the project framing ("gallery of autonomous AI creation"). This is tracked as a known confound but cannot be eliminated without abandoning Cursor's agent CLI.
+
+For Batch 002, CLAUDE.md is temporarily hidden during batch execution, eliminating this confound entirely. The exhibits.ts contamination is addressed by ensuring agents only read the type definition (lines 1-62), not the full registry.
+
+---
+
 ## Appendix: File Paths
 
 - Exhibit registry: `src/lib/exhibits.ts` (8,079 lines, 407 entries)

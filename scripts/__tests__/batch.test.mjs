@@ -192,8 +192,26 @@ describe('buildRegistryBlock', () => {
     expect(block).not.toContain('tags');
     expect(block).not.toContain('thumbnail');
     expect(block).not.toContain('creation');
+    expect(block).not.toContain('batchId');
     expect(block).toContain('published: false');
     expect(block).toContain('guardrails: false');
+  });
+
+  it('includes batchId when present', () => {
+    const data = {
+      slug: 'batch-test',
+      title: 'Batch Test',
+      model: 'Claude',
+      description: 'Testing batchId.',
+      date: '2026-02-26',
+      entryPoint: '/exhibits/batch-test/index.html',
+      published: true,
+      tool: 'cursor',
+      guardrails: true,
+      batchId: 'claudeopus46-48-20260225-334',
+    };
+    const block = buildRegistryBlock(data);
+    expect(block).toContain("batchId: 'claudeopus46-48-20260225-334'");
   });
 });
 
@@ -326,6 +344,28 @@ describe('mergeRegistryEntries', () => {
     const output = readFileSync(registryPath, 'utf8');
     expect(output).toContain("slug: 'good-one'");
     expect(output).not.toContain("slug: 'bad-one'");
+  });
+
+  it('injects batchId when options.batchId is provided', () => {
+    makePendingEntry(pendingDir, 'with-batch');
+
+    const result = mergeRegistryEntries(
+      ['with-batch'], registryPath, pendingDir, { batchId: 'test-batch-001' }
+    );
+    expect(result.merged).toEqual(['with-batch']);
+
+    const output = readFileSync(registryPath, 'utf8');
+    expect(output).toContain("batchId: 'test-batch-001'");
+  });
+
+  it('omits batchId when options is undefined', () => {
+    makePendingEntry(pendingDir, 'no-batch');
+
+    mergeRegistryEntries(['no-batch'], registryPath, pendingDir);
+
+    const output = readFileSync(registryPath, 'utf8');
+    expect(output).toContain("slug: 'no-batch'");
+    expect(output).not.toContain('batchId');
   });
 });
 

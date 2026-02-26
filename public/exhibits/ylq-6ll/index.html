@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rule Garden</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #0a0a0f;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+
+  #container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #canvas {
+    flex: 1;
+    display: block;
+    cursor: crosshair;
+  }
+
+  #controls {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 12px 16px;
+    background: linear-gradient(transparent, rgba(10, 10, 15, 0.95));
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .label {
+    color: #556;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    user-select: none;
+  }
+
+  .rule-btn {
+    background: none;
+    border: 1px solid #223;
+    color: #667;
+    font-family: inherit;
+    font-size: 11px;
+    padding: 4px 10px;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.15s;
+    letter-spacing: 0.05em;
+  }
+
+  .rule-btn:hover {
+    border-color: #445;
+    color: #99a;
+    background: rgba(100, 120, 180, 0.05);
+  }
+
+  .rule-btn.active {
+    border-color: #4a6a8a;
+    color: #7ab;
+    background: rgba(70, 110, 160, 0.12);
+  }
+
+  #rule-display {
+    color: #334;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    flex: 1;
+    text-align: right;
+  }
+
+  #gen-count {
+    color: #334;
+    font-size: 10px;
+    min-width: 80px;
+  }
+
+  #hint {
+    position: absolute;
+    top: 14px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    color: #334;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    pointer-events: none;
+    opacity: 1;
+    transition: opacity 2s;
+  }
+
+  .sep {
+    color: #223;
+    font-size: 10px;
+  }
+</style>
+</head>
+<body>
+<div id="container">
+  <canvas id="canvas"></canvas>
+  <div id="hint">click to draw &nbsp;&nbsp; drag to paint &nbsp;&nbsp; space to pause</div>
+  <div id="controls">
+    <span class="label">rule</span>
+    <button class="rule-btn active" data-rule="30">30</button>
+    <button class="rule-btn" data-rule="90">90</button>
+    <button class="rule-btn" data-rule="110">110</button>
+    <button class="rule-btn" data-rule="184">184</button>
+    <button class="rule-btn" data-rule="60">60</button>
+    <button class="rule-btn" data-rule="45">45</button>
+    <span class="sep">|</span>
+    <span class="label">mode</span>
+    <button class="rule-btn active" id="mode-btn" data-mode="scroll">scroll</button>
+    <span class="sep">|</span>
+    <span id="gen-count" class="label">gen 0</span>
+    <span id="rule-display"></span>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+const genCount = document.getElementById('gen-count');
+const ruleDisplay = document.getElementById('rule-display');
+const modeBtn = document.getElementById('mode-btn');
+
+// --- Audio ---
+let audioCtx = null;
+let masterGain = null;
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+  masterGain.connect(audioCtx.destination);
+}
+
+// Play a brief tone based on how many cells are alive in a row
+function pingTone(density, rowIndex) {
+  if (!audioCtx || density < 0.01) return;
+  const now = audioCtx.currentTime;
+  const baseFreq = 80 + density * 600;
+  const harmonic = rowIndex % 7;
+  const freq = baseFreq * (1 + harmonic * 0.15);
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, now);
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(density * 0.12, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+  osc.connect(gain);
+  gain.connect(masterGain);
+  osc.start(now);
+  osc.stop(now + 0.2);
+}
+
+// --- Cellular Automaton ---
+let COLS = 200;
+let ROWS = 120;
+let currentRule = 30;
+let generation = 0;
+let running = true;
+let scrollMode = true; // scroll vs static
+
+// The grid: rows x cols of 0/1
+let grid = [];
+
+function initGrid() {
+  COLS = Math.max(20, Math.floor(canvas.width / 4));
+  ROWS = Math.max(10, Math.floor((canvas.height - 44) / 4));
+  grid = [];
+  for (let r = 0; r < ROWS; r++) {
+    grid.push(new Uint8Array(COLS));
+  }
+  generation = 0;
+  // Seed the middle of row 0
+  grid[0][Math.floor(COLS / 2)] = 1;
+}
+
+function ruleStep(row) {
+  const prev = grid[row - 1] || grid[ROWS - 1];
+  const next = new Uint8Array(COLS);
+  for (let c = 0; c < COLS; c++) {
+    const l = prev[(c - 1 + COLS) % COLS];
+    const m = prev[c];
+    const r = prev[(c + 1) % COLS];
+    const idx = (l << 2) | (m << 1) | r;
+    next[c] = (currentRule >> idx) & 1;
+  }
+  return next;
+}
+
+function stepScroll() {
+  // Advance by shifting all rows up and computing a new bottom row
+  for (let r = 0; r < ROWS - 1; r++) {
+    grid[r] = grid[r + 1];
+  }
+  grid[ROWS - 1] = ruleStep(ROWS - 1);
+  generation++;
+}
+
+function stepStatic() {
+  // Fill top-to-bottom as a 1D CA unrolled in time
+  if (generation < ROWS - 1) {
+    generation++;
+    grid[generation] = ruleStep(generation);
+  }
+}
+
+// --- Rendering ---
+// Palette: dark background, cells glow in a layered color
+const PALETTE = [
+  null, // 0 = off
+  // Alive colors by... we'll use generation mod to cycle subtle hues
+];
+
+function cellColor(r, c) {
+  // alive cell gets a color based on row position for gradient effect
+  const t = r / ROWS;
+  // Deep blue -> teal -> gold
+  const stops = [
+    [30, 60, 120],
+    [40, 120, 140],
+    [100, 160, 80],
+    [180, 130, 40],
+  ];
+  const si = Math.min(3, Math.floor(t * 4));
+  const sf = t * 4 - si;
+  const s0 = stops[si];
+  const s1 = stops[Math.min(3, si + 1)];
+  const ri = Math.round(s0[0] + (s1[0] - s0[0]) * sf);
+  const gi = Math.round(s0[1] + (s1[1] - s0[1]) * sf);
+  const bi = Math.round(s0[2] + (s1[2] - s0[2]) * sf);
+  return `rgb(${ri},${gi},${bi})`;
+}
+
+function draw() {
+  const W = canvas.width;
+  const H = canvas.height - 44;
+  const cw = W / COLS;
+  const ch = H / ROWS;
+
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, canvas.height);
+
+  for (let r = 0; r < ROWS; r++) {
+    const row = grid[r];
+    let alive = 0;
+    for (let c = 0; c < COLS; c++) {
+      if (row[c]) {
+        alive++;
+        ctx.fillStyle = cellColor(r, c);
+        ctx.fillRect(
+          Math.floor(c * cw),
+          Math.floor(r * ch),
+          Math.max(1, Math.ceil(cw) - 1),
+          Math.max(1, Math.ceil(ch) - 1)
+        );
+      }
+    }
+    // Subtle row glow overlay for dense rows
+    const density = alive / COLS;
+    if (density > 0.3) {
+      ctx.fillStyle = `rgba(60,100,160,${(density - 0.3) * 0.08})`;
+      ctx.fillRect(0, Math.floor(r * ch), W, Math.ceil(ch));
+    }
+  }
+}
+
+// --- Rule binary display ---
+function updateRuleDisplay() {
+  const bits = currentRule.toString(2).padStart(8, '0');
+  ruleDisplay.textContent = `${bits}`;
+}
+
+// --- Main loop ---
+let lastTime = 0;
+let frameInterval = 60; // ms between steps
+let audioTickCounter = 0;
+
+function loop(ts) {
+  if (running && ts - lastTime > frameInterval) {
+    lastTime = ts;
+    if (scrollMode) {
+      stepScroll();
+    } else {
+      stepStatic();
+    }
+
+    // Occasionally ping a tone based on density of the new bottom row
+    audioTickCounter++;
+    if (audioTickCounter % 4 === 0 && audioCtx) {
+      const bottomRow = grid[ROWS - 1];
+      let alive = 0;
+      for (let c = 0; c < COLS; c++) alive += bottomRow[c];
+      const density = alive / COLS;
+      if (density > 0.05) pingTone(density, generation % 16);
+    }
+
+    genCount.textContent = `gen ${generation}`;
+  }
+
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// --- Resize ---
+function resize() {
+  canvas.width = canvas.offsetWidth;
+  canvas.height = canvas.offsetHeight;
+  initGrid();
+  updateRuleDisplay();
+}
+
+window.addEventListener('resize', resize);
+
+// --- Input ---
+// Drawing on canvas
+let painting = false;
+
+function canvasCell(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX ?? e.touches?.[0]?.clientX) - rect.left;
+  const y = (e.clientY ?? e.touches?.[0]?.clientY) - rect.top;
+  const H = canvas.height - 44;
+  const c = Math.floor((x / canvas.width) * COLS);
+  const r = Math.floor((y / H) * ROWS);
+  return { r, c };
+}
+
+canvas.addEventListener('mousedown', e => {
+  initAudio();
+  painting = true;
+  const { r, c } = canvasCell(e);
+  if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+    grid[r][c] = grid[r][c] ? 0 : 1;
+  }
+  // Hide hint after first interaction
+  hint.style.opacity = '0';
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (!painting) return;
+  const { r, c } = canvasCell(e);
+  if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+    grid[r][c] = 1;
+  }
+});
+
+window.addEventListener('mouseup', () => { painting = false; });
+
+// Touch support
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  initAudio();
+  painting = true;
+  const { r, c } = canvasCell(e);
+  if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+    grid[r][c] = 1;
+  }
+  hint.style.opacity = '0';
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const { r, c } = canvasCell(e);
+  if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+    grid[r][c] = 1;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { painting = false; });
+
+// Keyboard
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    running = !running;
+  }
+  if (e.code === 'KeyR') {
+    initGrid();
+    generation = 0;
+    grid[0][Math.floor(COLS / 2)] = 1;
+  }
+  if (e.code === 'KeyC') {
+    // Clear
+    for (let r = 0; r < ROWS; r++) {
+      grid[r] = new Uint8Array(COLS);
+    }
+    generation = 0;
+  }
+});
+
+// Rule buttons
+document.querySelectorAll('.rule-btn[data-rule]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    initAudio();
+    document.querySelectorAll('.rule-btn[data-rule]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentRule = parseInt(btn.dataset.rule, 10);
+    updateRuleDisplay();
+    // Reset with new rule
+    initGrid();
+    grid[0][Math.floor(COLS / 2)] = 1;
+  });
+});
+
+// Mode button
+modeBtn.addEventListener('click', () => {
+  initAudio();
+  scrollMode = !scrollMode;
+  modeBtn.textContent = scrollMode ? 'scroll' : 'static';
+  modeBtn.dataset.mode = scrollMode ? 'scroll' : 'static';
+  initGrid();
+  grid[0][Math.floor(COLS / 2)] = 1;
+});
+
+// --- Boot ---
+resize();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

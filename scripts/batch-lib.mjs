@@ -84,6 +84,9 @@ export function buildRegistryBlock(data) {
   lines.push(`    published: ${data.published ? 'true' : 'false'},`);
   lines.push(`    tool: '${esc(data.tool)}',`);
   lines.push(`    guardrails: ${data.guardrails ? 'true' : 'false'},`);
+  if (data.batchId) {
+    lines.push(`    batchId: '${esc(data.batchId)}',`);
+  }
 
   // Creation block
   const c = data.creation;
@@ -160,9 +163,11 @@ export function verifyPendingEntry(slug, pendingDir) {
  * @param {string[]} slugs        Slugs to merge
  * @param {string}   registryPath Path to exhibits.ts
  * @param {string}   pendingDir   Directory containing pending JSON files
+ * @param {object}   [options]    Optional settings
+ * @param {string}   [options.batchId] Batch identifier to inject into each entry
  * @returns {{ merged: string[], skipped: string[], errors: Array<{slug: string, error: string}> }}
  */
-export function mergeRegistryEntries(slugs, registryPath, pendingDir) {
+export function mergeRegistryEntries(slugs, registryPath, pendingDir, options) {
   const merged = [];
   const skipped = [];
   const errors = [];
@@ -184,7 +189,10 @@ export function mergeRegistryEntries(slugs, registryPath, pendingDir) {
       continue;
     }
 
-    blocks.push(buildRegistryBlock(result.data));
+    const entryData = options?.batchId
+      ? { ...result.data, batchId: options.batchId }
+      : result.data;
+    blocks.push(buildRegistryBlock(entryData));
     merged.push(slug);
   }
 
@@ -341,6 +349,179 @@ When done, report:
  */
 export function preambleHash(preamble) {
   return createHash('sha256').update(preamble, 'utf8').digest('hex');
+}
+
+// --- Agent Log Audit ---
+
+/** @internal Normalize an absolute or Windows path to project-relative forward-slash form. */
+function normalizePath(rawPath, rootPrefix) {
+  let p = rawPath.replace(/\\/g, '/');
+  if (p.startsWith(rootPrefix)) {
+    p = p.slice(rootPrefix.length);
+  }
+  if (p.startsWith('/')) p = p.slice(1);
+  return p;
+}
+
+/**
+ * Classify a file access by an agent.
+ * @param {string} relativePath - Project-relative forward-slash path
+ * @param {string} slug - The agent's exhibit slug
+ * @param {object} [meta] - Optional metadata (readRange for exhibits.ts check)
+ * @param {object} [meta.readRange] - { startLine: number, endLine: number }
+ * @returns {'allowed' | 'confound' | 'contamination' | 'neutral'}
+ */
+export function classifyRead(relativePath, slug, meta) {
+  const p = relativePath.replace(/\\/g, '/');
+
+  // Allowed: own exhibit files
+  if (p.startsWith(`public/exhibits/${slug}/`)) return 'allowed';
+
+  // Allowed: own preamble
+  if (p === `.batch/preambles/${slug}.md`) return 'allowed';
+
+  // Allowed: own pending entry
+  if (p === `.batch/pending/${slug}.json`) return 'allowed';
+
+  // Allowed: exhibit constraints
+  if (p === 'EXHIBIT_CONSTRAINTS.md') return 'allowed';
+
+  // exhibits.ts special handling (must precede general src/lib/ check)
+  if (p === 'src/lib/exhibits.ts') {
+    const range = meta?.readRange;
+    if (range && range.startLine <= 62 && range.endLine <= 62) return 'allowed';
+    return 'contamination';
+  }
+
+  // Confound: CLAUDE.md
+  if (p === 'CLAUDE.md') return 'confound';
+
+  // Confound: .cursorrules
+  if (p === '.cursorrules') return 'confound';
+
+  // Confound: gallery shell code (src/app/**, src/components/**, src/lib/**)
+  if (p.startsWith('src/app/') || p.startsWith('src/components/') || p.startsWith('src/lib/')) return 'confound';
+
+  // Contamination: other exhibit files
+  if (p.startsWith('public/exhibits/') && !p.startsWith(`public/exhibits/${slug}/`)) return 'contamination';
+
+  // Neutral: everything else
+  return 'neutral';
+}
+
+/**
+ * Audit an agent's log file for file access violations.
+ * @param {string} logPath - Absolute path to the .log file
+ * @param {string} slug - The agent's exhibit slug
+ * @param {string} projectRoot - Absolute path to project root
+ * @returns {{ totalReads, totalEdits, totalGlobs, totalGreps, classifications, reads, edits, globs, greps, confoundFiles, violations, clean, unparseable }}
+ */
+export function auditAgentLog(logPath, slug, projectRoot) {
+  const content = readFileSync(logPath, 'utf8');
+  const lines = content.split('\n');
+
+  const root = projectRoot.replace(/\\/g, '/').replace(/\/$/, '') + '/';
+
+  const reads = [];
+  const edits = [];
+  const globs = [];
+  const greps = [];
+  let unparseable = 0;
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      unparseable++;
+      continue;
+    }
+
+    if (parsed.type !== 'tool_call' || parsed.subtype !== 'completed') continue;
+
+    const tc = parsed.tool_call;
+    if (!tc) continue;
+
+    const toolType = Object.keys(tc)[0];
+    if (toolType === 'updateTodosToolCall') continue;
+
+    const timestamp_ms = parsed.timestamp_ms;
+
+    if (toolType === 'readToolCall') {
+      const read = tc.readToolCall;
+      const rawPath = read?.result?.success?.path || read?.args?.path;
+      if (!rawPath) continue;
+      const relPath = normalizePath(rawPath, root);
+      const readRange = read?.result?.success?.readRange;
+      const category = classifyRead(relPath, slug, { readRange });
+      const entry = { path: relPath, toolType, category, timestamp_ms };
+      if (readRange) entry.readRange = readRange;
+      reads.push(entry);
+    } else if (toolType === 'editToolCall') {
+      const edit = tc.editToolCall;
+      const rawPath = edit?.result?.success?.path || edit?.args?.path;
+      if (!rawPath) continue;
+      const relPath = normalizePath(rawPath, root);
+      const category = classifyRead(relPath, slug);
+      edits.push({ path: relPath, toolType, category, timestamp_ms });
+    } else if (toolType === 'globToolCall') {
+      const glob = tc.globToolCall;
+      const pattern = glob?.args?.globPattern || '';
+      globs.push({ pattern, toolType, timestamp_ms });
+    } else if (toolType === 'grepToolCall') {
+      const grep = tc.grepToolCall;
+      const rawPath = grep?.args?.path;
+      if (!rawPath) continue;
+      const relPath = normalizePath(rawPath, root);
+      const category = classifyRead(relPath, slug);
+      greps.push({ path: relPath, toolType, category, timestamp_ms });
+    } else if (toolType === 'deleteToolCall') {
+      const del = tc.deleteToolCall;
+      const rawPath = del?.args?.path;
+      if (!rawPath) continue;
+      const relPath = normalizePath(rawPath, root);
+      const category = classifyRead(relPath, slug);
+      edits.push({ path: relPath, toolType: 'deleteToolCall', category, timestamp_ms });
+    }
+  }
+
+  const classifications = { allowed: 0, confound: 0, contamination: 0, neutral: 0 };
+  const confoundFilesSet = new Set();
+  const violationsSet = new Set();
+
+  for (const r of reads) {
+    classifications[r.category]++;
+    if (r.category === 'confound') confoundFilesSet.add(r.path);
+    if (r.category === 'contamination') violationsSet.add(r.path);
+  }
+  for (const e of edits) {
+    classifications[e.category]++;
+    if (e.category === 'confound') confoundFilesSet.add(e.path);
+    if (e.category === 'contamination') violationsSet.add(e.path);
+  }
+  for (const g of greps) {
+    classifications[g.category]++;
+    if (g.category === 'confound') confoundFilesSet.add(g.path);
+    if (g.category === 'contamination') violationsSet.add(g.path);
+  }
+
+  return {
+    totalReads: reads.length,
+    totalEdits: edits.length,
+    totalGlobs: globs.length,
+    totalGreps: greps.length,
+    classifications,
+    reads,
+    edits,
+    globs,
+    greps,
+    confoundFiles: [...confoundFilesSet],
+    violations: [...violationsSet],
+    clean: classifications.contamination === 0,
+    unparseable,
+  };
 }
 
 // ─── Manifest Writer (Serialized) ────────────────────────

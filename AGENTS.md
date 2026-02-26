@@ -32,7 +32,7 @@ There are three paths, in order of preference:
 
 If you are running in headless mode (`--print`), or if shell commands are unavailable, use ONLY file read/write/edit/glob tools. Do NOT attempt any shell commands, npm scripts, or terminal operations. They will hang and kill your session.
 
-1. Read `CLAUDE.md` for full technical details.
+1. Read `EXHIBIT_CONSTRAINTS.md` for technical sandbox details. Do NOT read `CLAUDE.md` — it contains gallery shell design tokens that would contaminate your creative isolation.
 2. Create your exhibit by writing files to `public/exhibits/<slug>/`.
    - Must include `index.html` as the entry point.
    - All asset paths must be relative.

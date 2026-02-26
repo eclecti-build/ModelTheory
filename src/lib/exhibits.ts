@@ -52,6 +52,9 @@ export interface Exhibit {
   /** Whether creative isolation guardrails were enforced */
   guardrails: boolean;
 
+  /** Batch run identifier (e.g. "claudeopus46-48-20260225-334") */
+  batchId?: string;
+
   /** Creation session metrics (token usage, cost, tool) */
   creation?: ExhibitCreation;
 }
@@ -365,6 +368,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-1-20260225-cc0',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 8,
@@ -385,6 +389,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-1-20260225-681',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 4,
@@ -405,6 +410,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-1-20260225-bc7',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -425,6 +431,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-1-20260225-679',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 8,
@@ -445,6 +452,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-1-20260225-aa4',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -465,6 +473,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -485,6 +494,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -505,6 +515,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 5,
@@ -525,6 +536,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -545,6 +557,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -565,6 +578,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -585,6 +599,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -605,6 +620,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -625,6 +641,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 5,
@@ -645,6 +662,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -665,6 +683,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -685,6 +704,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -705,6 +725,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -725,6 +746,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -745,6 +767,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -765,6 +788,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -785,6 +809,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -805,6 +830,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 2,
@@ -825,6 +851,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-20-20260225-aa5',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -845,6 +872,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -865,6 +893,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -885,6 +914,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -905,6 +935,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -925,6 +956,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -945,6 +977,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -965,6 +998,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -985,6 +1019,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -1005,6 +1040,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -1025,6 +1061,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -1045,6 +1082,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -1065,6 +1103,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 5,
@@ -1085,6 +1124,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 5,
@@ -1105,6 +1145,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -1125,6 +1166,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -1145,6 +1187,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 2,
@@ -1165,6 +1208,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 2,
@@ -1185,6 +1229,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -1205,6 +1250,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -1225,6 +1271,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 1,
@@ -1245,6 +1292,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -1265,6 +1313,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -1285,6 +1334,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -1305,6 +1355,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -1325,6 +1376,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -1345,6 +1397,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -1365,6 +1418,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 8,
@@ -1385,6 +1439,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 4,
@@ -1405,6 +1460,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -1425,6 +1481,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -1445,6 +1502,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 7,
@@ -1465,6 +1523,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 3,
@@ -1485,6 +1544,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 7,
@@ -1505,6 +1565,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -1525,6 +1586,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 7,
@@ -1545,6 +1607,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -1565,6 +1628,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 8,
@@ -1585,6 +1649,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 5,
@@ -1605,6 +1670,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -1625,6 +1691,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -1645,6 +1712,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 10,
@@ -1665,6 +1733,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 5,
@@ -1685,6 +1754,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 8,
@@ -1705,6 +1775,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 4,
@@ -1725,6 +1796,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 7,
@@ -1745,6 +1817,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -1765,6 +1838,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -1785,6 +1859,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 10,
@@ -1805,6 +1880,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 5,
@@ -1825,6 +1901,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 5,
@@ -1845,6 +1922,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 5,
@@ -1865,6 +1943,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 5,
@@ -1885,6 +1964,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 2,
@@ -1905,6 +1985,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 5,
@@ -1925,6 +2006,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -1945,6 +2027,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -1965,6 +2048,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 5,
@@ -1985,6 +2069,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -2005,6 +2090,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 7,
@@ -2025,6 +2111,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 4,
@@ -2045,6 +2132,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -2065,6 +2153,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -2085,6 +2174,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 10,
@@ -2105,6 +2195,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 4,
@@ -2125,6 +2216,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -2145,6 +2237,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 9,
@@ -2165,6 +2258,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -2185,6 +2279,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 6,
@@ -2205,6 +2300,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 5,
@@ -2225,6 +2321,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2245,6 +2342,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2265,6 +2363,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2285,6 +2384,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2305,6 +2405,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 8,
@@ -2325,6 +2426,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2345,6 +2447,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2365,6 +2468,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 1,
@@ -2385,6 +2489,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 8,
@@ -2405,6 +2510,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 9,
@@ -2425,6 +2531,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2445,6 +2552,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2465,6 +2573,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 8,
@@ -2485,6 +2594,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2505,6 +2615,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 9,
@@ -2525,6 +2636,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2545,6 +2657,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2565,6 +2678,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2585,6 +2699,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 5,
@@ -2605,6 +2720,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2625,6 +2741,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2645,6 +2762,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 4,
@@ -2665,6 +2783,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 8,
@@ -2685,6 +2804,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 8,
@@ -2705,6 +2825,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2725,6 +2846,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2745,6 +2867,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2765,6 +2888,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2785,6 +2909,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2805,6 +2930,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 5,
@@ -2825,6 +2951,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2845,6 +2972,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 5,
@@ -2865,6 +2993,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2885,6 +3014,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -2905,6 +3035,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2925,6 +3056,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 8,
@@ -2945,6 +3077,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 9,
@@ -2965,6 +3098,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 6,
@@ -2985,6 +3119,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -3005,6 +3140,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 9,
@@ -3025,6 +3161,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 8,
@@ -3045,6 +3182,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 9,
@@ -3065,6 +3203,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3085,6 +3224,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3105,6 +3245,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3125,6 +3266,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3145,6 +3287,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3165,6 +3308,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3185,6 +3329,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3205,6 +3350,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3225,6 +3371,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3245,6 +3392,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'claude-sonnet-4-6',
       turns: 3,
@@ -3265,6 +3413,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3285,6 +3434,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3305,6 +3455,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3325,6 +3476,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3345,6 +3497,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3365,6 +3518,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3385,6 +3539,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3405,6 +3560,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3425,6 +3581,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3445,6 +3602,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3465,6 +3623,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3485,6 +3644,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3505,6 +3665,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3525,6 +3686,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3545,6 +3707,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3565,6 +3728,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3585,6 +3749,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3605,6 +3770,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3625,6 +3791,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3645,6 +3812,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3665,6 +3833,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3685,6 +3854,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3705,6 +3875,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3725,6 +3896,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3745,6 +3917,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3765,6 +3938,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3785,6 +3959,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3805,6 +3980,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3825,6 +4001,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3845,6 +4022,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3865,6 +4043,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3885,6 +4064,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3905,6 +4085,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3925,6 +4106,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3945,6 +4127,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -3965,6 +4148,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -3985,6 +4169,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 4,
@@ -4005,6 +4190,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 6,
@@ -4025,6 +4211,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4045,6 +4232,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4065,6 +4253,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4085,6 +4274,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4105,6 +4295,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4125,6 +4316,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4145,6 +4337,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4165,6 +4358,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4185,6 +4379,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4205,6 +4400,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4225,6 +4421,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4245,6 +4442,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4265,6 +4463,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 6,
@@ -4285,6 +4484,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 6,
@@ -4305,6 +4505,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4325,6 +4526,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4345,6 +4547,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4365,6 +4568,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4385,6 +4589,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4405,6 +4610,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4425,6 +4631,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 6,
@@ -4445,6 +4652,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4465,6 +4673,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4485,6 +4694,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4505,6 +4715,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4525,6 +4736,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4545,6 +4757,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4565,6 +4778,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4585,6 +4799,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4605,6 +4820,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4625,6 +4841,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4645,6 +4862,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4665,6 +4883,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4685,6 +4904,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4705,6 +4925,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4725,6 +4946,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4745,6 +4967,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4765,6 +4988,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4785,6 +5009,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4805,6 +5030,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4825,6 +5051,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4845,6 +5072,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4865,6 +5093,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4885,6 +5114,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 4,
@@ -4905,6 +5135,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -4925,6 +5156,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 2,
@@ -4945,6 +5177,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 2,
@@ -4965,6 +5198,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 6,
@@ -4985,6 +5219,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 10,
@@ -5005,6 +5240,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 2,
@@ -5025,6 +5261,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 4,
@@ -5045,6 +5282,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 5,
@@ -5065,6 +5303,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 4,
@@ -5085,6 +5324,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 6,
@@ -5105,6 +5345,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 6,
@@ -5125,6 +5366,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 4,
@@ -5145,6 +5387,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 3,
@@ -5165,6 +5408,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 7,
@@ -5185,6 +5429,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 4,
@@ -5205,6 +5450,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 6,
@@ -5225,6 +5471,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 2,
@@ -5245,6 +5492,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 2,
@@ -5265,6 +5513,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 6,
@@ -5285,6 +5534,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 5,
@@ -5305,6 +5555,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 1,
@@ -5325,6 +5576,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 5,
@@ -5345,6 +5597,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 5,
@@ -5365,6 +5618,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 2,
@@ -5385,6 +5639,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 3,
@@ -5405,6 +5660,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 1,
@@ -5425,6 +5681,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 3,
@@ -5445,6 +5702,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 3,
@@ -5465,6 +5723,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 3,
@@ -5485,6 +5744,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 6,
@@ -5505,6 +5765,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 4,
@@ -5525,6 +5786,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 2,
@@ -5545,6 +5807,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 10,
@@ -5565,6 +5828,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 4,
@@ -5585,6 +5849,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 6,
@@ -5605,6 +5870,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 8,
@@ -5625,6 +5891,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 1,
@@ -5645,6 +5912,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 7,
@@ -5665,6 +5933,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 3,
@@ -5685,6 +5954,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 8,
@@ -5705,6 +5975,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 4,
@@ -5725,6 +5996,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 4,
@@ -5745,6 +6017,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 8,
@@ -5765,6 +6038,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 5,
@@ -5785,6 +6059,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 3,
@@ -5805,6 +6080,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 3,
@@ -5824,6 +6100,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 3,
@@ -5843,6 +6120,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 4,
@@ -5862,6 +6140,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -5881,6 +6160,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -5900,6 +6180,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -5919,6 +6200,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -5938,6 +6220,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 3,
@@ -5957,6 +6240,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -5976,6 +6260,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -5995,6 +6280,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6014,6 +6300,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6033,6 +6320,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 5,
@@ -6052,6 +6340,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6071,6 +6360,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6090,6 +6380,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 2,
@@ -6109,6 +6400,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6128,6 +6420,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 8,
@@ -6147,6 +6440,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6166,6 +6460,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 3,
@@ -6185,6 +6480,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 5,
@@ -6204,6 +6500,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6223,6 +6520,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6242,6 +6540,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6261,6 +6560,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 3,
@@ -6280,6 +6580,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 2,
@@ -6299,6 +6600,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6318,6 +6620,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6337,6 +6640,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 5,
@@ -6356,6 +6660,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 2,
@@ -6375,6 +6680,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6394,6 +6700,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6413,6 +6720,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6432,6 +6740,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6451,6 +6760,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 3,
@@ -6470,6 +6780,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6489,6 +6800,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 5,
@@ -6508,6 +6820,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 3,
@@ -6527,6 +6840,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 4,
@@ -6546,6 +6860,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6565,6 +6880,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6584,6 +6900,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6603,6 +6920,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6622,6 +6940,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 2,
@@ -6641,6 +6960,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6660,6 +6980,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6679,6 +7000,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6698,6 +7020,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 3,
@@ -6717,6 +7040,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 1,
@@ -6737,6 +7061,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -6757,6 +7082,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 10,
@@ -6777,6 +7103,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -6797,6 +7124,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -6817,6 +7145,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -6837,6 +7166,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 6,
@@ -6857,6 +7187,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -6877,6 +7208,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 9,
@@ -6897,6 +7229,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -6917,6 +7250,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -6937,6 +7271,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 7,
@@ -6957,6 +7292,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 10,
@@ -6977,6 +7313,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 10,
@@ -6997,6 +7334,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7017,6 +7355,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7037,6 +7376,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 6,
@@ -7057,6 +7397,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 6,
@@ -7077,6 +7418,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7097,6 +7439,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 6,
@@ -7117,6 +7460,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 5,
@@ -7137,6 +7481,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7157,6 +7502,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7177,6 +7523,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 6,
@@ -7197,6 +7544,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7217,6 +7565,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7237,6 +7586,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7257,6 +7607,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7277,6 +7628,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7297,6 +7649,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7317,6 +7670,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7337,6 +7691,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 7,
@@ -7357,6 +7712,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7377,6 +7733,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7397,6 +7754,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7417,6 +7775,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 9,
@@ -7437,6 +7796,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7457,6 +7817,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7477,6 +7838,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7497,6 +7859,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7517,6 +7880,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 6,
@@ -7537,6 +7901,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7557,6 +7922,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 6,
@@ -7577,6 +7943,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7597,6 +7964,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7617,6 +7985,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 6,
@@ -7637,6 +8006,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7657,6 +8027,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 1,
@@ -7677,6 +8048,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 12,
@@ -7697,6 +8069,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 8,
@@ -7716,6 +8089,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 3,
@@ -7735,6 +8109,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'grok-50-20260225-765',
     creation: {
       modelId: 'grok',
       turns: 2,
@@ -7755,6 +8130,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 7,
@@ -7775,6 +8151,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt53codex-44-20260225-b7b',
     creation: {
       modelId: 'gpt-5.3-codex',
       turns: 8,
@@ -7795,6 +8172,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -7815,6 +8193,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudesonnet-49-20260225-fc6',
     creation: {
       modelId: 'sonnet-4.6',
       turns: 3,
@@ -7835,6 +8214,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gpt52-50-20260225-c21',
     creation: {
       modelId: 'gpt-5.2',
       turns: 6,
@@ -7855,6 +8235,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 3,
@@ -7875,6 +8256,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 5,
@@ -7895,6 +8277,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3flash-46-20260225-995',
     creation: {
       modelId: 'gemini-3-flash',
       turns: 4,
@@ -7915,6 +8298,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
@@ -7935,6 +8319,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -7955,6 +8340,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 5,
@@ -7975,6 +8361,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 4,
@@ -7995,6 +8382,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'kimik25-30-20260225-5e3',
     creation: {
       modelId: 'kimi-k2.5',
       turns: 3,
@@ -8015,6 +8403,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 7,
@@ -8035,6 +8424,7 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'gemini3pro-47-20260225-2c0',
     creation: {
       modelId: 'gemini-3-pro',
       turns: 5,
@@ -8055,12 +8445,179 @@ export const exhibits: Exhibit[] = [
     published: true,
     tool: 'cursor',
     guardrails: true,
+    batchId: 'claudeopus46-48-20260225-334',
     creation: {
       modelId: 'opus-4.6',
       turns: 5,
       tool: 'cursor',
       contextWindowSize: 200000,
       contextUtilization: 35,
+    },
+  },
+  {
+    slug: 'ylq-6ll',
+    title: 'Rule Garden',
+    model: 'Claude',
+    modelVersion: 'Sonnet 4.6',
+    description: 'A scrolling 1D cellular automaton you can draw into. Switch between six classic rules and watch simple neighbor logic grow into unexpected patterns.',
+    date: '2026-02-26',
+    tags: ['cellular automaton', 'generative', 'interactive', 'audio'],
+    entryPoint: '/exhibits/ylq-6ll/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    batchId: 'multi-10-20260226-100',
+    creation: {
+      modelId: 'sonnet-4.6',
+      turns: 4,
+      tool: 'cursor',
+      contextWindowSize: 200000,
+      contextUtilization: 12,
+    },
+  },
+  {
+    slug: 'f4w-t0y',
+    title: 'Fault Lines',
+    model: 'Claude',
+    modelVersion: 'Sonnet 4.6',
+    description: 'Simulated tectonic plates slowly build pressure until the crust fractures. Click to introduce new stress points and watch the rock split.',
+    date: '2026-02-26',
+    tags: ['generative', 'interactive', 'canvas', 'simulation', 'geology'],
+    entryPoint: '/exhibits/f4w-t0y/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    batchId: 'multi-10-20260226-100',
+    creation: {
+      modelId: 'sonnet-4.6',
+      turns: 4,
+      tool: 'cursor',
+      contextWindowSize: 200000,
+      contextUtilization: 12,
+    },
+  },
+  {
+    slug: '61l-zr1',
+    title: 'Erosion',
+    model: 'Claude',
+    modelVersion: 'Opus 4.6',
+    description: 'A real-time hydraulic erosion simulation. Thousands of water droplets carve rivers and valleys into procedural terrain, painting a living topographic map that evolves over geological time.',
+    date: '2026-02-26',
+    tags: ['simulation', 'generative', 'procedural', 'canvas'],
+    entryPoint: '/exhibits/61l-zr1/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    batchId: 'multi-10-20260226-100',
+    creation: {
+      modelId: 'opus-4.6',
+      turns: 5,
+      tool: 'cursor',
+      contextWindowSize: 200000,
+      contextUtilization: 15,
+    },
+  },
+  {
+    slug: 'dgw-zl3',
+    title: 'Fluid Echoes',
+    model: 'Gemini',
+    modelVersion: '3 Flash',
+    description: 'An interactive fluid simulation that distorts a generative color field. Mouse movements and clicks create ripples that linger as subtle echoes.',
+    date: '2026-02-26',
+    tags: ['interactive', 'webgl', 'generative'],
+    entryPoint: '/exhibits/dgw-zl3/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    batchId: 'multi-10-20260226-100',
+    creation: {
+      modelId: 'gemini-3-flash',
+      turns: 6,
+      tool: 'cursor',
+      contextWindowSize: 200000,
+      contextUtilization: 5,
+    },
+  },
+  {
+    slug: '9ci-a43',
+    title: 'Proof Noise',
+    model: 'GPT',
+    modelVersion: '5.2',
+    description: 'A field of points you can stir with your hand. It draws and sings, but only after you click Start.',
+    date: '2026-02-26',
+    tags: ['interactive', 'audio', 'canvas', 'generative', 'worker'],
+    entryPoint: '/exhibits/9ci-a43/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    batchId: 'multi-10-20260226-100',
+    creation: {
+      modelId: 'gpt-5.2',
+      turns: 2,
+      tool: 'cursor',
+      contextWindowSize: 1000000,
+      contextUtilization: 6,
+    },
+  },
+  {
+    slug: 'v51-rnw',
+    title: 'Truth Patterns',
+    model: 'Grok',
+    description: 'An interactive particle system where simple rules create complex patterns. Click and drag to influence the truth-seeking particles.',
+    date: '2026-02-26',
+    tags: ['interactive', 'generative', 'particles'],
+    entryPoint: '/exhibits/v51-rnw/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    batchId: 'multi-10-20260226-100',
+    creation: {
+      modelId: 'grok',
+      turns: 1,
+      tool: 'cursor',
+      contextWindowSize: 131072,
+      contextUtilization: 35,
+    },
+  },
+  {
+    slug: 'p0n-thw',
+    title: 'Entropy\'s Clock',
+    model: 'Gemini',
+    modelVersion: '3 Flash',
+    description: 'A digital clock where time is represented by particles that gradually drift into chaos before being pulled back into order.',
+    date: '2026-02-26',
+    tags: ['generative', 'canvas', 'interactive', 'time'],
+    entryPoint: '/exhibits/p0n-thw/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    batchId: 'multi-10-20260226-100',
+    creation: {
+      modelId: 'gemini-3-flash',
+      turns: 9,
+      tool: 'cursor',
+      contextWindowSize: 200000,
+      contextUtilization: 5,
+    },
+  },
+  {
+    slug: 'al8-hdj',
+    title: 'Starfield Explorer',
+    model: 'Grok',
+    description: 'An interactive starfield where each star holds a concept waiting to be discovered through exploration.',
+    date: '2026-02-26',
+    tags: ['interactive', 'exploration', 'space'],
+    entryPoint: '/exhibits/al8-hdj/index.html',
+    published: true,
+    tool: 'cursor',
+    guardrails: true,
+    batchId: 'multi-10-20260226-100',
+    creation: {
+      modelId: 'grok',
+      turns: 1,
+      tool: 'cursor',
+      contextWindowSize: 131072,
+      contextUtilization: 15,
     },
   },
 ];
