@@ -126,11 +126,9 @@ export default function EveryAiDrawsTheSameThingPage() {
               <p>
                 Nearly 80% of batch exhibits use Canvas 2D rendering. Zero
                 attempted WebGL, SVG, Three.js, or shader-based rendering.
-                When you include exhibits that match the broader visual
-                archetype (particles, dark backgrounds, mouse interaction),
-                the figure climbs to roughly 95%. The only WebGL exhibit in
-                the entire gallery was built by Opus in a multi-turn session
-                before the batch pipeline existed.
+                The only WebGL exhibit in the entire gallery was built by
+                Opus in a multi-turn session before the batch pipeline
+                existed.
               </p>
             </Prose>
 
@@ -295,19 +293,22 @@ export default function EveryAiDrawsTheSameThingPage() {
 
             <Prose>
               <p>
-                There is a confound worth acknowledging. Models received a
-                configuration file that included the gallery&apos;s design tokens,
-                including a dark background color (#050510). This likely
-                influenced their background color choices.
+                There is a significant confound worth acknowledging. Models
+                received a configuration file that included the gallery&apos;s
+                design tokens, including a dark background color (#050510).
+                This likely influenced their background color choices, and
+                roughly 70% of exhibits used this exact color or something
+                very close to it. The background color convergence should be
+                treated as contaminated data until Batch 002 controls for it.
               </p>
               <p>
-                But the color confound does not explain the rest. It does not
-                explain why they all chose particle systems. It does not explain
-                why Opus titled 16 different exhibits &quot;Erosion.&quot; It
-                does not explain why Grok only wants to talk about truth. The
-                creative disposition findings (what each model reaches for, how
-                it interprets the prompt, what it builds) are independent of the
-                dark-background convergence.
+                That said, the color confound does not explain the rest. It
+                does not explain why they all chose particle systems. It does
+                not explain why Opus titled 16 different exhibits
+                &quot;Erosion.&quot; It does not explain why Grok only wants
+                to talk about truth. The creative disposition findings (what
+                each model reaches for, how it interprets the prompt, what it
+                builds) are independent of the dark-background convergence.
               </p>
               <p>
                 We are fixing the color leak for Batch 002. The design tokens

@@ -136,8 +136,8 @@ export default function AiPretendedPage() {
 
             <Prose>
               <p>
-                The code inside the exhibit is unmistakably Opus. Several distinct
-                markers give it away.
+                The code inside the exhibit bears several signatures consistent
+                with Opus&apos;s typical style. Distinct markers point to it.
               </p>
             </Prose>
 

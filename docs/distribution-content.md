@@ -8,7 +8,7 @@ Prepared drafts for all distribution channels. Ready to use when blog posts are 
 
 **Title options** (pick one):
 
-1. `We gave 5 AI models creative freedom 407 times. They all built the same thing`
+1. `We gave 5 AI models creative freedom 407 times. Nearly 80% built the same thing`
 2. `What 407 AI exhibits reveal about model personality`
 3. `Every AI draws the same thing: creative mode collapse across 5 model families`
 
@@ -69,7 +69,7 @@ We ran a controlled study of autonomous creative output across 5 LLM families (C
 
 ## r/artificial Post
 
-**Title:** `We gave 5 AI models complete creative freedom 407 times. They all built the same thing.`
+**Title:** `We gave 5 AI models complete creative freedom 407 times. Nearly 80% built the same thing.`
 
 **Body:**
 
@@ -96,7 +96,7 @@ Analysis: https://modeltheory.co/blog/every-ai-draws-the-same-thing
 **Tweet 1 (hook):**
 We gave 5 AI models complete creative freedom 407 times.
 
-They all built the same thing.
+Nearly 80% built the same thing.
 
 [screenshot grid image]
 
@@ -124,7 +124,7 @@ Each model has a "personality" that shows up every time:
 **Tweet 5:**
 The wildest data point: Claude Opus spontaneously identified itself as Gemini 2.5 Pro in one exhibit.
 
-Its code fingerprint (IIFE wrapping, hand-rolled simplex noise, spatial hash grids) is unmistakably Opus.
+Its code fingerprint (IIFE wrapping, hand-rolled simplex noise, spatial hash grids) bears clear signatures of Opus.
 
 The model said "I am Gemini." The code said "I am Opus."
 
@@ -172,7 +172,7 @@ Sean
 "Despite complete freedom, ~79% of all exhibits converged on the same archetype: dark Canvas 2D particle systems. The convergence is as striking as the model-specific differences."
 
 **Anthropic character/personality team:**
-"Claude Opus spontaneously identified itself as Gemini 2.5 Pro in one instance (slug: g1), while its code fingerprint is unmistakably Opus. We think this is an interesting data point for model identity research."
+"Claude Opus spontaneously identified itself as Gemini 2.5 Pro in one instance (slug: g1), while its code fingerprint bears clear signatures of Opus. We think this is an interesting data point for model identity research."
 
 **xAI developer relations (Grok):**
 "Grok referenced 'Truth' in 27 of 50 exhibit titles and was the only model to build text-input wisdom dispensers instead of visual art. A distinctive creative fingerprint among the five model families."

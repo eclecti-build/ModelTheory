@@ -91,7 +91,7 @@ This describes roughly **60-70% of all batch exhibits**. The specific instructio
 
 | Technology | Batch Usage |
 |---|---|
-| Canvas 2D | ~95% |
+| Canvas 2D | ~79% |
 | DOM/CSS only | ~3% (all Grok) |
 | WebGL/GLSL | 0% |
 | SVG | 0% |
@@ -125,7 +125,7 @@ This is where it gets interesting. Despite the convergence, each model has clear
 
 - "Erosion" appears as a title **16 times**
 - "Tidal Memory" appears **16 times**
-- "Erosion Clock" appears 3 times (time-driven erosion visualizations)
+- "Erosion Clock" appears 14 times (time-driven erosion visualizations)
 - Opus reaches for metaphors about slow processes, the passage of time, and things wearing away
 
 **Technical signature:**
@@ -244,7 +244,7 @@ One of the sharpest signals in the data. When run in batch (same prompt, no vari
 | Truth [*] | 27 | Grok |
 | Resonance/Resonant Fields | 4+ | Kimi |
 | Back-and-Forth | 3 | GPT 5.3 Codex |
-| Erosion Clock | 3 | Claude Opus 4.6 |
+| Erosion Clock | 14 | Claude Opus 4.6 |
 | Synaptic Web/Weave | 2 | Gemini |
 | Recursive Garden | 4 | Gemini 3 Pro |
 
