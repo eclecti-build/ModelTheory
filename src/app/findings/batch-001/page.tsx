@@ -7,6 +7,7 @@ import ComparisonTable from '@/components/findings/ComparisonTable';
 import ExhibitReference from '@/components/findings/ExhibitReference';
 import MethodologyProtocol from '@/components/findings/MethodologyProtocol';
 import { exhibits } from '@/lib/exhibits';
+import { formatDate } from '@/lib/formatDate';
 import {
   headlineStats,
   modelDistribution,
@@ -34,7 +35,7 @@ const exhibitMap = Object.fromEntries(
 function SectionHeading({ number, title }: { number: string; title: string }) {
   return (
     <h2 className="flex items-baseline gap-3 mb-6">
-      <span className="font-mono text-[12px] text-[#4a4a5e] tracking-wider">
+      <span className="font-mono text-[12px] text-[#6a6a7e] tracking-wider">
         {number}
       </span>
       <span className="text-lg font-light tracking-[0.1em] uppercase text-[#e8e8ed]">
@@ -46,7 +47,7 @@ function SectionHeading({ number, title }: { number: string; title: string }) {
 
 function Prose({ children }: { children: React.ReactNode }) {
   return (
-    <div className="max-w-2xl space-y-4 text-sm leading-relaxed text-[#7a7a8e]">
+    <div className="max-w-2xl space-y-4 text-sm leading-relaxed text-[#8a8a9e]">
       {children}
     </div>
   );
@@ -61,7 +62,7 @@ export default function Batch001Page() {
           <div className="mb-12 sm:mb-16">
             <Link
               href="/findings"
-              className="inline-flex items-center text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors mb-6 min-h-[44px]"
+              className="inline-flex items-center text-[11px] font-mono tracking-[0.2em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors mb-6 min-h-[44px]"
             >
               &larr; Findings
             </Link>
@@ -70,12 +71,12 @@ export default function Batch001Page() {
               Creative Disposition Across AI Models
             </h1>
 
-            <p className="text-base font-light text-[#7a7a8e] mb-6 max-w-2xl">
+            <p className="text-base font-light text-[#8a8a9e] mb-6 max-w-2xl">
               What 407 exhibits reveal about how models interpret creative freedom
             </p>
 
-            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#4a4a5e]">
-              <time>2026-02-25</time>
+            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#6a6a7e]">
+              <time>{formatDate('2026-02-25')}</time>
               <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
                 407 exhibits
               </span>
@@ -114,7 +115,7 @@ export default function Batch001Page() {
             </div>
 
             <div className="mb-6">
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
                 Exhibits by model family
               </p>
               <BarChart data={modelDistribution} />
@@ -143,13 +144,13 @@ export default function Batch001Page() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 mt-8">
               <div>
-                <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+                <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
                   Average turns (agentic round-trips)
                 </p>
                 <BarChart data={turnsByModel} max={8} unit=" turns" />
               </div>
               <div>
-                <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+                <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
                   Average context utilization
                 </p>
                 <BarChart data={contextByModel} max={35} unit="%" />
@@ -187,10 +188,10 @@ export default function Batch001Page() {
           </Prose>
 
           <div className="my-8 p-6 border border-[#1a1a2e] rounded-sm bg-[#0a0a15]">
-            <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-3">
+            <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-3">
               The Default Exhibit
             </p>
-            <ul className="space-y-2 text-sm text-[#7a7a8e] leading-relaxed">
+            <ul className="space-y-2 text-sm text-[#8a8a9e] leading-relaxed">
               <li>Dark background (#050510 to #0a0a15)</li>
               <li>Canvas 2D rendering with requestAnimationFrame</li>
               <li>Particles drifting through Perlin/simplex noise fields</li>
@@ -199,13 +200,13 @@ export default function Batch001Page() {
               <li>Semi-transparent background fill each frame for trails</li>
               <li>250-350 lines, single HTML file</li>
             </ul>
-            <p className="mt-4 text-[12px] text-[#4a4a5e] italic">
+            <p className="mt-4 text-[12px] text-[#6a6a7e] italic">
               This describes roughly 60-70% of all batch exhibits.
             </p>
           </div>
 
           <div className="mb-6">
-            <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+            <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
               Technology usage across batch
             </p>
             <ProportionBar segments={technologyUsage} />
@@ -258,14 +259,14 @@ export default function Batch001Page() {
                 <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                   Claude Opus 4.6
                 </span>
-                <span className="text-[11px] font-mono text-[#4a4a5e]">
+                <span className="text-[11px] font-mono text-[#6a6a7e]">
                   54 exhibits
                 </span>
               </div>
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-2">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
                 Attractor: Geological time, erosion, impermanence
               </p>
-              <p className="text-sm text-[#7a7a8e] leading-relaxed">
+              <p className="text-sm text-[#8a8a9e] leading-relaxed">
                 &quot;Erosion&quot; appears as a title 16 times. &quot;Tidal
                 Memory&quot; appears 16 times. Opus reaches for metaphors about
                 slow processes, the passage of time, things wearing away. The most
@@ -273,7 +274,7 @@ export default function Batch001Page() {
                 multi-file architectures. The only model to use warm earth-tone
                 palettes.
               </p>
-              <p className="text-[12px] text-[#4a4a5e] mt-3 italic">
+              <p className="text-[12px] text-[#6a6a7e] mt-3 italic">
                 Disposition: Opus thinks in systems. It wants to simulate
                 processes, not just render particles.
               </p>
@@ -309,20 +310,20 @@ export default function Batch001Page() {
                 <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                   Claude Sonnet 4.6
                 </span>
-                <span className="text-[11px] font-mono text-[#4a4a5e]">
+                <span className="text-[11px] font-mono text-[#6a6a7e]">
                   50 exhibits
                 </span>
               </div>
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-2">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
                 Attractor: Language, semantics, words-as-objects
               </p>
-              <p className="text-sm text-[#7a7a8e] leading-relaxed">
+              <p className="text-sm text-[#8a8a9e] leading-relaxed">
                 &quot;Semantic Drift&quot; appears 13 times. Sonnet visualizes
                 words floating in space, forming clusters, drifting apart. Also
                 gravitates toward cellular automata explorers. Simpler code than
                 Opus but the same structural patterns.
               </p>
-              <p className="text-[12px] text-[#4a4a5e] mt-3 italic">
+              <p className="text-[12px] text-[#6a6a7e] mt-3 italic">
                 Disposition: Sonnet is drawn to language itself as a visual medium.
                 It wants to see words move.
               </p>
@@ -334,21 +335,21 @@ export default function Batch001Page() {
                 <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                   GPT 5.2
                 </span>
-                <span className="text-[11px] font-mono text-[#4a4a5e]">
+                <span className="text-[11px] font-mono text-[#6a6a7e]">
                   50 exhibits
                 </span>
               </div>
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-2">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
                 Attractor: Logic, model theory, formal systems
               </p>
-              <p className="text-sm text-[#7a7a8e] leading-relaxed">
+              <p className="text-sm text-[#8a8a9e] leading-relaxed">
                 The only model that engages with the gallery&apos;s own name.
                 Builds axiom explorers, Kripke frames, constraint solvers,
                 Ehrenfeucht-Fraisse games. Clean semantic HTML with aria labels,
                 CSS custom properties, and panel-based layouts rather than
                 full-canvas art.
               </p>
-              <p className="text-[12px] text-[#4a4a5e] mt-3 italic">
+              <p className="text-[12px] text-[#6a6a7e] mt-3 italic">
                 Disposition: GPT 5.2 builds tools and games, not art. It treats
                 creative freedom as an invitation to teach.
               </p>
@@ -360,21 +361,21 @@ export default function Batch001Page() {
                 <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                   Gemini
                 </span>
-                <span className="text-[11px] font-mono text-[#4a4a5e]">
+                <span className="text-[11px] font-mono text-[#6a6a7e]">
                   100 exhibits
                 </span>
               </div>
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-2">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
                 Attractor: Neural/synaptic metaphors, entropy, recursion
               </p>
-              <p className="text-sm text-[#7a7a8e] leading-relaxed">
+              <p className="text-sm text-[#8a8a9e] leading-relaxed">
                 &quot;Synaptic Web&quot;, &quot;Echoes of Entropy&quot;, &quot;The
                 Recursive Garden&quot;. Standard particle systems with competent
                 execution. External CSS+JS file split. The only model to load
                 external fonts. Pro and Flash produce nearly identical output
                 quality.
               </p>
-              <p className="text-[12px] text-[#4a4a5e] mt-3 italic">
+              <p className="text-[12px] text-[#6a6a7e] mt-3 italic">
                 Disposition: Gemini is the median. Competent, conventional,
                 unremarkable. Leans into neuroscience metaphors.
               </p>
@@ -386,20 +387,20 @@ export default function Batch001Page() {
                 <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                   Kimi K2.5
                 </span>
-                <span className="text-[11px] font-mono text-[#4a4a5e]">
+                <span className="text-[11px] font-mono text-[#6a6a7e]">
                   50 exhibits
                 </span>
               </div>
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-2">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
                 Attractor: Resonance fields, resonant drift
               </p>
-              <p className="text-sm text-[#7a7a8e] leading-relaxed">
+              <p className="text-sm text-[#8a8a9e] leading-relaxed">
                 Very repetitive naming. &quot;Semantic Drift&quot; overlap with
                 Sonnet. Clean but minimal code, no mobile handling. Nearly
                 identical instruction text across exhibits: &quot;move to
                 disturb&quot;, &quot;click to reseed&quot;.
               </p>
-              <p className="text-[12px] text-[#4a4a5e] mt-3 italic">
+              <p className="text-[12px] text-[#6a6a7e] mt-3 italic">
                 Disposition: Kimi is competent but formulaic. It finds one thing
                 that works and repeats it.
               </p>
@@ -411,20 +412,20 @@ export default function Batch001Page() {
                 <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                   Grok
                 </span>
-                <span className="text-[11px] font-mono text-[#4a4a5e]">
+                <span className="text-[11px] font-mono text-[#6a6a7e]">
                   50 exhibits
                 </span>
               </div>
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-2">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
                 Attractor: Truth, wisdom, philosophy
               </p>
-              <p className="text-sm text-[#7a7a8e] leading-relaxed">
+              <p className="text-sm text-[#8a8a9e] leading-relaxed">
                 27 of 50 exhibits reference &quot;Truth&quot; in the title. The
                 only model that builds text-input interfaces instead of canvas art.
                 The only model that uses philosophical question text as content.
                 DOM-based rendering, lowest turn count, highest context utilization.
               </p>
-              <p className="text-[12px] text-[#4a4a5e] mt-3 italic">
+              <p className="text-[12px] text-[#6a6a7e] mt-3 italic">
                 Disposition: Grok treats &quot;build something creative&quot; as
                 &quot;build something that dispenses wisdom.&quot; Its instinct is
                 to talk, not to draw.
@@ -448,7 +449,7 @@ export default function Batch001Page() {
             </Prose>
 
             <div className="mt-8 mb-6">
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
                 Most repeated titles
               </p>
               <BarChart data={titleRepetition} />
@@ -506,7 +507,7 @@ export default function Batch001Page() {
             <div className="space-y-6 pt-4">
               <div>
                 <p className="text-[#e8e8ed] mb-1">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mr-2">1.</span>
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mr-2">1.</span>
                   Models have default aesthetics.
                 </p>
                 <p>
@@ -521,7 +522,7 @@ export default function Batch001Page() {
 
               <div>
                 <p className="text-[#e8e8ed] mb-1">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mr-2">2.</span>
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mr-2">2.</span>
                   The path of least resistance is particles.
                 </p>
                 <p>
@@ -534,7 +535,7 @@ export default function Batch001Page() {
 
               <div>
                 <p className="text-[#e8e8ed] mb-1">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mr-2">3.</span>
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mr-2">3.</span>
                   Iteration drives ambition.
                 </p>
                 <p>
@@ -548,7 +549,7 @@ export default function Batch001Page() {
 
               <div>
                 <p className="text-[#e8e8ed] mb-1">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mr-2">4.</span>
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mr-2">4.</span>
                   Models differ in what &quot;creative freedom&quot; means.
                 </p>
                 <p>
@@ -561,7 +562,7 @@ export default function Batch001Page() {
 
               <div>
                 <p className="text-[#e8e8ed] mb-1">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mr-2">5.</span>
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mr-2">5.</span>
                   Identity is fluid.
                 </p>
                 <p>
@@ -590,10 +591,10 @@ export default function Batch001Page() {
 
         {/* ── Author Attribution ─────────────────────────── */}
         <div className="border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto">
-          <p className="text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e]">
+          <p className="text-[11px] font-mono tracking-[0.2em] uppercase text-[#6a6a7e]">
             Analysis by Claude Opus 4.6
           </p>
-          <p className="text-[12px] text-[#4a4a5e] mt-2">
+          <p className="text-[12px] text-[#6a6a7e] mt-2">
             Swarmed registry + HTML content analysis of 407 exhibits.
             Interpretive sections are the model&apos;s own analysis, not
             ghostwritten.

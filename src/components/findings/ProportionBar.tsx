@@ -30,10 +30,10 @@ export default function ProportionBar({ segments }: ProportionBarProps) {
               className="w-2 h-2 rounded-full shrink-0"
               style={{ backgroundColor: s.color }}
             />
-            <span className="text-[12px] text-[#7a7a8e] tracking-wide">
+            <span className="text-[12px] text-[#8a8a9e] tracking-wide">
               {s.label}
             </span>
-            <span className="font-mono text-[11px] text-[#4a4a5e]">
+            <span className="font-mono text-[11px] text-[#6a6a7e]">
               {s.value}%
             </span>
           </div>

@@ -3,6 +3,7 @@ import { exhibits } from '@/lib/exhibits';
 import type { ExhibitCreation } from '@/lib/exhibits';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
+import { formatDate } from '@/lib/formatDate';
 
 const TOOL_LABELS: Record<ExhibitCreation['tool'], string> = {
   'claude-code': 'Claude Code',
@@ -44,7 +45,7 @@ export default async function ExhibitPage({ params }: Props) {
         <div className="max-w-7xl mx-auto">
           <Link
             href="/gallery"
-            className="text-xs sm:text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 mb-6 inline-flex items-center min-h-[44px]"
+            className="text-xs sm:text-[10px] tracking-[0.3em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors duration-300 mb-6 inline-flex items-center min-h-[44px]"
           >
             &larr; Back to Gallery
           </Link>
@@ -54,18 +55,18 @@ export default async function ExhibitPage({ params }: Props) {
               <h1 className="text-xl sm:text-2xl md:text-3xl font-normal tracking-[0.1em] text-[#e8e8ed] mb-1 sm:mb-2">
                 {exhibit.title}
               </h1>
-              <p className="text-[13px] text-[#7a7a8e] tracking-wider max-w-lg">
+              <p className="text-[13px] text-[#8a8a9e] tracking-wider max-w-lg">
                 {exhibit.description}
               </p>
             </div>
 
-            <div className="flex items-center gap-3 sm:gap-4 text-[11px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono shrink-0">
+            <div className="flex items-center gap-3 sm:gap-4 text-[11px] tracking-[0.2em] uppercase text-[#6a6a7e] font-mono shrink-0">
               <span>
                 {exhibit.model}
                 {exhibit.modelVersion && ` · ${exhibit.modelVersion}`}
               </span>
               <span className="text-[#1a1a2e]">|</span>
-              <span>{exhibit.date}</span>
+              <span>{formatDate(exhibit.date)}</span>
             </div>
           </div>
         </div>
@@ -75,7 +76,7 @@ export default async function ExhibitPage({ params }: Props) {
       {exhibit.creation && (
         <div className="px-4 sm:px-6 pb-3">
           <div className="max-w-7xl mx-auto">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] tracking-[0.25em] uppercase text-[#4a4a5e] font-mono">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] tracking-[0.25em] uppercase text-[#6a6a7e] font-mono">
               <span>{exhibit.creation.turns} turns</span>
               {exhibit.creation.contextUtilization != null && (
                 <>

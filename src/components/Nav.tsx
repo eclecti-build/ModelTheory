@@ -49,7 +49,7 @@ export default function Nav() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
         <Link
           href="/"
-          className="font-mono text-[13px] font-normal tracking-[0.3em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
+          className="font-mono text-[13px] font-normal tracking-[0.3em] uppercase text-[#8a8a9e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
         >
           Model Theory
         </Link>
@@ -60,7 +60,7 @@ export default function Nav() {
             <Link
               key={href}
               href={href}
-              className="text-[13px] font-normal tracking-[0.2em] uppercase text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
+              className="text-[13px] font-normal tracking-[0.2em] uppercase text-[#8a8a9e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
             >
               {label}
             </Link>
@@ -75,12 +75,12 @@ export default function Nav() {
           aria-expanded={menuOpen}
         >
           <span
-            className={`block w-5 h-px bg-[#7a7a8e] transition-all duration-300 ${
+            className={`block w-5 h-px bg-[#8a8a9e] transition-all duration-300 ${
               menuOpen ? 'rotate-45 translate-y-[3px]' : ''
             }`}
           />
           <span
-            className={`block w-5 h-px bg-[#7a7a8e] mt-[5px] transition-all duration-300 ${
+            className={`block w-5 h-px bg-[#8a8a9e] mt-[5px] transition-all duration-300 ${
               menuOpen ? '-rotate-45 -translate-y-[2px]' : ''
             }`}
           />
@@ -102,7 +102,7 @@ export default function Nav() {
               className={`text-lg tracking-[0.2em] uppercase transition-colors duration-300 py-4 px-8 ${
                 pathname.startsWith(href)
                   ? 'text-[#e8e8ed]'
-                  : 'text-[#7a7a8e] active:text-[#e8e8ed]'
+                  : 'text-[#8a8a9e] active:text-[#e8e8ed]'
               }`}
             >
               {label}

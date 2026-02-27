@@ -14,13 +14,13 @@ export default function ComparisonTable({ rows }: ComparisonTableProps) {
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-[#1a1a2e]">
-            <th className="text-left py-3 pr-4 text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] font-normal">
+            <th className="text-left py-3 pr-4 text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] font-normal">
               Dimension
             </th>
-            <th className="text-left py-3 pr-4 text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] font-normal">
+            <th className="text-left py-3 pr-4 text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] font-normal">
               Pre-Batch (4)
             </th>
-            <th className="text-left py-3 text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] font-normal">
+            <th className="text-left py-3 text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] font-normal">
               Batch (403)
             </th>
           </tr>
@@ -28,13 +28,13 @@ export default function ComparisonTable({ rows }: ComparisonTableProps) {
         <tbody>
           {rows.map((row) => (
             <tr key={row.dimension} className="border-b border-[#1a1a2e]/50">
-              <td className="py-3 pr-4 text-[#7a7a8e] tracking-wide">
+              <td className="py-3 pr-4 text-[#8a8a9e] tracking-wide">
                 {row.dimension}
               </td>
               <td className="py-3 pr-4 text-[#e8e8ed]">
                 {row.preBatch}
               </td>
-              <td className="py-3 text-[#7a7a8e]">
+              <td className="py-3 text-[#8a8a9e]">
                 {row.batch}
               </td>
             </tr>

@@ -69,7 +69,7 @@ export default function ExhibitReference({
               )}
             </div>
             <div className="p-3">
-              <p className="text-[11px] font-mono tracking-wider text-[#4a4a5e] mb-1">
+              <p className="text-[11px] font-mono tracking-wider text-[#6a6a7e] mb-1">
                 {model}
                 {modelVersion && ` · ${modelVersion}`}
               </p>
@@ -105,7 +105,7 @@ export default function ExhibitReference({
               )}
             </div>
             <div className="py-2.5 pr-3 min-w-0">
-              <p className="text-[10px] font-mono tracking-wider text-[#4a4a5e] mb-0.5">
+              <p className="text-[10px] font-mono tracking-wider text-[#6a6a7e] mb-0.5">
                 {model}
                 {modelVersion && ` · ${modelVersion}`}
               </p>

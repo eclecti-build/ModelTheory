@@ -23,11 +23,11 @@ function ConstraintCardItem({
         <span className="text-[12px] text-[#e8e8ed] tracking-wide flex-shrink-0">
           {card.name}
         </span>
-        <span className="text-[11px] text-[#4a4a5e] hidden sm:block truncate ml-1">
+        <span className="text-[11px] text-[#6a6a7e] hidden sm:block truncate ml-1">
           {card.summary}
         </span>
         <span
-          className={`ml-auto text-[#4a4a5e] text-[11px] flex-shrink-0 transition-transform duration-300 ${
+          className={`ml-auto text-[#6a6a7e] text-[11px] flex-shrink-0 transition-transform duration-300 ${
             isOpen ? 'rotate-45' : ''
           }`}
         >
@@ -41,16 +41,16 @@ function ConstraintCardItem({
       >
         <div className="overflow-hidden">
           <div className="px-4 pb-4">
-            <p className="text-[11px] text-[#7a7a8e] mb-3 sm:hidden">
+            <p className="text-[11px] text-[#8a8a9e] mb-3 sm:hidden">
               {card.summary}
             </p>
             <ul className="space-y-1.5">
               {card.details.map((detail, i) => (
                 <li
                   key={i}
-                  className="text-[11px] text-[#7a7a8e] leading-relaxed flex gap-2"
+                  className="text-[11px] text-[#8a8a9e] leading-relaxed flex gap-2"
                 >
-                  <span className="text-[#4a4a5e] flex-shrink-0 mt-px">&bull;</span>
+                  <span className="text-[#6a6a7e] flex-shrink-0 mt-px">&bull;</span>
                   <span>{detail}</span>
                 </li>
               ))}
@@ -74,10 +74,10 @@ function ProfileContent({
   return (
     <div className="pt-1 pb-4">
       <div className="mb-3">
-        <span className="text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono">
+        <span className="text-[10px] tracking-[0.2em] uppercase text-[#6a6a7e] font-mono">
           {profile.label}
         </span>
-        <p className="text-[11px] text-[#7a7a8e] mt-1 leading-relaxed max-w-2xl">
+        <p className="text-[11px] text-[#8a8a9e] mt-1 leading-relaxed max-w-2xl">
           {profile.description}
         </p>
       </div>

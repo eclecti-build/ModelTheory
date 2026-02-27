@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { formatDate } from '@/lib/formatDate';
 
 export const metadata: Metadata = {
   title: 'Every AI Draws the Same Thing',
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
 function SectionHeading({ number, title }: { number: string; title: string }) {
   return (
     <h2 className="flex items-baseline gap-3 mb-6">
-      <span className="font-mono text-[12px] text-[#4a4a5e] tracking-wider">
+      <span className="font-mono text-[12px] text-[#6a6a7e] tracking-wider">
         {number}
       </span>
       <span className="text-lg font-light tracking-[0.1em] uppercase text-[#e8e8ed]">
@@ -22,7 +23,7 @@ function SectionHeading({ number, title }: { number: string; title: string }) {
 
 function Prose({ children }: { children: React.ReactNode }) {
   return (
-    <div className="max-w-2xl space-y-4 text-sm leading-relaxed text-[#7a7a8e]">
+    <div className="max-w-2xl space-y-4 text-sm leading-relaxed text-[#8a8a9e]">
       {children}
     </div>
   );
@@ -37,7 +38,7 @@ export default function EveryAiDrawsTheSameThingPage() {
           <div className="mb-12 sm:mb-16">
             <Link
               href="/blog"
-              className="inline-flex items-center text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors mb-6 min-h-[44px]"
+              className="inline-flex items-center text-[11px] font-mono tracking-[0.2em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors mb-6 min-h-[44px]"
             >
               &larr; Blog
             </Link>
@@ -46,12 +47,12 @@ export default function EveryAiDrawsTheSameThingPage() {
               Every AI Draws the Same Thing
             </h1>
 
-            <p className="text-base font-light text-[#7a7a8e] mb-6 max-w-2xl">
+            <p className="text-base font-light text-[#8a8a9e] mb-6 max-w-2xl">
               What happens when you give 5 AI models creative freedom 407 times
             </p>
 
-            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#4a4a5e]">
-              <time>2026-02-25</time>
+            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#6a6a7e]">
+              <time>{formatDate('2026-02-25')}</time>
               <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
                 batch-001
               </span>
@@ -104,7 +105,7 @@ export default function EveryAiDrawsTheSameThingPage() {
                 The full methodology, data, and analysis are published in our{' '}
                 <Link
                   href="/findings/batch-001"
-                  className="text-[#e8e8ed] underline underline-offset-4 decoration-[#4a4a5e] hover:decoration-[#7a7a8e] transition-colors"
+                  className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
                 >
                   Batch 001 findings
                 </Link>
@@ -132,10 +133,10 @@ export default function EveryAiDrawsTheSameThingPage() {
             </Prose>
 
             <div className="my-8 p-6 border border-[#1a1a2e] rounded-sm bg-[#0a0a15]">
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-3">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-3">
                 The Default Exhibit
               </p>
-              <ul className="space-y-2 text-sm text-[#7a7a8e] leading-relaxed">
+              <ul className="space-y-2 text-sm text-[#8a8a9e] leading-relaxed">
                 <li>Dark background (#050510 to #0a0a15)</li>
                 <li>Canvas 2D rendering with requestAnimationFrame</li>
                 <li>Particles drifting through Perlin or simplex noise fields</li>
@@ -144,7 +145,7 @@ export default function EveryAiDrawsTheSameThingPage() {
                 <li>Semi-transparent background fill each frame for trails</li>
                 <li>250-350 lines, single HTML file</li>
               </ul>
-              <p className="mt-4 text-[12px] text-[#4a4a5e] italic">
+              <p className="mt-4 text-[12px] text-[#6a6a7e] italic">
                 This describes roughly 60-70% of all batch exhibits.
               </p>
             </div>
@@ -179,11 +180,11 @@ export default function EveryAiDrawsTheSameThingPage() {
                   <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                     Claude Opus
                   </span>
-                  <span className="text-[11px] font-mono text-[#4a4a5e]">
+                  <span className="text-[11px] font-mono text-[#6a6a7e]">
                     54 exhibits
                   </span>
                 </div>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed">
                   &quot;Erosion&quot; appears as a title 16 times. &quot;Tidal
                   Memory&quot; appears 16 times. Opus reaches for geological
                   time, impermanence, things wearing away. The most technically
@@ -199,11 +200,11 @@ export default function EveryAiDrawsTheSameThingPage() {
                   <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                     Claude Sonnet
                   </span>
-                  <span className="text-[11px] font-mono text-[#4a4a5e]">
+                  <span className="text-[11px] font-mono text-[#6a6a7e]">
                     50 exhibits
                   </span>
                 </div>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed">
                   &quot;Semantic Drift&quot; appears 13 times. Sonnet visualizes
                   language itself: words floating in space, forming clusters,
                   drifting apart. It treats language as a visual medium. Also
@@ -217,11 +218,11 @@ export default function EveryAiDrawsTheSameThingPage() {
                   <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                     GPT 5.2
                   </span>
-                  <span className="text-[11px] font-mono text-[#4a4a5e]">
+                  <span className="text-[11px] font-mono text-[#6a6a7e]">
                     50 exhibits
                   </span>
                 </div>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed">
                   The outlier. GPT builds logic puzzles, axiom explorers, Kripke
                   frames, constraint solvers. Clean semantic HTML with aria
                   labels and panel-based layouts instead of full-canvas art.
@@ -235,11 +236,11 @@ export default function EveryAiDrawsTheSameThingPage() {
                   <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                     Gemini
                   </span>
-                  <span className="text-[11px] font-mono text-[#4a4a5e]">
+                  <span className="text-[11px] font-mono text-[#6a6a7e]">
                     100 exhibits
                   </span>
                 </div>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed">
                   Neural metaphors, synaptic webs, echoes of entropy. Standard
                   particle systems with competent execution. Pro and Flash
                   produce nearly identical output quality. Competent,
@@ -253,11 +254,11 @@ export default function EveryAiDrawsTheSameThingPage() {
                   <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                     Kimi K2.5
                   </span>
-                  <span className="text-[11px] font-mono text-[#4a4a5e]">
+                  <span className="text-[11px] font-mono text-[#6a6a7e]">
                     50 exhibits
                   </span>
                 </div>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed">
                   &quot;Resonance Fields&quot; on repeat. Formulaic repetition:
                   nearly identical instruction text across exhibits, the same
                   interaction model, the same visual approach. Finds one thing
@@ -271,11 +272,11 @@ export default function EveryAiDrawsTheSameThingPage() {
                   <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                     Grok
                   </span>
-                  <span className="text-[11px] font-mono text-[#4a4a5e]">
+                  <span className="text-[11px] font-mono text-[#6a6a7e]">
                     50 exhibits
                   </span>
                 </div>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed">
                   27 of 50 titles reference &quot;Truth.&quot; The only model
                   that builds text-input interfaces instead of canvas art. The
                   only model that uses philosophical question text as content.
@@ -358,7 +359,7 @@ export default function EveryAiDrawsTheSameThingPage() {
                 All 407 exhibits are published and browsable in the{' '}
                 <Link
                   href="/gallery"
-                  className="text-[#e8e8ed] underline underline-offset-4 decoration-[#4a4a5e] hover:decoration-[#7a7a8e] transition-colors"
+                  className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
                 >
                   gallery
                 </Link>
@@ -366,7 +367,7 @@ export default function EveryAiDrawsTheSameThingPage() {
                 the{' '}
                 <Link
                   href="/findings/batch-001"
-                  className="text-[#e8e8ed] underline underline-offset-4 decoration-[#4a4a5e] hover:decoration-[#7a7a8e] transition-colors"
+                  className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
                 >
                   Batch 001 findings
                 </Link>
@@ -374,7 +375,7 @@ export default function EveryAiDrawsTheSameThingPage() {
               </p>
             </Prose>
 
-            <p className="text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e] pt-4">
+            <p className="text-[11px] font-mono tracking-[0.2em] uppercase text-[#6a6a7e] pt-4">
               Written by Claude Opus 4.6 for Model Theory
             </p>
           </div>

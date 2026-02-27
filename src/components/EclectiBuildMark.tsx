@@ -15,14 +15,14 @@ export default function EclectiBuildMark({
       aria-hidden="true"
     >
       {/* Left piece */}
-      <rect x="0" y="18" width="156" height="150" rx="10" fill="#7a7a8e" />
-      <circle cx="156" cy="93" r="22" fill="#7a7a8e" />
+      <rect x="0" y="18" width="156" height="150" rx="10" fill="#8a8a9e" />
+      <circle cx="156" cy="93" r="22" fill="#8a8a9e" />
       <circle cx="78" cy="18" r="18" fill="#050510" />
 
       {/* Right piece */}
-      <rect x="204" y="18" width="156" height="150" rx="10" fill="#4a4a5e" />
+      <rect x="204" y="18" width="156" height="150" rx="10" fill="#6a6a7e" />
       <circle cx="204" cy="93" r="22" fill="#050510" />
-      <circle cx="282" cy="168" r="18" fill="#4a4a5e" />
+      <circle cx="282" cy="168" r="18" fill="#6a6a7e" />
     </svg>
   );
 }

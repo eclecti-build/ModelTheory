@@ -15,7 +15,7 @@ export default function StatCard({ stats }: StatCardProps) {
           <div className="font-mono text-2xl sm:text-3xl font-light text-[#e8e8ed] tracking-tight">
             {s.value}
           </div>
-          <div className="text-[11px] text-[#4a4a5e] tracking-[0.15em] uppercase mt-1">
+          <div className="text-[11px] text-[#6a6a7e] tracking-[0.15em] uppercase mt-1">
             {s.label}
           </div>
         </div>

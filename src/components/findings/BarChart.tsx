@@ -25,18 +25,18 @@ export default function BarChart({ data, max, unit = '' }: BarChartProps) {
               <span className="text-[13px] text-[#e8e8ed] tracking-wide">
                 {d.label}
               </span>
-              <span className="font-mono text-[12px] text-[#7a7a8e] tabular-nums">
+              <span className="font-mono text-[12px] text-[#8a8a9e] tabular-nums">
                 {d.value}{unit}
               </span>
             </div>
             <div className="h-[3px] bg-[#1a1a2e] rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#4a4a5e] rounded-full transition-all"
+                className="h-full bg-[#6a6a7e] rounded-full transition-all"
                 style={{ width: `${pct}%` }}
               />
             </div>
             {d.detail && (
-              <p className="mt-1 text-[11px] text-[#4a4a5e] font-mono tracking-wide">
+              <p className="mt-1 text-[11px] text-[#6a6a7e] font-mono tracking-wide">
                 {d.detail}
               </p>
             )}

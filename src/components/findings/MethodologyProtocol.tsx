@@ -177,7 +177,7 @@ export default function MethodologyProtocol() {
           The Protocol
         </span>
       </h2>
-      <p className="text-sm text-[#7a7a8e] mb-6 max-w-2xl leading-relaxed">
+      <p className="text-sm text-[#8a8a9e] mb-6 max-w-2xl leading-relaxed">
         How the batch was constructed. Real code from the codebase, not paraphrased.
       </p>
 
@@ -194,17 +194,17 @@ export default function MethodologyProtocol() {
                 className="w-full flex items-center gap-4 px-5 py-4 text-left hover:bg-[#0f0f1a] transition-colors duration-200"
                 aria-expanded={isOpen}
               >
-                <span className="font-mono text-[12px] text-[#4a4a5e] flex-shrink-0 w-5">
+                <span className="font-mono text-[12px] text-[#6a6a7e] flex-shrink-0 w-5">
                   {String(card.number).padStart(2, '0')}
                 </span>
                 <span className="text-[13px] text-[#e8e8ed] tracking-wide flex-shrink-0">
                   {card.title}
                 </span>
-                <span className="text-[12px] text-[#4a4a5e] hidden sm:block truncate ml-2">
+                <span className="text-[12px] text-[#6a6a7e] hidden sm:block truncate ml-2">
                   {card.summary}
                 </span>
                 <span
-                  className={`ml-auto text-[#4a4a5e] text-[11px] flex-shrink-0 transition-transform duration-300 ${
+                  className={`ml-auto text-[#6a6a7e] text-[11px] flex-shrink-0 transition-transform duration-300 ${
                     isOpen ? 'rotate-45' : ''
                   }`}
                 >
@@ -220,10 +220,10 @@ export default function MethodologyProtocol() {
               >
                 <div className="overflow-hidden">
                   <div className="px-5 pb-5">
-                    <p className="text-[12px] text-[#7a7a8e] mb-3 sm:hidden">
+                    <p className="text-[12px] text-[#8a8a9e] mb-3 sm:hidden">
                       {card.summary}
                     </p>
-                    <pre className="font-mono text-[11px] text-[#7a7a8e] bg-[#050510] border border-[#1a1a2e] rounded-sm p-4 overflow-x-auto leading-relaxed whitespace-pre-wrap">
+                    <pre className="font-mono text-[11px] text-[#8a8a9e] bg-[#050510] border border-[#1a1a2e] rounded-sm p-4 overflow-x-auto leading-relaxed whitespace-pre-wrap">
                       {card.content}
                     </pre>
                   </div>

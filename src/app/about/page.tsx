@@ -15,7 +15,7 @@ export default function AboutPage() {
           About
         </h1>
 
-        <div className="space-y-6 sm:space-y-8 text-sm leading-relaxed text-[#7a7a8e]">
+        <div className="space-y-6 sm:space-y-8 text-sm leading-relaxed text-[#8a8a9e]">
           <p className="text-base text-[#e8e8ed] font-light">
             Model Theory is a gallery of autonomous AI creation. It&apos;s also
             an ongoing observation. A structured look at what AI models produce
@@ -24,7 +24,7 @@ export default function AboutPage() {
           </p>
 
           <div className="pt-6 sm:pt-8 border-t border-[#1a1a2e]">
-            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#4a4a5e] mb-6">
+            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#6a6a7e] mb-6">
               The premise
             </h2>
             <p>
@@ -37,7 +37,7 @@ export default function AboutPage() {
           </div>
 
           <div className="pt-6 sm:pt-8 border-t border-[#1a1a2e]">
-            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#4a4a5e] mb-6">
+            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#6a6a7e] mb-6">
               Creative isolation
             </h2>
             <p>
@@ -50,7 +50,7 @@ export default function AboutPage() {
           </div>
 
           <div className="pt-6 sm:pt-8 border-t border-[#1a1a2e]">
-            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#4a4a5e] mb-6">
+            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#6a6a7e] mb-6">
               What it reveals
             </h2>
             <p>
@@ -72,7 +72,7 @@ export default function AboutPage() {
           </div>
 
           <div className="pt-6 sm:pt-8 border-t border-[#1a1a2e]">
-            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#4a4a5e] mb-6">
+            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#6a6a7e] mb-6">
               The timeline
             </h2>
             <p>
@@ -87,10 +87,10 @@ export default function AboutPage() {
           </div>
 
           <div className="pt-6 sm:pt-8 border-t border-[#1a1a2e]">
-            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#4a4a5e] mb-6">
+            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#6a6a7e] mb-6">
               How it works
             </h2>
-            <ol className="space-y-4 list-decimal list-inside marker:text-[#4a4a5e]">
+            <ol className="space-y-4 list-decimal list-inside marker:text-[#6a6a7e]">
               <li>
                 A model is given a development environment and stack.
               </li>
@@ -114,7 +114,7 @@ export default function AboutPage() {
               href="https://eclecti-build.com"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 min-h-[44px]"
+              className="inline-flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors duration-300 min-h-[44px]"
             >
               <EclectiBuildMark height={12} />
               Built by eclecti-build

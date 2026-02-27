@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { type Exhibit, getBatchGroup, getBatchLabel } from '@/lib/exhibits';
+import { formatDate } from '@/lib/formatDate';
 
 /* ── Iframe concurrency pool (external store) ──
    Limits live iframes across all ExhibitCard instances to MAX_IFRAMES.
@@ -124,7 +125,7 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
       href={`/gallery/${exhibit.slug}`}
       className="group block"
     >
-      <article className="border border-[#1a1a2e] rounded-lg overflow-hidden transition-all duration-500 hover:border-[#2a2a3e] hover:bg-[#0a0a15]">
+      <article className="border border-[#1a1a2e] rounded-lg overflow-hidden transition-all duration-300 hover:border-[#3a3a4e] hover:bg-[#0c0c1a] hover:scale-[1.01] hover:shadow-lg hover:shadow-black/20">
         {/* Preview */}
         <div className="aspect-[16/10] bg-[#08081a] relative overflow-hidden">
           {/* Static layer: thumbnail or placeholder */}
@@ -164,18 +165,18 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
         {/* Info */}
         <div className="p-4 sm:p-5">
           <div className="flex items-center gap-2 mb-2 sm:mb-3">
-            <span className="text-[11px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono">
+            <span className="text-[11px] tracking-[0.2em] uppercase text-[#6a6a7e] font-mono">
               {exhibit.model}
               {exhibit.modelVersion && ` · ${exhibit.modelVersion}`}
             </span>
             <span className="text-[10px] text-[#2a2a3e]">|</span>
-            <span className="text-[10px] tracking-wider text-[#4a4a5e]">
-              {exhibit.date}
+            <span className="text-[10px] tracking-wider text-[#6a6a7e]">
+              {formatDate(exhibit.date)}
             </span>
             {exhibit.batchId && (
               <>
                 <span className="text-[10px] text-[#2a2a3e]">|</span>
-                <span className="text-[10px] tracking-[0.15em] uppercase text-[#4a4a5e] font-mono">
+                <span className="text-[10px] tracking-[0.15em] uppercase text-[#6a6a7e] font-mono">
                   {getBatchLabel(getBatchGroup(exhibit))}
                 </span>
               </>
@@ -186,7 +187,7 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
             {exhibit.title}
           </h3>
 
-          <p className="text-[13px] text-[#7a7a8e] leading-relaxed line-clamp-2">
+          <p className="text-[13px] text-[#8a8a9e] leading-relaxed line-clamp-2">
             {exhibit.description}
           </p>
 
@@ -195,7 +196,7 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
               {exhibit.tags.map((tag) => (
                 <span
                   key={tag}
-                  className="text-[9px] tracking-wider uppercase text-[#4a4a5e] border border-[#1a1a2e] rounded-full px-2 py-0.5"
+                  className="text-[9px] tracking-wider uppercase text-[#6a6a7e] border border-[#1a1a2e] rounded-full px-2 py-0.5"
                 >
                   {tag}
                 </span>

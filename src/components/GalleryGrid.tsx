@@ -9,6 +9,20 @@ const PAGE_SIZE = 24;
 
 type ToolFilter = 'all' | Exhibit['tool'];
 
+/** Wraps a horizontally-scrollable row with a right-edge fade on mobile. */
+function ScrollFadeRow({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="relative">
+      {children}
+      {/* Right fade gradient — mobile only */}
+      <div
+        className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 sm:hidden"
+        style={{ background: 'linear-gradient(to right, transparent, #050510)' }}
+      />
+    </div>
+  );
+}
+
 function FilterPill({
   label,
   active,
@@ -23,8 +37,8 @@ function FilterPill({
       onClick={onClick}
       className={`text-[11px] tracking-[0.1em] uppercase font-mono px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 rounded-sm border transition-colors duration-200 flex items-center ${
         active
-          ? 'border-[#7a7a8e] text-[#e8e8ed] bg-[#0a0a15]'
-          : 'border-[#1a1a2e] text-[#4a4a5e] hover:text-[#7a7a8e] hover:border-[#2a2a3e]'
+          ? 'border-[#8a8a9e] text-[#e8e8ed] bg-[#0a0a15]'
+          : 'border-[#1a1a2e] text-[#6a6a7e] hover:text-[#8a8a9e] hover:border-[#2a2a3e]'
       }`}
     >
       {label}
@@ -48,7 +62,7 @@ function PaginatorButton({
       className={`text-[11px] tracking-[0.15em] uppercase font-mono px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 transition-colors duration-200 ${
         disabled
           ? 'text-[#2a2a3e] cursor-default'
-          : 'text-[#7a7a8e] hover:text-[#e8e8ed]'
+          : 'text-[#8a8a9e] hover:text-[#e8e8ed]'
       }`}
     >
       {children}
@@ -154,93 +168,99 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
       <div className="mb-8 sm:mb-10 space-y-4">
         <div className="space-y-3 sm:space-y-4">
           {/* Model filter — horizontally scrollable on mobile */}
-          <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
-            <div className="flex items-center gap-2 min-w-max sm:min-w-0 sm:flex-wrap">
-              <span className="text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono mr-1 shrink-0">
-                Model
-              </span>
-              <FilterPill
-                label="All"
-                active={modelFilter === 'all'}
-                onClick={() => setModelFilterAndReset('all')}
-              />
-              {modelOptions.map((model) => (
+          <ScrollFadeRow>
+            <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
+              <div className="flex items-center gap-2 min-w-max sm:min-w-0 sm:flex-wrap">
+                <span className="text-[10px] tracking-[0.2em] uppercase text-[#6a6a7e] font-mono mr-1 shrink-0">
+                  Model
+                </span>
                 <FilterPill
-                  key={model}
-                  label={model}
-                  active={modelFilter === model}
-                  onClick={() => setModelFilterAndReset(model)}
+                  label="All"
+                  active={modelFilter === 'all'}
+                  onClick={() => setModelFilterAndReset('all')}
                 />
-              ))}
+                {modelOptions.map((model) => (
+                  <FilterPill
+                    key={model}
+                    label={model}
+                    active={modelFilter === model}
+                    onClick={() => setModelFilterAndReset(model)}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
+          </ScrollFadeRow>
 
           {/* Tool filter — horizontally scrollable on mobile */}
-          <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
-            <div className="flex items-center gap-2 min-w-max sm:min-w-0 sm:flex-wrap">
-              <span className="text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono mr-1 shrink-0">
-                Tool
-              </span>
-              <FilterPill
-                label="All"
-                active={toolFilter === 'all'}
-                onClick={() => setToolFilterAndReset('all')}
-              />
-              {toolOptions.map((tool) => (
+          <ScrollFadeRow>
+            <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
+              <div className="flex items-center gap-2 min-w-max sm:min-w-0 sm:flex-wrap">
+                <span className="text-[10px] tracking-[0.2em] uppercase text-[#6a6a7e] font-mono mr-1 shrink-0">
+                  Tool
+                </span>
                 <FilterPill
-                  key={tool}
-                  label={toolLabels[tool] ?? tool}
-                  active={toolFilter === tool}
-                  onClick={() => setToolFilterAndReset(tool as ToolFilter)}
+                  label="All"
+                  active={toolFilter === 'all'}
+                  onClick={() => setToolFilterAndReset('all')}
                 />
-              ))}
+                {toolOptions.map((tool) => (
+                  <FilterPill
+                    key={tool}
+                    label={toolLabels[tool] ?? tool}
+                    active={toolFilter === tool}
+                    onClick={() => setToolFilterAndReset(tool as ToolFilter)}
+                  />
+                ))}
 
-              {/* Metrics toggle — inline with tool row */}
-              <span className="w-px h-4 bg-[#1a1a2e] mx-1 shrink-0" />
-              <FilterPill
-                label="Has Metrics"
-                active={metricsOnly}
-                onClick={toggleMetricsAndReset}
-              />
+                {/* Metrics toggle — inline with tool row */}
+                <span className="w-px h-4 bg-[#1a1a2e] mx-1 shrink-0" />
+                <FilterPill
+                  label="Has Metrics"
+                  active={metricsOnly}
+                  onClick={toggleMetricsAndReset}
+                />
+              </div>
             </div>
-          </div>
+          </ScrollFadeRow>
 
           {/* Source filter — horizontally scrollable on mobile */}
-          <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
-            <div className="flex items-center gap-2 min-w-max sm:min-w-0 sm:flex-wrap">
-              <span className="text-[10px] tracking-[0.2em] uppercase text-[#4a4a5e] font-mono mr-1 shrink-0">
-                Source
-              </span>
-              <FilterPill
-                label="All"
-                active={sourceFilter === 'all'}
-                onClick={() => setSourceFilterAndReset('all')}
-              />
-              {sourceOptions.map((group) => (
+          <ScrollFadeRow>
+            <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
+              <div className="flex items-center gap-2 min-w-max sm:min-w-0 sm:flex-wrap">
+                <span className="text-[10px] tracking-[0.2em] uppercase text-[#6a6a7e] font-mono mr-1 shrink-0">
+                  Source
+                </span>
                 <FilterPill
-                  key={group}
-                  label={`${getBatchLabel(group)} (${sourceCounts[group]})`}
-                  active={sourceFilter === group}
-                  onClick={() => setSourceFilterAndReset(group)}
+                  label="All"
+                  active={sourceFilter === 'all'}
+                  onClick={() => setSourceFilterAndReset('all')}
                 />
-              ))}
+                {sourceOptions.map((group) => (
+                  <FilterPill
+                    key={group}
+                    label={`${getBatchLabel(group)} (${sourceCounts[group]})`}
+                    active={sourceFilter === group}
+                    onClick={() => setSourceFilterAndReset(group)}
+                  />
+                ))}
 
-              {/* Guardrails toggle */}
-              <span className="w-px h-4 bg-[#1a1a2e] mx-1 shrink-0" />
-              <FilterPill
-                label="Guardrails"
-                active={guardrailsOnly}
-                onClick={toggleGuardrailsAndReset}
-              />
+                {/* Guardrails toggle */}
+                <span className="w-px h-4 bg-[#1a1a2e] mx-1 shrink-0" />
+                <FilterPill
+                  label="Guardrails"
+                  active={guardrailsOnly}
+                  onClick={toggleGuardrailsAndReset}
+                />
+              </div>
             </div>
-          </div>
+          </ScrollFadeRow>
         </div>
 
         {/* Source profile panel */}
         <SourceProfilePanel group={sourceFilter === 'all' ? null : sourceFilter} />
 
         {/* Result count + page range */}
-        <p className="text-[11px] font-mono text-[#4a4a5e] tracking-wider">
+        <p className="text-[11px] font-mono text-[#6a6a7e] tracking-wider">
           {hasActiveFilters
             ? `${filtered.length} of ${exhibits.length} exhibits`
             : `${filtered.length} exhibits`}
@@ -264,7 +284,7 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
         </div>
       ) : (
         <div className="flex flex-col items-center justify-center py-20 text-center">
-          <p className="text-[#4a4a5e] text-sm tracking-wider">
+          <p className="text-[#6a6a7e] text-sm tracking-wider">
             No exhibits match the current filters.
           </p>
         </div>
@@ -273,7 +293,7 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
       {/* Sticky floating paginator */}
       {totalPages > 1 && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40">
-          <div className="flex items-center gap-1 bg-[#050510]/80 backdrop-blur-md border border-[#1a1a2e] rounded-full px-2 py-1 shadow-lg shadow-black/40">
+          <div className="flex items-center gap-1 bg-[#0a0a15]/90 backdrop-blur-md border border-[#2a2a3e] rounded-full px-2 py-1 shadow-lg shadow-black/40" style={{ boxShadow: '0 0 20px rgba(0,0,0,0.5), 0 0 60px rgba(5,5,16,0.4)' }}>
             <PaginatorButton
               onClick={() => goToPage(page - 1)}
               disabled={page <= 1}
@@ -281,7 +301,7 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
               &larr;
             </PaginatorButton>
 
-            <span className="text-[11px] tracking-[0.15em] font-mono text-[#7a7a8e] px-2 select-none">
+            <span className="text-[11px] tracking-[0.15em] font-mono text-[#8a8a9e] px-2 select-none">
               {page} / {totalPages}
             </span>
 

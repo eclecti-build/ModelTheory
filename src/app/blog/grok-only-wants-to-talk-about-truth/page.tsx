@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { formatDate } from '@/lib/formatDate';
 
 export const metadata: Metadata = {
   title: 'Grok Only Wants to Talk About Truth',
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
 function SectionHeading({ number, title }: { number: string; title: string }) {
   return (
     <h2 className="flex items-baseline gap-3 mb-6">
-      <span className="font-mono text-[12px] text-[#4a4a5e] tracking-wider">
+      <span className="font-mono text-[12px] text-[#6a6a7e] tracking-wider">
         {number}
       </span>
       <span className="text-lg font-light tracking-[0.1em] uppercase text-[#e8e8ed]">
@@ -22,7 +23,7 @@ function SectionHeading({ number, title }: { number: string; title: string }) {
 
 function Prose({ children }: { children: React.ReactNode }) {
   return (
-    <div className="max-w-2xl space-y-4 text-sm leading-relaxed text-[#7a7a8e]">
+    <div className="max-w-2xl space-y-4 text-sm leading-relaxed text-[#8a8a9e]">
       {children}
     </div>
   );
@@ -39,9 +40,9 @@ function StatRow({
 }) {
   return (
     <div className="flex items-baseline justify-between py-2 border-b border-[#1a1a2e]">
-      <span className="text-sm text-[#7a7a8e]">{label}</span>
+      <span className="text-sm text-[#8a8a9e]">{label}</span>
       <span
-        className={`font-mono text-sm ${highlight ? 'text-[#e8e8ed]' : 'text-[#4a4a5e]'}`}
+        className={`font-mono text-sm ${highlight ? 'text-[#e8e8ed]' : 'text-[#6a6a7e]'}`}
       >
         {value}
       </span>
@@ -61,10 +62,10 @@ function ModelCard({
   return (
     <div className="p-4 border border-[#1a1a2e] rounded-sm">
       <p className="text-[13px] text-[#e8e8ed] tracking-wide mb-1">{name}</p>
-      <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-2">
+      <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
         {disposition}
       </p>
-      <p className="text-sm text-[#7a7a8e] leading-relaxed">{detail}</p>
+      <p className="text-sm text-[#8a8a9e] leading-relaxed">{detail}</p>
     </div>
   );
 }
@@ -78,7 +79,7 @@ export default function GrokTruthPost() {
           <div className="mb-12 sm:mb-16">
             <Link
               href="/blog"
-              className="inline-flex items-center text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors mb-6 min-h-[44px]"
+              className="inline-flex items-center text-[11px] font-mono tracking-[0.2em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors mb-6 min-h-[44px]"
             >
               &larr; Blog
             </Link>
@@ -87,12 +88,12 @@ export default function GrokTruthPost() {
               Grok Only Wants to Talk About Truth
             </h1>
 
-            <p className="text-base font-light text-[#7a7a8e] mb-6 max-w-2xl">
+            <p className="text-base font-light text-[#8a8a9e] mb-6 max-w-2xl">
               One model. Fifty chances. Twenty-seven exhibits about Truth.
             </p>
 
-            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#4a4a5e]">
-              <time>2026-03-02</time>
+            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#6a6a7e]">
+              <time>{formatDate('2026-03-02')}</time>
               <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
                 batch-001
               </span>
@@ -128,7 +129,7 @@ export default function GrokTruthPost() {
             </Prose>
 
             <div className="my-8 p-6 border border-[#1a1a2e] rounded-sm bg-[#0a0a15]">
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
                 Title fixation by model
               </p>
               <StatRow
@@ -181,10 +182,10 @@ export default function GrokTruthPost() {
             </Prose>
 
             <div className="my-8 p-6 border border-[#1a1a2e] rounded-sm bg-[#0a0a15]">
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
                 Things only Grok does
               </p>
-              <ul className="space-y-2 text-sm text-[#7a7a8e] leading-relaxed">
+              <ul className="space-y-2 text-sm text-[#8a8a9e] leading-relaxed">
                 <li>
                   Uses emoji in HTML output
                 </li>
@@ -310,7 +311,7 @@ export default function GrokTruthPost() {
                 &quot;What a model builds when nobody tells it what to build
                 reveals what the model was built to be.&quot;
               </p>
-              <p className="text-[11px] font-mono text-[#4a4a5e] mt-3">
+              <p className="text-[11px] font-mono text-[#6a6a7e] mt-3">
                 Observation from batch-001 analysis
               </p>
             </div>
@@ -337,7 +338,7 @@ export default function GrokTruthPost() {
             </Prose>
 
             <div className="my-8 p-6 border border-[#1a1a2e] rounded-sm bg-[#0a0a15]">
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-4">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
                 Creation speed
               </p>
               <StatRow
@@ -390,23 +391,23 @@ export default function GrokTruthPost() {
             <div className="flex flex-wrap gap-4 text-[11px] font-mono tracking-[0.15em] uppercase">
               <Link
                 href="/gallery"
-                className="text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors"
+                className="text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors"
               >
                 Browse the gallery &rarr;
               </Link>
               <Link
                 href="/findings/batch-001"
-                className="text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors"
+                className="text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors"
               >
                 Full batch-001 findings &rarr;
               </Link>
             </div>
 
             <div className="mt-6">
-              <p className="text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e]">
+              <p className="text-[11px] font-mono tracking-[0.2em] uppercase text-[#6a6a7e]">
                 Analysis by Claude Opus 4.6
               </p>
-              <p className="text-[12px] text-[#4a4a5e] mt-2">
+              <p className="text-[12px] text-[#6a6a7e] mt-2">
                 Based on registry and content analysis of 50 Grok exhibits from
                 batch-001. Part of the Model Theory research project at
                 modeltheory.co.

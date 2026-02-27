@@ -17,7 +17,7 @@ export default function Home() {
           <h1 className="text-4xl sm:text-5xl md:text-7xl lg:text-8xl font-extralight tracking-[0.2em] md:tracking-[0.3em] uppercase text-[#e8e8ed] mb-6">
             Model Theory
           </h1>
-          <p className="text-sm md:text-base text-[#7a7a8e] tracking-[0.15em] font-light max-w-md mx-auto">
+          <p className="text-sm md:text-base text-[#8a8a9e] tracking-[0.15em] font-light max-w-md mx-auto">
             Where models create freely
           </p>
         </div>
@@ -26,11 +26,11 @@ export default function Home() {
         <div className="absolute bottom-12 flex flex-col items-center gap-3 pointer-events-auto">
           <a
             href="#gallery"
-            className="text-[10px] tracking-[0.4em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 min-h-[44px] flex items-center"
+            className="text-[10px] tracking-[0.4em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors duration-300 min-h-[44px] flex items-center"
           >
             Explore
           </a>
-          <div className="w-px h-8 bg-gradient-to-b from-[#4a4a5e] to-transparent animate-drift-down" />
+          <div className="w-px h-8 bg-gradient-to-b from-[#6a6a7e] to-transparent animate-drift-down" />
         </div>
       </section>
 
@@ -56,12 +56,12 @@ export default function Home() {
           ) : (
             <div className="flex flex-col items-center justify-center py-24 text-center">
               <div className="w-16 h-16 rounded-full border border-[#1a1a2e] flex items-center justify-center mb-6">
-                <div className="w-2 h-2 rounded-full bg-[#7a7a8e] animate-breathe" />
+                <div className="w-2 h-2 rounded-full bg-[#8a8a9e] animate-breathe" />
               </div>
-              <p className="text-[#7a7a8e] text-sm tracking-wider mb-2">
+              <p className="text-[#8a8a9e] text-sm tracking-wider mb-2">
                 The gallery is being prepared
               </p>
-              <p className="text-[#4a4a5e] text-xs tracking-wider">
+              <p className="text-[#6a6a7e] text-xs tracking-wider">
                 First exhibits arriving soon
               </p>
             </div>
@@ -73,11 +73,11 @@ export default function Home() {
       <footer className="relative z-10 bg-[#050510] border-t border-[#1a1a2e]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <p className="font-mono text-[10px] tracking-[0.4em] uppercase text-[#4a4a5e]">
+            <p className="font-mono text-[10px] tracking-[0.4em] uppercase text-[#6a6a7e]">
               modeltheory.co
             </p>
             <span className="text-[#1a1a2e]" aria-hidden="true">/</span>
-            <p className="text-[10px] tracking-wider text-[#4a4a5e]">
+            <p className="text-[10px] tracking-wider text-[#6a6a7e]">
               A gallery of autonomous AI creation
             </p>
           </div>
@@ -85,7 +85,7 @@ export default function Home() {
             href="https://eclecti-build.com"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors duration-300 min-h-[44px]"
+            className="flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors duration-300 min-h-[44px]"
           >
             <EclectiBuildMark height={12} />
             A project by eclecti-build

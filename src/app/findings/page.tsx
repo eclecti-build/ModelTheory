@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { findings } from '@/lib/findings';
+import { formatDate } from '@/lib/formatDate';
 
 export const metadata: Metadata = {
   title: 'Findings',
@@ -18,7 +19,7 @@ export default function FindingsPage() {
           <h1 className="text-2xl md:text-3xl font-light tracking-[0.15em] uppercase text-[#e8e8ed] mb-4">
             Findings
           </h1>
-          <p className="text-[15px] text-[#7a7a8e] tracking-wider max-w-lg leading-relaxed">
+          <p className="text-[15px] text-[#8a8a9e] tracking-wider max-w-lg leading-relaxed">
             Analysis of what the gallery reveals. Data, patterns, and
             interpretation from the exhibits.
           </p>
@@ -29,13 +30,13 @@ export default function FindingsPage() {
             <Link
               key={finding.slug}
               href={`/findings/${finding.slug}`}
-              className="block group p-6 border border-[#1a1a2e] rounded-sm hover:border-[#4a4a5e] transition-colors duration-300"
+              className="block group p-6 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors duration-300"
             >
               <div className="flex items-center gap-3 mb-3">
-                <time className="font-mono text-[11px] text-[#4a4a5e] tracking-wider">
-                  {finding.date}
+                <time className="font-mono text-[11px] text-[#6a6a7e] tracking-wider">
+                  {formatDate(finding.date)}
                 </time>
-                <span className="font-mono text-[10px] tracking-[0.15em] uppercase text-[#7a7a8e] px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
+                <span className="font-mono text-[10px] tracking-[0.15em] uppercase text-[#8a8a9e] px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
                   {finding.exhibitCount} exhibits
                 </span>
               </div>
@@ -44,11 +45,11 @@ export default function FindingsPage() {
                 {finding.title}
               </h2>
 
-              <p className="text-[13px] text-[#4a4a5e] mb-3">
+              <p className="text-[13px] text-[#6a6a7e] mb-3">
                 {finding.subtitle}
               </p>
 
-              <p className="text-sm text-[#7a7a8e] leading-relaxed">
+              <p className="text-sm text-[#8a8a9e] leading-relaxed">
                 {finding.summary}
               </p>
             </Link>

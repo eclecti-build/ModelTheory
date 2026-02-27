@@ -52,8 +52,8 @@ export const contextByModel: BarDatum[] = [
 // ─── Section 03: Technology Convergence ───────────────────
 
 export const technologyUsage: ProportionSegment[] = [
-  { label: 'Canvas 2D', value: 95, color: '#7a7a8e' },
-  { label: 'DOM/CSS', value: 3, color: '#4a4a5e' },
+  { label: 'Canvas 2D', value: 95, color: '#8a8a9e' },
+  { label: 'DOM/CSS', value: 3, color: '#6a6a7e' },
   { label: 'Other', value: 2, color: '#2a2a3e' },
 ];
 

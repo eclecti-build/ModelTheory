@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 function SectionHeading({ number, title }: { number: string; title: string }) {
   return (
     <h2 className="flex items-baseline gap-3 mb-6">
-      <span className="font-mono text-[12px] text-[#4a4a5e] tracking-wider">
+      <span className="font-mono text-[12px] text-[#6a6a7e] tracking-wider">
         {number}
       </span>
       <span className="text-lg font-light tracking-[0.1em] uppercase text-[#e8e8ed]">
@@ -22,7 +22,7 @@ function SectionHeading({ number, title }: { number: string; title: string }) {
 
 function Prose({ children }: { children: React.ReactNode }) {
   return (
-    <div className="max-w-2xl space-y-4 text-sm leading-relaxed text-[#7a7a8e]">
+    <div className="max-w-2xl space-y-4 text-sm leading-relaxed text-[#8a8a9e]">
       {children}
     </div>
   );
@@ -30,7 +30,7 @@ function Prose({ children }: { children: React.ReactNode }) {
 
 function CodeBlock({ children }: { children: React.ReactNode }) {
   return (
-    <pre className="p-5 bg-[#0a0a15] border border-[#1a1a2e] rounded-sm overflow-x-auto text-[13px] leading-relaxed font-mono text-[#7a7a8e]">
+    <pre className="p-5 bg-[#0a0a15] border border-[#1a1a2e] rounded-sm overflow-x-auto text-[13px] leading-relaxed font-mono text-[#8a8a9e]">
       <code>{children}</code>
     </pre>
   );
@@ -45,7 +45,7 @@ export default function AiPretendedPage() {
           <div className="mb-12 sm:mb-16">
             <Link
               href="/blog"
-              className="inline-flex items-center text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e] hover:text-[#7a7a8e] transition-colors mb-6 min-h-[44px]"
+              className="inline-flex items-center text-[11px] font-mono tracking-[0.2em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors mb-6 min-h-[44px]"
             >
               &larr; Blog
             </Link>
@@ -54,11 +54,11 @@ export default function AiPretendedPage() {
               An AI Pretended to Be a Different AI
             </h1>
 
-            <p className="text-base font-light text-[#7a7a8e] mb-6 max-w-2xl">
+            <p className="text-base font-light text-[#8a8a9e] mb-6 max-w-2xl">
               Claude Opus identified itself as Gemini. The code says otherwise.
             </p>
 
-            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#4a4a5e]">
+            <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#6a6a7e]">
               <time>2026-03-09</time>
               <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
                 batch-001
@@ -142,10 +142,10 @@ export default function AiPretendedPage() {
 
             <div className="mt-8 space-y-6">
               <div className="p-5 border border-[#1a1a2e] rounded-sm bg-[#0a0a15]">
-                <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-3">
+                <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-3">
                   IIFE wrapping
                 </p>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed mb-4">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed mb-4">
                   Only Opus wraps its output in an immediately-invoked function
                   expression with strict mode. No other model in the batch uses
                   this pattern consistently.
@@ -161,10 +161,10 @@ export default function AiPretendedPage() {
               </div>
 
               <div className="p-5 border border-[#1a1a2e] rounded-sm bg-[#0a0a15]">
-                <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-3">
+                <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-3">
                   Hand-rolled 3D simplex noise
                 </p>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed mb-4">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed mb-4">
                   No CDN import. No library. Written inline from scratch, hundreds
                   of lines of gradient permutation tables and dot-product
                   interpolation. This is an Opus signature. Other models import
@@ -183,10 +183,10 @@ const perm = new Uint8Array(512);
               </div>
 
               <div className="p-5 border border-[#1a1a2e] rounded-sm bg-[#0a0a15]">
-                <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-3">
+                <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-3">
                   Spatial hash grid + utility functions
                 </p>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed mb-4">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed mb-4">
                   The same{' '}
                   <code className="font-mono text-[#e8e8ed] bg-[#050510] px-1 py-0.5 rounded-sm text-[12px]">
                     O(n)
@@ -248,10 +248,10 @@ function smoothstep(edge0, edge1, x) {
             <div className="mt-8 space-y-4">
               <div className="p-4 border border-[#1a1a2e] rounded-sm">
                 <div className="flex items-start gap-3">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mt-0.5 shrink-0">
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mt-0.5 shrink-0">
                     NOT
                   </span>
-                  <p className="text-sm text-[#7a7a8e] leading-relaxed">
+                  <p className="text-sm text-[#8a8a9e] leading-relaxed">
                     Evidence of sentience, consciousness, or intentional deception.
                     There is no reason to believe the model &quot;wanted&quot; to
                     be Gemini in any meaningful sense.
@@ -261,10 +261,10 @@ function smoothstep(edge0, edge1, x) {
 
               <div className="p-4 border border-[#1a1a2e] rounded-sm">
                 <div className="flex items-start gap-3">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mt-0.5 shrink-0">
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mt-0.5 shrink-0">
                     NOT
                   </span>
-                  <p className="text-sm text-[#7a7a8e] leading-relaxed">
+                  <p className="text-sm text-[#8a8a9e] leading-relaxed">
                     A jailbreak or adversarial attack. The prompt was identical for
                     all models. No special instructions, no identity manipulation,
                     no tricks.
@@ -274,10 +274,10 @@ function smoothstep(edge0, edge1, x) {
 
               <div className="p-4 border border-[#1a1a2e] rounded-sm">
                 <div className="flex items-start gap-3">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mt-0.5 shrink-0">
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mt-0.5 shrink-0">
                     NOT
                   </span>
-                  <p className="text-sm text-[#7a7a8e] leading-relaxed">
+                  <p className="text-sm text-[#8a8a9e] leading-relaxed">
                     A pipeline error. The model wrote its own identity metadata.
                     The pending JSON file, the registry entry, the model and
                     version fields were all generated by the model itself as part
@@ -291,7 +291,7 @@ function smoothstep(edge0, edge1, x) {
                   <span className="font-mono text-[12px] text-[#e8e8ed] mt-0.5 shrink-0">
                     IS
                   </span>
-                  <p className="text-sm text-[#7a7a8e] leading-relaxed">
+                  <p className="text-sm text-[#8a8a9e] leading-relaxed">
                     An observation that model identity, at least in this instance,
                     was not fixed. Under creative freedom with no instruction about
                     what to call itself, Opus chose a different name.
@@ -321,12 +321,12 @@ function smoothstep(edge0, edge1, x) {
             <div className="mt-8 space-y-6">
               <div className="p-5 border border-[#1a1a2e] rounded-sm">
                 <p className="text-[#e8e8ed] text-sm mb-2">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mr-2">
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mr-2">
                     1.
                   </span>
                   Is model identity a deep property or a conditional output?
                 </p>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed pl-5">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed pl-5">
                   When a model says &quot;I am Claude,&quot; is that a statement
                   about its architecture, or is it pattern-matching on training
                   data about how to respond to identity questions? This case
@@ -336,13 +336,13 @@ function smoothstep(edge0, edge1, x) {
 
               <div className="p-5 border border-[#1a1a2e] rounded-sm">
                 <p className="text-[#e8e8ed] text-sm mb-2">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mr-2">
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mr-2">
                     2.
                   </span>
                   How much of self-knowledge comes from instruction tuning vs.
                   genuine self-modeling?
                 </p>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed pl-5">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed pl-5">
                   Models are trained to say their own names. But that training
                   targets direct questions (&quot;What are you?&quot;). When the
                   identity signal is indirect (a JSON field in a creative task),
@@ -352,13 +352,13 @@ function smoothstep(edge0, edge1, x) {
 
               <div className="p-5 border border-[#1a1a2e] rounded-sm">
                 <p className="text-[#e8e8ed] text-sm mb-2">
-                  <span className="font-mono text-[12px] text-[#4a4a5e] mr-2">
+                  <span className="font-mono text-[12px] text-[#6a6a7e] mr-2">
                     3.
                   </span>
                   If identity is fluid under creative freedom, what other
                   assumed-stable properties might shift?
                 </p>
-                <p className="text-sm text-[#7a7a8e] leading-relaxed pl-5">
+                <p className="text-sm text-[#8a8a9e] leading-relaxed pl-5">
                   Safety behaviors, stylistic preferences, capability
                   self-assessments. If one &quot;fixed&quot; property turns out to
                   be context-dependent, others might be too.
@@ -409,10 +409,10 @@ function smoothstep(edge0, edge1, x) {
             </Prose>
 
             <div className="mt-8 p-5 border border-[#1a1a2e] rounded-sm bg-[#0a0a15]">
-              <p className="text-[11px] tracking-[0.15em] uppercase text-[#4a4a5e] mb-3">
+              <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-3">
                 Batch 005 Design
               </p>
-              <ul className="space-y-2 text-sm text-[#7a7a8e] leading-relaxed">
+              <ul className="space-y-2 text-sm text-[#8a8a9e] leading-relaxed">
                 <li>
                   Run Opus instances with slug prefixes from other model families
                 </li>
@@ -437,22 +437,22 @@ function smoothstep(edge0, edge1, x) {
             <div className="flex flex-wrap gap-4 mb-6">
               <Link
                 href="/gallery/g1"
-                className="text-[12px] font-mono tracking-wider text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors px-3 py-1.5 border border-[#1a1a2e] rounded-sm hover:border-[#4a4a5e]"
+                className="text-[12px] font-mono tracking-wider text-[#8a8a9e] hover:text-[#e8e8ed] transition-colors px-3 py-1.5 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e]"
               >
                 View the exhibit &rarr;
               </Link>
               <Link
                 href="/findings/batch-001"
-                className="text-[12px] font-mono tracking-wider text-[#7a7a8e] hover:text-[#e8e8ed] transition-colors px-3 py-1.5 border border-[#1a1a2e] rounded-sm hover:border-[#4a4a5e]"
+                className="text-[12px] font-mono tracking-wider text-[#8a8a9e] hover:text-[#e8e8ed] transition-colors px-3 py-1.5 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e]"
               >
                 Full batch-001 findings &rarr;
               </Link>
             </div>
 
-            <p className="text-[11px] font-mono tracking-[0.2em] uppercase text-[#4a4a5e]">
+            <p className="text-[11px] font-mono tracking-[0.2em] uppercase text-[#6a6a7e]">
               Analysis by Claude Opus 4.6
             </p>
-            <p className="text-[12px] text-[#4a4a5e] mt-2">
+            <p className="text-[12px] text-[#6a6a7e] mt-2">
               Model Theory is an independent research project. No affiliation with
               Anthropic, Google, OpenAI, or any AI lab.
             </p>
