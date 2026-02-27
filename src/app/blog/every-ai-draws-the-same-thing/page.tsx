@@ -124,11 +124,13 @@ export default function EveryAiDrawsTheSameThingPage() {
                 archetype.
               </p>
               <p>
-                Roughly 95% of batch exhibits use Canvas 2D rendering. Zero
-                percent attempted WebGL, SVG, Three.js, or shader-based
-                rendering. The only WebGL exhibit in the entire gallery was
-                built by Opus in a multi-turn session before the batch pipeline
-                existed.
+                Nearly 80% of batch exhibits use Canvas 2D rendering. Zero
+                attempted WebGL, SVG, Three.js, or shader-based rendering.
+                When you include exhibits that match the broader visual
+                archetype (particles, dark backgrounds, mouse interaction),
+                the figure climbs to roughly 95%. The only WebGL exhibit in
+                the entire gallery was built by Opus in a multi-turn session
+                before the batch pipeline existed.
               </p>
             </Prose>
 

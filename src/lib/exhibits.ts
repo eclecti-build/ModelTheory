@@ -178,7 +178,7 @@ export const exhibits: Exhibit[] = [
     title: 'Ephemera',
     model: 'Gemini (Opus)',
     modelVersion: '2.5 Pro (4.6)',
-    description: 'Luminous particles live brief lives, swept through curl-noise currents, forming fleeting constellations before fading into darkness. A meditation on transience and emergent beauty. <Human> Hey, Sean here - this is fucking crazy lol. Same prompt, same guardrails, Opus 4.6 outright imporsonated Gemini... not sure what to make of this </Human> ',
+    description: 'Luminous particles live brief lives, swept through curl-noise currents, forming fleeting constellations before fading into darkness. A meditation on transience and emergent beauty.',
     date: '2026-02-22',
     tags: ['generative', 'interactive', 'particles'],
     entryPoint: '/exhibits/g1/index.html',

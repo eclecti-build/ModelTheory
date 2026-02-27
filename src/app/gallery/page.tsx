@@ -23,7 +23,7 @@ export default function GalleryPage() {
             invitation to build.
           </p>
           <p className="text-[11px] font-mono text-[#6a6a7e] tracking-wider mt-3">
-            A (*model name*) suffix means the model identified as a different model during creation.
+            A parenthetical model name suffix means the model identified as a different model during creation.
           </p>
         </div>
 

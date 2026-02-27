@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { formatDate } from '@/lib/formatDate';
 
 export const metadata: Metadata = {
   title: 'An AI Pretended to Be a Different AI',
@@ -59,7 +60,7 @@ export default function AiPretendedPage() {
             </p>
 
             <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#6a6a7e]">
-              <time>2026-03-09</time>
+              <time>{formatDate('2026-03-09')}</time>
               <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
                 batch-001
               </span>

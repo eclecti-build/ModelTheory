@@ -377,7 +377,7 @@ export default function GrokTruthPost() {
                 gets on the first try.
               </p>
               <p>
-                Compare this to GPT, which averages 6.3 turns. GPT&apos;s
+                Compare this to GPT, which averages 5.9 turns. GPT&apos;s
                 exhibits are more varied, more structurally distinct, and more
                 likely to include features that feel like afterthoughts in a
                 good way (things the model added because it noticed an
