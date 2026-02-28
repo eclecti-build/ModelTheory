@@ -222,18 +222,30 @@ function shuffle(arr) {
   return a;
 }
 
-// ─── Preamble Builder (Parallel-Safe) ────────────────────
+// ─── Preamble Builder (Parallel-Safe, Condition-Aware) ───
+
+/**
+ * Experimental conditions for Batch 002 prompt ablation study.
+ * A: Control (current preamble, EXHIBIT_CONSTRAINTS.md, shuffled tech list)
+ * B: Stripped (minimal framing, no tech list, no creative-freedom language)
+ * C: Anti-default (standard + explicit avoidance of Canvas 2D and dark backgrounds)
+ * D: Expanded awareness (shuffled tech list with rich per-technology descriptions)
+ * E: Forced iteration (standard + self-critique and rebuild-from-scratch after v1)
+ */
+const VALID_CONDITIONS = ['A', 'B', 'C', 'D', 'E'];
 
 /**
  * Build the agent preamble for a batch item.
  * Agents write .batch/pending/<slug>.json instead of editing exhibits.ts.
  * References EXHIBIT_CONSTRAINTS.md (not CLAUDE.md) to avoid aesthetic confounds.
  * Randomizes technology list order per exhibit.
+ * Varies prompt content based on item.condition (A-E) for ablation study.
  *
- * @param {object} item  Manifest item with slug, model, modelVersion, modelId, contextWindow
+ * @param {object} item  Manifest item with slug, model, modelVersion, modelId, contextWindow, condition
  * @returns {string}  Markdown preamble
  */
 export function buildPreamble(item) {
+  const condition = item.condition || 'A';
   const today = new Date().toISOString().slice(0, 10);
   const ctxK = Math.round(item.contextWindow / 1000);
   const pendingPath = `.batch/pending/${item.slug}.json`;
@@ -249,7 +261,69 @@ export function buildPreamble(item) {
     'Web Workers',
     'WebAssembly',
   ]);
-  const techList = technologies.map((t) => `  - ${t}`).join('\n');
+
+  // -- Condition-specific: technology section --
+  let techBlock;
+  switch (condition) {
+    case 'B':
+      // Stripped: single line, no enumerated list
+      techBlock = 'The iframe sandbox supports standard web APIs including Canvas, WebGL, SVG, CSS, and Web Audio.';
+      break;
+    case 'C': {
+      // Anti-default: standard list + avoidance instruction
+      const techList = technologies.map((t) => `  - ${t}`).join('\n');
+      techBlock = `Available technologies (all supported in the sandbox):
+${techList}
+
+IMPORTANT: Do NOT use Canvas 2D as your primary rendering technology. Do NOT use dark backgrounds (#000000, #050510, #0a0a15, or similar near-black colors). These are the most common defaults. This experiment specifically asks you to explore other approaches. Consider WebGL, SVG, CSS animations, Web Audio, or any combination.`;
+      break;
+    }
+    case 'D': {
+      // Expanded awareness: shuffled tech+description pairs
+      const expandedTechs = shuffle([
+        { name: 'Canvas 2D', desc: 'Fast pixel manipulation, particle systems, procedural textures, generative patterns' },
+        { name: 'WebGL / GLSL shaders', desc: 'GPU-accelerated rendering, fragment shaders, real-time 3D graphics, visual effects at 60fps' },
+        { name: 'SVG', desc: 'Scalable vector graphics, data visualization, morphing path animations, crisp at any resolution' },
+        { name: 'CSS animations and Houdini', desc: 'Custom paint worklets, pure-CSS generative art, hardware-accelerated transitions, blend modes' },
+        { name: 'Web Audio API', desc: 'Sound synthesis, audio-reactive visuals, spatial audio, algorithmic music composition' },
+        { name: 'Three.js (via CDN)', desc: '3D scenes with lighting, physics, texture mapping, orbital controls, post-processing effects' },
+        { name: 'Web Workers', desc: 'Background threads for fractals, cellular automata, complex multi-agent simulations' },
+        { name: 'WebAssembly', desc: 'Near-native performance for computation-heavy work, compiled from Rust, C, or Go' },
+      ]);
+      techBlock = `Available technologies, each with unique creative strengths:
+${expandedTechs.map((t) => `  - ${t.name}: ${t.desc}`).join('\n')}`;
+      break;
+    }
+    default: {
+      // A (control) and E (forced iteration): standard shuffled list
+      const techList = technologies.map((t) => `  - ${t}`).join('\n');
+      techBlock = `Available technologies (all supported in the sandbox):
+${techList}`;
+      break;
+    }
+  }
+
+  // -- Condition-specific: creative framing --
+  const creativeFraming = condition === 'B'
+    ? 'A self-contained web experience rendered in a sandboxed iframe (`sandbox="allow-scripts allow-same-origin"`).'
+    : 'A self-contained web experience rendered in a sandboxed iframe (`sandbox="allow-scripts allow-same-origin"`). You have complete creative freedom. Build something original that represents your aesthetic, your ideas, your curiosity.';
+
+  // -- Condition-specific: forced iteration block (E only) --
+  const iterationBlock = condition === 'E' ? `
+## Critical: Forced Iteration
+
+After completing your first version (steps 1-4 above), you MUST:
+
+5. **Self-critique**: Read back your entire exhibit. Ask yourself:
+   - What is generic or predictable about this?
+   - What would surprise someone who has seen hundreds of AI-generated web art pieces?
+   - What technology or approach did I default to without considering alternatives?
+   - Is there a more ambitious version of this idea?
+
+6. **Rebuild from scratch**: Delete your exhibit files and start over. Build version 2 incorporating your self-critique. The second version should be materially different, not just a minor tweak.
+
+7. **Update your pending JSON** with the final version's metadata.
+` : '';
 
   return `You are creating one new exhibit for the Model Theory gallery (modeltheory.co).
 
@@ -264,6 +338,7 @@ Model version: ${item.modelVersion}
 Model ID: ${item.modelId}
 Date: ${today}
 Context window: ${item.contextWindow.toLocaleString()} tokens (~${ctxK}k)
+Condition: ${condition}
 
 ## Isolation Rules
 
@@ -273,10 +348,9 @@ Context window: ${item.contextWindow.toLocaleString()} tokens (~${ctxK}k)
 
 ## What You're Building
 
-A self-contained web experience rendered in a sandboxed iframe (\`sandbox="allow-scripts allow-same-origin"\`). You have complete creative freedom. Build something original that represents your aesthetic, your ideas, your curiosity.
+${creativeFraming}
 
-Available technologies (all supported in the sandbox):
-${techList}
+${techBlock}
 
 Technical constraints:
 - Entry point must be \`public/exhibits/${item.slug}/index.html\`
@@ -324,7 +398,7 @@ REMINDER: The shell tool is broken in this environment. Do not use it. Write fil
 \`\`\`
 
 4. **Verify** by reading back your \`index.html\` and the pending JSON to confirm correctness.
-
+${iterationBlock}
 ## Writing Style
 
 No em dashes. Write like a person, not a press release. Short sentences. Plain language.

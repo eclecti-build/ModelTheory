@@ -214,11 +214,18 @@ function agentLogPath(batchId, slug) {
 
 // ─── Subcommands ───────────────────────────────────────
 
+const VALID_CONDITIONS = ['A', 'B', 'C', 'D', 'E'];
+
 function cmdGenerate(args) {
   const modelArg = args.model;
   const modelsArg = args.models;
   const count = args.count ? Number(args.count) : undefined;
   const perModel = args['per-model'] ? Number(args['per-model']) : undefined;
+  const conditionArg = args.condition ? String(args.condition).toUpperCase() : undefined;
+
+  if (conditionArg && !VALID_CONDITIONS.includes(conditionArg)) {
+    throw new Error(`Invalid condition "${conditionArg}". Must be one of: ${VALID_CONDITIONS.join(', ')}`);
+  }
 
   let assignments = [];
 
@@ -271,7 +278,7 @@ function cmdGenerate(args) {
     batchSlugs.add(slug);
     existingSlugs.add(slug);
 
-    return {
+    const item = {
       index,
       slug,
       model: entry.model,
@@ -283,21 +290,25 @@ function cmdGenerate(args) {
       completedAt: null,
       error: null,
     };
+    if (conditionArg) item.condition = conditionArg;
+    return item;
   });
 
-  // Generate batch ID
+  // Generate batch ID (include condition letter when specified)
   const shortId = randomBytes(3).toString('hex').slice(0, 3);
   const modelTag = modelArg
     ? modelArg.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)
     : 'multi';
   const dateTag = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const batchId = `${modelTag}-${items.length}-${dateTag}-${shortId}`;
+  const condTag = conditionArg ? `-cond${conditionArg}` : '';
+  const batchId = `${modelTag}${condTag}-${items.length}-${dateTag}-${shortId}`;
 
   const manifest = {
     batchId,
     created: new Date().toISOString(),
     config: {
       backend: 'cursor-agent',
+      condition: conditionArg || null,
     },
     items,
   };
@@ -305,9 +316,12 @@ function cmdGenerate(args) {
   saveManifest(manifest);
 
   process.stdout.write(`\nBatch generated: ${batchId}\n`);
-  process.stdout.write(`  Items:  ${items.length}\n`);
-  process.stdout.write(`  Models: ${[...new Set(items.map((i) => `${i.model} ${i.modelVersion}`))].join(', ')}\n`);
-  process.stdout.write(`  Path:   .batch/${batchId}.json\n`);
+  process.stdout.write(`  Items:     ${items.length}\n`);
+  process.stdout.write(`  Models:    ${[...new Set(items.map((i) => `${i.model} ${i.modelVersion}`))].join(', ')}\n`);
+  if (conditionArg) {
+    process.stdout.write(`  Condition: ${conditionArg}\n`);
+  }
+  process.stdout.write(`  Path:      .batch/${batchId}.json\n`);
   process.stdout.write(`\nRun with: node scripts/batch.mjs run --batch ${batchId}\n\n`);
 }
 
@@ -536,6 +550,9 @@ function printStatus(manifest) {
   }
 
   process.stdout.write(`Batch: ${manifest.batchId}\n`);
+  if (manifest.config?.condition) {
+    process.stdout.write(`  Condition: ${manifest.config.condition}\n`);
+  }
   process.stdout.write(`  Total: ${manifest.items.length}  |  `);
   process.stdout.write(`Queued: ${counts.queued}  |  `);
   process.stdout.write(`Running: ${counts.running}  |  `);
@@ -650,6 +667,7 @@ Options for generate:
   --count <n>           Number of exhibits for single model (default: 1)
   --models <list|all>   Comma-separated model labels, or "all"
   --per-model <n>       Exhibits per model for multi-model (default: 1)
+  --condition <A-E>     Experimental condition (A=control, B=stripped, C=anti-default, D=expanded, E=forced-iteration)
 
 Options for run:
   --batch <batchId>     Batch to run (required)
