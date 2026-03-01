@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Soft Field Loom</title>
+    <meta
+      name="description"
+      content="A light field you can nudge with your hand. WebGL color plus a drifting SVG veil, with optional sound."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Soft Field Loom">
+      <canvas id="gl" aria-hidden="true"></canvas>
+
+      <svg
+        id="veil"
+        viewBox="0 0 1000 1000"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="rgb(40, 90, 120)" stop-opacity="0.55" />
+            <stop offset="1" stop-color="rgb(170, 80, 120)" stop-opacity="0.35" />
+          </linearGradient>
+          <filter id="soften" x="-15%" y="-15%" width="130%" height="130%">
+            <feGaussianBlur stdDeviation="0.6" />
+          </filter>
+        </defs>
+
+        <g id="threads" filter="url(#soften)"></g>
+      </svg>
+
+      <section id="hud" role="note" aria-label="Controls">
+        <div class="title">Soft Field Loom</div>
+        <div class="line">Move your pointer to bend the field.</div>
+        <div class="line">Click to toggle sound. Press M to mute. Press R to reduce motion.</div>
+        <div class="line subtle" id="status">Loading.</div>
+      </section>
+
+      <section id="fallback" hidden>
+        <div class="fallbackCard">
+          <div class="fallbackTitle">Your browser blocked WebGL.</div>
+          <div class="fallbackBody">
+            You still get the veil. It is lighter here, and it keeps moving.
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Back and Forth exhibit">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Back and Forth</div>
+          <div class="subtitle">A small game about when two structures look the same.</div>
+        </div>
+
+        <div class="controls" role="group" aria-label="Controls">
+          <button id="newBtn" class="btn">New graphs</button>
+          <button id="resetBtn" class="btn btn-quiet">Reset rounds</button>
+          <button id="swapBtn" class="btn btn-quiet">Swap sides</button>
+
+          <div class="spacer"></div>
+
+          <label class="field">
+            <span class="label">Nodes</span>
+            <input id="nInput" class="range" type="range" min="6" max="18" step="1" />
+            <span id="nOut" class="out" aria-hidden="true"></span>
+          </label>
+
+          <label class="field">
+            <span class="label">Density</span>
+            <input id="pInput" class="range" type="range" min="0.08" max="0.55" step="0.01" />
+            <span id="pOut" class="out" aria-hidden="true"></span>
+          </label>
+
+          <label class="field">
+            <span class="label">Rounds</span>
+            <input id="kInput" class="range" type="range" min="1" max="12" step="1" />
+            <span id="kOut" class="out" aria-hidden="true"></span>
+          </label>
+        </div>
+      </header>
+
+      <section class="stage" aria-label="Graphs">
+        <div class="panel">
+          <div class="panelTop">
+            <div class="panelTitle">Left</div>
+            <div class="panelHint">Click a node to make a move.</div>
+          </div>
+          <canvas id="left" class="graph" aria-label="Left graph canvas"></canvas>
+        </div>
+
+        <div class="panel">
+          <div class="panelTop">
+            <div class="panelTitle">Right</div>
+            <div class="panelHint">The response is picked on the other side.</div>
+          </div>
+          <canvas id="right" class="graph" aria-label="Right graph canvas"></canvas>
+        </div>
+
+        <canvas id="links" class="links" aria-hidden="true"></canvas>
+      </section>
+
+      <section class="status" aria-label="Status">
+        <div class="statusRow">
+          <div class="pill" id="roundPill">Round 0 of 0</div>
+          <div class="pill pill-quiet" id="modePill">You are Spoiler. The program is Duplicator.</div>
+          <div class="pill pill-quiet" id="rulePill">Goal: keep or break partial isomorphism.</div>
+        </div>
+
+        <div class="statusGrid">
+          <div class="card">
+            <div class="cardTitle">Pairs</div>
+            <ol id="pairs" class="pairs" aria-label="Selected pairs"></ol>
+          </div>
+          <div class="card">
+            <div class="cardTitle">Notes</div>
+            <div class="notes" id="notes">
+              <p>
+                Each round, you pick a node in either graph. The program answers on the other side.
+                After every round, the chosen pairs should still respect adjacency and non-adjacency.
+              </p>
+              <details>
+                <summary>What does “partial isomorphism” mean here?</summary>
+                <p>
+                  Look only at the nodes that have been paired so far. For any two paired nodes x and y,
+                  the edge between x and y should exist on the left if and only if the edge between
+                  their partners exists on the right. Also, two different left nodes must not be matched to
+                  the same right node.
+                </p>
+              </details>
+              <details>
+                <summary>Why this is model theory adjacent</summary>
+                <p>
+                  This is the back and forth idea behind Ehrenfeucht–Fraïssé games. Surviving k rounds
+                  suggests the structures cannot be told apart by first-order sentences of quantifier depth k.
+                </p>
+              </details>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <div class="fine">
+          Tip: try low density and more rounds. Or make both dense and hunt for a trap move.
+        </div>
+      </footer>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

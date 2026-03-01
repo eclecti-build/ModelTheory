@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Watershed</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #1a1a24;
+  overflow: hidden;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+canvas {
+  display: block;
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  image-rendering: auto;
+}
+#terrain { z-index: 1; }
+#water { z-index: 2; }
+#ui {
+  position: fixed;
+  z-index: 10;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+#ui button {
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.15);
+  color: rgba(255,255,255,0.6);
+  padding: 6px 14px;
+  border-radius: 4px;
+  font: 11px/1 system-ui, sans-serif;
+  cursor: pointer;
+  transition: all 0.2s;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#ui button:hover {
+  background: rgba(255,255,255,0.15);
+  color: rgba(255,255,255,0.9);
+}
+#ui button.active {
+  background: rgba(100,160,255,0.2);
+  border-color: rgba(100,160,255,0.4);
+  color: rgba(180,210,255,0.9);
+}
+#hint {
+  position: fixed;
+  z-index: 10;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(255,255,255,0.35);
+  font: 13px/1.6 system-ui, sans-serif;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 1.5s;
+}
+#clock {
+  position: fixed;
+  z-index: 10;
+  top: 16px;
+  right: 20px;
+  color: rgba(255,255,255,0.25);
+  font: 10px/1 monospace;
+  pointer-events: none;
+}
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<canvas id="water"></canvas>
+<div id="hint">click to place rain sources<br>watch water carve the land</div>
+<div id="clock">year 0</div>
+<div id="ui">
+  <button id="btn-rain" class="active">rain</button>
+  <button id="btn-raise">raise</button>
+  <button id="btn-lower">dig</button>
+  <button id="btn-reset">new terrain</button>
+</div>
+<script>
+(function() {
+  const terrainCanvas = document.getElementById('terrain');
+  const waterCanvas = document.getElementById('water');
+  const tCtx = terrainCanvas.getContext('2d');
+  const wCtx = waterCanvas.getContext('2d');
+
+  const SIM_W = 300;
+  const SIM_H = 300;
+
+  let W, H;
+  let terrain, water, sediment;
+  let rainSources = [];
+  let tool = 'rain';
+  let year = 0;
+  let frameCount = 0;
+  let hintVisible = true;
+
+  // Offscreen buffer at sim resolution for terrain
+  const terrainBuf = document.createElement('canvas');
+  terrainBuf.width = SIM_W;
+  terrainBuf.height = SIM_H;
+  const tbCtx = terrainBuf.getContext('2d');
+  const terrainImg = tbCtx.createImageData(SIM_W, SIM_H);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    terrainCanvas.width = W;
+    terrainCanvas.height = H;
+    waterCanvas.width = W;
+    waterCanvas.height = H;
+  }
+
+  function initTerrain() {
+    terrain = new Float32Array(SIM_W * SIM_H);
+    water = new Float32Array(SIM_W * SIM_H);
+    sediment = new Float32Array(SIM_W * SIM_H);
+    rainSources = [];
+    year = 0;
+
+    const seed = Math.random() * 10000;
+    for (let y = 0; y < SIM_H; y++) {
+      for (let x = 0; x < SIM_W; x++) {
+        const i = y * SIM_W + x;
+        let h = 0;
+        h += fbm(x * 0.012 + seed, y * 0.012 + seed, 6) * 0.6;
+        const rx = x / SIM_W - 0.5;
+        const ry = y / SIM_H - 0.5;
+        h += Math.exp(-(rx * rx + ry * ry) * 3) * 0.3;
+        h += fbm(x * 0.035 + seed + 100, y * 0.035 + seed + 100, 3) * 0.15;
+        const edgeDist = Math.min(x, y, SIM_W - 1 - x, SIM_H - 1 - y) / 30;
+        h *= Math.min(1, edgeDist);
+        terrain[i] = Math.max(0, h);
+      }
+    }
+  }
+
+  function hash(x, y) {
+    let h = x * 374761393 + y * 668265263;
+    h = (h ^ (h >> 13)) * 1274126177;
+    return ((h ^ (h >> 16)) & 0x7fffffff) / 0x7fffffff;
+  }
+
+  function smoothNoise(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const sx = fx * fx * (3 - 2 * fx);
+    const sy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy);
+    const b = hash(ix + 1, iy);
+    const c = hash(ix, iy + 1);
+    const d = hash(ix + 1, iy + 1);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  }
+
+  function fbm(x, y, octaves) {
+    let val = 0, amp = 1, freq = 1, total = 0;
+    for (let o = 0; o < octaves; o++) {
+      val += smoothNoise(x * freq, y * freq) * amp;
+      total += amp;
+      amp *= 0.5;
+      freq *= 2;
+    }
+    return val / total;
+  }
+
+  function simStep() {
+    const dt = 0.15;
+    const evapRate = 0.005;
+    const rainAmt = 0.02;
+    const Kc = 0.8;
+    const Ks = 0.03;
+    const Kd = 0.02;
+    const grav = 4.0;
+    const size = SIM_W * SIM_H;
+
+    for (const src of rainSources) {
+      const radius = 6;
+      const cx = Math.round(src.x);
+      const cy = Math.round(src.y);
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const px = cx + dx;
+          const py = cy + dy;
+          if (px < 0 || px >= SIM_W || py < 0 || py >= SIM_H) continue;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > radius * radius) continue;
+          water[py * SIM_W + px] += (1 - d2 / (radius * radius)) * rainAmt;
+        }
+      }
+    }
+
+    for (let i = 0; i < size; i++) water[i] += 0.0003;
+
+    const nw = new Float32Array(size);
+    const ns = new Float32Array(size);
+    for (let i = 0; i < size; i++) { nw[i] = water[i]; ns[i] = sediment[i]; }
+
+    for (let y = 1; y < SIM_H - 1; y++) {
+      for (let x = 1; x < SIM_W - 1; x++) {
+        const i = y * SIM_W + x;
+        const h = terrain[i] + water[i];
+        let totalFlow = 0;
+        const fl = [];
+
+        const nb = [i - 1, i + 1, i - SIM_W, i + SIM_W];
+        for (let n = 0; n < 4; n++) {
+          const ni = nb[n];
+          const diff = h - (terrain[ni] + water[ni]);
+          if (diff > 0) {
+            const f = Math.min(diff * grav * dt, water[i] * 0.25);
+            fl.push(ni, f);
+            totalFlow += f;
+          }
+        }
+
+        if (totalFlow > water[i]) {
+          const sc = water[i] / totalFlow;
+          for (let j = 1; j < fl.length; j += 2) fl[j] *= sc;
+          totalFlow = water[i];
+        }
+
+        for (let j = 0; j < fl.length; j += 2) {
+          const ni = fl[j], f = fl[j + 1];
+          nw[i] -= f;
+          nw[ni] += f;
+          if (water[i] > 0.001) {
+            const st = sediment[i] * (f / water[i]) * 0.8;
+            ns[i] -= st;
+            ns[ni] += st;
+          }
+        }
+
+        if (water[i] > 0.01) {
+          const vel = totalFlow / (water[i] + 0.01);
+          const cap = Kc * vel * water[i];
+          if (sediment[i] < cap) {
+            const e = Math.min(Ks * (cap - sediment[i]), terrain[i] * 0.1);
+            terrain[i] -= e;
+            ns[i] += e;
+          } else {
+            const d = Kd * (sediment[i] - cap);
+            terrain[i] += d;
+            ns[i] -= d;
+          }
+        } else if (sediment[i] > 0) {
+          const d = Kd * sediment[i];
+          terrain[i] += d;
+          ns[i] -= d;
+        }
+      }
+    }
+
+    for (let x = 0; x < SIM_W; x++) {
+      nw[x] *= 0.5;
+      nw[(SIM_H - 1) * SIM_W + x] *= 0.5;
+    }
+    for (let y = 0; y < SIM_H; y++) {
+      nw[y * SIM_W] *= 0.5;
+      nw[y * SIM_W + SIM_W - 1] *= 0.5;
+    }
+
+    for (let i = 0; i < size; i++) {
+      nw[i] = Math.max(0, nw[i] - evapRate * dt);
+      ns[i] = Math.max(0, ns[i]);
+    }
+
+    water = nw;
+    sediment = ns;
+    year += 0.1;
+  }
+
+  function renderTerrain() {
+    const d = terrainImg.data;
+    let minH = Infinity, maxH = -Infinity;
+    for (let i = 0; i < SIM_W * SIM_H; i++) {
+      if (terrain[i] < minH) minH = terrain[i];
+      if (terrain[i] > maxH) maxH = terrain[i];
+    }
+    const range = maxH - minH || 1;
+
+    for (let y = 0; y < SIM_H; y++) {
+      for (let x = 0; x < SIM_W; x++) {
+        const i = y * SIM_W + x;
+        const h = (terrain[i] - minH) / range;
+        const s = sediment[i];
+        let r, g, b;
+
+        if (h < 0.15) {
+          r = 35 + h * 200; g = 50 + h * 280; b = 40 + h * 120;
+        } else if (h < 0.4) {
+          const t = (h - 0.15) / 0.25;
+          r = 65 + t * 80; g = 92 + t * 30; b = 58 - t * 10;
+        } else if (h < 0.7) {
+          const t = (h - 0.4) / 0.3;
+          r = 145 + t * 40; g = 122 + t * 35; b = 88 + t * 50;
+        } else {
+          const t = (h - 0.7) / 0.3;
+          r = 185 + t * 55; g = 157 + t * 70; b = 138 + t * 80;
+        }
+
+        // Contour lines
+        const ci = 0.04;
+        const hs = h / ci;
+        const cd = Math.abs(hs - Math.round(hs));
+        if (cd < 0.06) {
+          const cs = 1 - cd / 0.06;
+          r *= (1 - cs * 0.35); g *= (1 - cs * 0.35); b *= (1 - cs * 0.35);
+        }
+        const mi = ci * 5;
+        const hm = h / mi;
+        const md = Math.abs(hm - Math.round(hm));
+        if (md < 0.04) {
+          const ms = 1 - md / 0.04;
+          r *= (1 - ms * 0.5); g *= (1 - ms * 0.5); b *= (1 - ms * 0.5);
+        }
+
+        // Hillshade
+        if (x > 0 && x < SIM_W - 1 && y > 0 && y < SIM_H - 1) {
+          const dzdx = terrain[i + 1] - terrain[i - 1];
+          const dzdy = terrain[i + SIM_W] - terrain[i - SIM_W];
+          const shade = 0.5 + 0.5 * (-dzdx + dzdy) / (Math.sqrt(dzdx * dzdx + dzdy * dzdy + 0.01));
+          const f = 0.6 + shade * 0.5;
+          r *= f; g *= f; b *= f;
+        }
+
+        // Sediment tint
+        if (s > 0.01) {
+          const ss = Math.min(1, s * 5);
+          r = r * (1 - ss) + 180 * ss;
+          g = g * (1 - ss) + 150 * ss;
+          b = b * (1 - ss) + 100 * ss;
+        }
+
+        const pi = i * 4;
+        d[pi] = r < 0 ? 0 : r > 255 ? 255 : r;
+        d[pi + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+        d[pi + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
+        d[pi + 3] = 255;
+      }
+    }
+
+    tbCtx.putImageData(terrainImg, 0, 0);
+    tCtx.imageSmoothingEnabled = true;
+    tCtx.drawImage(terrainBuf, 0, 0, W, H);
+  }
+
+  function renderWater() {
+    wCtx.clearRect(0, 0, W, H);
+    const sx = W / SIM_W;
+    const sy = H / SIM_H;
+    const cw = Math.ceil(sx) + 1;
+    const ch = Math.ceil(sy) + 1;
+
+    for (let y = 0; y < SIM_H; y++) {
+      for (let x = 0; x < SIM_W; x++) {
+        const w = water[y * SIM_W + x];
+        if (w > 0.02) {
+          const alpha = Math.min(0.7, w * 3);
+          const depth = Math.min(1, w * 2);
+          wCtx.fillStyle = `rgba(${30 + depth * 30 | 0},${80 + depth * 60 | 0},${160 + depth * 60 | 0},${alpha})`;
+          wCtx.fillRect(x * sx | 0, y * sy | 0, cw, ch);
+        }
+      }
+    }
+
+    for (const src of rainSources) {
+      wCtx.beginPath();
+      wCtx.arc(src.x * sx, src.y * sy, 4, 0, Math.PI * 2);
+      wCtx.fillStyle = 'rgba(150, 200, 255, 0.5)';
+      wCtx.fill();
+    }
+  }
+
+  function frame() {
+    for (let i = 0; i < 3; i++) simStep();
+    frameCount++;
+    if (frameCount % 2 === 0) renderTerrain();
+    renderWater();
+    document.getElementById('clock').textContent = 'year ' + Math.floor(year);
+    requestAnimationFrame(frame);
+  }
+
+  let isDown = false;
+  function screenToSim(ex, ey) {
+    return { x: ex / W * SIM_W, y: ey / H * SIM_H };
+  }
+
+  function applyTool(sx, sy) {
+    if (hintVisible) {
+      document.getElementById('hint').style.opacity = '0';
+      hintVisible = false;
+    }
+    if (tool === 'rain') {
+      for (const src of rainSources) {
+        const dx = src.x - sx, dy = src.y - sy;
+        if (dx * dx + dy * dy < 100) return;
+      }
+      rainSources.push({ x: sx, y: sy });
+    } else if (tool === 'raise' || tool === 'lower') {
+      const radius = 12;
+      const cx = Math.round(sx), cy = Math.round(sy);
+      const sign = tool === 'raise' ? 1 : -1;
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const px = cx + dx, py = cy + dy;
+          if (px < 1 || px >= SIM_W - 1 || py < 1 || py >= SIM_H - 1) continue;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > radius * radius) continue;
+          const idx = py * SIM_W + px;
+          terrain[idx] = Math.max(0, terrain[idx] + (1 - d2 / (radius * radius)) * 0.02 * sign);
+        }
+      }
+    }
+  }
+
+  waterCanvas.addEventListener('mousedown', (e) => {
+    isDown = true;
+    const s = screenToSim(e.clientX, e.clientY);
+    applyTool(s.x, s.y);
+  });
+  waterCanvas.addEventListener('mousemove', (e) => {
+    if (!isDown) return;
+    if (tool !== 'rain') {
+      const s = screenToSim(e.clientX, e.clientY);
+      applyTool(s.x, s.y);
+    }
+  });
+  waterCanvas.addEventListener('mouseup', () => { isDown = false; });
+  waterCanvas.addEventListener('mouseleave', () => { isDown = false; });
+
+  waterCanvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    isDown = true;
+    const t = e.touches[0];
+    applyTool(...Object.values(screenToSim(t.clientX, t.clientY)));
+  }, { passive: false });
+  waterCanvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (tool !== 'rain') {
+      const t = e.touches[0];
+      applyTool(...Object.values(screenToSim(t.clientX, t.clientY)));
+    }
+  }, { passive: false });
+  waterCanvas.addEventListener('touchend', () => { isDown = false; });
+
+  const buttons = { 'btn-rain': 'rain', 'btn-raise': 'raise', 'btn-lower': 'lower' };
+  for (const [id, t] of Object.entries(buttons)) {
+    document.getElementById(id).addEventListener('click', () => {
+      tool = t;
+      for (const bid of Object.keys(buttons)) {
+        document.getElementById(bid).classList.toggle('active', bid === id);
+      }
+    });
+  }
+  document.getElementById('btn-reset').addEventListener('click', () => { initTerrain(); });
+
+  resize();
+  window.addEventListener('resize', resize);
+  initTerrain();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase Portrait</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+  user-select: none;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px; left: 16px;
+  color: rgba(180, 180, 210, 0.5);
+  font-size: 11px;
+  line-height: 1.6;
+  pointer-events: none;
+  z-index: 10;
+}
+#title-overlay {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(200, 200, 240, 0.8);
+  font-size: 14px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  pointer-events: none;
+  z-index: 10;
+  transition: opacity 2s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="title-overlay">click to disturb the field</div>
+<div id="info">
+  <span id="status">singularities: 0</span>
+</div>
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const titleEl = document.getElementById('title-overlay');
+  const statusEl = document.getElementById('status');
+
+  let W, H;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Singularities: points that shape the vector field
+  const singularities = [];
+
+  // Types of singularities with distinct field contributions
+  const TYPES = ['attractor', 'repeller', 'vortex', 'saddle'];
+
+  function addSingularity(x, y) {
+    const type = TYPES[singularities.length % TYPES.length];
+    const strength = 80 + Math.random() * 120;
+    singularities.push({ x, y, type, strength, age: 0 });
+    statusEl.textContent = 'singularities: ' + singularities.length;
+    if (titleEl.style.opacity !== '0') {
+      titleEl.style.opacity = '0';
+    }
+  }
+
+  // Compute the vector field at a point
+  function fieldAt(px, py) {
+    // Base flow: gentle rightward drift with slight curl
+    let vx = 0.3;
+    let vy = 0.1 * Math.sin(px * 0.005 + py * 0.003);
+
+    for (let i = 0; i < singularities.length; i++) {
+      const s = singularities[i];
+      const dx = px - s.x;
+      const dy = py - s.y;
+      const dist2 = dx * dx + dy * dy + 400; // softening
+      const dist = Math.sqrt(dist2);
+      const inv = s.strength / dist2;
+
+      switch (s.type) {
+        case 'attractor':
+          vx -= dx * inv;
+          vy -= dy * inv;
+          break;
+        case 'repeller':
+          vx += dx * inv;
+          vy += dy * inv;
+          break;
+        case 'vortex':
+          vx += -dy * inv;
+          vy += dx * inv;
+          break;
+        case 'saddle':
+          vx += dx * inv * 0.8;
+          vy -= dy * inv * 0.8;
+          break;
+      }
+    }
+    return [vx, vy];
+  }
+
+  // Particles
+  const NUM_PARTICLES = 4000;
+  const particles = [];
+
+  function spawnParticle() {
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      px: 0, py: 0,
+      life: Math.random() * 200 + 100,
+      maxLife: 0,
+      speed: 0.4 + Math.random() * 0.8,
+      hue: 220 + Math.random() * 60,
+    };
+  }
+
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    const p = spawnParticle();
+    p.px = p.x;
+    p.py = p.y;
+    p.maxLife = p.life;
+    particles.push(p);
+  }
+
+  function resetParticle(p) {
+    // Respawn at edges or random positions
+    const edge = Math.random();
+    if (edge < 0.25) { p.x = 0; p.y = Math.random() * H; }
+    else if (edge < 0.5) { p.x = W; p.y = Math.random() * H; }
+    else if (edge < 0.75) { p.x = Math.random() * W; p.y = 0; }
+    else { p.x = Math.random() * W; p.y = H; }
+    p.px = p.x;
+    p.py = p.y;
+    p.life = Math.random() * 200 + 100;
+    p.maxLife = p.life;
+    p.hue = 220 + Math.random() * 60;
+  }
+
+  // Color palette based on singularity type
+  const TYPE_COLORS = {
+    attractor: [100, 180, 255],
+    repeller: [255, 120, 100],
+    vortex: [180, 100, 255],
+    saddle: [100, 255, 160],
+  };
+
+  // Mouse interaction
+  let mouseDown = false;
+  let mouseX = 0, mouseY = 0;
+  let lastClickTime = 0;
+
+  canvas.addEventListener('mousedown', function(e) {
+    mouseDown = true;
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+  canvas.addEventListener('mousemove', function(e) {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+  canvas.addEventListener('mouseup', function(e) {
+    mouseDown = false;
+    const now = Date.now();
+    if (now - lastClickTime > 200) {
+      addSingularity(e.clientX, e.clientY);
+      lastClickTime = now;
+    }
+  });
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    const t = e.touches[0];
+    addSingularity(t.clientX, t.clientY);
+  }, { passive: false });
+
+  // Draw singularity markers
+  function drawSingularities() {
+    for (let i = 0; i < singularities.length; i++) {
+      const s = singularities[i];
+      s.age++;
+      const c = TYPE_COLORS[s.type];
+      const pulse = 0.5 + 0.5 * Math.sin(s.age * 0.03);
+      const alpha = 0.15 + pulse * 0.15;
+
+      // Glow
+      const grad = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, 30 + pulse * 10);
+      grad.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + alpha + ')');
+      grad.addColorStop(1, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 40 + pulse * 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Core dot
+      ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.6 + pulse * 0.3) + ')';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Compute per-particle color influenced by nearby singularities
+  function particleColor(px, py, life, maxLife) {
+    let r = 80, g = 120, b = 200;
+    let totalWeight = 0.01;
+
+    for (let i = 0; i < singularities.length; i++) {
+      const s = singularities[i];
+      const dx = px - s.x;
+      const dy = py - s.y;
+      const dist2 = dx * dx + dy * dy + 1000;
+      const w = s.strength / dist2;
+      const c = TYPE_COLORS[s.type];
+      r += c[0] * w;
+      g += c[1] * w;
+      b += c[2] * w;
+      totalWeight += w;
+    }
+
+    r = Math.min(255, r / totalWeight);
+    g = Math.min(255, g / totalWeight);
+    b = Math.min(255, b / totalWeight);
+
+    // Fade based on remaining life
+    const lifeFrac = life / maxLife;
+    const fadeIn = Math.min(1, (1 - lifeFrac) * 5);
+    const fadeOut = Math.min(1, lifeFrac * 3);
+    const alpha = fadeIn * fadeOut * 0.45;
+
+    return 'rgba(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(b) + ',' + alpha.toFixed(3) + ')';
+  }
+
+  // Main loop
+  let frame = 0;
+
+  function step() {
+    frame++;
+
+    // Semi-transparent fade for trails
+    ctx.fillStyle = 'rgba(10, 10, 15, 0.06)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Mouse influence: temporary attractor while dragging
+    let tempSingularity = null;
+    if (mouseDown) {
+      tempSingularity = { x: mouseX, y: mouseY, type: 'attractor', strength: 200 };
+      singularities.push(tempSingularity);
+    }
+
+    // Update and draw particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.px = p.x;
+      p.py = p.y;
+
+      const [vx, vy] = fieldAt(p.x, p.y);
+      const mag = Math.sqrt(vx * vx + vy * vy);
+      const scale = p.speed / (mag + 0.1);
+
+      p.x += vx * scale;
+      p.y += vy * scale;
+      p.life--;
+
+      // Out of bounds or dead
+      if (p.life <= 0 || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) {
+        resetParticle(p);
+        continue;
+      }
+
+      const col = particleColor(p.x, p.y, p.life, p.maxLife);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(p.px, p.py);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    }
+
+    // Remove temp singularity
+    if (tempSingularity) {
+      singularities.pop();
+    }
+
+    drawSingularities();
+
+    requestAnimationFrame(step);
+  }
+
+  // Initial clear
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
+
+  step();
+})();
+</script>
+</body>
+</html>

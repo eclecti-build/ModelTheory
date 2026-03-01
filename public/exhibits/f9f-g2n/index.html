@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crystalline Drift</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #f5f5f7; /* Light grey background */
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #888;
+            font-size: 12px;
+            pointer-events: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="info">Drag to rotate • Scroll to zoom</div>
+
+    <!-- Import map for Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+        // Scene setup
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf5f5f7);
+        // Add some fog for depth
+        scene.fog = new THREE.Fog(0xf5f5f7, 5, 15);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 5;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        // Controls
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.minDistance = 2;
+        controls.maxDistance = 10;
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+        dirLight.position.set(5, 10, 7);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        scene.add(dirLight);
+
+        const fillLight = new THREE.DirectionalLight(0xb4c6ff, 0.5);
+        fillLight.position.set(-5, 0, -5);
+        scene.add(fillLight);
+
+        // Materials
+        // Glass-like material
+        const glassMaterial = new THREE.MeshPhysicalMaterial({
+            color: 0xffffff,
+            metalness: 0.1,
+            roughness: 0.05,
+            transmission: 0.95, // Glass-like transparency
+            thickness: 0.5,
+            ior: 1.5,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.1,
+            side: THREE.DoubleSide
+        });
+
+        // Matte colorful material
+        const matteMaterial1 = new THREE.MeshStandardMaterial({
+            color: 0xffa07a, // Light salmon
+            roughness: 0.7,
+            metalness: 0.1
+        });
+
+        const matteMaterial2 = new THREE.MeshStandardMaterial({
+            color: 0x98fb98, // Pale green
+            roughness: 0.7,
+            metalness: 0.1
+        });
+
+        const matteMaterial3 = new THREE.MeshStandardMaterial({
+            color: 0x87cefa, // Light sky blue
+            roughness: 0.7,
+            metalness: 0.1
+        });
+
+        // Objects
+        const objects = [];
+
+        function createShape(geometry, material, x, y, z, scale) {
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.position.set(x, y, z);
+            mesh.scale.setScalar(scale);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            
+            // Random rotation properties
+            mesh.userData = {
+                rotSpeed: {
+                    x: (Math.random() - 0.5) * 0.01,
+                    y: (Math.random() - 0.5) * 0.01,
+                    z: (Math.random() - 0.5) * 0.01
+                },
+                floatSpeed: Math.random() * 0.005 + 0.002,
+                floatOffset: Math.random() * Math.PI * 2,
+                initialY: y
+            };
+            
+            scene.add(mesh);
+            objects.push(mesh);
+            return mesh;
+        }
+
+        // Main glass object
+        const torusGeometry = new THREE.TorusKnotGeometry(1, 0.3, 100, 16);
+        createShape(torusGeometry, glassMaterial, 0, 0, 0, 1);
+
+        // Floating matte shapes
+        const sphereGeo = new THREE.SphereGeometry(0.5, 32, 32);
+        const boxGeo = new RoundedBoxGeometry(0.7, 0.7, 0.7, 4, 0.1);
+        const coneGeo = new THREE.ConeGeometry(0.5, 1, 32);
+
+        createShape(sphereGeo, matteMaterial1, -2, 1, -1, 0.8);
+        createShape(boxGeo, matteMaterial2, 2, -1, 0, 0.9);
+        createShape(coneGeo, matteMaterial3, 0, 2, -2, 1);
+        createShape(new THREE.IcosahedronGeometry(0.6, 0), matteMaterial1, -1.5, -1.5, 1.5, 0.7);
+        createShape(new THREE.OctahedronGeometry(0.5, 0), matteMaterial3, 1.5, 1.5, 1, 0.6);
+
+
+        // Animation loop
+        let time = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            time += 0.01;
+
+            objects.forEach(obj => {
+                // Rotate
+                obj.rotation.x += obj.userData.rotSpeed.x;
+                obj.rotation.y += obj.userData.rotSpeed.y;
+                obj.rotation.z += obj.userData.rotSpeed.z;
+
+                // Float
+                obj.position.y = obj.userData.initialY + Math.sin(time * obj.userData.floatSpeed * 100 + obj.userData.floatOffset) * 0.2;
+            });
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>

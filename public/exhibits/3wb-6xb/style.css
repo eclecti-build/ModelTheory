@@ -1,0 +1,229 @@
+:root {
+  --bg: #07090f;
+  --panel: rgba(10, 12, 20, 0.62);
+  --panel2: rgba(10, 12, 20, 0.38);
+  --text: rgba(245, 246, 255, 0.92);
+  --muted: rgba(245, 246, 255, 0.65);
+  --line: rgba(245, 246, 255, 0.14);
+  --hot: rgba(146, 204, 255, 0.95);
+  --shadow: rgba(0, 0, 0, 0.35);
+  --radius: 14px;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+html {
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+  font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial,
+    sans-serif;
+  overflow: hidden;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 70vh;
+}
+
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: var(--bg);
+}
+
+.hud {
+  position: absolute;
+  left: 18px;
+  top: 18px;
+  right: 18px;
+  max-width: 860px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--panel), var(--panel2));
+  box-shadow: 0 18px 45px var(--shadow);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  user-select: none;
+}
+
+.hud.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hud__name {
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.hud__sub {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hud__actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid rgba(245, 246, 255, 0.2);
+  border-radius: 999px;
+  padding: 9px 12px;
+  font-size: 13px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(245, 246, 255, 0.28);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn:focus-visible {
+  outline: 2px solid rgba(146, 204, 255, 0.6);
+  outline-offset: 2px;
+}
+
+.btn--quiet {
+  color: rgba(245, 246, 255, 0.8);
+}
+
+.hud__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.pill {
+  font-size: 12px;
+  color: rgba(245, 246, 255, 0.78);
+  border: 1px solid rgba(245, 246, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  padding: 7px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.hud__details {
+  margin-top: 10px;
+  border-top: 1px solid rgba(245, 246, 255, 0.12);
+  padding-top: 10px;
+}
+
+details > summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  color: rgba(245, 246, 255, 0.84);
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.hud__help {
+  margin-top: 10px;
+  color: rgba(245, 246, 255, 0.75);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.hud__helpLine + .hud__helpLine {
+  margin-top: 7px;
+}
+
+.hud__memory {
+  margin-top: 10px;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.hud__memoryLabel {
+  font-size: 12px;
+  color: rgba(245, 246, 255, 0.55);
+}
+
+.hud__memoryList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  font-size: 12px;
+  border: 1px solid rgba(245, 246, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(245, 246, 255, 0.76);
+  padding: 6px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: rgba(245, 246, 255, 0.22);
+}
+
+.chip:focus-visible {
+  outline: 2px solid rgba(146, 204, 255, 0.6);
+  outline-offset: 2px;
+}
+
+.noscript {
+  position: absolute;
+  inset: 18px;
+  padding: 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.5);
+}
+
+@media (max-width: 520px) {
+  .hud {
+    left: 12px;
+    right: 12px;
+    top: 12px;
+    padding: 12px;
+  }
+
+  .hud__top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hud__actions {
+    justify-content: flex-start;
+  }
+}

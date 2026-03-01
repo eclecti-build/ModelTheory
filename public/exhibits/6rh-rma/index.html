@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./main.js"></script>
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="titleRow">
+          <div>
+            <h1>Back and Forth</h1>
+            <p class="sub">
+              A small Ehrenfeucht-Fraisse game on two finite graphs. Click to play Spoiler and Duplicator.
+            </p>
+          </div>
+          <div class="statusCard" aria-live="polite">
+            <div class="statusLine">
+              <span class="statusLabel">Round</span>
+              <span class="statusValue"><span id="roundNow">0</span>/<span id="roundTotal">4</span></span>
+            </div>
+            <div class="statusLine">
+              <span class="statusLabel">Turn</span>
+              <span class="statusValue" id="turnLabel">Spoiler</span>
+            </div>
+            <div class="statusLine">
+              <span class="statusLabel">Result</span>
+              <span class="statusValue" id="resultLabel">In progress</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls" role="group" aria-label="Game controls">
+          <button class="btn" id="newGameBtn" type="button">New graphs</button>
+          <button class="btn" id="resetBtn" type="button">Reset rounds</button>
+          <button class="btn" id="autoBtn" type="button" aria-pressed="false">Auto Duplicator: off</button>
+          <button class="btn" id="soundBtn" type="button" aria-pressed="false">Sound: off</button>
+
+          <div class="control">
+            <label for="nodesRange">Nodes</label>
+            <input id="nodesRange" type="range" min="6" max="18" step="1" value="10" />
+            <output id="nodesOut" for="nodesRange">10</output>
+          </div>
+
+          <div class="control">
+            <label for="roundsRange">Rounds</label>
+            <input id="roundsRange" type="range" min="1" max="9" step="1" value="4" />
+            <output id="roundsOut" for="roundsRange">4</output>
+          </div>
+
+          <div class="control wide">
+            <label for="pA">Edge density A</label>
+            <input id="pA" type="range" min="0.05" max="0.95" step="0.05" value="0.35" />
+            <output id="pAOut" for="pA">0.35</output>
+          </div>
+
+          <div class="control wide">
+            <label for="pB">Edge density B</label>
+            <input id="pB" type="range" min="0.05" max="0.95" step="0.05" value="0.65" />
+            <output id="pBOut" for="pB">0.65</output>
+          </div>
+        </div>
+      </header>
+
+      <main class="stage">
+        <section class="panel" aria-label="Graph A panel">
+          <div class="panelHead">
+            <h2>Structure A</h2>
+            <div class="panelMeta">
+              <span class="pill" id="pillA">p = 0.35</span>
+              <span class="pill" id="pickedA">picked: 0</span>
+            </div>
+          </div>
+          <div class="canvasWrap">
+            <canvas id="canvasA" class="canvas" tabindex="0" aria-label="Graph A canvas"></canvas>
+            <div class="hint" id="hintA"></div>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Graph B panel">
+          <div class="panelHead">
+            <h2>Structure B</h2>
+            <div class="panelMeta">
+              <span class="pill" id="pillB">p = 0.65</span>
+              <span class="pill" id="pickedB">picked: 0</span>
+            </div>
+          </div>
+          <div class="canvasWrap">
+            <canvas id="canvasB" class="canvas" tabindex="0" aria-label="Graph B canvas"></canvas>
+            <div class="hint" id="hintB"></div>
+          </div>
+        </section>
+      </main>
+
+      <aside class="bottom">
+        <section class="mapping">
+          <div class="mappingHead">
+            <h3>Mapping</h3>
+            <div class="mappingNote" id="mappingNote">Pick a vertex in either structure.</div>
+          </div>
+          <ol class="pairs" id="pairs"></ol>
+        </section>
+        <section class="explain">
+          <details>
+            <summary>What is this?</summary>
+            <div class="explainBody">
+              <p>
+                Each round, Spoiler picks a vertex in one graph. Duplicator answers with a vertex in the other graph.
+                The chosen pairs define a partial map.
+              </p>
+              <p>
+                Spoiler wins as soon as the map stops being a partial isomorphism: it must preserve equality and adjacency
+                among the picked vertices. If you survive all rounds, Duplicator wins.
+              </p>
+              <p class="small">
+                Tip: With Auto Duplicator on, you can act as Spoiler and try to force a mismatch.
+              </p>
+            </div>
+          </details>
+        </section>
+      </aside>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Humming Frequencies</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#prompt {
+  position: fixed;
+  bottom: 24px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: rgba(180, 180, 200, 0.5);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+}
+
+#prompt.hidden {
+  opacity: 0;
+}
+
+#freq-display {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  color: rgba(180, 180, 200, 0.35);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  text-align: right;
+  line-height: 1.6;
+}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+<div id="prompt">click or touch to wake the frequencies</div>
+<div id="freq-display"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const prompt = document.getElementById('prompt');
+  const freqDisplay = document.getElementById('freq-display');
+
+  let W, H;
+  let audioCtx = null;
+  let masterGain = null;
+  let started = false;
+  let mouse = { x: -1000, y: -1000, down: false };
+  let time = 0;
+  let activeNodes = [];
+  let wavePoints = [];
+  let ripples = [];
+
+  const BASE_FREQ = 55; // A1
+  const HARMONIC_RATIOS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
+  const NODE_COUNT = 40;
+  const MAX_ACTIVE = 8;
+
+  class HumNode {
+    constructor(x, y, freq, index) {
+      this.x = x;
+      this.y = y;
+      this.freq = freq;
+      this.index = index;
+      this.radius = 3 + Math.random() * 4;
+      this.baseRadius = this.radius;
+      this.energy = 0;
+      this.phase = Math.random() * Math.PI * 2;
+      this.oscillator = null;
+      this.gainNode = null;
+      this.active = false;
+      this.hue = (freq / BASE_FREQ) * 30 + 200;
+      this.decayRate = 0.003 + Math.random() * 0.004;
+      this.driftX = (Math.random() - 0.5) * 0.15;
+      this.driftY = (Math.random() - 0.5) * 0.15;
+      this.breathPhase = Math.random() * Math.PI * 2;
+    }
+
+    activate() {
+      if (this.active || !audioCtx) return;
+      if (activeNodes.length >= MAX_ACTIVE) {
+        const oldest = activeNodes.shift();
+        oldest.deactivate();
+      }
+
+      this.active = true;
+      this.energy = 1;
+      activeNodes.push(this);
+
+      this.oscillator = audioCtx.createOscillator();
+      this.gainNode = audioCtx.createGain();
+
+      this.oscillator.type = 'sine';
+      this.oscillator.frequency.setValueAtTime(this.freq, audioCtx.currentTime);
+      this.gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+      this.gainNode.gain.linearRampToValueAtTime(0.06, audioCtx.currentTime + 0.3);
+
+      this.oscillator.connect(this.gainNode);
+      this.gainNode.connect(masterGain);
+      this.oscillator.start();
+
+      ripples.push({
+        x: this.x, y: this.y,
+        radius: 0, maxRadius: 200 + Math.random() * 150,
+        alpha: 0.6, hue: this.hue, speed: 1.5 + Math.random()
+      });
+    }
+
+    deactivate() {
+      if (!this.active) return;
+      this.active = false;
+      const idx = activeNodes.indexOf(this);
+      if (idx > -1) activeNodes.splice(idx, 1);
+
+      if (this.gainNode && this.oscillator) {
+        const now = audioCtx.currentTime;
+        this.gainNode.gain.linearRampToValueAtTime(0, now + 0.5);
+        const osc = this.oscillator;
+        setTimeout(() => {
+          try { osc.stop(); } catch(e) {}
+        }, 600);
+      }
+      this.oscillator = null;
+      this.gainNode = null;
+    }
+
+    update(dt) {
+      this.breathPhase += dt * 0.8;
+      this.x += this.driftX * dt * 10;
+      this.y += this.driftY * dt * 10;
+
+      if (this.x < 30 || this.x > W - 30) this.driftX *= -1;
+      if (this.y < 30 || this.y > H - 30) this.driftY *= -1;
+
+      if (this.active) {
+        this.energy -= this.decayRate * dt * 60;
+        if (this.energy <= 0) {
+          this.energy = 0;
+          this.deactivate();
+        }
+        if (this.gainNode) {
+          const targetGain = this.energy * 0.06;
+          this.gainNode.gain.linearRampToValueAtTime(
+            targetGain, audioCtx.currentTime + 0.05
+          );
+        }
+      }
+
+      const breath = Math.sin(this.breathPhase) * 0.3;
+      this.radius = this.baseRadius * (1 + breath + this.energy * 2);
+    }
+
+    draw(ctx) {
+      const alpha = 0.15 + this.energy * 0.7;
+      const glowSize = this.radius * (1 + this.energy * 4);
+
+      if (this.energy > 0.01) {
+        const gradient = ctx.createRadialGradient(
+          this.x, this.y, 0,
+          this.x, this.y, glowSize
+        );
+        gradient.addColorStop(0, `hsla(${this.hue}, 70%, 70%, ${alpha * 0.5})`);
+        gradient.addColorStop(0.5, `hsla(${this.hue}, 60%, 50%, ${alpha * 0.15})`);
+        gradient.addColorStop(1, `hsla(${this.hue}, 50%, 30%, 0)`);
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, glowSize, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = `hsla(${this.hue}, 60%, ${55 + this.energy * 30}%, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // tiny bright core
+      ctx.fillStyle = `hsla(${this.hue}, 30%, 90%, ${alpha * 0.8})`;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  let nodes = [];
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function initNodes() {
+    nodes = [];
+    for (let i = 0; i < NODE_COUNT; i++) {
+      const margin = 60;
+      const x = margin + Math.random() * (W - margin * 2);
+      const y = margin + Math.random() * (H - margin * 2);
+      const ratio = HARMONIC_RATIOS[i % HARMONIC_RATIOS.length];
+      const octaveShift = Math.floor(i / HARMONIC_RATIOS.length);
+      const freq = BASE_FREQ * ratio * (1 + octaveShift * 0.5);
+      nodes.push(new HumNode(x, y, freq, i));
+    }
+  }
+
+  function initWaveField() {
+    wavePoints = [];
+    const spacing = 18;
+    for (let x = 0; x < W + spacing; x += spacing) {
+      for (let y = 0; y < H + spacing; y += spacing) {
+        wavePoints.push({ x, y, baseX: x, baseY: y, displacement: 0 });
+      }
+    }
+  }
+
+  function initAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.setValueAtTime(0.4, audioCtx.currentTime);
+    masterGain.connect(audioCtx.destination);
+  }
+
+  function findNearest(px, py, radius) {
+    let closest = null;
+    let closestDist = radius;
+    for (const node of nodes) {
+      const dx = node.x - px;
+      const dy = node.y - py;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closest = node;
+      }
+    }
+    return closest;
+  }
+
+  function handleInteraction(px, py) {
+    if (!started) {
+      started = true;
+      initAudio();
+      prompt.classList.add('hidden');
+    }
+
+    const hitRadius = 80;
+    const node = findNearest(px, py, hitRadius);
+    if (node) {
+      node.activate();
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    mouse.down = true;
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    handleInteraction(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    if (mouse.down) {
+      handleInteraction(e.clientX, e.clientY);
+    }
+  });
+
+  canvas.addEventListener('pointerup', () => { mouse.down = false; });
+  canvas.addEventListener('pointerleave', () => { mouse.down = false; });
+
+  function drawConnections(ctx) {
+    const active = nodes.filter(n => n.energy > 0.01);
+    for (let i = 0; i < active.length; i++) {
+      for (let j = i + 1; j < active.length; j++) {
+        const a = active[i];
+        const b = active[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const maxDist = 350;
+
+        if (dist < maxDist) {
+          const strength = (1 - dist / maxDist) * Math.min(a.energy, b.energy);
+          const midHue = (a.hue + b.hue) / 2;
+
+          ctx.strokeStyle = `hsla(${midHue}, 50%, 55%, ${strength * 0.35})`;
+          ctx.lineWidth = strength * 2;
+
+          // curved connection using sine wave
+          ctx.beginPath();
+          const steps = 30;
+          for (let s = 0; s <= steps; s++) {
+            const t = s / steps;
+            const px = a.x + dx * t;
+            const py = a.y + dy * t;
+            const wave = Math.sin(t * Math.PI * 3 + time * 2) * strength * 15;
+            const nx = -dy / dist;
+            const ny = dx / dist;
+            const fx = px + nx * wave;
+            const fy = py + ny * wave;
+            if (s === 0) ctx.moveTo(fx, fy);
+            else ctx.lineTo(fx, fy);
+          }
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  function drawWaveField(ctx) {
+    if (activeNodes.length === 0) return;
+
+    for (const point of wavePoints) {
+      let totalDisp = 0;
+      for (const node of activeNodes) {
+        const dx = point.baseX - node.x;
+        const dy = point.baseY - node.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const waveLength = 600 / (node.freq / BASE_FREQ);
+        const amplitude = node.energy * 3 / (1 + dist * 0.01);
+        totalDisp += Math.sin(dist / waveLength * Math.PI * 2 - time * 3) * amplitude;
+      }
+      point.displacement = totalDisp;
+    }
+
+    ctx.fillStyle = 'rgba(200, 200, 230, 0.03)';
+    for (const point of wavePoints) {
+      if (Math.abs(point.displacement) > 0.3) {
+        const size = Math.abs(point.displacement) * 0.5;
+        ctx.fillRect(
+          point.baseX + point.displacement - size / 2,
+          point.baseY + point.displacement * 0.5 - size / 2,
+          size, size
+        );
+      }
+    }
+  }
+
+  function drawRipples(ctx) {
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i];
+      r.radius += r.speed * 2;
+      r.alpha -= 0.005;
+
+      if (r.alpha <= 0 || r.radius > r.maxRadius) {
+        ripples.splice(i, 1);
+        continue;
+      }
+
+      ctx.strokeStyle = `hsla(${r.hue}, 50%, 60%, ${r.alpha * 0.3})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (r.radius > 20) {
+        ctx.strokeStyle = `hsla(${r.hue}, 40%, 50%, ${r.alpha * 0.15})`;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius * 0.6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawProximityLines(ctx) {
+    const hoverRadius = 120;
+    for (const node of nodes) {
+      const dx = mouse.x - node.x;
+      const dy = mouse.y - node.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist < hoverRadius) {
+        const alpha = (1 - dist / hoverRadius) * 0.15;
+        ctx.strokeStyle = `rgba(180, 180, 220, ${alpha})`;
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(mouse.x, mouse.y);
+        ctx.lineTo(node.x, node.y);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function updateFreqDisplay() {
+    if (activeNodes.length === 0) {
+      freqDisplay.textContent = '';
+      return;
+    }
+    const lines = activeNodes.slice(0, 5).map(n =>
+      `${n.freq.toFixed(1)} Hz`
+    );
+    if (activeNodes.length > 5) {
+      lines.push(`+${activeNodes.length - 5} more`);
+    }
+    freqDisplay.textContent = lines.join('\n');
+  }
+
+  let lastTime = 0;
+
+  function frame(timestamp) {
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+    lastTime = timestamp;
+    time += dt;
+
+    ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    drawWaveField(ctx);
+    drawRipples(ctx);
+    drawConnections(ctx);
+    drawProximityLines(ctx);
+
+    for (const node of nodes) {
+      node.update(dt);
+      node.draw(ctx);
+    }
+
+    updateFreqDisplay();
+
+    requestAnimationFrame(frame);
+  }
+
+  function init() {
+    resize();
+    initNodes();
+    initWaveField();
+    window.addEventListener('resize', () => {
+      resize();
+      initNodes();
+      initWaveField();
+    });
+    requestAnimationFrame(frame);
+  }
+
+  init();
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Models</title>
+    <meta
+      name="description"
+      content="Write a small first-order sentence about P and R. Watch a worker search for finite models and draw what it finds."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="brand-title">Tiny Models</div>
+          <div class="brand-sub">
+            Finite witnesses for sentences over <span class="mono">P(x)</span> and
+            <span class="mono">R(x,y)</span>
+          </div>
+        </div>
+        <div class="top-actions">
+          <button class="btn" id="btnExamples" type="button" aria-haspopup="dialog">
+            Examples
+          </button>
+          <button class="btn btn-ghost" id="btnHelp" type="button" aria-haspopup="dialog">
+            Syntax
+          </button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel left" aria-label="Formula and search">
+          <div class="section">
+            <label class="label" for="formula">Sentence</label>
+            <textarea
+              id="formula"
+              class="editor mono"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              rows="7"
+            >forall x. exists y. R(x,y)</textarea>
+            <div class="hint">
+              Tip: try <span class="mono">forall x. not R(x,x)</span> then hit Search.
+            </div>
+          </div>
+
+          <div class="section controls">
+            <div class="row">
+              <button class="btn btn-primary" id="btnSearch" type="button">Search</button>
+              <button class="btn" id="btnStop" type="button" disabled>Stop</button>
+            </div>
+
+            <div class="grid2">
+              <div class="field">
+                <label class="label" for="maxN">Max size</label>
+                <div class="range">
+                  <input id="maxN" type="range" min="1" max="4" step="1" value="4" />
+                  <div class="range-value mono" id="maxNValue">4</div>
+                </div>
+              </div>
+
+              <div class="field">
+                <label class="label" for="limit">Results</label>
+                <input id="limit" class="input mono" type="number" min="1" max="200" value="30" />
+              </div>
+            </div>
+
+            <div class="grid2">
+              <div class="field">
+                <label class="label" for="seed">Random seed</label>
+                <input
+                  id="seed"
+                  class="input mono"
+                  type="text"
+                  inputmode="numeric"
+                  placeholder="(auto)"
+                />
+              </div>
+              <div class="field">
+                <label class="label" for="mode">Mode</label>
+                <select id="mode" class="select mono">
+                  <option value="exhaustive" selected>exhaustive (n ≤ 4)</option>
+                  <option value="random">random sampling</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="status" role="status" aria-live="polite">
+              <div class="status-line" id="statusLine">Idle.</div>
+              <div class="status-sub mono" id="statusSub"></div>
+            </div>
+          </div>
+
+          <div class="section results">
+            <div class="results-head">
+              <div class="label">Models</div>
+              <div class="results-meta mono" id="resultsMeta">0</div>
+            </div>
+            <div class="results-list" id="resultsList" role="list"></div>
+          </div>
+
+          <footer class="footer">
+            <div class="footer-text">
+              Local-only. No network. Runs inside a sandboxed iframe.
+            </div>
+          </footer>
+        </section>
+
+        <section class="panel right" aria-label="Visualization">
+          <div class="viz-head">
+            <div class="viz-title">Structure</div>
+            <div class="viz-sub mono" id="vizSub">n = 0</div>
+          </div>
+
+          <div class="viz">
+            <canvas id="canvas" class="canvas" width="900" height="700"></canvas>
+            <div class="viz-overlay" id="vizOverlay">
+              <div class="overlay-title">Pick a model</div>
+              <div class="overlay-sub">Search to generate some structures.</div>
+            </div>
+          </div>
+
+          <div class="viz-controls">
+            <div class="chip mono" id="chipP">P: ∅</div>
+            <div class="chip mono" id="chipR">R: ∅</div>
+            <button class="btn btn-ghost" id="btnShuffleLayout" type="button" disabled>
+              Shuffle layout
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog class="dialog" id="dlgExamples">
+      <form method="dialog" class="dialog-inner">
+        <div class="dialog-head">
+          <div class="dialog-title">Examples</div>
+          <button class="btn" value="close" aria-label="Close">Close</button>
+        </div>
+        <div class="dialog-body">
+          <div class="example" data-example="exists x. P(x)">
+            <div class="ex-title mono">exists x. P(x)</div>
+            <div class="ex-sub">Some element is marked.</div>
+          </div>
+          <div class="example" data-example="forall x. exists y. R(x,y)">
+            <div class="ex-title mono">forall x. exists y. R(x,y)</div>
+            <div class="ex-sub">Every element points to something.</div>
+          </div>
+          <div class="example" data-example="forall x. not R(x,x)">
+            <div class="ex-title mono">forall x. not R(x,x)</div>
+            <div class="ex-sub">No self-loops.</div>
+          </div>
+          <div
+            class="example"
+            data-example="exists x. forall y. (x = y or R(x,y))"
+          >
+            <div class="ex-title mono">exists x. forall y. (x = y or R(x,y))</div>
+            <div class="ex-sub">A universal source, ignoring itself.</div>
+          </div>
+          <div
+            class="example"
+            data-example="forall x y. (R(x,y) -> (P(x) and not P(y)))"
+          >
+            <div class="ex-title mono">forall x y. (R(x,y) -> (P(x) and not P(y)))</div>
+            <div class="ex-sub">Edges flow from P to not P.</div>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="dialog" id="dlgHelp">
+      <form method="dialog" class="dialog-inner">
+        <div class="dialog-head">
+          <div class="dialog-title">Syntax</div>
+          <button class="btn" value="close" aria-label="Close">Close</button>
+        </div>
+        <div class="dialog-body">
+          <div class="help">
+            <div class="help-row">
+              <div class="help-k mono">Atoms</div>
+              <div class="help-v mono">
+                P(x), R(x,y), x = y, x != y, true, false
+              </div>
+            </div>
+            <div class="help-row">
+              <div class="help-k mono">Connectives</div>
+              <div class="help-v mono">not, and, or, ->, &lt;-&gt;</div>
+            </div>
+            <div class="help-row">
+              <div class="help-k mono">Quantifiers</div>
+              <div class="help-v mono">forall x. φ, exists x. φ (you can list vars)</div>
+            </div>
+            <div class="help-row">
+              <div class="help-k mono">Notes</div>
+              <div class="help-v">
+                Precedence: <span class="mono">not</span> &gt;
+                <span class="mono">and</span> &gt; <span class="mono">or</span> &gt;
+                <span class="mono">-&gt;</span> &gt; <span class="mono">&lt;-&gt;</span>.
+                Use parentheses when in doubt.
+              </div>
+            </div>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0e17;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 180, 210, 0.5);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  pointer-events: none;
+  transition: opacity 2s ease;
+  text-align: center;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">move across the water</div>
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let mouse = { x: -1000, y: -1000, active: false };
+  let lastMouse = { x: -1000, y: -1000 };
+  let interacted = false;
+  let time = 0;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Memory field: a grid that stores disturbance intensity
+  const GRID_COLS = 80;
+  const GRID_ROWS = 50;
+  let memoryField = new Float32Array(GRID_COLS * GRID_ROWS);
+  let memoryDecay = new Float32Array(GRID_COLS * GRID_ROWS);
+
+  function getGridIdx(col, row) {
+    return row * GRID_COLS + col;
+  }
+
+  function addMemory(wx, wy, strength) {
+    const col = Math.floor((wx / W) * GRID_COLS);
+    const row = Math.floor((wy / H) * GRID_ROWS);
+    const radius = 3;
+    for (let dr = -radius; dr <= radius; dr++) {
+      for (let dc = -radius; dc <= radius; dc++) {
+        const c = col + dc;
+        const r = row + dr;
+        if (c >= 0 && c < GRID_COLS && r >= 0 && r < GRID_ROWS) {
+          const dist = Math.sqrt(dc * dc + dr * dr);
+          if (dist <= radius) {
+            const falloff = 1 - dist / radius;
+            const idx = getGridIdx(c, r);
+            memoryField[idx] = Math.min(1, memoryField[idx] + strength * falloff * 0.3);
+            memoryDecay[idx] = 0;
+          }
+        }
+      }
+    }
+  }
+
+  function updateMemory() {
+    for (let i = 0; i < memoryField.length; i++) {
+      if (memoryField[i] > 0.001) {
+        memoryDecay[i] += 0.0003;
+        memoryField[i] *= (1 - memoryDecay[i] * 0.01);
+        if (memoryField[i] < 0.001) memoryField[i] = 0;
+      }
+    }
+  }
+
+  function getMemoryAt(wx, wy) {
+    const col = (wx / W) * GRID_COLS;
+    const row = (wy / H) * GRID_ROWS;
+    const c0 = Math.floor(col);
+    const r0 = Math.floor(row);
+    const c1 = Math.min(c0 + 1, GRID_COLS - 1);
+    const r1 = Math.min(r0 + 1, GRID_ROWS - 1);
+    const fx = col - c0;
+    const fy = row - r0;
+    const v00 = memoryField[getGridIdx(c0, r0)] || 0;
+    const v10 = memoryField[getGridIdx(c1, r0)] || 0;
+    const v01 = memoryField[getGridIdx(c0, r1)] || 0;
+    const v11 = memoryField[getGridIdx(c1, r1)] || 0;
+    return v00 * (1 - fx) * (1 - fy) + v10 * fx * (1 - fy) + v01 * (1 - fx) * fy + v11 * fx * fy;
+  }
+
+  // Ripple system
+  const MAX_RIPPLES = 40;
+  let ripples = [];
+
+  function addRipple(x, y, strength) {
+    ripples.push({
+      x, y,
+      radius: 0,
+      maxRadius: 80 + Math.random() * 120,
+      speed: 0.8 + Math.random() * 0.6,
+      strength: strength,
+      life: 1,
+      decay: 0.005 + Math.random() * 0.005
+    });
+    if (ripples.length > MAX_RIPPLES) ripples.shift();
+  }
+
+  // Wave columns for the primary wave surface
+  const NUM_WAVE_POINTS = 200;
+  let wavePoints = new Float32Array(NUM_WAVE_POINTS);
+  let waveVelocities = new Float32Array(NUM_WAVE_POINTS);
+
+  // Particle system
+  const PARTICLE_COUNT = 2500;
+  let particles = [];
+
+  function initParticles() {
+    particles = [];
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      particles.push({
+        x: Math.random() * W,
+        y: H * 0.3 + Math.random() * H * 0.65,
+        baseY: 0,
+        vx: 0,
+        vy: 0,
+        size: 0.5 + Math.random() * 2,
+        alpha: 0.1 + Math.random() * 0.4,
+        speed: 0.2 + Math.random() * 0.8,
+        phase: Math.random() * Math.PI * 2,
+        depth: Math.random()
+      });
+      particles[i].baseY = particles[i].y;
+    }
+  }
+
+  initParticles();
+
+  // Color palette - deep ocean
+  function oceanColor(depth, memory, brightness) {
+    const r = Math.floor(8 + depth * 15 + memory * 60 + brightness * 30);
+    const g = Math.floor(20 + depth * 30 + memory * 80 + brightness * 60);
+    const b = Math.floor(40 + depth * 50 + memory * 100 + brightness * 80);
+    return { r: Math.min(255, r), g: Math.min(255, g), b: Math.min(255, b) };
+  }
+
+  // Noise function (simplex-like)
+  function noise2D(x, y) {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const xf = x - xi;
+    const yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    function hash(a, b) {
+      let h = (a * 374761393 + b * 668265263 + 1274126177) | 0;
+      h = ((h ^ (h >> 13)) * 1274126177) | 0;
+      return (h & 0x7fffffff) / 0x7fffffff;
+    }
+    const n00 = hash(xi, yi);
+    const n10 = hash(xi + 1, yi);
+    const n01 = hash(xi, yi + 1);
+    const n11 = hash(xi + 1, yi + 1);
+    return n00 * (1 - u) * (1 - v) + n10 * u * (1 - v) + n01 * (1 - u) * v + n11 * u * v;
+  }
+
+  function fbm(x, y, octaves) {
+    let val = 0, amp = 0.5, freq = 1;
+    for (let i = 0; i < octaves; i++) {
+      val += amp * noise2D(x * freq, y * freq);
+      amp *= 0.5;
+      freq *= 2;
+    }
+    return val;
+  }
+
+  // Input handling
+  canvas.addEventListener('mousemove', function(e) {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+    if (!interacted) {
+      interacted = true;
+      info.classList.add('hidden');
+    }
+  });
+
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.active = true;
+    if (!interacted) {
+      interacted = true;
+      info.classList.add('hidden');
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('mouseleave', function() {
+    mouse.active = false;
+  });
+
+  canvas.addEventListener('touchend', function() {
+    mouse.active = false;
+  });
+
+  let rippleTimer = 0;
+
+  function update() {
+    time += 0.016;
+
+    // Update memory field
+    updateMemory();
+
+    // Add memory and ripples from mouse movement
+    if (mouse.active) {
+      const dx = mouse.x - lastMouse.x;
+      const dy = mouse.y - lastMouse.y;
+      const speed = Math.sqrt(dx * dx + dy * dy);
+
+      if (speed > 1) {
+        addMemory(mouse.x, mouse.y, Math.min(speed / 20, 1));
+      }
+
+      rippleTimer += 0.016;
+      if (rippleTimer > 0.15 && speed > 2) {
+        addRipple(mouse.x, mouse.y, Math.min(speed / 30, 0.8));
+        rippleTimer = 0;
+      }
+    }
+
+    lastMouse.x = mouse.x;
+    lastMouse.y = mouse.y;
+
+    // Update ripples
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i];
+      r.radius += r.speed;
+      r.life -= r.decay;
+      if (r.life <= 0 || r.radius > r.maxRadius) {
+        ripples.splice(i, 1);
+      }
+    }
+
+    // Update wave spring physics
+    const waterLine = H * 0.35;
+    for (let i = 0; i < NUM_WAVE_POINTS; i++) {
+      const wx = (i / (NUM_WAVE_POINTS - 1)) * W;
+
+      // Base wave motion
+      let targetOffset = 0;
+      targetOffset += Math.sin(time * 0.5 + i * 0.05) * 8;
+      targetOffset += Math.sin(time * 0.3 + i * 0.02) * 12;
+      targetOffset += Math.sin(time * 0.8 + i * 0.08) * 4;
+
+      // Memory influence
+      const mem = getMemoryAt(wx, waterLine);
+      targetOffset += Math.sin(time * 2 + i * 0.1) * mem * 25;
+
+      // Ripple influence
+      for (const rip of ripples) {
+        const dx = wx - rip.x;
+        const dy = waterLine - rip.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < rip.radius + 30 && dist > rip.radius - 30) {
+          const ringDist = Math.abs(dist - rip.radius);
+          const influence = (1 - ringDist / 30) * rip.life * rip.strength;
+          targetOffset += Math.sin(dist * 0.1 - time * 3) * influence * 15;
+        }
+      }
+
+      // Spring toward target
+      const springForce = (targetOffset - wavePoints[i]) * 0.05;
+      waveVelocities[i] += springForce;
+      waveVelocities[i] *= 0.95;
+      wavePoints[i] += waveVelocities[i];
+    }
+
+    // Propagate waves between neighbors
+    for (let iter = 0; iter < 2; iter++) {
+      for (let i = 1; i < NUM_WAVE_POINTS - 1; i++) {
+        const avg = (wavePoints[i - 1] + wavePoints[i + 1]) * 0.5;
+        waveVelocities[i] += (avg - wavePoints[i]) * 0.03;
+      }
+    }
+
+    // Update particles
+    for (const p of particles) {
+      const noiseVal = fbm(p.x * 0.003 + time * 0.1, p.y * 0.003, 3);
+      const angle = noiseVal * Math.PI * 4;
+
+      // Flow field
+      p.vx += Math.cos(angle) * 0.05 * p.speed;
+      p.vy += Math.sin(angle) * 0.03 * p.speed;
+
+      // Memory attraction/disturbance
+      const mem = getMemoryAt(p.x, p.y);
+      if (mem > 0.01) {
+        p.vx += Math.cos(time * 3 + p.phase) * mem * 0.5;
+        p.vy += Math.sin(time * 2.5 + p.phase) * mem * 0.4;
+      }
+
+      // Ripple forces
+      for (const rip of ripples) {
+        const dx = p.x - rip.x;
+        const dy = p.y - rip.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < rip.radius + 20 && dist > 0.1) {
+          const force = rip.life * rip.strength * 0.3 / (1 + dist * 0.05);
+          p.vx += (dx / dist) * force;
+          p.vy += (dy / dist) * force;
+        }
+      }
+
+      // Gentle downward gravity and horizontal drift
+      p.vy += 0.01;
+      p.vx += 0.02;
+
+      // Damping
+      p.vx *= 0.97;
+      p.vy *= 0.97;
+
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Vertical return tendency
+      p.vy += (p.baseY - p.y) * 0.001;
+
+      // Wrap horizontally
+      if (p.x > W + 10) p.x = -10;
+      if (p.x < -10) p.x = W + 10;
+
+      // Clamp vertically
+      if (p.y < H * 0.2) p.y = H * 0.2;
+      if (p.y > H + 10) {
+        p.y = H * 0.3;
+        p.x = Math.random() * W;
+      }
+    }
+  }
+
+  function draw() {
+    // Sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.4);
+    skyGrad.addColorStop(0, '#060a12');
+    skyGrad.addColorStop(0.5, '#0b1220');
+    skyGrad.addColorStop(1, '#0f1a2e');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, H * 0.45);
+
+    // Stars
+    const starSeed = 42;
+    for (let i = 0; i < 120; i++) {
+      const sx = ((i * 7919 + starSeed) % 10007) / 10007 * W;
+      const sy = ((i * 4813 + starSeed * 3) % 10007) / 10007 * H * 0.35;
+      const twinkle = 0.3 + 0.7 * Math.abs(Math.sin(time * 0.5 + i * 0.7));
+      const starSize = ((i * 2137) % 100) / 100 * 1.5 + 0.3;
+      ctx.beginPath();
+      ctx.arc(sx, sy, starSize, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(180, 200, 230, ${twinkle * 0.6})`;
+      ctx.fill();
+    }
+
+    // Moon
+    const moonX = W * 0.75;
+    const moonY = H * 0.12;
+    const moonGlow = ctx.createRadialGradient(moonX, moonY, 0, moonX, moonY, 80);
+    moonGlow.addColorStop(0, 'rgba(200, 210, 230, 0.15)');
+    moonGlow.addColorStop(0.5, 'rgba(150, 170, 200, 0.05)');
+    moonGlow.addColorStop(1, 'rgba(100, 130, 170, 0)');
+    ctx.fillStyle = moonGlow;
+    ctx.fillRect(moonX - 80, moonY - 80, 160, 160);
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 15, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(210, 220, 235, 0.8)';
+    ctx.fill();
+
+    // Moon reflection on water
+    const waterLine = H * 0.35;
+    for (let i = 0; i < 20; i++) {
+      const ry = waterLine + 10 + i * 15 + Math.sin(time + i * 0.5) * 3;
+      const rw = 2 + Math.random() * 15 + Math.sin(time * 0.7 + i) * 5;
+      const rx = moonX + Math.sin(time * 0.3 + i * 0.8) * 10 - rw / 2;
+      ctx.fillStyle = `rgba(180, 195, 215, ${0.12 - i * 0.005})`;
+      ctx.fillRect(rx, ry, rw, 1.5);
+    }
+
+    // Ocean background gradient
+    const oceanGrad = ctx.createLinearGradient(0, waterLine - 20, 0, H);
+    oceanGrad.addColorStop(0, '#0c1525');
+    oceanGrad.addColorStop(0.3, '#091220');
+    oceanGrad.addColorStop(0.7, '#060d18');
+    oceanGrad.addColorStop(1, '#040810');
+    ctx.fillStyle = oceanGrad;
+    ctx.fillRect(0, waterLine - 20, W, H - waterLine + 20);
+
+    // Draw memory glow on the water surface
+    for (let col = 0; col < GRID_COLS; col++) {
+      for (let row = 0; row < GRID_ROWS; row++) {
+        const val = memoryField[getGridIdx(col, row)];
+        if (val > 0.01) {
+          const gx = (col / GRID_COLS) * W;
+          const gy = (row / GRID_ROWS) * H;
+          if (gy > waterLine - 30) {
+            const cellW = W / GRID_COLS;
+            const cellH = H / GRID_ROWS;
+            const glowGrad = ctx.createRadialGradient(
+              gx + cellW / 2, gy + cellH / 2, 0,
+              gx + cellW / 2, gy + cellH / 2, cellW * 1.5
+            );
+            glowGrad.addColorStop(0, `rgba(40, 120, 180, ${val * 0.2})`);
+            glowGrad.addColorStop(0.5, `rgba(20, 80, 140, ${val * 0.1})`);
+            glowGrad.addColorStop(1, 'rgba(10, 40, 80, 0)');
+            ctx.fillStyle = glowGrad;
+            ctx.fillRect(gx - cellW, gy - cellH, cellW * 3, cellH * 3);
+          }
+        }
+      }
+    }
+
+    // Draw ripples
+    for (const rip of ripples) {
+      ctx.beginPath();
+      ctx.arc(rip.x, rip.y, rip.radius, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(80, 160, 220, ${rip.life * rip.strength * 0.2})`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      if (rip.radius > 10) {
+        ctx.beginPath();
+        ctx.arc(rip.x, rip.y, rip.radius * 0.7, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(60, 130, 190, ${rip.life * rip.strength * 0.1})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
+    // Draw primary wave surface
+    ctx.beginPath();
+    ctx.moveTo(0, waterLine + wavePoints[0]);
+    for (let i = 1; i < NUM_WAVE_POINTS; i++) {
+      const x = (i / (NUM_WAVE_POINTS - 1)) * W;
+      const prevX = ((i - 1) / (NUM_WAVE_POINTS - 1)) * W;
+      const cpx = (prevX + x) / 2;
+      const cpy = waterLine + (wavePoints[i - 1] + wavePoints[i]) / 2;
+      ctx.quadraticCurveTo(prevX, waterLine + wavePoints[i - 1], cpx, cpy);
+    }
+    ctx.lineTo(W, waterLine + wavePoints[NUM_WAVE_POINTS - 1]);
+    ctx.lineTo(W, waterLine + 10);
+    ctx.lineTo(0, waterLine + 10);
+    ctx.closePath();
+
+    const waveFill = ctx.createLinearGradient(0, waterLine - 15, 0, waterLine + 15);
+    waveFill.addColorStop(0, 'rgba(30, 80, 120, 0.5)');
+    waveFill.addColorStop(1, 'rgba(15, 40, 70, 0.2)');
+    ctx.fillStyle = waveFill;
+    ctx.fill();
+
+    // Wave highlight line
+    ctx.beginPath();
+    ctx.moveTo(0, waterLine + wavePoints[0]);
+    for (let i = 1; i < NUM_WAVE_POINTS; i++) {
+      const x = (i / (NUM_WAVE_POINTS - 1)) * W;
+      const prevX = ((i - 1) / (NUM_WAVE_POINTS - 1)) * W;
+      const cpx = (prevX + x) / 2;
+      const cpy = waterLine + (wavePoints[i - 1] + wavePoints[i]) / 2;
+      ctx.quadraticCurveTo(prevX, waterLine + wavePoints[i - 1], cpx, cpy);
+    }
+    ctx.strokeStyle = 'rgba(100, 180, 220, 0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Secondary wave
+    ctx.beginPath();
+    for (let i = 0; i < NUM_WAVE_POINTS; i++) {
+      const x = (i / (NUM_WAVE_POINTS - 1)) * W;
+      const y = waterLine + 20 + Math.sin(time * 0.4 + i * 0.04) * 5 + wavePoints[i] * 0.3;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = 'rgba(60, 130, 170, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Draw particles
+    for (const p of particles) {
+      const mem = getMemoryAt(p.x, p.y);
+      const depthFactor = 1 - (p.y - waterLine) / (H - waterLine);
+      const col = oceanColor(p.depth, mem, depthFactor * 0.3);
+
+      const particleAlpha = p.alpha * (0.5 + mem * 1.5);
+      const sz = p.size * (1 + mem * 2);
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, sz, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${col.r}, ${col.g}, ${col.b}, ${Math.min(1, particleAlpha)})`;
+      ctx.fill();
+
+      // Bright particles in memory areas
+      if (mem > 0.1) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, sz * 0.4, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${Math.min(255, col.r + 80)}, ${Math.min(255, col.g + 60)}, ${Math.min(255, col.b + 40)}, ${mem * 0.5})`;
+        ctx.fill();
+      }
+    }
+
+    // Foam/spray near the wave line
+    for (let i = 0; i < 60; i++) {
+      const fx = ((i * 1301 + 7) % 997) / 997 * W;
+      const waveIdx = Math.floor((fx / W) * (NUM_WAVE_POINTS - 1));
+      const waveY = waterLine + (wavePoints[waveIdx] || 0);
+      const foamY = waveY + Math.sin(time * 2 + i * 0.9) * 3 - 2;
+      const foamAlpha = 0.1 + 0.1 * Math.sin(time + i * 1.3);
+      const mem = getMemoryAt(fx, foamY);
+
+      ctx.beginPath();
+      ctx.arc(fx + Math.sin(time + i) * 2, foamY, 1 + mem * 2, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(150, 200, 230, ${foamAlpha + mem * 0.2})`;
+      ctx.fill();
+    }
+
+    // Depth haze at bottom
+    const hazeGrad = ctx.createLinearGradient(0, H * 0.75, 0, H);
+    hazeGrad.addColorStop(0, 'rgba(4, 8, 16, 0)');
+    hazeGrad.addColorStop(1, 'rgba(4, 8, 16, 0.6)');
+    ctx.fillStyle = hazeGrad;
+    ctx.fillRect(0, H * 0.75, W, H * 0.25);
+
+    // Cursor glow when active
+    if (mouse.active && mouse.y > waterLine - 30) {
+      const cursorGlow = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, 60);
+      cursorGlow.addColorStop(0, 'rgba(60, 150, 200, 0.08)');
+      cursorGlow.addColorStop(0.5, 'rgba(40, 100, 160, 0.03)');
+      cursorGlow.addColorStop(1, 'rgba(20, 60, 100, 0)');
+      ctx.fillStyle = cursorGlow;
+      ctx.fillRect(mouse.x - 60, mouse.y - 60, 120, 120);
+    }
+  }
+
+  function loop() {
+    update();
+    ctx.clearRect(0, 0, W, H);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // Hide hint after timeout
+  setTimeout(function() {
+    if (!interacted) info.classList.add('hidden');
+  }, 8000);
+
+  loop();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pebble Game</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="top__title">
+          <h1>Pebble Game</h1>
+          <p class="lede">
+            Play a k‑round Ehrenfeucht–Fraïssé game on two finite graphs.
+            Spoiler picks a node. Duplicator answers on the other side.
+            If the pebbled nodes stop matching adjacency, Duplicator loses.
+          </p>
+        </div>
+        <div class="top__status" aria-live="polite">
+          <div class="statusLine" id="statusLine">Loading…</div>
+          <div class="statusSub" id="statusSub"></div>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="controls">
+          <div class="controlGroup">
+            <div class="controlTitle">Graphs</div>
+            <label class="row">
+              <span class="label">Left</span>
+              <select id="leftType">
+                <option value="random">Random</option>
+                <option value="path">Path</option>
+                <option value="cycle">Cycle</option>
+                <option value="complete">Complete</option>
+                <option value="bipartite">Bipartite</option>
+                <option value="star">Star</option>
+              </select>
+            </label>
+            <label class="row">
+              <span class="label">Right</span>
+              <select id="rightType">
+                <option value="random">Random</option>
+                <option value="path">Path</option>
+                <option value="cycle">Cycle</option>
+                <option value="complete">Complete</option>
+                <option value="bipartite">Bipartite</option>
+                <option value="star">Star</option>
+              </select>
+            </label>
+            <label class="row">
+              <span class="label">Nodes</span>
+              <input id="nodeCount" type="range" min="4" max="12" step="1" />
+              <span class="value" id="nodeCountValue"></span>
+            </label>
+            <label class="row" id="densityRow">
+              <span class="label">Density</span>
+              <input id="density" type="range" min="0" max="100" step="1" />
+              <span class="value" id="densityValue"></span>
+            </label>
+          </div>
+
+          <div class="controlGroup">
+            <div class="controlTitle">Game</div>
+            <label class="row">
+              <span class="label">Rounds (k)</span>
+              <input id="rounds" type="range" min="1" max="8" step="1" />
+              <span class="value" id="roundsValue"></span>
+            </label>
+            <label class="row">
+              <span class="label">You play</span>
+              <select id="youPlay">
+                <option value="spoiler">Spoiler</option>
+                <option value="duplicator">Duplicator</option>
+              </select>
+            </label>
+            <label class="row">
+              <span class="label">AI</span>
+              <select id="aiLevel">
+                <option value="optimal">Optimal (small)</option>
+                <option value="greedy">Greedy (fast)</option>
+              </select>
+            </label>
+            <div class="buttons">
+              <button id="newGame" class="btn btnPrimary">New game</button>
+              <button id="resetPebbles" class="btn">Reset pebbles</button>
+              <button id="hint" class="btn">Hint</button>
+            </div>
+            <div class="note" id="note">
+              Tip: With optimal AI, try n up to 9 and k up to 6.
+            </div>
+          </div>
+
+          <div class="controlGroup">
+            <div class="controlTitle">What is being checked</div>
+            <p class="small">
+              We treat each side as a graph with one edge relation.
+              After every round, the pebbled pairing must preserve equality and edges.
+              For any pebbled left nodes u,v, adjacency must match on the right.
+            </p>
+            <details>
+              <summary>Show current pairing</summary>
+              <div class="pairing" id="pairing"></div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <main class="stage" id="stage">
+        <section class="board">
+          <div class="board__title">
+            <div class="boardName">Left</div>
+            <div class="boardMeta" id="leftMeta"></div>
+          </div>
+          <div class="canvasWrap">
+            <canvas id="leftCanvas"></canvas>
+            <div class="canvasOverlay" id="leftOverlay"></div>
+          </div>
+        </section>
+
+        <section class="board">
+          <div class="board__title">
+            <div class="boardName">Right</div>
+            <div class="boardMeta" id="rightMeta"></div>
+          </div>
+          <div class="canvasWrap">
+            <canvas id="rightCanvas"></canvas>
+            <div class="canvasOverlay" id="rightOverlay"></div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="foot__line">
+          No popups. No network needed. Everything stays in this page.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

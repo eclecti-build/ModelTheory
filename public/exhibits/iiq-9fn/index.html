@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0c10;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: auto;
+}
+
+#hint {
+  position: fixed;
+  bottom: 24px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: rgba(130, 155, 185, 0.45);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  pointer-events: none;
+  transition: opacity 2s ease;
+}
+
+#hint.hidden { opacity: 0; }
+
+#title-overlay {
+  position: fixed;
+  top: 18px;
+  left: 22px;
+  pointer-events: none;
+}
+
+#title-overlay h1 {
+  font-size: 13px;
+  font-weight: 400;
+  color: rgba(130, 155, 185, 0.28);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="title-overlay"><h1>Tidal Memory</h1></div>
+<div id="hint">click or touch to disturb the surface</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  // Offscreen canvas for simulation-resolution rendering
+  const offscreen = document.createElement('canvas');
+  const offCtx = offscreen.getContext('2d');
+
+  let W, H, simW, simH;
+  const SIM_SCALE = 3;
+
+  let curr, prev, sediment;
+  let offImageData;
+
+  const sources = [];
+  let interactionCount = 0;
+  let time = 0;
+  let nextAmbientTime = 2500;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.floor(window.innerWidth * dpr);
+    H = Math.floor(window.innerHeight * dpr);
+    canvas.width = W;
+    canvas.height = H;
+
+    simW = Math.floor(W / SIM_SCALE);
+    simH = Math.floor(H / SIM_SCALE);
+    offscreen.width = simW;
+    offscreen.height = simH;
+
+    const len = simW * simH;
+    curr = new Float32Array(len);
+    prev = new Float32Array(len);
+    sediment = new Float32Array(len * 3);
+    offImageData = offCtx.createImageData(simW, simH);
+  }
+
+  function addSource(clientX, clientY, strength) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    sources.push({
+      x: (clientX * dpr) / SIM_SCALE,
+      y: (clientY * dpr) / SIM_SCALE,
+      strength: strength || 1,
+      age: 0,
+      lifetime: 100 + Math.random() * 100,
+      freq: 0.07 + Math.random() * 0.13,
+      phase: Math.random() * Math.PI * 2,
+      ambient: false
+    });
+  }
+
+  function addAmbient() {
+    sources.push({
+      x: Math.random() * simW,
+      y: Math.random() * simH,
+      strength: 0.25 + Math.random() * 0.35,
+      age: 0,
+      lifetime: 180 + Math.random() * 160,
+      freq: 0.03 + Math.random() * 0.06,
+      phase: Math.random() * Math.PI * 2,
+      ambient: true
+    });
+  }
+
+  function simulate() {
+    const damping = 0.9955;
+    const c2 = 0.24; // wave speed squared
+
+    // Inject from sources
+    for (let i = sources.length - 1; i >= 0; i--) {
+      const s = sources[i];
+      s.age++;
+      if (s.age > s.lifetime) { sources.splice(i, 1); continue; }
+
+      const env = Math.sin((s.age / s.lifetime) * Math.PI);
+      const val = Math.sin(s.age * s.freq + s.phase) * s.strength * env;
+      const sx = Math.floor(s.x);
+      const sy = Math.floor(s.y);
+      const r = 2;
+
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const px = sx + dx, py = sy + dy;
+          if (px < 0 || px >= simW || py < 0 || py >= simH) continue;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d <= r) {
+            curr[py * simW + px] += val * (1 - d / r) * 0.4;
+          }
+        }
+      }
+    }
+
+    // Wave equation
+    const next = new Float32Array(simW * simH);
+    const sedRate = 0.0025;
+
+    for (let y = 1; y < simH - 1; y++) {
+      const row = y * simW;
+      for (let x = 1; x < simW - 1; x++) {
+        const i = row + x;
+        const lap = curr[i - 1] + curr[i + 1] + curr[i - simW] + curr[i + simW] - 4 * curr[i];
+        next[i] = (2 * curr[i] - prev[i] + c2 * lap) * damping;
+
+        // Sediment deposit
+        const h = curr[i];
+        const ah = Math.abs(h);
+        if (ah > 0.008) {
+          const si = i * 3;
+          const rate = sedRate * ah;
+          if (h > 0) {
+            // Warm: amber to rose
+            sediment[si]     += (0.22 + ah * 0.5) * rate;
+            sediment[si + 1] += (0.10 + ah * 0.18) * rate;
+            sediment[si + 2] += (0.08 + ah * 0.1) * rate;
+          } else {
+            // Cool: teal to deep blue
+            sediment[si]     += (0.04 + ah * 0.08) * rate;
+            sediment[si + 1] += (0.10 + ah * 0.28) * rate;
+            sediment[si + 2] += (0.20 + ah * 0.55) * rate;
+          }
+        }
+      }
+    }
+
+    prev = curr;
+    curr = next;
+  }
+
+  function render() {
+    const px = offImageData.data;
+    const bR = 10, bG = 12, bB = 16;
+
+    for (let y = 0; y < simH; y++) {
+      const row = y * simW;
+      for (let x = 0; x < simW; x++) {
+        const i = row + x;
+        const pi = i * 4;
+        const si = i * 3;
+
+        const sR = sediment[si], sG = sediment[si + 1], sB = sediment[si + 2];
+
+        const wave = curr[i];
+        const aw = Math.abs(wave);
+
+        // Surface lighting: bright highlights on crests, dark in troughs
+        let wR, wG, wB;
+        if (wave > 0) {
+          wR = wave * 95;
+          wG = wave * 55;
+          wB = wave * 35;
+        } else {
+          wR = aw * 12;
+          wG = aw * 35;
+          wB = aw * 90;
+        }
+
+        // Interference shimmer at high activity
+        const shimmer = aw > 0.3 ? (aw - 0.3) * 40 : 0;
+
+        px[pi]     = Math.min(255, bR + Math.min(sR * 280, 140) + wR + shimmer * 0.3) | 0;
+        px[pi + 1] = Math.min(255, bG + Math.min(sG * 280, 140) + wG + shimmer * 0.5) | 0;
+        px[pi + 2] = Math.min(255, bB + Math.min(sB * 280, 140) + wB + shimmer * 0.8) | 0;
+        px[pi + 3] = 255;
+      }
+    }
+
+    offCtx.putImageData(offImageData, 0, 0);
+
+    // Scale up to display canvas with smoothing
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'medium';
+    ctx.drawImage(offscreen, 0, 0, W, H);
+  }
+
+  // Slowly fade sediment to prevent total saturation
+  function fadeSediment() {
+    const decay = 0.9997;
+    for (let i = 0; i < sediment.length; i++) {
+      sediment[i] *= decay;
+    }
+  }
+
+  let lastTime = 0;
+  let fadeCounter = 0;
+
+  function loop(ts) {
+    const dt = ts - lastTime;
+    lastTime = ts;
+    time += dt;
+
+    // Ambient sources
+    if (time > nextAmbientTime) {
+      const ambientCount = sources.filter(s => s.ambient).length;
+      if (ambientCount < 3) {
+        addAmbient();
+      }
+      nextAmbientTime = time + 3500 + Math.random() * 7000;
+    }
+
+    simulate();
+
+    fadeCounter++;
+    if (fadeCounter % 4 === 0) fadeSediment();
+
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Interaction
+  function onInteract(cx, cy) {
+    addSource(cx, cy, 0.7 + Math.random() * 0.6);
+    interactionCount++;
+    if (interactionCount === 1) hint.classList.add('hidden');
+  }
+
+  let dragging = false;
+
+  canvas.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    onInteract(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    if (Math.random() < 0.35) {
+      addSource(e.clientX, e.clientY, 0.3 + Math.random() * 0.3);
+    }
+  });
+
+  canvas.addEventListener('pointerup', () => { dragging = false; });
+  canvas.addEventListener('pointerleave', () => { dragging = false; });
+
+  canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+  window.addEventListener('resize', resize);
+
+  // Init
+  resize();
+
+  // Gentle opening disturbances
+  setTimeout(() => addSource(window.innerWidth * 0.45, window.innerHeight * 0.5, 0.5), 400);
+  setTimeout(() => addSource(window.innerWidth * 0.6, window.innerHeight * 0.4, 0.4), 1200);
+  setTimeout(() => addSource(window.innerWidth * 0.35, window.innerHeight * 0.65, 0.35), 2200);
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

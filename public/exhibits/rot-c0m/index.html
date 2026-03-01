@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rot</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0908;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 160, 130, 0.3);
+  font-family: monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+  transition: opacity 4s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">hover to accelerate decay</div>
+<script>
+'use strict';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H, cols, rows, cellW, cellH;
+let glyphs = [];
+let mouse = { x: -9999, y: -9999 };
+let time = 0;
+let frameCount = 0;
+
+const CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@#$%&*+=?/\\|{}[]()<>~^;:.,!-_';
+const DECAY_CHARS = '░▒▓█▄▀■□▪▫●○◌◎◐◑◒◓·∙•‥…¤¡¿†‡§¶©®™';
+const DUST = '.·:;,\'`"';
+
+const PALETTE = {
+  bone:    [220, 205, 175],
+  parch:   [190, 165, 120],
+  rust:    [160, 95, 55],
+  oxide:   [120, 65, 40],
+  char:    [55, 40, 30],
+  ash:     [35, 30, 25],
+  void:    [10, 9, 8],
+};
+
+const STAGES = Object.keys(PALETTE);
+
+function lerpColor(a, b, t) {
+  return [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ];
+}
+
+function colorForDecay(decay) {
+  const n = STAGES.length - 1;
+  const pos = decay * n;
+  const i = Math.min(Math.floor(pos), n - 1);
+  const t = pos - i;
+  const c = lerpColor(PALETTE[STAGES[i]], PALETTE[STAGES[i + 1]], t);
+  return c;
+}
+
+function randomChar(set) {
+  return set[Math.floor(Math.random() * set.length)];
+}
+
+class Glyph {
+  constructor(col, row) {
+    this.col = col;
+    this.row = row;
+    this.reset();
+  }
+
+  reset() {
+    this.char = randomChar(CHARSET);
+    this.decay = 0;
+    this.decayRate = 0.0003 + Math.random() * 0.0012;
+    this.phase = Math.random() * Math.PI * 2;
+    this.flickerSpeed = 0.5 + Math.random() * 2;
+    this.particles = [];
+    this.dissolved = false;
+    this.reforming = false;
+    this.reformProgress = 0;
+    this.waitTimer = 0;
+    this.maxWait = 60 + Math.random() * 240;
+    this.offsetX = 0;
+    this.offsetY = 0;
+    this.rotation = 0;
+    this.scaleX = 1;
+    this.scaleY = 1;
+    this.opacity = 1;
+  }
+
+  distToMouse() {
+    const cx = (this.col + 0.5) * cellW;
+    const cy = (this.row + 0.5) * cellH;
+    const dx = cx - mouse.x;
+    const dy = cy - mouse.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  update() {
+    if (this.dissolved) {
+      this.waitTimer++;
+      if (this.waitTimer > this.maxWait) {
+        this.reforming = true;
+        this.dissolved = false;
+        this.reformProgress = 0;
+        this.char = randomChar(CHARSET);
+      }
+      for (let p of this.particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.01;
+        p.life -= p.fadeRate;
+        p.vx *= 0.99;
+        p.vy *= 0.99;
+      }
+      this.particles = this.particles.filter(p => p.life > 0);
+      return;
+    }
+
+    if (this.reforming) {
+      this.reformProgress += 0.015;
+      this.decay = Math.max(0, 1 - this.reformProgress);
+      this.opacity = Math.min(1, this.reformProgress * 1.5);
+      this.scaleX = 0.3 + this.reformProgress * 0.7;
+      this.scaleY = 0.3 + this.reformProgress * 0.7;
+      this.rotation = (1 - this.reformProgress) * (Math.random() > 0.5 ? 0.3 : -0.3);
+      if (this.reformProgress >= 1) {
+        this.reforming = false;
+        this.decay = 0;
+        this.opacity = 1;
+        this.scaleX = 1;
+        this.scaleY = 1;
+        this.rotation = 0;
+        this.decayRate = 0.0003 + Math.random() * 0.0012;
+      }
+      return;
+    }
+
+    const dist = this.distToMouse();
+    const proximity = Math.max(0, 1 - dist / 200);
+    const boost = 1 + proximity * 8;
+
+    this.decay += this.decayRate * boost;
+
+    if (this.decay > 0.3 && Math.random() < 0.02 * this.decay) {
+      if (this.decay < 0.6) {
+        this.char = randomChar(DECAY_CHARS);
+      } else {
+        this.char = randomChar(DUST);
+      }
+    }
+
+    const shake = this.decay * this.decay;
+    this.offsetX = (Math.random() - 0.5) * shake * 4;
+    this.offsetY = (Math.random() - 0.5) * shake * 3;
+    this.rotation = (Math.random() - 0.5) * shake * 0.15;
+
+    const breathe = Math.sin(time * this.flickerSpeed + this.phase);
+    this.scaleX = 1 - this.decay * 0.3 + breathe * 0.02;
+    this.scaleY = 1 - this.decay * 0.2 + breathe * 0.03;
+    this.opacity = 1 - this.decay * 0.7;
+
+    if (this.decay >= 1) {
+      this.dissolved = true;
+      this.opacity = 0;
+      this.waitTimer = 0;
+      this.spawnParticles();
+    }
+  }
+
+  spawnParticles() {
+    const cx = (this.col + 0.5) * cellW;
+    const cy = (this.row + 0.5) * cellH;
+    const count = 3 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.3 + Math.random() * 1.2;
+      this.particles.push({
+        x: cx + (Math.random() - 0.5) * cellW * 0.5,
+        y: cy + (Math.random() - 0.5) * cellH * 0.5,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 0.3,
+        life: 1,
+        fadeRate: 0.005 + Math.random() * 0.015,
+        char: randomChar(DUST),
+        size: 6 + Math.random() * 4,
+      });
+    }
+  }
+
+  draw() {
+    for (let p of this.particles) {
+      if (p.life <= 0) continue;
+      const alpha = p.life * 0.4;
+      const c = colorForDecay(0.85);
+      ctx.fillStyle = `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${alpha})`;
+      ctx.font = `${p.size}px monospace`;
+      ctx.fillText(p.char, p.x, p.y);
+    }
+
+    if (this.dissolved && !this.reforming) return;
+
+    const cx = (this.col + 0.5) * cellW + this.offsetX;
+    const cy = (this.row + 0.5) * cellH + this.offsetY;
+
+    const color = colorForDecay(this.decay);
+    const alpha = this.opacity;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(this.rotation);
+    ctx.scale(this.scaleX, this.scaleY);
+
+    ctx.fillStyle = `rgba(${color[0]|0},${color[1]|0},${color[2]|0},${alpha})`;
+    ctx.font = `${cellH * 0.75}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.char, 0, 0);
+
+    ctx.restore();
+  }
+}
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const fontSize = Math.max(12, Math.min(18, W / 60));
+  cellW = fontSize * 0.65;
+  cellH = fontSize * 1.2;
+
+  const newCols = Math.ceil(W / cellW) + 2;
+  const newRows = Math.ceil(H / cellH) + 2;
+
+  if (newCols !== cols || newRows !== rows) {
+    cols = newCols;
+    rows = newRows;
+    initGlyphs();
+  }
+}
+
+function initGlyphs() {
+  const old = new Map();
+  for (let g of glyphs) {
+    old.set(`${g.col},${g.row}`, g);
+  }
+  glyphs = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const existing = old.get(`${c},${r}`);
+      if (existing) {
+        glyphs.push(existing);
+      } else {
+        const g = new Glyph(c, r);
+        g.decay = Math.random() * 0.5;
+        glyphs.push(g);
+      }
+    }
+  }
+}
+
+function drawVignette() {
+  const gradient = ctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.2, W/2, H/2, Math.max(W,H)*0.75);
+  gradient.addColorStop(0, 'rgba(10,9,8,0)');
+  gradient.addColorStop(1, 'rgba(10,9,8,0.6)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawScanlines() {
+  ctx.fillStyle = 'rgba(0,0,0,0.03)';
+  for (let y = 0; y < H; y += 3) {
+    ctx.fillRect(0, y, W, 1);
+  }
+}
+
+function frame() {
+  time += 0.016;
+  frameCount++;
+
+  ctx.fillStyle = 'rgba(10, 9, 8, 0.15)';
+  ctx.fillRect(0, 0, W, H);
+
+  if (frameCount % 3 === 0) {
+    ctx.fillStyle = 'rgba(10, 9, 8, 0.85)';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  for (let g of glyphs) {
+    g.update();
+  }
+  for (let g of glyphs) {
+    g.draw();
+  }
+
+  drawVignette();
+  drawScanlines();
+
+  if (frameCount === 300) {
+    document.getElementById('info').style.opacity = '0';
+  }
+
+  requestAnimationFrame(frame);
+}
+
+canvas.addEventListener('mousemove', (e) => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+
+canvas.addEventListener('mouseleave', () => {
+  mouse.x = -9999;
+  mouse.y = -9999;
+});
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+  mouse.x = -9999;
+  mouse.y = -9999;
+});
+
+window.addEventListener('resize', resize);
+resize();
+frame();
+</script>
+</body>
+</html>

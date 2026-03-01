@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Satisfaction Workshop</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Satisfaction Workshop</div>
+          <div class="subtitle">Draw a tiny structure. Toggle a few axioms. Ask for a model.</div>
+        </div>
+        <div class="topActions">
+          <button id="btnRandom" class="btn">Randomize</button>
+          <button id="btnSearch" class="btn primary">Find a model</button>
+          <button id="btnClear" class="btn">Clear</button>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="panel">
+          <div class="panelBlock">
+            <div class="panelTitle">Universe</div>
+            <div class="row">
+              <label class="label" for="size">Size</label>
+              <input id="size" type="range" min="2" max="9" value="6" />
+              <div id="sizeValue" class="value" aria-live="polite">6</div>
+            </div>
+            <div class="hint">
+              Drag nodes to move them. Click a node to mark it. Drag from one node to another to toggle an arrow.
+            </div>
+          </div>
+
+          <div class="panelBlock">
+            <div class="panelTitle">Axioms</div>
+            <div class="checks">
+              <label class="check"><input type="checkbox" id="axNoLoops" checked /> No loops</label>
+              <label class="check"><input type="checkbox" id="axFunctional" checked /> At most one arrow out of each node</label>
+              <label class="check"><input type="checkbox" id="axTotal" checked /> Everyone points to someone</label>
+              <label class="check"><input type="checkbox" id="axInjective" /> No two nodes point to the same node</label>
+              <label class="check"><input type="checkbox" id="axMarkedNoIncoming" /> Marked nodes have no incoming arrows</label>
+              <label class="check"><input type="checkbox" id="axMarkedClosed" checked /> Marked nodes only point to marked nodes</label>
+            </div>
+          </div>
+
+          <div class="panelBlock">
+            <div class="panelTitle">Status</div>
+            <div id="score" class="score" aria-live="polite"></div>
+            <div id="statusList" class="statusList"></div>
+            <div id="searchNote" class="searchNote" aria-live="polite"></div>
+          </div>
+
+          <div class="panelBlock">
+            <div class="panelTitle">Notes</div>
+            <div class="notes">
+              This is a toy. It checks a small set of rules over a finite universe. Use it to poke at the feeling of
+              satisfaction. If the search fails, lower the size or relax axioms.
+            </div>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="canvas stage">
+          <canvas id="canvas"></canvas>
+          <div class="overlay">
+            <div class="legend">
+              <span class="dot normal"></span> node
+              <span class="dot marked"></span> marked
+              <span class="swatch arrow"></span> arrow
+            </div>
+            <div class="keys">
+              <span class="key">Shift</span> remove arrow
+              <span class="key">Space</span> randomize
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div>Runs fully in the page. No network needed.</div>
+        <div class="muted">Tip: try size 7 with injective on. Then add marked rules.</div>
+      </footer>
+    </div>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

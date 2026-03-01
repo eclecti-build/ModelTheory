@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Back and Forth</title>
+    <meta
+      name="description"
+      content="A small game about matching two strange little worlds, one choice at a time."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="titleBlock">
+          <h1>Back and Forth</h1>
+          <p class="sub">
+            Click a node on the side you choose. The other side replies. If the
+            matches stop fitting, you win.
+          </p>
+        </div>
+
+        <div class="controls" role="group" aria-label="Game controls">
+          <button id="newGameBtn" class="primary" type="button">New game</button>
+          <button id="restartBtn" type="button">Restart rounds</button>
+
+          <div class="row">
+            <label class="chip">
+              <input type="radio" name="pickSide" value="A" checked />
+              Pick left
+            </label>
+            <label class="chip">
+              <input type="radio" name="pickSide" value="B" />
+              Pick right
+            </label>
+          </div>
+
+          <div class="row sliders">
+            <label>
+              <span>Nodes</span>
+              <input id="nodesInput" type="range" min="8" max="22" step="1" value="14" />
+              <output id="nodesOut">14</output>
+            </label>
+            <label>
+              <span>Rounds</span>
+              <input id="roundsInput" type="range" min="3" max="12" step="1" value="8" />
+              <output id="roundsOut">8</output>
+            </label>
+            <label>
+              <span>Density</span>
+              <input
+                id="densityInput"
+                type="range"
+                min="0.10"
+                max="0.50"
+                step="0.01"
+                value="0.28"
+              />
+              <output id="densityOut">0.28</output>
+            </label>
+          </div>
+
+          <label class="toggle">
+            <input id="soundToggle" type="checkbox" />
+            <span>Sound</span>
+          </label>
+        </div>
+      </header>
+
+      <main class="stage">
+        <div class="canvasWrap" aria-label="Game board">
+          <canvas id="board"></canvas>
+          <div class="hud">
+            <div class="hudRow">
+              <div class="pill" id="roundPill">Round 1</div>
+              <div class="pill" id="sidePill">Picking left</div>
+              <div class="pill" id="healthPill">Fit: perfect</div>
+            </div>
+            <div class="hudRow">
+              <div class="status" id="statusText" aria-live="polite">
+                Choose a node.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <section class="notes" aria-label="Notes">
+          <h2>How it works</h2>
+          <p>
+            Each side is a random graph. Each round you point at one node. The
+            other side tries to answer with a node that keeps all matched pairs
+            consistent.
+          </p>
+          <p class="tiny">
+            Tips: press <kbd>1</kbd> for left and <kbd>2</kbd> for right. Press
+            <kbd>N</kbd> for a new game.
+          </p>
+        </section>
+      </main>
+    </div>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

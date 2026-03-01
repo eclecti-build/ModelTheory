@@ -1,0 +1,124 @@
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  background-color: #f0e6d3;
+}
+
+body {
+  background-color: #f0e6d3;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  cursor: crosshair;
+}
+
+#garden {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tile {
+  transform-origin: center;
+  transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1),
+              opacity 0.4s ease;
+  filter: url(#soft-shadow);
+}
+
+.tile:hover {
+  transform: scale(1.15);
+  filter: url(#glow);
+}
+
+.tile--entering {
+  animation: tile-grow 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+@keyframes tile-grow {
+  0% {
+    transform: scale(0) rotate(180deg);
+    opacity: 0;
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes breathe {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.03) rotate(0.5deg);
+  }
+}
+
+@keyframes drift-hue {
+  0% { filter: url(#soft-shadow) hue-rotate(0deg); }
+  50% { filter: url(#soft-shadow) hue-rotate(15deg); }
+  100% { filter: url(#soft-shadow) hue-rotate(0deg); }
+}
+
+@keyframes sway {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(1.5deg) scale(1.01);
+  }
+  75% {
+    transform: rotate(-1.5deg) scale(0.99);
+  }
+}
+
+.tile--breathe {
+  animation: breathe var(--breathe-dur, 6s) ease-in-out infinite;
+  animation-delay: var(--breathe-delay, 0s);
+}
+
+.tile--sway {
+  animation: sway var(--sway-dur, 8s) ease-in-out infinite;
+  animation-delay: var(--sway-delay, 0s);
+}
+
+.tile--bloom {
+  animation: tile-bloom 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+@keyframes tile-bloom {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.seed-ring {
+  animation: seed-expand 1.2s ease-out forwards;
+  pointer-events: none;
+}
+
+@keyframes seed-expand {
+  0% {
+    r: 0;
+    opacity: 0.6;
+    stroke-width: 3;
+  }
+  100% {
+    r: 80;
+    opacity: 0;
+    stroke-width: 0.5;
+  }
+}

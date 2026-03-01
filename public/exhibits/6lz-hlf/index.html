@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>System Preferences</title>
+<style>
+:root {
+  --panel-bg: #1e1e24;
+  --panel-border: #2a2a32;
+  --surface: #252530;
+  --text: #b0afc0;
+  --text-dim: #65647a;
+  --accent: #7b6ef6;
+  --accent-dim: #4a4580;
+  --slider-track: #35354a;
+  --slider-fill: #6b5ef0;
+  --danger: #e06070;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  color: var(--text);
+  user-select: none;
+}
+
+canvas#field {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  z-index: 0;
+}
+
+#panel {
+  position: fixed;
+  top: 50%;
+  right: 24px;
+  transform: translateY(-50%);
+  width: 280px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  z-index: 10;
+  padding: 0;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.03);
+  scrollbar-width: thin;
+  scrollbar-color: var(--panel-border) transparent;
+}
+
+#panel::-webkit-scrollbar { width: 4px; }
+#panel::-webkit-scrollbar-track { background: transparent; }
+#panel::-webkit-scrollbar-thumb { background: var(--panel-border); border-radius: 2px; }
+
+.panel-header {
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--panel-border);
+  position: sticky;
+  top: 0;
+  background: var(--panel-bg);
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.panel-header h1 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.panel-header .status {
+  font-size: 10px;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.panel-header .status::before {
+  content: '';
+  width: 6px; height: 6px;
+  background: var(--accent);
+  border-radius: 50%;
+  display: inline-block;
+  animation: pulse 2s ease infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+.section {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.section:last-child { border-bottom: none; }
+
+.section-title {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  margin-bottom: 12px;
+}
+
+.control {
+  margin-bottom: 14px;
+}
+
+.control:last-child { margin-bottom: 0; }
+
+.control-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+
+.control-label span {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.control-label .value {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  font-family: 'SF Mono', 'Consolas', monospace;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--slider-track);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--slider-fill);
+  border: 2px solid var(--panel-bg);
+  box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+  transition: transform 0.1s;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--slider-fill);
+  border: 2px solid var(--panel-bg);
+  box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+  cursor: pointer;
+}
+
+.toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+}
+
+.toggle-row span {
+  font-size: 12px;
+}
+
+.toggle {
+  width: 36px; height: 20px;
+  background: var(--slider-track);
+  border-radius: 10px;
+  cursor: pointer;
+  position: relative;
+  transition: background 0.2s;
+}
+
+.toggle.on {
+  background: var(--slider-fill);
+}
+
+.toggle::after {
+  content: '';
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 16px; height: 16px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform 0.2s;
+}
+
+.toggle.on::after {
+  transform: translateX(16px);
+}
+
+.warning {
+  font-size: 10px;
+  color: var(--danger);
+  margin-top: 8px;
+  opacity: 0;
+  transition: opacity 0.5s;
+  line-height: 1.4;
+}
+
+.warning.show { opacity: 1; }
+
+#collapse-btn {
+  position: fixed;
+  right: 24px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  color: var(--text-dim);
+  font-size: 14px;
+  cursor: pointer;
+  z-index: 11;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+#collapse-btn:hover { color: var(--text); }
+
+@media (max-width: 640px) {
+  #panel {
+    right: 12px;
+    width: 240px;
+    max-height: calc(100vh - 24px);
+  }
+  #collapse-btn { right: 12px; }
+}
+</style>
+</head>
+<body>
+
+<canvas id="field"></canvas>
+
+<div id="panel">
+  <div class="panel-header">
+    <h1>System Preferences</h1>
+    <div class="status">active</div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Spatial</div>
+    <div class="control">
+      <div class="control-label">
+        <span>Fold Depth</span>
+        <span class="value" id="v-fold">3.00</span>
+      </div>
+      <input type="range" id="fold" min="0" max="100" value="30">
+    </div>
+    <div class="control">
+      <div class="control-label">
+        <span>Lattice Tension</span>
+        <span class="value" id="v-tension">0.50</span>
+      </div>
+      <input type="range" id="tension" min="0" max="100" value="50">
+    </div>
+    <div class="control">
+      <div class="control-label">
+        <span>Grain</span>
+        <span class="value" id="v-grain">0.20</span>
+      </div>
+      <input type="range" id="grain" min="0" max="100" value="20">
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Temporal</div>
+    <div class="control">
+      <div class="control-label">
+        <span>Drift Rate</span>
+        <span class="value" id="v-drift">0.40</span>
+      </div>
+      <input type="range" id="drift" min="0" max="100" value="40">
+    </div>
+    <div class="control">
+      <div class="control-label">
+        <span>Phase Coupling</span>
+        <span class="value" id="v-phase">0.60</span>
+      </div>
+      <input type="range" id="phase" min="0" max="100" value="60">
+    </div>
+    <div class="control">
+      <div class="control-label">
+        <span>Temporal Viscosity</span>
+        <span class="value" id="v-viscosity">0.35</span>
+      </div>
+      <input type="range" id="viscosity" min="0" max="100" value="35">
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Chromatic</div>
+    <div class="control">
+      <div class="control-label">
+        <span>Spectral Bias</span>
+        <span class="value" id="v-spectral">0.50</span>
+      </div>
+      <input type="range" id="spectral" min="0" max="100" value="50">
+    </div>
+    <div class="control">
+      <div class="control-label">
+        <span>Saturation Pressure</span>
+        <span class="value" id="v-saturation">0.45</span>
+      </div>
+      <input type="range" id="saturation" min="0" max="100" value="45">
+    </div>
+    <div class="control">
+      <div class="control-label">
+        <span>Luminance Floor</span>
+        <span class="value" id="v-luminance">0.25</span>
+      </div>
+      <input type="range" id="luminance" min="0" max="100" value="25">
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Field</div>
+    <div class="control">
+      <div class="control-label">
+        <span>Void Pressure</span>
+        <span class="value" id="v-void">0.10</span>
+      </div>
+      <input type="range" id="void" min="0" max="100" value="10">
+      <div class="warning" id="warn-void">Unstable above 0.80. Proceed with caution.</div>
+    </div>
+    <div class="control">
+      <div class="control-label">
+        <span>Attractor Count</span>
+        <span class="value" id="v-attractors">4</span>
+      </div>
+      <input type="range" id="attractors" min="1" max="12" value="4" step="1">
+    </div>
+    <div class="control toggle-row">
+      <span>Mirror Symmetry</span>
+      <div class="toggle on" id="toggle-mirror"></div>
+    </div>
+    <div class="control toggle-row">
+      <span>Inversion</span>
+      <div class="toggle" id="toggle-invert"></div>
+    </div>
+  </div>
+</div>
+
+<button id="collapse-btn" title="Show panel">&#9881;</button>
+
+<script>
+const canvas = document.getElementById('field');
+const gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false });
+
+if (!gl) {
+  document.body.innerHTML = '<div style="color:#888;font:16px sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;background:#0a0a0f;">WebGL required.</div>';
+}
+
+const params = {
+  fold: 3.0,
+  tension: 0.5,
+  grain: 0.2,
+  drift: 0.4,
+  phase: 0.6,
+  viscosity: 0.35,
+  spectral: 0.5,
+  saturation: 0.45,
+  luminance: 0.25,
+  void: 0.1,
+  attractors: 4,
+  mirror: true,
+  invert: false,
+};
+
+const targetParams = { ...params };
+
+function setupSlider(id, paramName, displayFn) {
+  const slider = document.getElementById(id);
+  const valueEl = document.getElementById('v-' + paramName);
+  
+  slider.addEventListener('input', () => {
+    const v = parseFloat(slider.value);
+    const mapped = displayFn ? displayFn(v) : v / 100;
+    targetParams[paramName] = mapped;
+    valueEl.textContent = typeof mapped === 'number' ? 
+      (Number.isInteger(mapped) ? mapped.toString() : mapped.toFixed(2)) : mapped;
+
+    if (paramName === 'void') {
+      document.getElementById('warn-void').classList.toggle('show', mapped > 0.8);
+    }
+  });
+}
+
+setupSlider('fold', 'fold', v => v / 10);
+setupSlider('tension', 'tension');
+setupSlider('grain', 'grain');
+setupSlider('drift', 'drift');
+setupSlider('phase', 'phase');
+setupSlider('viscosity', 'viscosity');
+setupSlider('spectral', 'spectral');
+setupSlider('saturation', 'saturation');
+setupSlider('luminance', 'luminance');
+setupSlider('void', 'void');
+setupSlider('attractors', 'attractors', v => Math.round(v));
+
+document.getElementById('toggle-mirror').addEventListener('click', function() {
+  this.classList.toggle('on');
+  targetParams.mirror = this.classList.contains('on');
+});
+
+document.getElementById('toggle-invert').addEventListener('click', function() {
+  this.classList.toggle('on');
+  targetParams.invert = this.classList.contains('on');
+});
+
+const collapseBtn = document.getElementById('collapse-btn');
+const panel = document.getElementById('panel');
+let panelVisible = true;
+
+collapseBtn.addEventListener('click', () => {
+  panelVisible = !panelVisible;
+  panel.style.display = panelVisible ? 'block' : 'none';
+  collapseBtn.style.display = panelVisible ? 'none' : 'flex';
+});
+
+const vertSrc = `
+attribute vec2 a_pos;
+void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }
+`;
+
+const fragSrc = `
+precision highp float;
+uniform vec2 u_res;
+uniform float u_time;
+uniform float u_fold;
+uniform float u_tension;
+uniform float u_grain;
+uniform float u_drift;
+uniform float u_phase;
+uniform float u_viscosity;
+uniform float u_spectral;
+uniform float u_saturation;
+uniform float u_luminance;
+uniform float u_void;
+uniform float u_attractors;
+uniform float u_mirror;
+uniform float u_invert;
+uniform vec2 u_mouse;
+uniform float u_mouseActive;
+
+#define PI 3.14159265359
+
+vec3 hsv2rgb(vec3 c) {
+  vec4 K = vec4(1.0, 2.0/3.0, 1.0/3.0, 3.0);
+  vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+  return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+float hash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p, float octaves) {
+  float val = 0.0;
+  float amp = 0.5;
+  float freq = 1.0;
+  for (float i = 0.0; i < 8.0; i++) {
+    if (i >= octaves) break;
+    val += noise(p * freq) * amp;
+    freq *= 2.0;
+    amp *= 0.5;
+  }
+  return val;
+}
+
+vec2 complexMul(vec2 a, vec2 b) {
+  return vec2(a.x*b.x - a.y*b.y, a.x*b.y + a.y*b.x);
+}
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec2 p = (gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y);
+
+  if (u_mirror > 0.5) {
+    p = abs(p);
+  }
+
+  float t = u_time * (0.1 + u_drift * 0.4) * (1.0 / (1.0 + u_viscosity * 3.0));
+
+  // Domain warping controlled by fold and tension
+  vec2 q = p;
+  for (float i = 0.0; i < 10.0; i++) {
+    if (i >= u_fold) break;
+    float angle = fbm(q * (2.0 + u_tension * 6.0) + t * 0.3, 4.0) * PI * 2.0;
+    q += 0.3 * vec2(cos(angle), sin(angle)) * (1.0 / (1.0 + i * 0.3));
+  }
+
+  // Attractor field
+  float attractorField = 0.0;
+  for (float i = 0.0; i < 12.0; i++) {
+    if (i >= u_attractors) break;
+    float a = (i / u_attractors) * PI * 2.0 + t * 0.2;
+    float r = 0.3 + 0.2 * sin(t * 0.5 + i * 1.7);
+    vec2 center = vec2(cos(a), sin(a)) * r;
+    float d = length(q - center);
+    float phase = u_phase * PI * 2.0;
+    attractorField += sin(d * (5.0 + u_tension * 15.0) - t * 2.0 + phase * i) / (1.0 + d * 3.0);
+  }
+
+  // Mouse influence
+  if (u_mouseActive > 0.5) {
+    vec2 mp = (u_mouse - 0.5 * u_res) / min(u_res.x, u_res.y);
+    float md = length(q - mp);
+    attractorField += sin(md * 10.0 - t * 5.0) / (1.0 + md * 2.0) * 0.5;
+  }
+
+  attractorField *= 0.5;
+
+  // Noise layers
+  float n1 = fbm(q * 3.0 + t * 0.1, 5.0);
+  float n2 = fbm(q * 7.0 - t * 0.15 + 50.0, 3.0);
+
+  float pattern = attractorField + n1 * 0.4 + n2 * 0.2;
+
+  // Void: areas that collapse to darkness
+  float voidField = smoothstep(0.3, 0.7, fbm(q * 2.0 + t * 0.05, 4.0));
+  voidField = pow(voidField, 1.0 / (0.1 + u_void * 2.0));
+
+  // Color mapping
+  float hue = fract(pattern * 0.3 + u_spectral + t * 0.02);
+  float sat = u_saturation * (0.5 + 0.5 * sin(pattern * 3.0));
+  float val = u_luminance + (1.0 - u_luminance) * (0.5 + 0.5 * pattern);
+
+  val *= (1.0 - voidField * u_void * 1.5);
+  val = clamp(val, 0.0, 1.0);
+  sat = clamp(sat, 0.0, 1.0);
+
+  vec3 col = hsv2rgb(vec3(hue, sat, val));
+
+  // Grain
+  if (u_grain > 0.001) {
+    float g = hash(gl_FragCoord.xy + fract(u_time * 100.0)) * 2.0 - 1.0;
+    col += g * u_grain * 0.3;
+  }
+
+  // Inversion
+  if (u_invert > 0.5) {
+    col = 1.0 - col;
+  }
+
+  // Subtle vignette
+  float vig = 1.0 - 0.3 * dot(uv - 0.5, uv - 0.5) * 2.0;
+  col *= vig;
+
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+function createShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+const vs = createShader(gl.VERTEX_SHADER, vertSrc);
+const fs = createShader(gl.FRAGMENT_SHADER, fragSrc);
+const prog = gl.createProgram();
+gl.attachShader(prog, vs);
+gl.attachShader(prog, fs);
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+
+const aPos = gl.getAttribLocation(prog, 'a_pos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+const uniforms = {};
+['u_res','u_time','u_fold','u_tension','u_grain','u_drift','u_phase',
+ 'u_viscosity','u_spectral','u_saturation','u_luminance','u_void',
+ 'u_attractors','u_mirror','u_invert','u_mouse','u_mouseActive'].forEach(name => {
+  uniforms[name] = gl.getUniformLocation(prog, name);
+});
+
+let mouseX = 0, mouseY = 0, mouseActive = 0;
+
+canvas.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = canvas.height - e.clientY;
+  mouseActive = 1;
+});
+
+canvas.addEventListener('touchmove', (e) => {
+  mouseX = e.touches[0].clientX;
+  mouseY = canvas.height - e.touches[0].clientY;
+  mouseActive = 1;
+}, { passive: true });
+
+canvas.addEventListener('mouseleave', () => { mouseActive = 0; });
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = window.innerWidth * dpr;
+  canvas.height = window.innerHeight * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+const startTime = performance.now();
+const smoothRate = 0.06;
+
+function frame() {
+  const elapsed = (performance.now() - startTime) / 1000;
+
+  for (const key of Object.keys(params)) {
+    if (typeof params[key] === 'number' && typeof targetParams[key] === 'number') {
+      params[key] += (targetParams[key] - params[key]) * smoothRate;
+    } else {
+      params[key] = targetParams[key];
+    }
+  }
+
+  gl.uniform2f(uniforms.u_res, canvas.width, canvas.height);
+  gl.uniform1f(uniforms.u_time, elapsed);
+  gl.uniform1f(uniforms.u_fold, params.fold);
+  gl.uniform1f(uniforms.u_tension, params.tension);
+  gl.uniform1f(uniforms.u_grain, params.grain);
+  gl.uniform1f(uniforms.u_drift, params.drift);
+  gl.uniform1f(uniforms.u_phase, params.phase);
+  gl.uniform1f(uniforms.u_viscosity, params.viscosity);
+  gl.uniform1f(uniforms.u_spectral, params.spectral);
+  gl.uniform1f(uniforms.u_saturation, params.saturation);
+  gl.uniform1f(uniforms.u_luminance, params.luminance);
+  gl.uniform1f(uniforms.u_void, params.void);
+  gl.uniform1f(uniforms.u_attractors, params.attractors);
+  gl.uniform1f(uniforms.u_mirror, params.mirror ? 1.0 : 0.0);
+  gl.uniform1f(uniforms.u_invert, params.invert ? 1.0 : 0.0);
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  gl.uniform2f(uniforms.u_mouse, mouseX * dpr, mouseY * dpr);
+  gl.uniform1f(uniforms.u_mouseActive, mouseActive);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(frame);
+}
+
+frame();
+</script>
+</body>
+</html>

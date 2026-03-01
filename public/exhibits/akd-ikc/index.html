@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  color: #8899aa;
+  user-select: none;
+}
+
+#container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+#info {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  opacity: 0.5;
+  text-align: center;
+  line-height: 1.6;
+  pointer-events: none;
+  transition: opacity 2s ease;
+}
+
+#info.faded {
+  opacity: 0.15;
+}
+
+#clock {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  opacity: 0.35;
+  font-variant-numeric: tabular-nums;
+}
+
+#epoch {
+  position: absolute;
+  top: 16px;
+  left: 20px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  opacity: 0.35;
+}
+</style>
+</head>
+<body>
+<div id="container">
+  <canvas id="terrain"></canvas>
+  <div id="epoch">epoch 0</div>
+  <div id="clock"></div>
+  <div id="info">click to place stones. water finds a way around.</div>
+</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('terrain');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+  const clockEl = document.getElementById('clock');
+  const epochEl = document.getElementById('epoch');
+
+  // Simulation grid size (low-res, rendered scaled up)
+  const COLS = 256;
+  const ROWS = 192;
+
+  let displayScale = 1;
+  let offsetX = 0, offsetY = 0;
+
+  function resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    // fit grid into viewport while maintaining aspect ratio
+    const scaleX = w / COLS;
+    const scaleY = h / ROWS;
+    displayScale = Math.max(1, Math.floor(Math.min(scaleX, scaleY)));
+    canvas.width = COLS * displayScale;
+    canvas.height = ROWS * displayScale;
+    offsetX = Math.floor((w - canvas.width) / 2);
+    offsetY = Math.floor((h - canvas.height) / 2);
+    canvas.style.marginLeft = offsetX + 'px';
+    canvas.style.marginTop = offsetY + 'px';
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Terrain heightfield (0.0 to 1.0)
+  const height = new Float32Array(COLS * ROWS);
+  // Water depth at each cell
+  const water = new Float32Array(COLS * ROWS);
+  // Sediment carried by water
+  const sediment = new Float32Array(COLS * ROWS);
+  // Stone map (boolean, placed by user)
+  const stones = new Uint8Array(COLS * ROWS);
+  // Scratch buffers
+  const newWater = new Float32Array(COLS * ROWS);
+  const newSediment = new Float32Array(COLS * ROWS);
+  const newHeight = new Float32Array(COLS * ROWS);
+
+  // --- Terrain generation using layered simplex-like noise ---
+  function hash(x, y) {
+    let h = x * 374761393 + y * 668265263;
+    h = (h ^ (h >> 13)) * 1274126177;
+    h = h ^ (h >> 16);
+    return h;
+  }
+
+  function smoothNoise(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    // smoothstep
+    const sx = fx * fx * (3 - 2 * fx);
+    const sy = fy * fy * (3 - 2 * fy);
+
+    function val(a, b) {
+      return ((hash(a, b) & 0x7fffffff) / 0x7fffffff);
+    }
+
+    const v00 = val(ix, iy);
+    const v10 = val(ix + 1, iy);
+    const v01 = val(ix, iy + 1);
+    const v11 = val(ix + 1, iy + 1);
+
+    const top = v00 + sx * (v10 - v00);
+    const bot = v01 + sx * (v11 - v01);
+    return top + sy * (bot - top);
+  }
+
+  function fbm(x, y, octaves) {
+    let val = 0, amp = 0.5, freq = 1;
+    for (let i = 0; i < octaves; i++) {
+      val += amp * smoothNoise(x * freq, y * freq);
+      amp *= 0.5;
+      freq *= 2.07;
+    }
+    return val;
+  }
+
+  // Generate initial terrain
+  const seed = Math.random() * 1000;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const nx = (c / COLS) * 4 + seed;
+      const ny = (r / ROWS) * 4 + seed;
+      let h = fbm(nx, ny, 6);
+
+      // Create a slight bowl shape so water collects toward the center-bottom
+      const cx = (c / COLS - 0.5) * 2;
+      const cy = (r / ROWS - 0.3) * 2;
+      const bowl = 1 - 0.15 * (cx * cx + cy * cy * 0.5);
+
+      // Gentle slope from top to bottom to encourage flow
+      const slope = 1 - (r / ROWS) * 0.25;
+
+      h = h * bowl * slope;
+      h = Math.max(0.02, Math.min(0.98, h));
+      height[r * COLS + c] = h;
+    }
+  }
+
+  // --- Water sources: rain along the top edge and a few springs ---
+  const springs = [];
+  for (let i = 0; i < 5; i++) {
+    springs.push({
+      c: Math.floor(COLS * 0.1 + Math.random() * COLS * 0.8),
+      r: Math.floor(Math.random() * 10),
+      rate: 0.002 + Math.random() * 0.003,
+    });
+  }
+
+  let epoch = 0;
+  let totalSteps = 0;
+
+  function addWater() {
+    // Rain along the top rows
+    for (let c = 0; c < COLS; c++) {
+      if (Math.random() < 0.08) {
+        const r = Math.floor(Math.random() * 4);
+        water[r * COLS + c] += 0.003;
+      }
+    }
+    // Springs
+    for (const sp of springs) {
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const rr = sp.r + dr, cc = sp.c + dc;
+          if (rr >= 0 && rr < ROWS && cc >= 0 && cc < COLS) {
+            water[rr * COLS + cc] += sp.rate * 0.5;
+          }
+        }
+      }
+    }
+  }
+
+  function simulateStep() {
+    const evapRate = 0.001;
+    const erosionRate = 0.012;
+    const depositionRate = 0.008;
+    const minSlope = 0.0005;
+
+    newWater.set(water);
+    newSediment.set(sediment);
+    newHeight.set(height);
+
+    for (let r = 1; r < ROWS - 1; r++) {
+      for (let c = 1; c < COLS - 1; c++) {
+        const idx = r * COLS + c;
+        if (stones[idx]) continue;
+
+        const h = height[idx];
+        const w = water[idx];
+        if (w < 0.0001) continue;
+
+        const totalH = h + w;
+
+        // Find lowest neighbor (4-connected)
+        const neighbors = [
+          [r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1],
+        ];
+
+        let lowestH = totalH;
+        let lowestIdx = -1;
+        let totalDiff = 0;
+        const diffs = [];
+
+        for (const [nr, nc] of neighbors) {
+          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+          const ni = nr * COLS + nc;
+          if (stones[ni]) continue;
+          const nh = height[ni] + water[ni];
+          const diff = totalH - nh;
+          if (diff > minSlope) {
+            diffs.push({ ni, diff });
+            totalDiff += diff;
+            if (nh < lowestH) {
+              lowestH = nh;
+              lowestIdx = ni;
+            }
+          }
+        }
+
+        if (totalDiff <= 0) continue;
+
+        // Move water proportionally to slope differences
+        const moveAmount = Math.min(w, (totalH - lowestH) * 0.5);
+
+        for (const { ni, diff } of diffs) {
+          const fraction = diff / totalDiff;
+          const flow = moveAmount * fraction;
+
+          newWater[idx] -= flow;
+          newWater[ni] += flow;
+
+          // Carry sediment along
+          const sedFlow = sediment[idx] * (flow / Math.max(w, 0.001));
+          newSediment[idx] -= sedFlow;
+          newSediment[ni] += sedFlow;
+        }
+
+        // Erosion: pick up sediment proportional to flow velocity
+        const velocity = moveAmount;
+        const capacity = velocity * erosionRate;
+        const currentSed = sediment[idx];
+
+        if (currentSed < capacity) {
+          // Erode terrain
+          const erodeAmt = Math.min((capacity - currentSed) * 0.3, height[idx] * 0.01);
+          newHeight[idx] -= erodeAmt;
+          newSediment[idx] += erodeAmt;
+        } else {
+          // Deposit sediment
+          const depositAmt = (currentSed - capacity) * depositionRate;
+          newHeight[idx] += depositAmt;
+          newSediment[idx] -= depositAmt;
+        }
+      }
+    }
+
+    // Evaporation and drain at bottom edge
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const idx = r * COLS + c;
+        newWater[idx] = Math.max(0, newWater[idx] - evapRate);
+        // Drain at bottom
+        if (r >= ROWS - 2) {
+          newWater[idx] *= 0.5;
+          newSediment[idx] *= 0.5;
+        }
+      }
+    }
+
+    height.set(newHeight);
+    water.set(newWater);
+    sediment.set(newSediment);
+  }
+
+  // --- Rendering ---
+  const imageData = ctx.createImageData(COLS, ROWS);
+  const tempCanvas = document.createElement('canvas');
+  tempCanvas.width = COLS;
+  tempCanvas.height = ROWS;
+  const tempCtx = tempCanvas.getContext('2d');
+
+  // Color palettes
+  function terrainColor(h) {
+    // Deep earth tones transitioning to lighter sandy peaks
+    if (h < 0.2) return [18, 22, 28];      // deep dark
+    if (h < 0.35) return [32, 45, 38];      // dark earth
+    if (h < 0.5) return [58, 72, 55];       // moss
+    if (h < 0.65) return [95, 100, 72];     // olive
+    if (h < 0.8) return [140, 128, 95];     // sand
+    return [175, 162, 130];                  // pale ridge
+  }
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function lerpColor(c1, c2, t) {
+    return [
+      lerp(c1[0], c2[0], t),
+      lerp(c1[1], c2[1], t),
+      lerp(c1[2], c2[2], t),
+    ];
+  }
+
+  function getTerrainColor(h) {
+    const stops = [0, 0.2, 0.35, 0.5, 0.65, 0.8, 1.0];
+    const colors = [
+      [12, 14, 20],
+      [18, 22, 28],
+      [32, 45, 38],
+      [58, 72, 55],
+      [95, 100, 72],
+      [140, 128, 95],
+      [175, 162, 130],
+    ];
+    for (let i = 0; i < stops.length - 1; i++) {
+      if (h <= stops[i + 1]) {
+        const t = (h - stops[i]) / (stops[i + 1] - stops[i]);
+        return lerpColor(colors[i], colors[i + 1], t);
+      }
+    }
+    return colors[colors.length - 1];
+  }
+
+  function render() {
+    const data = imageData.data;
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const idx = r * COLS + c;
+        const px = idx * 4;
+        const h = height[idx];
+        const w = water[idx];
+        const s = stones[idx];
+
+        if (s) {
+          // Stones are dark grey with a slight warm tone
+          data[px] = 50;
+          data[px + 1] = 48;
+          data[px + 2] = 52;
+          data[px + 3] = 255;
+          continue;
+        }
+
+        let color = getTerrainColor(h);
+
+        // Simple hillshading (difference with left neighbor)
+        if (c > 0) {
+          const dh = (height[idx] - height[r * COLS + (c - 1)]) * 8;
+          color = [
+            Math.max(0, Math.min(255, color[0] + dh * 30)),
+            Math.max(0, Math.min(255, color[1] + dh * 30)),
+            Math.max(0, Math.min(255, color[2] + dh * 25)),
+          ];
+        }
+
+        // Water overlay
+        if (w > 0.001) {
+          const waterIntensity = Math.min(1, w * 15);
+          const waterColor = [28, 55, 85];
+          // deeper water = darker and bluer
+          const deepFactor = Math.min(1, w * 8);
+          waterColor[0] = 28 - deepFactor * 15;
+          waterColor[1] = 55 - deepFactor * 10;
+          waterColor[2] = 85 + deepFactor * 30;
+
+          color = lerpColor(color, waterColor, waterIntensity * 0.7);
+        }
+
+        // Sediment tint
+        if (sediment[idx] > 0.001) {
+          const sedTint = Math.min(1, sediment[idx] * 30);
+          color = lerpColor(color, [120, 90, 50], sedTint * 0.3);
+        }
+
+        data[px] = Math.floor(color[0]);
+        data[px + 1] = Math.floor(color[1]);
+        data[px + 2] = Math.floor(color[2]);
+        data[px + 3] = 255;
+      }
+    }
+
+    tempCtx.putImageData(imageData, 0, 0);
+
+    // Scale up with nearest-neighbor for that crisp pixel feel
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tempCanvas, 0, 0, canvas.width, canvas.height);
+  }
+
+  // --- Interaction ---
+  let hasInteracted = false;
+
+  function placeStone(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const c = Math.floor(x / displayScale);
+    const r = Math.floor(y / displayScale);
+
+    if (c < 1 || c >= COLS - 1 || r < 1 || r >= ROWS - 1) return;
+
+    // Place a small cluster of stones (3x3 with some randomness)
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (Math.random() < 0.7) {
+          const rr = r + dr, cc = c + dc;
+          if (rr >= 0 && rr < ROWS && cc >= 0 && cc < COLS) {
+            stones[rr * COLS + cc] = 1;
+            water[rr * COLS + cc] = 0;
+          }
+        }
+      }
+    }
+
+    if (!hasInteracted) {
+      hasInteracted = true;
+      info.classList.add('faded');
+    }
+  }
+
+  canvas.addEventListener('click', function(e) {
+    placeStone(e.clientX, e.clientY);
+  });
+
+  let isDrawing = false;
+  canvas.addEventListener('mousedown', function(e) {
+    isDrawing = true;
+    placeStone(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('mousemove', function(e) {
+    if (isDrawing) placeStone(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('mouseup', function() { isDrawing = false; });
+  canvas.addEventListener('mouseleave', function() { isDrawing = false; });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    for (const t of e.touches) placeStone(t.clientX, t.clientY);
+  }, { passive: false });
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    for (const t of e.touches) placeStone(t.clientX, t.clientY);
+  }, { passive: false });
+
+  // --- Clock display ---
+  function updateClock() {
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    const s = String(now.getSeconds()).padStart(2, '0');
+    clockEl.textContent = h + ':' + m + ':' + s;
+  }
+
+  // --- Main loop ---
+  const SIM_STEPS_PER_FRAME = 3;
+  let lastEpochUpdate = 0;
+
+  function loop() {
+    addWater();
+    for (let i = 0; i < SIM_STEPS_PER_FRAME; i++) {
+      simulateStep();
+      totalSteps++;
+    }
+
+    // Update epoch counter every ~200 steps
+    if (totalSteps - lastEpochUpdate >= 200) {
+      epoch++;
+      epochEl.textContent = 'epoch ' + epoch;
+      lastEpochUpdate = totalSteps;
+    }
+
+    updateClock();
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

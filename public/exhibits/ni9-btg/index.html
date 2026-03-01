@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spectral Density</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #08080c;
+  overflow: hidden;
+  cursor: crosshair;
+}
+canvas#field { display: block; width: 100%; height: 100%; }
+#hud {
+  position: fixed;
+  bottom: 14px;
+  left: 14px;
+  font: 11px/1.5 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  color: rgba(160, 170, 190, 0.5);
+  pointer-events: none;
+  user-select: none;
+}
+#hud .val { color: rgba(200, 210, 230, 0.7); }
+#prompt {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font: 13px/1.5 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  color: rgba(160, 170, 190, 0.6);
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  transition: opacity 1.5s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="field"></canvas>
+<div id="hud">
+  <span class="val" id="hud-osc">0</span> oscillators
+  &middot; <span class="val" id="hud-cpl">0</span> couplings
+  &middot; mean freq <span class="val" id="hud-freq">0</span> Hz
+</div>
+<div id="prompt">click to seed oscillators<br>hold shift+click to place a repulsor</div>
+
+<script>
+// ---- CANVAS SETUP ----
+const canvas = document.getElementById('field');
+const ctx = canvas.getContext('2d');
+let W, H;
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ---- AUDIO CONTEXT (lazy init on first click) ----
+let audioCtx = null;
+let masterGain = null;
+let compressor = null;
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  compressor = audioCtx.createDynamicsCompressor();
+  compressor.threshold.value = -30;
+  compressor.ratio.value = 12;
+  compressor.knee.value = 10;
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.15;
+  masterGain.connect(compressor);
+  compressor.connect(audioCtx.destination);
+}
+
+// ---- OSCILLATOR NODES ----
+const oscillators = [];
+const repulsors = [];
+const COUPLE_DIST = 140;
+const REPULSE_DIST = 180;
+const MAX_OSC = 60;
+const BASE_FREQ_MIN = 80;
+const BASE_FREQ_MAX = 800;
+
+const SCALES = [
+  [1, 9/8, 5/4, 4/3, 3/2, 5/3, 15/8],  // just major
+  [1, 6/5, 4/3, 3/2, 8/5, 9/5],          // minor-ish
+  [1, 9/8, 5/4, 3/2, 5/3],               // pentatonic
+];
+let currentScale = SCALES[0];
+let scaleRoot = 110; // A2
+
+function quantizeFreq(f) {
+  let best = f;
+  let bestDist = Infinity;
+  for (let octave = 0; octave < 5; octave++) {
+    for (const ratio of currentScale) {
+      const candidate = scaleRoot * ratio * Math.pow(2, octave);
+      const d = Math.abs(f - candidate);
+      if (d < bestDist) {
+        bestDist = d;
+        best = candidate;
+      }
+    }
+  }
+  return best;
+}
+
+class Osc {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.vx = (Math.random() - 0.5) * 0.3;
+    this.vy = (Math.random() - 0.5) * 0.3;
+    this.baseFreq = BASE_FREQ_MIN + Math.random() * (BASE_FREQ_MAX - BASE_FREQ_MIN);
+    this.baseFreq = quantizeFreq(this.baseFreq);
+    this.currentFreq = this.baseFreq;
+    this.phase = Math.random() * Math.PI * 2;
+    this.energy = 1.0;
+    this.age = 0;
+    this.couplingCount = 0;
+    this.radius = 3;
+
+    if (audioCtx) {
+      this.oscNode = audioCtx.createOscillator();
+      this.oscNode.type = 'sine';
+      this.oscNode.frequency.value = this.baseFreq;
+      this.gainNode = audioCtx.createGain();
+      this.gainNode.gain.value = 0;
+      this.panNode = audioCtx.createStereoPanner();
+      this.oscNode.connect(this.gainNode);
+      this.gainNode.connect(this.panNode);
+      this.panNode.connect(masterGain);
+      this.oscNode.start();
+    }
+  }
+
+  updateAudio() {
+    if (!this.oscNode) return;
+    const targetGain = Math.min(0.12, this.energy * 0.06 / Math.max(oscillators.length * 0.3, 1));
+    this.gainNode.gain.value += (targetGain - this.gainNode.gain.value) * 0.05;
+    this.oscNode.frequency.value += (this.currentFreq - this.oscNode.frequency.value) * 0.03;
+    this.panNode.pan.value = (this.x / W) * 2 - 1;
+  }
+
+  destroy() {
+    if (this.oscNode) {
+      this.gainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+      const osc = this.oscNode;
+      setTimeout(() => { try { osc.stop(); } catch(e) {} }, 200);
+    }
+  }
+}
+
+class Repulsor {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.life = 1.0;
+    this.radius = REPULSE_DIST;
+  }
+}
+
+// ---- INTERACTION ----
+let promptEl = document.getElementById('prompt');
+let hasInteracted = false;
+
+function onPointerDown(e) {
+  if (!hasInteracted) {
+    hasInteracted = true;
+    promptEl.style.opacity = '0';
+  }
+  initAudio();
+
+  const x = e.clientX;
+  const y = e.clientY;
+
+  if (e.shiftKey) {
+    repulsors.push(new Repulsor(x, y));
+    return;
+  }
+
+  const count = 3 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < count; i++) {
+    if (oscillators.length >= MAX_OSC) {
+      oscillators[0].destroy();
+      oscillators.shift();
+    }
+    const ox = x + (Math.random() - 0.5) * 60;
+    const oy = y + (Math.random() - 0.5) * 60;
+    oscillators.push(new Osc(ox, oy));
+  }
+
+  if (Math.random() < 0.15) {
+    currentScale = SCALES[Math.floor(Math.random() * SCALES.length)];
+  }
+}
+
+canvas.addEventListener('pointerdown', onPointerDown);
+
+// ---- PHYSICS & COUPLING ----
+function distXY(a, b) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function step(dt) {
+  let couplings = 0;
+  let freqSum = 0;
+
+  // coupling + frequency influence
+  for (let i = 0; i < oscillators.length; i++) {
+    const a = oscillators[i];
+    a.couplingCount = 0;
+    let freqInfluence = 0;
+    let influenceWeight = 0;
+
+    for (let j = 0; j < oscillators.length; j++) {
+      if (i === j) continue;
+      const b = oscillators[j];
+      const d = distXY(a, b);
+      if (d < COUPLE_DIST && d > 1) {
+        a.couplingCount++;
+        couplings++;
+        const strength = 1 - d / COUPLE_DIST;
+
+        // frequency entrainment: pull toward neighbor
+        freqInfluence += (b.currentFreq - a.currentFreq) * strength * 0.002;
+        influenceWeight += strength;
+
+        // soft repulsion to prevent clumping
+        const repF = (1 - d / COUPLE_DIST) * 0.05;
+        const dx = (a.x - b.x) / d;
+        const dy = (a.y - b.y) / d;
+        a.vx += dx * repF;
+        a.vy += dy * repF;
+      }
+    }
+
+    if (influenceWeight > 0) {
+      a.currentFreq += freqInfluence;
+      a.currentFreq = quantizeFreq(a.currentFreq);
+    } else {
+      a.currentFreq += (a.baseFreq - a.currentFreq) * 0.01;
+    }
+
+    freqSum += a.currentFreq;
+  }
+
+  // repulsor forces
+  for (const r of repulsors) {
+    for (const a of oscillators) {
+      const d = distXY(a, r);
+      if (d < r.radius && d > 1) {
+        const force = (1 - d / r.radius) * 2.0 * r.life;
+        const dx = (a.x - r.x) / d;
+        const dy = (a.y - r.y) / d;
+        a.vx += dx * force;
+        a.vy += dy * force;
+        // push frequency up when repulsed
+        a.currentFreq *= 1 + force * 0.005;
+      }
+    }
+    r.life -= 0.003;
+  }
+
+  // remove dead repulsors
+  for (let i = repulsors.length - 1; i >= 0; i--) {
+    if (repulsors[i].life <= 0) repulsors.splice(i, 1);
+  }
+
+  // integrate positions
+  for (const a of oscillators) {
+    a.vx *= 0.97;
+    a.vy *= 0.97;
+    a.x += a.vx;
+    a.y += a.vy;
+    a.age++;
+    a.energy = 0.3 + a.couplingCount * 0.15;
+    a.phase += a.currentFreq * 0.0001;
+
+    // soft boundary
+    const margin = 30;
+    if (a.x < margin) a.vx += 0.1;
+    if (a.x > W - margin) a.vx -= 0.1;
+    if (a.y < margin) a.vy += 0.1;
+    if (a.y > H - margin) a.vy -= 0.1;
+
+    a.updateAudio();
+  }
+
+  // remove very old oscillators with no couplings
+  for (let i = oscillators.length - 1; i >= 0; i--) {
+    if (oscillators[i].age > 3000 && oscillators[i].couplingCount === 0) {
+      oscillators[i].destroy();
+      oscillators.splice(i, 1);
+    }
+  }
+
+  return { couplings: couplings / 2, meanFreq: oscillators.length > 0 ? freqSum / oscillators.length : 0 };
+}
+
+// ---- RENDERING ----
+function freqToHue(f) {
+  // map frequency range to hue: low=warm(30), high=cool(260)
+  const t = Math.max(0, Math.min(1, (f - BASE_FREQ_MIN) / (BASE_FREQ_MAX - BASE_FREQ_MIN)));
+  return 30 + t * 230;
+}
+
+function render(t) {
+  ctx.fillStyle = 'rgba(8, 8, 12, 0.12)';
+  ctx.fillRect(0, 0, W, H);
+
+  const info = step(1);
+
+  // draw couplings
+  for (let i = 0; i < oscillators.length; i++) {
+    for (let j = i + 1; j < oscillators.length; j++) {
+      const a = oscillators[i], b = oscillators[j];
+      const d = distXY(a, b);
+      if (d < COUPLE_DIST) {
+        const strength = 1 - d / COUPLE_DIST;
+        const freqRatio = Math.min(a.currentFreq, b.currentFreq) / Math.max(a.currentFreq, b.currentFreq);
+        const consonance = freqRatio > 0.95 ? 1 : freqRatio > 0.74 ? 0.6 : 0.3;
+
+        const midHue = (freqToHue(a.currentFreq) + freqToHue(b.currentFreq)) / 2;
+        const alpha = strength * consonance * 0.5;
+
+        // beat frequency visualization: thicker when frequencies are close
+        const beatFreq = Math.abs(a.currentFreq - b.currentFreq);
+        const beatPhase = Math.sin(t * beatFreq * 0.005);
+        const lineWidth = 0.5 + consonance * 2 * (0.5 + 0.5 * beatPhase);
+
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = `hsla(${midHue}, 55%, 55%, ${alpha})`;
+        ctx.lineWidth = lineWidth;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // draw repulsors
+  for (const r of repulsors) {
+    const grad = ctx.createRadialGradient(r.x, r.y, 0, r.x, r.y, r.radius * r.life);
+    grad.addColorStop(0, `rgba(255, 80, 60, ${0.1 * r.life})`);
+    grad.addColorStop(1, 'rgba(255, 80, 60, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.radius * r.life, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // draw oscillator nodes
+  for (const o of oscillators) {
+    const hue = freqToHue(o.currentFreq);
+    const pulse = 1 + 0.4 * Math.sin(o.phase);
+    const r = o.radius * pulse * (0.8 + o.energy * 0.6);
+    const glowR = r * 4;
+
+    // glow
+    const grad = ctx.createRadialGradient(o.x, o.y, r * 0.3, o.x, o.y, glowR);
+    grad.addColorStop(0, `hsla(${hue}, 70%, 60%, ${0.25 * o.energy})`);
+    grad.addColorStop(1, `hsla(${hue}, 70%, 40%, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(o.x, o.y, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // core
+    ctx.beginPath();
+    ctx.arc(o.x, o.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${hue}, 65%, 70%, ${0.6 + o.energy * 0.3})`;
+    ctx.fill();
+  }
+
+  // HUD
+  document.getElementById('hud-osc').textContent = oscillators.length;
+  document.getElementById('hud-cpl').textContent = Math.round(info.couplings);
+  document.getElementById('hud-freq').textContent = Math.round(info.meanFreq);
+
+  requestAnimationFrame(render);
+}
+
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

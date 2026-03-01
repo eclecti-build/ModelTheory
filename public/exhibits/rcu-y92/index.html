@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tide Pool</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #e8dcc8;
+  }
+  canvas#gl {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 0;
+  }
+  svg#organisms {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 1;
+    pointer-events: none;
+  }
+  #info {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    font-family: 'Georgia', serif;
+    font-size: 13px;
+    color: rgba(90, 70, 50, 0.5);
+    letter-spacing: 0.08em;
+    pointer-events: none;
+    user-select: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<svg id="organisms" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
+<div id="info">move to shift the light</div>
+
+<script>
+// WebGL caustics shader
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+
+if (!gl) {
+  document.body.innerHTML = '<p style="padding:40px;font-family:Georgia;color:#5a4632;">WebGL not available.</p>';
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = window.innerWidth * dpr;
+  canvas.height = window.innerHeight * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+resize();
+window.addEventListener('resize', resize);
+
+const vsrc = `
+attribute vec2 a_pos;
+void main() {
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`;
+
+const fsrc = `
+precision highp float;
+uniform float u_time;
+uniform vec2 u_resolution;
+uniform vec2 u_mouse;
+
+// Colors: warm sand, shallow water, deep water, caustic highlight
+vec3 sandColor = vec3(0.91, 0.86, 0.78);
+vec3 shallowColor = vec3(0.55, 0.78, 0.72);
+vec3 midColor = vec3(0.38, 0.62, 0.60);
+vec3 deepColor = vec3(0.28, 0.48, 0.50);
+vec3 causticLight = vec3(0.98, 0.96, 0.88);
+vec3 warmAccent = vec3(0.82, 0.55, 0.35);
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+  float val = 0.0;
+  float amp = 0.5;
+  float freq = 1.0;
+  for (int i = 0; i < 6; i++) {
+    val += amp * noise(p * freq);
+    freq *= 2.07;
+    amp *= 0.48;
+    p += vec2(1.7, 9.2);
+  }
+  return val;
+}
+
+// Voronoi-based caustic pattern
+float caustic(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  float minDist = 1.0;
+  float secondMin = 1.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 neighbor = vec2(float(x), float(y));
+      vec2 point = vec2(
+        hash(i + neighbor),
+        hash(i + neighbor + vec2(37.0, 17.0))
+      );
+      point = 0.5 + 0.5 * sin(u_time * 0.4 + 6.2831 * point);
+      vec2 diff = neighbor + point - f;
+      float d = length(diff);
+      if (d < minDist) {
+        secondMin = minDist;
+        minDist = d;
+      } else if (d < secondMin) {
+        secondMin = d;
+      }
+    }
+  }
+  return secondMin - minDist;
+}
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_resolution;
+  vec2 aspect = vec2(u_resolution.x / u_resolution.y, 1.0);
+  vec2 p = uv * aspect;
+
+  // Mouse influence on light direction
+  vec2 mouse = u_mouse * aspect;
+  vec2 lightOffset = (mouse - p * 0.5) * 0.15;
+
+  float t = u_time * 0.08;
+
+  // Layered caustics at different scales
+  float c1 = caustic((p + lightOffset) * 3.0 + vec2(t, t * 0.7));
+  float c2 = caustic((p - lightOffset * 0.5) * 5.0 + vec2(-t * 0.6, t * 0.4));
+  float c3 = caustic((p + lightOffset * 0.3) * 8.0 + vec2(t * 0.3, -t * 0.5));
+
+  float caustics = c1 * 0.5 + c2 * 0.3 + c3 * 0.2;
+  caustics = smoothstep(0.02, 0.35, caustics);
+
+  // Organic depth variation using fbm
+  float depth = fbm(p * 2.0 + vec2(t * 0.5, t * 0.3));
+  depth = smoothstep(0.25, 0.75, depth);
+
+  // Slow undulating wave pattern
+  float wave = sin(p.x * 3.0 + p.y * 2.0 + u_time * 0.15) * 0.5 + 0.5;
+  wave *= sin(p.x * 1.5 - p.y * 4.0 + u_time * 0.1) * 0.5 + 0.5;
+
+  // Mix base water color from depth
+  vec3 waterBase = mix(shallowColor, midColor, depth * 0.7);
+  waterBase = mix(waterBase, deepColor, depth * depth * 0.4);
+
+  // Sand visible in shallows
+  vec3 base = mix(sandColor, waterBase, smoothstep(0.1, 0.5, depth + wave * 0.2));
+
+  // Apply caustic light
+  float causticIntensity = caustics * (1.0 - depth * 0.6);
+  base = mix(base, causticLight, causticIntensity * 0.55);
+
+  // Warm light spots from above
+  float warmSpot = fbm(p * 1.5 + vec2(t, -t * 0.3));
+  warmSpot = smoothstep(0.55, 0.8, warmSpot) * (1.0 - depth * 0.5);
+  base = mix(base, warmAccent, warmSpot * 0.15);
+
+  // Subtle vignette
+  float vig = 1.0 - smoothstep(0.3, 1.2, length((uv - 0.5) * 1.6));
+  base *= 0.85 + 0.15 * vig;
+
+  // Slight color grading: push shadows warm, highlights cool
+  base = mix(base, base * vec3(1.04, 0.98, 0.94), 1.0 - length(base) / 1.73);
+
+  gl_FragColor = vec4(base, 1.0);
+}
+`;
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+const vs = compileShader(gl.VERTEX_SHADER, vsrc);
+const fs = compileShader(gl.FRAGMENT_SHADER, fsrc);
+const prog = gl.createProgram();
+gl.attachShader(prog, vs);
+gl.attachShader(prog, fs);
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, 'a_pos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+const uTime = gl.getUniformLocation(prog, 'u_time');
+const uRes = gl.getUniformLocation(prog, 'u_resolution');
+const uMouse = gl.getUniformLocation(prog, 'u_mouse');
+
+let mouseX = 0.5, mouseY = 0.5;
+let targetX = 0.5, targetY = 0.5;
+
+document.addEventListener('mousemove', e => {
+  targetX = e.clientX / window.innerWidth;
+  targetY = 1.0 - e.clientY / window.innerHeight;
+});
+
+document.addEventListener('touchmove', e => {
+  const touch = e.touches[0];
+  targetX = touch.clientX / window.innerWidth;
+  targetY = 1.0 - touch.clientY / window.innerHeight;
+}, { passive: true });
+
+// SVG organisms
+const svg = document.getElementById('organisms');
+const NS = 'http://www.w3.org/2000/svg';
+
+class Organism {
+  constructor() {
+    this.reset();
+    this.el = document.createElementNS(NS, 'g');
+    this.buildShape();
+    svg.appendChild(this.el);
+  }
+
+  reset() {
+    this.x = Math.random() * 100;
+    this.y = Math.random() * 100;
+    this.vx = (Math.random() - 0.5) * 0.008;
+    this.vy = (Math.random() - 0.5) * 0.006;
+    this.size = 8 + Math.random() * 25;
+    this.rotation = Math.random() * 360;
+    this.rotSpeed = (Math.random() - 0.5) * 0.3;
+    this.phase = Math.random() * Math.PI * 2;
+    this.type = Math.floor(Math.random() * 4);
+    this.opacity = 0.12 + Math.random() * 0.18;
+    this.pulseSpeed = 0.3 + Math.random() * 0.5;
+  }
+
+  buildShape() {
+    while (this.el.firstChild) this.el.removeChild(this.el.firstChild);
+
+    const colors = [
+      'rgba(180, 120, 80, VAR)',   // terracotta
+      'rgba(100, 150, 130, VAR)',  // sage
+      'rgba(160, 100, 90, VAR)',   // clay
+      'rgba(80, 130, 120, VAR)',   // deep teal
+    ];
+
+    const color = colors[this.type].replace('VAR', this.opacity.toFixed(2));
+
+    if (this.type === 0) {
+      // Jellyfish-like: ellipse with trailing curves
+      const body = document.createElementNS(NS, 'ellipse');
+      body.setAttribute('cx', '0');
+      body.setAttribute('cy', '0');
+      body.setAttribute('rx', String(this.size * 0.5));
+      body.setAttribute('ry', String(this.size * 0.35));
+      body.setAttribute('fill', color);
+      body.setAttribute('filter', 'url(#blur)');
+      this.el.appendChild(body);
+
+      for (let i = 0; i < 3; i++) {
+        const tendril = document.createElementNS(NS, 'path');
+        const tx = (i - 1) * this.size * 0.25;
+        const d = `M ${tx},${this.size * 0.2} Q ${tx + (Math.random()-0.5)*this.size*0.3},${this.size * 0.6} ${tx + (Math.random()-0.5)*this.size*0.2},${this.size * 0.9}`;
+        tendril.setAttribute('d', d);
+        tendril.setAttribute('stroke', color);
+        tendril.setAttribute('stroke-width', '1.5');
+        tendril.setAttribute('fill', 'none');
+        tendril.setAttribute('stroke-linecap', 'round');
+        tendril.setAttribute('filter', 'url(#blur)');
+        this.el.appendChild(tendril);
+      }
+    } else if (this.type === 1) {
+      // Amoeba: irregular closed path
+      const points = [];
+      const n = 7;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const r = this.size * 0.4 * (0.7 + 0.3 * Math.sin(a * 2.3 + this.phase));
+        points.push([Math.cos(a) * r, Math.sin(a) * r]);
+      }
+      let d = `M ${points[0][0]},${points[0][1]}`;
+      for (let i = 1; i <= n; i++) {
+        const curr = points[i % n];
+        const prev = points[(i - 1) % n];
+        const cpx = (prev[0] + curr[0]) * 0.5 + (Math.random() - 0.5) * this.size * 0.15;
+        const cpy = (prev[1] + curr[1]) * 0.5 + (Math.random() - 0.5) * this.size * 0.15;
+        d += ` Q ${cpx},${cpy} ${curr[0]},${curr[1]}`;
+      }
+      d += ' Z';
+      const shape = document.createElementNS(NS, 'path');
+      shape.setAttribute('d', d);
+      shape.setAttribute('fill', color);
+      shape.setAttribute('filter', 'url(#blur)');
+      this.el.appendChild(shape);
+    } else if (this.type === 2) {
+      // Diatom: circle with radial lines
+      const circ = document.createElementNS(NS, 'circle');
+      circ.setAttribute('cx', '0');
+      circ.setAttribute('cy', '0');
+      circ.setAttribute('r', String(this.size * 0.3));
+      circ.setAttribute('fill', 'none');
+      circ.setAttribute('stroke', color);
+      circ.setAttribute('stroke-width', '1');
+      circ.setAttribute('filter', 'url(#blur)');
+      this.el.appendChild(circ);
+
+      const spokes = 6 + Math.floor(Math.random() * 6);
+      for (let i = 0; i < spokes; i++) {
+        const a = (i / spokes) * Math.PI * 2;
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', String(Math.cos(a) * this.size * 0.15));
+        line.setAttribute('y1', String(Math.sin(a) * this.size * 0.15));
+        line.setAttribute('x2', String(Math.cos(a) * this.size * 0.45));
+        line.setAttribute('y2', String(Math.sin(a) * this.size * 0.45));
+        line.setAttribute('stroke', color);
+        line.setAttribute('stroke-width', '0.8');
+        line.setAttribute('stroke-linecap', 'round');
+        line.setAttribute('filter', 'url(#blur)');
+        this.el.appendChild(line);
+      }
+    } else {
+      // Filament: wavy line
+      let d = `M ${-this.size * 0.5},0`;
+      const segs = 5;
+      for (let i = 1; i <= segs; i++) {
+        const x = -this.size * 0.5 + (i / segs) * this.size;
+        const y = Math.sin(i * 1.3 + this.phase) * this.size * 0.15;
+        const cpx = x - this.size / segs * 0.5;
+        const cpy = -y * 0.8;
+        d += ` Q ${cpx},${cpy} ${x},${y}`;
+      }
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('stroke', color);
+      path.setAttribute('stroke-width', '2');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('filter', 'url(#blur)');
+      this.el.appendChild(path);
+    }
+  }
+
+  update(time) {
+    // Gentle drift
+    this.x += this.vx + Math.sin(time * 0.1 + this.phase) * 0.003;
+    this.y += this.vy + Math.cos(time * 0.08 + this.phase) * 0.002;
+    this.rotation += this.rotSpeed;
+
+    // Wrap around
+    if (this.x < -5) this.x = 105;
+    if (this.x > 105) this.x = -5;
+    if (this.y < -5) this.y = 105;
+    if (this.y > 105) this.y = -5;
+
+    // Pulse size
+    const pulse = 1.0 + Math.sin(time * this.pulseSpeed + this.phase) * 0.08;
+
+    const px = this.x * window.innerWidth / 100;
+    const py = this.y * window.innerHeight / 100;
+    this.el.setAttribute('transform',
+      `translate(${px},${py}) rotate(${this.rotation}) scale(${pulse})`
+    );
+  }
+}
+
+// Add SVG filter for soft blur
+const defs = document.createElementNS(NS, 'defs');
+const filter = document.createElementNS(NS, 'filter');
+filter.setAttribute('id', 'blur');
+filter.setAttribute('x', '-50%');
+filter.setAttribute('y', '-50%');
+filter.setAttribute('width', '200%');
+filter.setAttribute('height', '200%');
+const feBlur = document.createElementNS(NS, 'feGaussianBlur');
+feBlur.setAttribute('in', 'SourceGraphic');
+feBlur.setAttribute('stdDeviation', '1.5');
+filter.appendChild(feBlur);
+defs.appendChild(filter);
+svg.appendChild(defs);
+
+const organisms = [];
+const count = Math.min(Math.max(Math.floor(window.innerWidth * window.innerHeight / 25000), 8), 30);
+for (let i = 0; i < count; i++) {
+  organisms.push(new Organism());
+}
+
+// Animation loop
+let startTime = performance.now();
+
+function frame(now) {
+  const t = (now - startTime) / 1000;
+
+  // Smooth mouse
+  mouseX += (targetX - mouseX) * 0.03;
+  mouseY += (targetY - mouseY) * 0.03;
+
+  gl.uniform1f(uTime, t);
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+  gl.uniform2f(uMouse, mouseX, mouseY);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  // Update organisms
+  for (const org of organisms) {
+    org.update(t);
+  }
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+
+// Fade out hint text
+setTimeout(() => {
+  const info = document.getElementById('info');
+  if (info) {
+    info.style.transition = 'opacity 3s';
+    info.style.opacity = '0';
+  }
+}, 6000);
+</script>
+</body>
+</html>

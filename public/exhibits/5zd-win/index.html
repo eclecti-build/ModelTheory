@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Tensile</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050508;
+            color: #444;
+            font-family: monospace;
+            cursor: none; /* Hide default cursor */
+        }
+        canvas {
+            display: block;
+        }
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(5, 5, 8, 0.9);
+            color: #888;
+            font-size: 14px;
+            letter-spacing: 2px;
+            z-index: 10;
+            transition: opacity 0.5s;
+            pointer-events: all;
+            cursor: pointer;
+        }
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            pointer-events: none;
+            opacity: 0.5;
+        }
+    </style>
+</head>
+<body>
+    <div id="overlay">CLICK TO TENSION STRINGS</div>
+    <div id="ui"></div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const overlay = document.getElementById('overlay');
+        
+        let width, height;
+        let running = false;
+        
+        // Audio System
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const actx = new AudioContext();
+        
+        // Master Gain
+        const master = actx.createGain();
+        master.gain.value = 0.4;
+        master.connect(actx.destination);
+
+        // Simple Reverb (Impulse Response)
+        const reverb = actx.createConvolver();
+        const rate = actx.sampleRate;
+        const len = rate * 2.5;
+        const impulse = actx.createBuffer(2, len, rate);
+        const impL = impulse.getChannelData(0);
+        const impR = impulse.getChannelData(1);
+        for (let i = 0; i < len; i++) {
+            const decay = Math.pow(1 - i / len, 3);
+            impL[i] = (Math.random() * 2 - 1) * decay;
+            impR[i] = (Math.random() * 2 - 1) * decay;
+        }
+        reverb.buffer = impulse;
+        const reverbGain = actx.createGain();
+        reverbGain.gain.value = 0.4;
+        master.connect(reverb);
+        reverb.connect(reverbGain);
+        reverbGain.connect(actx.destination);
+
+        // Noise Buffer for Plucks
+        const noiseBuffer = actx.createBuffer(1, rate * 0.1, rate);
+        const noiseData = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < noiseBuffer.length; i++) {
+            noiseData[i] = Math.random() * 2 - 1;
+        }
+
+        class StringSynth {
+            constructor(freq) {
+                this.freq = freq;
+            }
+
+            trigger(velocity) {
+                if (actx.state === 'suspended') return;
+
+                const t = actx.currentTime;
+                
+                // Noise Burst (Exciter)
+                const src = actx.createBufferSource();
+                src.buffer = noiseBuffer;
+                
+                // Filter (String Body)
+                const filter = actx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.value = 200 + (velocity * 3000);
+                filter.Q.value = 1;
+
+                // Delay (Pitch)
+                // Karplus-Strong: Delay time = 1 / Frequency
+                // We use a feedback loop with gain < 1
+                
+                // Actually, implementing a true feedback delay loop in pure Web Audio nodes
+                // without AudioWorklet is tricky due to block size latency (minimum delay).
+                // Standard oscillators are cleaner for this constraint, so let's hybridize.
+                // We'll use a Sawtooth oscillator with a lowpass filter envelope.
+                
+                const osc = actx.createOscillator();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(this.freq, t);
+                
+                // Detune slightly for richness
+                const osc2 = actx.createOscillator();
+                osc2.type = 'square';
+                osc2.frequency.setValueAtTime(this.freq * 1.001, t);
+
+                const env = actx.createGain();
+                env.gain.setValueAtTime(0, t);
+                env.gain.linearRampToValueAtTime(velocity * 0.5, t + 0.005);
+                env.gain.exponentialRampToValueAtTime(0.0001, t + 1.5 + (1 - this.freq/800));
+
+                // Filter Envelope
+                const fEnv = actx.createBiquadFilter();
+                fEnv.type = 'lowpass';
+                fEnv.frequency.setValueAtTime(this.freq, t);
+                fEnv.frequency.exponentialRampToValueAtTime(this.freq * 4, t + 0.05);
+                fEnv.frequency.exponentialRampToValueAtTime(this.freq, t + 0.5);
+
+                osc.connect(fEnv);
+                osc2.connect(fEnv);
+                fEnv.connect(env);
+                env.connect(master);
+
+                osc.start(t);
+                osc.stop(t + 2.0);
+                osc2.start(t);
+                osc2.stop(t + 2.0);
+            }
+        }
+
+        class VisualString {
+            constructor(x, index, total) {
+                this.x = x;
+                this.baseX = x;
+                this.y = 0;
+                this.velocity = 0;
+                this.tension = 0.05 + (index/total) * 0.1;
+                this.damping = 0.92;
+                this.index = index;
+
+                // Frequencies: Open C Tuning inspired
+                // C2, G2, C3, E3, G3, A3, C4...
+                const scale = [65.41, 98.00, 130.81, 164.81, 196.00, 220.00, 261.63, 293.66, 329.63, 392.00, 440.00];
+                // Map index to scale, wrapping around
+                const octave = Math.floor(index / scale.length);
+                const noteFreq = scale[index % scale.length];
+                const freq = noteFreq * Math.pow(2, octave);
+                
+                this.synth = new StringSynth(freq);
+                this.colorBase = 200 + (index/total) * 40; // Blue-ish
+            }
+
+            update(mx, my, pmx, pmy) {
+                // Check intersection
+                // If mouse crosses the string's x plane
+                // We use current and previous mouse X to detect crossing
+                
+                const crossed = (pmx < this.baseX && mx >= this.baseX) || (pmx > this.baseX && mx <= this.baseX);
+                
+                if (crossed) {
+                    // Check if y is within a reasonable bounds (basically always yes unless offscreen)
+                    const impact = Math.abs(mx - pmx);
+                    const force = Math.min(impact * 1.5, 40);
+                    
+                    // Direction of pluck
+                    this.velocity += (mx > pmx) ? force : -force;
+                    
+                    // Trigger sound
+                    this.synth.trigger(Math.min(impact / 20, 1.0));
+                    
+                    // Highlight effect
+                    this.highlight = 1.0;
+                }
+
+                // Physics
+                const displacement = this.x - this.baseX;
+                const acceleration = -this.tension * displacement;
+                this.velocity += acceleration;
+                this.velocity *= this.damping;
+                this.x += this.velocity;
+                
+                if (Math.abs(this.velocity) < 0.01 && Math.abs(displacement) < 0.01) {
+                    this.x = this.baseX;
+                    this.velocity = 0;
+                }
+                
+                if (this.highlight > 0) this.highlight *= 0.9;
+            }
+
+            draw(ctx, height) {
+                const displacement = this.x - this.baseX;
+                const absDisp = Math.abs(displacement);
+                
+                // Color calculation
+                const lightness = 30 + (this.highlight || 0) * 40 + Math.min(absDisp, 20) * 2;
+                const hue = this.colorBase + Math.min(absDisp, 50);
+                const color = `hsl(${hue}, 70%, ${lightness}%)`;
+
+                ctx.beginPath();
+                ctx.moveTo(this.baseX, 0);
+                
+                // Control point for the curve is the current x position
+                // We assume the string is plucked in the center for visual simplicity
+                ctx.quadraticCurveTo(this.x, height/2, this.baseX, height);
+                
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1 + (this.highlight || 0) * 2;
+                ctx.globalCompositeOperation = 'screen';
+                ctx.stroke();
+
+                // Glow pass
+                if (absDisp > 0.5 || this.highlight > 0.1) {
+                    ctx.shadowColor = color;
+                    ctx.shadowBlur = 10 + (this.highlight || 0) * 20;
+                    ctx.stroke();
+                    ctx.shadowBlur = 0;
+                }
+                ctx.globalCompositeOperation = 'source-over';
+            }
+        }
+
+        let strings = [];
+        let mouse = { x: 0, y: 0 };
+        let prevMouse = { x: 0, y: 0 };
+        let touchActive = false;
+
+        function init() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+
+            // Spacing
+            const spacing = Math.max(width / 30, 30);
+            const count = Math.floor(width / spacing);
+            const startX = (width - (count * spacing)) / 2;
+
+            strings = [];
+            for (let i = 0; i < count; i++) {
+                strings.push(new VisualString(startX + i * spacing, i, count));
+            }
+        }
+
+        window.addEventListener('resize', init);
+        
+        // Mouse Tracking
+        window.addEventListener('mousemove', e => {
+            // Update happens in animation loop, here we just set target
+            // Wait, we need to track history for collision
+            // To be frame-rate independent-ish, we update physics target here?
+            // No, standard is: update targets here, use them in loop.
+            // But for "crossing" detection, we need strictly the position at last frame vs this frame.
+            
+            // To simplify: we update "targetMouse" here. 
+            // In animate loop, we move "currentMouse" towards "targetMouse" or just set it?
+            
+            // Actually, the previous implementation was fine:
+            // Mouse event updates GLOBAL mouse vars.
+            // Animate loop takes snapshot, runs logic, updates prev.
+            
+            // Wait, I found a bug in thought process earlier.
+            // If mouse moves 100px in one event. 
+            // Animate loop runs. Prev=0, Curr=100. Crossed!
+            // Animate loop ends. Prev=100.
+            // Next frame. Prev=100, Curr=100. No cross.
+            // This IS correct.
+            
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+
+        // Click to start
+        overlay.addEventListener('click', () => {
+            if (actx.state === 'suspended') actx.resume();
+            running = true;
+            overlay.style.opacity = 0;
+            setTimeout(() => overlay.style.display = 'none', 500);
+            init(); // Re-init to ensure spacing is right
+        });
+
+        // Touch support
+        canvas.addEventListener('touchmove', e => {
+            e.preventDefault();
+            if (!running) return;
+            const t = e.touches[0];
+            mouse.x = t.clientX;
+            mouse.y = t.clientY;
+        }, { passive: false });
+        
+        canvas.addEventListener('touchstart', e => {
+            if (actx.state === 'suspended') actx.resume();
+             const t = e.touches[0];
+             mouse.x = t.clientX;
+             mouse.y = t.clientY;
+             prevMouse.x = mouse.x; // Avoid giant pluck on touch start
+             prevMouse.y = mouse.y;
+        });
+
+        function loop() {
+            // Clear with trail effect? No, clean clear for strings.
+            ctx.fillStyle = '#050508';
+            ctx.fillRect(0, 0, width, height);
+
+            // Cursor visual
+            ctx.beginPath();
+            ctx.arc(mouse.x, mouse.y, 4, 0, Math.PI*2);
+            ctx.fillStyle = '#fff';
+            ctx.fill();
+
+            // Strings
+            strings.forEach(s => {
+                s.update(mouse.x, mouse.y, prevMouse.x, prevMouse.y);
+                s.draw(ctx, height);
+            });
+
+            // Update history
+            prevMouse.x = mouse.x;
+            prevMouse.y = mouse.y;
+
+            requestAnimationFrame(loop);
+        }
+
+        init();
+        loop();
+
+    </script>
+</body>
+</html>

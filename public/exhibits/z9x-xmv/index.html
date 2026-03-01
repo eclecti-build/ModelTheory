@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tide Pool</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a1628;
+  font-family: system-ui, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 180, 210, 0.5);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  transition: opacity 3s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="pool"></canvas>
+<div id="info">click or tap to disturb the water</div>
+<script>
+(() => {
+  const canvas = document.getElementById('pool');
+  const ctx = canvas.getContext('2d');
+  let W, H, dpr;
+  let time = 0;
+  let organisms = [];
+  let ripples = [];
+  let caustics = [];
+  let hintTimer = 0;
+  const hintEl = document.getElementById('info');
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Utility
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function randInt(a, b) { return Math.floor(rand(a, b)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
+
+  // Color palettes for organisms
+  const palettes = [
+    { body: [40, 180, 160], glow: [80, 220, 200] },   // teal anemone
+    { body: [200, 80, 120], glow: [255, 130, 170] },   // pink coral
+    { body: [60, 100, 200], glow: [100, 150, 255] },   // blue jellyfish
+    { body: [180, 140, 60], glow: [220, 190, 90] },    // golden star
+    { body: [120, 60, 180], glow: [170, 110, 240] },   // purple urchin
+    { body: [40, 160, 80], glow: [80, 220, 120] },     // green algae
+    { body: [200, 120, 50], glow: [240, 170, 80] },    // orange sponge
+    { body: [80, 140, 180], glow: [130, 190, 230] },   // pale anemone
+  ];
+
+  // --- Organism types ---
+
+  class Anemone {
+    constructor(x, y) {
+      this.x = x; this.y = y;
+      this.tentacles = randInt(8, 16);
+      this.baseRadius = rand(18, 40);
+      this.palette = palettes[randInt(0, palettes.length)];
+      this.phase = rand(0, Math.PI * 2);
+      this.swaySpeed = rand(0.3, 0.8);
+      this.swayAmp = rand(0.15, 0.4);
+      this.disturb = 0;
+    }
+    update(dt) {
+      this.disturb *= 0.96;
+    }
+    draw(ctx, t) {
+      const { x, y, tentacles, baseRadius, palette, phase, swaySpeed, swayAmp, disturb } = this;
+      ctx.save();
+      ctx.translate(x, y);
+
+      // Base disc
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, baseRadius * 0.6);
+      grad.addColorStop(0, `rgba(${palette.glow.join(',')}, 0.35)`);
+      grad.addColorStop(1, `rgba(${palette.body.join(',')}, 0.05)`);
+      ctx.beginPath();
+      ctx.arc(0, 0, baseRadius * 0.5, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Tentacles
+      for (let i = 0; i < tentacles; i++) {
+        const angle = (i / tentacles) * Math.PI * 2;
+        const sway = Math.sin(t * swaySpeed + phase + i * 0.7) * swayAmp + disturb * Math.sin(t * 3 + i);
+        const len = baseRadius * (0.8 + 0.3 * Math.sin(t * 0.5 + i * 1.2));
+
+        const tipX = Math.cos(angle + sway) * len;
+        const tipY = Math.sin(angle + sway) * len;
+        const cpX = Math.cos(angle + sway * 0.5) * len * 0.5 + Math.sin(t * 0.8 + i) * 4;
+        const cpY = Math.sin(angle + sway * 0.5) * len * 0.5 + Math.cos(t * 0.6 + i) * 4;
+
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(cpX, cpY, tipX, tipY);
+        const alpha = 0.3 + 0.15 * Math.sin(t + i);
+        ctx.strokeStyle = `rgba(${palette.glow.join(',')}, ${alpha})`;
+        ctx.lineWidth = 1.5 + Math.sin(t * 0.3 + i) * 0.5;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // Tiny tip glow
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${palette.glow.join(',')}, ${alpha + 0.1})`;
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  class Drifter {
+    constructor() {
+      this.reset();
+      this.y = rand(0, H);
+    }
+    reset() {
+      this.x = rand(-40, W + 40);
+      this.y = -rand(20, 60);
+      this.vx = rand(-0.2, 0.2);
+      this.vy = rand(0.15, 0.5);
+      this.size = rand(2, 7);
+      this.palette = palettes[randInt(0, palettes.length)];
+      this.phase = rand(0, Math.PI * 2);
+      this.pulseSpeed = rand(0.5, 2);
+      this.type = randInt(0, 3); // 0=dot, 1=ring, 2=spore
+    }
+    update(dt) {
+      this.x += this.vx + Math.sin(time * 0.3 + this.phase) * 0.15;
+      this.y += this.vy;
+      // Ripple influence
+      for (const r of ripples) {
+        const d = dist(this.x, this.y, r.x, r.y);
+        if (d < r.radius + 30 && d > r.radius - 30) {
+          const force = (1 - r.age / r.maxAge) * 0.8;
+          const angle = Math.atan2(this.y - r.y, this.x - r.x);
+          this.vx += Math.cos(angle) * force * 0.05;
+          this.vy += Math.sin(angle) * force * 0.05;
+        }
+      }
+      this.vx *= 0.99;
+      this.vy = lerp(this.vy, rand(0.15, 0.5), 0.002);
+      if (this.y > H + 60 || this.x < -80 || this.x > W + 80) this.reset();
+    }
+    draw(ctx, t) {
+      const pulse = 0.7 + 0.3 * Math.sin(t * this.pulseSpeed + this.phase);
+      const alpha = 0.25 + 0.2 * pulse;
+      const r = this.size * pulse;
+      const c = this.palette.glow;
+
+      ctx.save();
+      ctx.translate(this.x, this.y);
+
+      if (this.type === 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${c.join(',')}, ${alpha})`;
+        ctx.fill();
+      } else if (this.type === 1) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.5, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${c.join(',')}, ${alpha * 0.7})`;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      } else {
+        // Spore cluster
+        for (let i = 0; i < 3; i++) {
+          const a = (i / 3) * Math.PI * 2 + t * 0.5;
+          const ox = Math.cos(a) * r * 0.8;
+          const oy = Math.sin(a) * r * 0.8;
+          ctx.beginPath();
+          ctx.arc(ox, oy, r * 0.4, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${c.join(',')}, ${alpha * 0.8})`;
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
+  }
+
+  class Jellyfish {
+    constructor() {
+      this.x = rand(40, W - 40);
+      this.y = rand(H * 0.3, H * 0.9);
+      this.size = rand(15, 30);
+      this.palette = palettes[randInt(0, 6)];
+      this.phase = rand(0, Math.PI * 2);
+      this.pulseSpeed = rand(0.4, 0.9);
+      this.driftSpeed = rand(0.05, 0.2);
+      this.driftAngle = rand(0, Math.PI * 2);
+      this.tentacleCount = randInt(5, 10);
+      this.disturb = 0;
+    }
+    update(dt) {
+      this.driftAngle += rand(-0.01, 0.01);
+      this.x += Math.cos(this.driftAngle) * this.driftSpeed;
+      this.y += Math.sin(this.driftAngle) * this.driftSpeed - 0.05;
+
+      // Ripple push
+      for (const r of ripples) {
+        const d = dist(this.x, this.y, r.x, r.y);
+        if (d < r.radius + 50) {
+          const force = (1 - r.age / r.maxAge) * 2;
+          const angle = Math.atan2(this.y - r.y, this.x - r.x);
+          this.x += Math.cos(angle) * force * 0.3;
+          this.y += Math.sin(angle) * force * 0.3;
+          this.disturb = Math.min(this.disturb + 0.3, 1);
+        }
+      }
+      this.disturb *= 0.97;
+
+      // Wrap
+      if (this.x < -50) this.x = W + 40;
+      if (this.x > W + 50) this.x = -40;
+      if (this.y < -50) this.y = H + 40;
+      if (this.y > H + 50) this.y = -40;
+    }
+    draw(ctx, t) {
+      const { x, y, size, palette, phase, pulseSpeed, tentacleCount, disturb } = this;
+      const pulse = Math.sin(t * pulseSpeed + phase);
+      const bellW = size * (1 + 0.15 * pulse);
+      const bellH = size * 0.7 * (1 - 0.1 * pulse);
+
+      ctx.save();
+      ctx.translate(x, y);
+
+      // Bell glow
+      const glow = ctx.createRadialGradient(0, -bellH * 0.2, 0, 0, -bellH * 0.2, bellW * 1.5);
+      glow.addColorStop(0, `rgba(${palette.glow.join(',')}, 0.15)`);
+      glow.addColorStop(1, `rgba(${palette.glow.join(',')}, 0)`);
+      ctx.beginPath();
+      ctx.arc(0, -bellH * 0.2, bellW * 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = glow;
+      ctx.fill();
+
+      // Bell
+      ctx.beginPath();
+      ctx.ellipse(0, 0, bellW, bellH, 0, Math.PI, 0);
+      const bellGrad = ctx.createRadialGradient(0, -bellH * 0.3, 0, 0, 0, bellW);
+      bellGrad.addColorStop(0, `rgba(${palette.glow.join(',')}, 0.4)`);
+      bellGrad.addColorStop(0.7, `rgba(${palette.body.join(',')}, 0.2)`);
+      bellGrad.addColorStop(1, `rgba(${palette.body.join(',')}, 0.05)`);
+      ctx.fillStyle = bellGrad;
+      ctx.fill();
+
+      // Rim
+      ctx.beginPath();
+      ctx.ellipse(0, 0, bellW, bellH * 0.15, 0, 0, Math.PI);
+      ctx.strokeStyle = `rgba(${palette.glow.join(',')}, 0.3)`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Tentacles
+      for (let i = 0; i < tentacleCount; i++) {
+        const frac = (i + 0.5) / tentacleCount;
+        const startX = (frac - 0.5) * bellW * 1.8;
+        const len = size * rand(1.2, 2) * (1 + 0.2 * Math.sin(t * 0.5 + i));
+
+        ctx.beginPath();
+        ctx.moveTo(startX, 0);
+        const segments = 5;
+        let px = startX, py = 0;
+        for (let s = 1; s <= segments; s++) {
+          const sf = s / segments;
+          const sway = Math.sin(t * 0.7 + phase + i * 0.9 + s * 0.5) * (8 + disturb * 15) * sf;
+          const nx = startX + sway;
+          const ny = sf * len;
+          const cpx = (px + nx) / 2 + Math.sin(t + i + s) * 3;
+          const cpy = (py + ny) / 2;
+          ctx.quadraticCurveTo(cpx, cpy, nx, ny);
+          px = nx; py = ny;
+        }
+        const a = 0.15 + 0.1 * Math.sin(t * 0.3 + i);
+        ctx.strokeStyle = `rgba(${palette.glow.join(',')}, ${a})`;
+        ctx.lineWidth = 0.8;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  class SeaStar {
+    constructor(x, y) {
+      this.x = x; this.y = y;
+      this.arms = randInt(5, 7);
+      this.size = rand(12, 25);
+      this.palette = palettes[randInt(0, palettes.length)];
+      this.phase = rand(0, Math.PI * 2);
+      this.rotation = rand(0, Math.PI * 2);
+      this.rotSpeed = rand(-0.01, 0.01);
+      this.breathSpeed = rand(0.3, 0.6);
+    }
+    update(dt) {
+      this.rotation += this.rotSpeed;
+    }
+    draw(ctx, t) {
+      const { x, y, arms, size, palette, phase, rotation, breathSpeed } = this;
+      const breath = 1 + 0.08 * Math.sin(t * breathSpeed + phase);
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rotation);
+
+      // Glow
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 1.5);
+      glow.addColorStop(0, `rgba(${palette.glow.join(',')}, 0.12)`);
+      glow.addColorStop(1, `rgba(${palette.glow.join(',')}, 0)`);
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = glow;
+      ctx.fill();
+
+      // Star shape
+      ctx.beginPath();
+      for (let i = 0; i < arms * 2; i++) {
+        const angle = (i / (arms * 2)) * Math.PI * 2;
+        const r = i % 2 === 0
+          ? size * breath * (1 + 0.05 * Math.sin(t * 0.4 + i))
+          : size * 0.35 * breath;
+        const px = Math.cos(angle) * r;
+        const py = Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = `rgba(${palette.body.join(',')}, 0.25)`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${palette.glow.join(',')}, 0.35)`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Center dot
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.12, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${palette.glow.join(',')}, 0.5)`;
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  class Urchin {
+    constructor(x, y) {
+      this.x = x; this.y = y;
+      this.spines = randInt(14, 24);
+      this.bodyRadius = rand(8, 16);
+      this.palette = palettes[randInt(0, palettes.length)];
+      this.phase = rand(0, Math.PI * 2);
+    }
+    update(dt) {}
+    draw(ctx, t) {
+      const { x, y, spines, bodyRadius, palette, phase } = this;
+      ctx.save();
+      ctx.translate(x, y);
+
+      // Body
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, bodyRadius);
+      glow.addColorStop(0, `rgba(${palette.glow.join(',')}, 0.3)`);
+      glow.addColorStop(1, `rgba(${palette.body.join(',')}, 0.1)`);
+      ctx.beginPath();
+      ctx.arc(0, 0, bodyRadius, 0, Math.PI * 2);
+      ctx.fillStyle = glow;
+      ctx.fill();
+
+      // Spines
+      for (let i = 0; i < spines; i++) {
+        const angle = (i / spines) * Math.PI * 2;
+        const len = bodyRadius * (1.5 + 0.5 * Math.sin(t * 0.4 + phase + i * 0.7));
+        const sway = Math.sin(t * 0.3 + i * 0.5) * 0.05;
+        const ex = Math.cos(angle + sway) * len;
+        const ey = Math.sin(angle + sway) * len;
+        ctx.beginPath();
+        ctx.moveTo(
+          Math.cos(angle) * bodyRadius * 0.8,
+          Math.sin(angle) * bodyRadius * 0.8
+        );
+        ctx.lineTo(ex, ey);
+        const a = 0.15 + 0.1 * Math.sin(t * 0.5 + i);
+        ctx.strokeStyle = `rgba(${palette.glow.join(',')}, ${a})`;
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  // --- Ripple ---
+  class Ripple {
+    constructor(x, y) {
+      this.x = x; this.y = y;
+      this.radius = 0;
+      this.maxAge = rand(80, 140);
+      this.age = 0;
+      this.speed = rand(1.5, 3);
+    }
+    update() {
+      this.age++;
+      this.radius += this.speed;
+    }
+    draw(ctx) {
+      const alpha = (1 - this.age / this.maxAge) * 0.25;
+      if (alpha <= 0) return;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(140, 200, 230, ${alpha})`;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Inner ring
+      if (this.radius > 10) {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius * 0.6, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(140, 200, 230, ${alpha * 0.4})`;
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+    }
+    get alive() { return this.age < this.maxAge; }
+  }
+
+  // --- Caustic light patterns (bottom of pool) ---
+  class CausticCell {
+    constructor() {
+      this.x = rand(0, W);
+      this.y = rand(0, H);
+      this.size = rand(30, 100);
+      this.phase = rand(0, Math.PI * 2);
+      this.speed = rand(0.2, 0.5);
+      this.driftX = rand(-0.1, 0.1);
+      this.driftY = rand(-0.05, 0.05);
+    }
+    update() {
+      this.x += this.driftX;
+      this.y += this.driftY;
+      if (this.x < -this.size) this.x = W + this.size;
+      if (this.x > W + this.size) this.x = -this.size;
+      if (this.y < -this.size) this.y = H + this.size;
+      if (this.y > H + this.size) this.y = -this.size;
+    }
+    draw(ctx, t) {
+      const alpha = (0.02 + 0.015 * Math.sin(t * this.speed + this.phase));
+      const s = this.size * (1 + 0.2 * Math.sin(t * this.speed * 0.7 + this.phase));
+      const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, s);
+      grad.addColorStop(0, `rgba(100, 180, 220, ${alpha})`);
+      grad.addColorStop(0.5, `rgba(60, 140, 180, ${alpha * 0.3})`);
+      grad.addColorStop(1, `rgba(40, 100, 150, 0)`);
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, s, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+  }
+
+  // --- Initialize scene ---
+  function initScene() {
+    organisms = [];
+    caustics = [];
+
+    const area = W * H;
+    const scale = area / (1200 * 800);
+
+    // Anemones anchored to bottom region
+    const anemoneCount = Math.round(lerp(4, 10, Math.min(scale, 2)));
+    for (let i = 0; i < anemoneCount; i++) {
+      organisms.push(new Anemone(
+        rand(40, W - 40),
+        rand(H * 0.65, H - 30)
+      ));
+    }
+
+    // Sea stars on the bottom
+    const starCount = Math.round(lerp(2, 6, Math.min(scale, 2)));
+    for (let i = 0; i < starCount; i++) {
+      organisms.push(new SeaStar(
+        rand(30, W - 30),
+        rand(H * 0.7, H - 20)
+      ));
+    }
+
+    // Urchins
+    const urchinCount = Math.round(lerp(2, 5, Math.min(scale, 2)));
+    for (let i = 0; i < urchinCount; i++) {
+      organisms.push(new Urchin(
+        rand(30, W - 30),
+        rand(H * 0.6, H - 15)
+      ));
+    }
+
+    // Jellyfish floating in mid-water
+    const jellyCount = Math.round(lerp(2, 5, Math.min(scale, 2)));
+    for (let i = 0; i < jellyCount; i++) {
+      organisms.push(new Jellyfish());
+    }
+
+    // Drifting particles
+    const driftCount = Math.round(lerp(20, 60, Math.min(scale, 2)));
+    for (let i = 0; i < driftCount; i++) {
+      const d = new Drifter();
+      d.y = rand(0, H);
+      organisms.push(d);
+    }
+
+    // Caustic light cells
+    const causticCount = Math.round(lerp(8, 20, Math.min(scale, 2)));
+    for (let i = 0; i < causticCount; i++) {
+      caustics.push(new CausticCell());
+    }
+  }
+
+  initScene();
+  window.addEventListener('resize', () => { resize(); initScene(); });
+
+  // --- Interaction ---
+  function addRipple(cx, cy) {
+    ripples.push(new Ripple(cx, cy));
+    // Disturb nearby anemones
+    for (const o of organisms) {
+      if (o instanceof Anemone || o instanceof Jellyfish) {
+        const d = dist(cx, cy, o.x, o.y);
+        if (d < 200) {
+          o.disturb = Math.min((o.disturb || 0) + (1 - d / 200) * 0.8, 1.5);
+        }
+      }
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    addRipple(e.clientX, e.clientY);
+    // Fade hint
+    hintTimer = -1;
+    hintEl.style.opacity = '0';
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.buttons) {
+      addRipple(e.clientX, e.clientY);
+    }
+  });
+
+  // --- Water surface texture ---
+  function drawWaterSurface(ctx, t) {
+    // Subtle horizontal light bands (surface refraction)
+    for (let i = 0; i < 6; i++) {
+      const yBase = H * (0.05 + i * 0.18) + Math.sin(t * 0.2 + i * 1.3) * 15;
+      const alpha = 0.015 + 0.01 * Math.sin(t * 0.3 + i);
+      ctx.beginPath();
+      ctx.moveTo(0, yBase);
+      for (let x = 0; x <= W; x += 20) {
+        const y = yBase + Math.sin(x * 0.005 + t * 0.4 + i) * 8
+                        + Math.sin(x * 0.01 + t * 0.2) * 4;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(W, yBase + 40);
+      ctx.lineTo(0, yBase + 40);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(80, 160, 200, ${alpha})`;
+      ctx.fill();
+    }
+  }
+
+  // --- Depth gradient ---
+  function drawDepthGradient(ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, 'rgba(15, 35, 65, 0)');
+    grad.addColorStop(0.5, 'rgba(10, 22, 40, 0.15)');
+    grad.addColorStop(1, 'rgba(5, 12, 25, 0.4)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // --- Vignette ---
+  function drawVignette(ctx) {
+    const grad = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(1, 'rgba(0, 5, 15, 0.5)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // --- Main loop ---
+  function frame() {
+    time += 0.016;
+
+    // Clear with deep ocean color
+    ctx.fillStyle = '#0a1628';
+    ctx.fillRect(0, 0, W, H);
+
+    // Caustics
+    for (const c of caustics) {
+      c.update();
+      c.draw(ctx, time);
+    }
+
+    // Water surface light
+    drawWaterSurface(ctx, time);
+
+    // Depth gradient
+    drawDepthGradient(ctx);
+
+    // Ripples
+    ripples = ripples.filter(r => r.alive);
+    for (const r of ripples) {
+      r.update();
+      r.draw(ctx);
+    }
+
+    // Organisms (sorted by type for layering: bottom-dwellers first)
+    const bottomDwellers = organisms.filter(o => o instanceof Urchin || o instanceof SeaStar || o instanceof Anemone);
+    const midWater = organisms.filter(o => o instanceof Jellyfish);
+    const floating = organisms.filter(o => o instanceof Drifter);
+
+    for (const group of [bottomDwellers, midWater, floating]) {
+      for (const o of group) {
+        o.update(0.016);
+        o.draw(ctx, time);
+      }
+    }
+
+    // Vignette
+    drawVignette(ctx);
+
+    // Hint fade
+    if (hintTimer >= 0) {
+      hintTimer += 0.016;
+      if (hintTimer > 8) {
+        hintEl.style.opacity = '0';
+      }
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

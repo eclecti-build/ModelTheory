@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1a1612;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#ui {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(210, 190, 160, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  transition: opacity 1.5s;
+}
+
+#epoch {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  color: rgba(210, 190, 160, 0.35);
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">click to stir the wind</div>
+<div id="epoch">epoch 1</div>
+
+<script>
+'use strict';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const ui = document.getElementById('ui');
+const epochLabel = document.getElementById('epoch');
+
+let W, H;
+let cols, rows;
+const CELL = 3;
+
+let heightMap;
+let sediment;
+let waterMap;
+let velocityX, velocityY;
+let particles = [];
+let epoch = 1;
+let cycleTime = 0;
+const CYCLE_DURATION = 900; // frames per erosion cycle
+let windAngle = Math.PI * 0.3;
+let windStrength = 0.4;
+let mouseInfluence = null;
+let fadeAlpha = 0;
+let transitioning = false;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  cols = Math.floor(W / CELL);
+  rows = Math.floor(H / CELL);
+  initTerrain();
+}
+
+// Simplex-like noise using layered sine waves (no dependencies)
+function noise2D(x, y, seed) {
+  const s = seed || 0;
+  let val = 0;
+  val += Math.sin(x * 0.013 + s) * Math.cos(y * 0.017 + s * 0.7) * 0.5;
+  val += Math.sin(x * 0.029 + y * 0.023 + s * 1.3) * 0.25;
+  val += Math.cos(x * 0.051 - y * 0.047 + s * 2.1) * 0.125;
+  val += Math.sin(x * 0.097 + y * 0.089 + s * 3.7) * 0.0625;
+  return val;
+}
+
+function fbm(x, y, seed, octaves) {
+  let total = 0, amp = 1, freq = 1, maxVal = 0;
+  for (let i = 0; i < octaves; i++) {
+    total += noise2D(x * freq, y * freq, seed + i * 43.17) * amp;
+    maxVal += amp;
+    amp *= 0.5;
+    freq *= 2.1;
+  }
+  return total / maxVal;
+}
+
+function initTerrain() {
+  const seed = Math.random() * 1000;
+  heightMap = new Float32Array(cols * rows);
+  sediment = new Float32Array(cols * rows);
+  waterMap = new Float32Array(cols * rows);
+  velocityX = new Float32Array(cols * rows);
+  velocityY = new Float32Array(cols * rows);
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const idx = y * cols + x;
+      const nx = x / cols;
+      const ny = y / rows;
+
+      // Build terrain with ridges and valleys
+      let h = fbm(nx * 8, ny * 8, seed, 6) * 0.6;
+      h += fbm(nx * 3, ny * 3, seed + 100, 4) * 0.3;
+
+      // Ridge formation
+      const ridge = Math.abs(fbm(nx * 5, ny * 5, seed + 200, 4));
+      h += ridge * 0.4;
+
+      // Edge falloff
+      const ex = (nx - 0.5) * 2;
+      const ey = (ny - 0.5) * 2;
+      const edgeFade = 1 - Math.pow(ex * ex + ey * ey, 0.8);
+      h *= Math.max(0, edgeFade);
+
+      heightMap[idx] = h;
+      sediment[idx] = 0.02 + Math.random() * 0.01;
+    }
+  }
+
+  initParticles();
+}
+
+function initParticles() {
+  particles = [];
+  const count = Math.min(cols * rows * 0.04, 8000);
+  for (let i = 0; i < count; i++) {
+    spawnParticle();
+  }
+}
+
+function spawnParticle() {
+  particles.push({
+    x: Math.random() * cols,
+    y: Math.random() * rows,
+    vx: 0,
+    vy: 0,
+    life: 200 + Math.random() * 400,
+    age: 0,
+    sediment: 0,
+    mass: 0.5 + Math.random() * 0.5
+  });
+}
+
+function getHeight(x, y) {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  if (ix < 0 || ix >= cols - 1 || iy < 0 || iy >= rows - 1) return 0;
+  const fx = x - ix;
+  const fy = y - iy;
+  const idx = iy * cols + ix;
+  const h00 = heightMap[idx] + sediment[idx];
+  const h10 = heightMap[idx + 1] + sediment[idx + 1];
+  const h01 = heightMap[idx + cols] + sediment[idx + cols];
+  const h11 = heightMap[idx + cols + 1] + sediment[idx + cols + 1];
+  return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy;
+}
+
+function getGradient(x, y) {
+  const eps = 1.0;
+  const hL = getHeight(x - eps, y);
+  const hR = getHeight(x + eps, y);
+  const hU = getHeight(x, y - eps);
+  const hD = getHeight(x, y + eps);
+  return { dx: (hR - hL) / (2 * eps), dy: (hD - hU) / (2 * eps) };
+}
+
+function simulate() {
+  const gravity = 0.15;
+  const friction = 0.92;
+  const erosionRate = 0.0003;
+  const depositionRate = 0.0002;
+  const evaporationRate = 0.001;
+  const carryCapacity = 0.008;
+
+  const wx = Math.cos(windAngle) * windStrength;
+  const wy = Math.sin(windAngle) * windStrength;
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.age++;
+
+    if (p.age > p.life || p.x < 1 || p.x >= cols - 1 || p.y < 1 || p.y >= rows - 1) {
+      // Deposit remaining sediment
+      const ix = Math.floor(p.x);
+      const iy = Math.floor(p.y);
+      if (ix >= 0 && ix < cols && iy >= 0 && iy < rows) {
+        sediment[iy * cols + ix] += p.sediment * 0.5;
+      }
+      particles[i] = particles[particles.length - 1];
+      particles.pop();
+      spawnParticle();
+      continue;
+    }
+
+    const grad = getGradient(p.x, p.y);
+
+    // Gravity pulls downhill
+    p.vx += -grad.dx * gravity;
+    p.vy += -grad.dy * gravity;
+
+    // Wind force
+    p.vx += wx * 0.02 / p.mass;
+    p.vy += wy * 0.02 / p.mass;
+
+    // Mouse influence
+    if (mouseInfluence) {
+      const mdx = mouseInfluence.x - p.x;
+      const mdy = mouseInfluence.y - p.y;
+      const md = Math.sqrt(mdx * mdx + mdy * mdy);
+      if (md < 60 && md > 0.1) {
+        const force = (1 - md / 60) * 0.08;
+        // Tangential force creates a swirl
+        p.vx += (-mdy / md) * force;
+        p.vy += (mdx / md) * force;
+      }
+    }
+
+    p.vx *= friction;
+    p.vy *= friction;
+
+    p.x += p.vx;
+    p.y += p.vy;
+
+    // Erosion and deposition
+    const ix = Math.floor(p.x);
+    const iy = Math.floor(p.y);
+    if (ix >= 0 && ix < cols && iy >= 0 && iy < rows) {
+      const idx = iy * cols + ix;
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const capacity = speed * carryCapacity * p.mass;
+
+      if (p.sediment < capacity) {
+        // Erode
+        const erode = Math.min(erosionRate * speed, sediment[idx] * 0.5, heightMap[idx] * 0.001);
+        sediment[idx] -= erode * 0.7;
+        heightMap[idx] -= erode * 0.3;
+        p.sediment += erode;
+      } else {
+        // Deposit
+        const deposit = (p.sediment - capacity) * depositionRate;
+        sediment[idx] += deposit;
+        p.sediment -= deposit;
+      }
+
+      // Add water trace
+      waterMap[idx] = Math.min(waterMap[idx] + 0.01, 1);
+    }
+  }
+
+  // Evaporate water, smooth sediment
+  for (let i = 0; i < waterMap.length; i++) {
+    waterMap[i] *= (1 - evaporationRate);
+    if (waterMap[i] < 0.001) waterMap[i] = 0;
+  }
+
+  // Wind slowly shifts
+  windAngle += Math.sin(cycleTime * 0.003) * 0.002;
+}
+
+function render() {
+  const imgData = ctx.createImageData(W, H);
+  const data = imgData.data;
+
+  for (let cy = 0; cy < rows; cy++) {
+    for (let cx = 0; cx < cols; cx++) {
+      const idx = cy * cols + cx;
+      const h = heightMap[idx] + sediment[idx];
+      const w = waterMap[idx];
+      const sed = sediment[idx];
+
+      // Base terrain color (warm earth tones)
+      const hNorm = Math.max(0, Math.min(1, (h + 0.3) / 1.2));
+
+      // Low = dark valley, high = pale ridge
+      let r, g, b;
+      if (hNorm < 0.3) {
+        // Deep valleys: dark brown/black
+        const t = hNorm / 0.3;
+        r = 20 + t * 40;
+        g = 15 + t * 30;
+        b = 10 + t * 20;
+      } else if (hNorm < 0.6) {
+        // Mid terrain: warm brown/ochre
+        const t = (hNorm - 0.3) / 0.3;
+        r = 60 + t * 80;
+        g = 45 + t * 55;
+        b = 30 + t * 30;
+      } else {
+        // Ridges: pale sand/cream
+        const t = (hNorm - 0.6) / 0.4;
+        r = 140 + t * 70;
+        g = 100 + t * 65;
+        b = 60 + t * 50;
+      }
+
+      // Sediment deposits lighten the color
+      const sedFactor = Math.min(1, sed * 8);
+      r += sedFactor * 25;
+      g += sedFactor * 20;
+      b += sedFactor * 10;
+
+      // Water darkens and adds blue tint
+      if (w > 0.01) {
+        const wf = Math.min(1, w * 3);
+        r = r * (1 - wf * 0.3);
+        g = g * (1 - wf * 0.15);
+        b = b + wf * 20;
+      }
+
+      // Shading from gradient
+      const gx = (cx > 0 && cx < cols - 1) ?
+        (heightMap[idx + 1] - heightMap[idx - 1]) * 0.5 : 0;
+      const gy = (cy > 0 && cy < rows - 1) ?
+        (heightMap[idx + cols] - heightMap[idx - cols]) * 0.5 : 0;
+
+      const shade = 0.5 - gx * 2.5 + gy * 1.5;
+      r *= (0.6 + shade * 0.8);
+      g *= (0.6 + shade * 0.8);
+      b *= (0.6 + shade * 0.8);
+
+      r = Math.max(0, Math.min(255, r));
+      g = Math.max(0, Math.min(255, g));
+      b = Math.max(0, Math.min(255, b));
+
+      // Fill cell area
+      const px0 = cx * CELL;
+      const py0 = cy * CELL;
+      for (let dy = 0; dy < CELL && py0 + dy < H; dy++) {
+        for (let dx = 0; dx < CELL && px0 + dx < W; dx++) {
+          const pi = ((py0 + dy) * W + (px0 + dx)) * 4;
+          data[pi] = r;
+          data[pi + 1] = g;
+          data[pi + 2] = b;
+          data[pi + 3] = 255;
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+
+  // Draw particles as tiny bright specks
+  ctx.fillStyle = 'rgba(230, 210, 170, 0.35)';
+  for (const p of particles) {
+    const alpha = Math.min(1, p.age / 20) * Math.min(1, (p.life - p.age) / 30);
+    if (alpha <= 0) continue;
+    const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    const size = 1 + Math.min(speed * 0.5, 1.5);
+    ctx.globalAlpha = alpha * 0.4;
+    ctx.fillRect(p.x * CELL, p.y * CELL, size, size);
+  }
+  ctx.globalAlpha = 1;
+
+  // Fade overlay during transitions
+  if (fadeAlpha > 0) {
+    ctx.fillStyle = `rgba(26, 22, 18, ${fadeAlpha})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function newEpoch() {
+  transitioning = true;
+  fadeAlpha = 0;
+
+  function fadeOut() {
+    fadeAlpha += 0.015;
+    if (fadeAlpha < 1) {
+      requestAnimationFrame(fadeOut);
+    } else {
+      fadeAlpha = 1;
+      epoch++;
+      epochLabel.textContent = `epoch ${epoch}`;
+      cycleTime = 0;
+      initTerrain();
+      fadeIn();
+    }
+  }
+
+  function fadeIn() {
+    fadeAlpha -= 0.01;
+    if (fadeAlpha > 0) {
+      render();
+      requestAnimationFrame(fadeIn);
+    } else {
+      fadeAlpha = 0;
+      transitioning = false;
+    }
+  }
+
+  fadeOut();
+}
+
+let lastTime = 0;
+function loop(time) {
+  requestAnimationFrame(loop);
+
+  if (transitioning) return;
+
+  const dt = time - lastTime;
+  lastTime = time;
+  if (dt > 100) return; // skip large gaps
+
+  cycleTime++;
+
+  // Run multiple simulation steps per frame for speed
+  const steps = 3;
+  for (let s = 0; s < steps; s++) {
+    simulate();
+  }
+
+  render();
+
+  // Check for cycle end
+  if (cycleTime >= CYCLE_DURATION) {
+    newEpoch();
+  }
+
+  // Fade hint text
+  if (cycleTime > 180) {
+    ui.style.opacity = '0';
+  }
+}
+
+// Input handling
+canvas.addEventListener('mousedown', (e) => {
+  mouseInfluence = {
+    x: e.clientX / CELL,
+    y: e.clientY / CELL
+  };
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  if (mouseInfluence) {
+    mouseInfluence.x = e.clientX / CELL;
+    mouseInfluence.y = e.clientY / CELL;
+  }
+});
+
+canvas.addEventListener('mouseup', () => {
+  mouseInfluence = null;
+});
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouseInfluence = { x: t.clientX / CELL, y: t.clientY / CELL };
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (mouseInfluence) {
+    const t = e.touches[0];
+    mouseInfluence.x = t.clientX / CELL;
+    mouseInfluence.y = t.clientY / CELL;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+  mouseInfluence = null;
+});
+
+window.addEventListener('resize', resize);
+
+resize();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Soft Geometry</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="stage" aria-label="Interactive exhibit">
+      <canvas id="gl" class="gl" aria-label="Generative color field"></canvas>
+
+      <div class="ui" role="group" aria-label="Controls">
+        <div class="title">Soft Geometry</div>
+        <div class="hint">
+          Move your pointer to stir the field. Tap to focus on touch screens.
+        </div>
+        <div class="row">
+          <button id="sound" class="btn" type="button">Start sound</button>
+          <button id="pause" class="btn" type="button">Pause</button>
+          <button id="reset" class="btn" type="button">Reset</button>
+        </div>
+        <div class="meta">
+          <span id="status">Running</span>
+          <span class="dot" aria-hidden="true"></span>
+          <span id="quality">Auto</span>
+        </div>
+      </div>
+
+      <div id="fallback" class="fallback" hidden>
+        <div class="fallback-card">
+          <div class="fallback-title">Your browser blocked WebGL.</div>
+          <div class="fallback-text">
+            You can still watch a simple SVG version. It is quieter and less alive,
+            but it keeps the same color mood.
+          </div>
+          <svg
+            class="fallback-svg"
+            viewBox="0 0 800 500"
+            width="800"
+            height="500"
+            role="img"
+            aria-label="Animated SVG gradient"
+          >
+            <defs>
+              <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#ffb6a6">
+                  <animate
+                    attributeName="stop-color"
+                    values="#ffb6a6;#b9f1cf;#b6c8ff;#ffb6a6"
+                    dur="10s"
+                    repeatCount="indefinite"
+                  />
+                </stop>
+                <stop offset="50%" stop-color="#b6c8ff">
+                  <animate
+                    attributeName="stop-color"
+                    values="#b6c8ff;#ffe8a3;#ffb6a6;#b6c8ff"
+                    dur="12s"
+                    repeatCount="indefinite"
+                  />
+                </stop>
+                <stop offset="100%" stop-color="#ffe8a3">
+                  <animate
+                    attributeName="stop-color"
+                    values="#ffe8a3;#ffb6a6;#b9f1cf;#ffe8a3"
+                    dur="11s"
+                    repeatCount="indefinite"
+                  />
+                </stop>
+              </linearGradient>
+              <filter id="blur">
+                <feGaussianBlur stdDeviation="18" />
+              </filter>
+            </defs>
+            <rect x="0" y="0" width="800" height="500" fill="#f7f3ea" />
+            <g filter="url(#blur)" opacity="0.95">
+              <path fill="url(#g1)">
+                <animate
+                  attributeName="d"
+                  dur="9s"
+                  repeatCount="indefinite"
+                  values="
+                  M 0 350 C 160 260 280 420 420 320 C 580 205 660 380 800 260 L 800 520 L 0 520 Z;
+                  M 0 300 C 180 430 290 200 430 300 C 560 395 680 230 800 340 L 800 520 L 0 520 Z;
+                  M 0 350 C 160 260 280 420 420 320 C 580 205 660 380 800 260 L 800 520 L 0 520 Z
+                  "
+                />
+              </path>
+              <circle cx="200" cy="180" r="140" fill="#b9f1cf" opacity="0.65">
+                <animate attributeName="cx" values="160;240;160" dur="8s" repeatCount="indefinite" />
+                <animate attributeName="cy" values="170;210;170" dur="7s" repeatCount="indefinite" />
+              </circle>
+              <circle cx="540" cy="140" r="120" fill="#b6c8ff" opacity="0.6">
+                <animate attributeName="cx" values="520;590;520" dur="10s" repeatCount="indefinite" />
+                <animate attributeName="cy" values="150;110;150" dur="9s" repeatCount="indefinite" />
+              </circle>
+              <circle cx="520" cy="320" r="180" fill="#ffb6a6" opacity="0.35">
+                <animate attributeName="r" values="160;210;160" dur="11s" repeatCount="indefinite" />
+              </circle>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </main>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

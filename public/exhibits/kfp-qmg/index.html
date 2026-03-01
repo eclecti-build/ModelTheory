@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(210, 180, 140, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">click to drop sand · drag to push wind</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  let W, H;
+  let grid;       // height map: each column stores stacked grain count
+  let cols;
+  let cellW;
+  const CELL_HEIGHT = 1;
+  const MAX_HEIGHT = 600;
+
+  // Particles in flight
+  const particles = [];
+  const MAX_PARTICLES = 12000;
+
+  // Wind
+  let windX = 0;
+  let windTarget = 0;
+  let mouseDown = false;
+  let mouseX = 0;
+  let mouseY = 0;
+  let lastMouseX = 0;
+
+  // Color palette: desert tones
+  const SAND_COLORS = [
+    [222, 184, 135],
+    [210, 170, 120],
+    [194, 155, 105],
+    [238, 203, 155],
+    [180, 140, 90],
+    [165, 125, 80],
+    [245, 215, 175],
+    [200, 160, 110],
+  ];
+
+  const SKY_TOP = [8, 8, 18];
+  const SKY_BOTTOM = [25, 18, 30];
+  const HORIZON_GLOW = [60, 35, 25];
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const oldGrid = grid;
+    const oldCols = cols;
+
+    cellW = Math.max(2, Math.floor(W / 300));
+    cols = Math.ceil(W / cellW);
+
+    grid = new Float32Array(cols);
+
+    if (oldGrid && oldCols) {
+      const ratio = oldCols / cols;
+      for (let i = 0; i < cols; i++) {
+        const srcIdx = Math.min(Math.floor(i * ratio), oldCols - 1);
+        grid[i] = oldGrid[srcIdx];
+      }
+    }
+  }
+
+  function init() {
+    resize();
+    window.addEventListener('resize', resize);
+
+    canvas.addEventListener('mousedown', (e) => {
+      mouseDown = true;
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      lastMouseX = mouseX;
+    });
+    canvas.addEventListener('mousemove', (e) => {
+      lastMouseX = mouseX;
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      if (mouseDown) {
+        windTarget = (mouseX - lastMouseX) * 0.3;
+      }
+    });
+    canvas.addEventListener('mouseup', () => {
+      mouseDown = false;
+      windTarget = 0;
+    });
+    canvas.addEventListener('mouseleave', () => {
+      mouseDown = false;
+      windTarget = 0;
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const t = e.touches[0];
+      mouseDown = true;
+      mouseX = t.clientX;
+      mouseY = t.clientY;
+      lastMouseX = mouseX;
+    }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      const t = e.touches[0];
+      lastMouseX = mouseX;
+      mouseX = t.clientX;
+      mouseY = t.clientY;
+      if (mouseDown) {
+        windTarget = (mouseX - lastMouseX) * 0.3;
+      }
+    }, { passive: false });
+    canvas.addEventListener('touchend', () => {
+      mouseDown = false;
+      windTarget = 0;
+    });
+
+    canvas.addEventListener('click', (e) => {
+      spawnBurst(e.clientX, e.clientY, 200);
+    });
+
+    requestAnimationFrame(loop);
+  }
+
+  function sandColor() {
+    const c = SAND_COLORS[Math.floor(Math.random() * SAND_COLORS.length)];
+    const v = 0.85 + Math.random() * 0.15;
+    return [
+      Math.floor(c[0] * v),
+      Math.floor(c[1] * v),
+      Math.floor(c[2] * v),
+    ];
+  }
+
+  function spawnBurst(x, y, count) {
+    for (let i = 0; i < count && particles.length < MAX_PARTICLES; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = Math.random() * 3 + 0.5;
+      particles.push({
+        x: x + (Math.random() - 0.5) * 30,
+        y: y + (Math.random() - 0.5) * 20,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 2,
+        color: sandColor(),
+        life: 1,
+        size: Math.random() * 1.5 + 0.8,
+      });
+    }
+  }
+
+  // Natural sand emission: steady rain from above
+  function emitNatural() {
+    const rate = Math.max(2, Math.floor(cols * 0.015));
+    for (let i = 0; i < rate && particles.length < MAX_PARTICLES; i++) {
+      const x = Math.random() * W;
+      particles.push({
+        x: x,
+        y: -Math.random() * 40,
+        vx: (Math.random() - 0.5) * 0.5,
+        vy: Math.random() * 0.5 + 0.5,
+        color: sandColor(),
+        life: 1,
+        size: Math.random() * 1.5 + 0.8,
+      });
+    }
+  }
+
+  // Wind erosion: pick up grains from the surface
+  function erode() {
+    const absWind = Math.abs(windX);
+    if (absWind < 0.3) return;
+
+    const erosionRate = Math.floor(absWind * 2);
+    for (let i = 0; i < erosionRate && particles.length < MAX_PARTICLES; i++) {
+      const col = Math.floor(Math.random() * cols);
+      if (grid[col] > 2) {
+        grid[col] -= 1;
+        const px = col * cellW + Math.random() * cellW;
+        const surfaceY = H - grid[col] * CELL_HEIGHT;
+        particles.push({
+          x: px,
+          y: surfaceY,
+          vx: windX * (0.5 + Math.random() * 1.5),
+          vy: -(Math.random() * 2 + 1),
+          color: sandColor(),
+          life: 1,
+          size: Math.random() * 1.5 + 0.8,
+        });
+      }
+    }
+  }
+
+  // Avalanche/slumping: if adjacent columns differ too much, equalize
+  function avalanche() {
+    for (let i = 1; i < cols; i++) {
+      const diff = grid[i] - grid[i - 1];
+      if (Math.abs(diff) > 3) {
+        const transfer = Math.sign(diff) * 1;
+        grid[i] -= transfer;
+        grid[i - 1] += transfer;
+      }
+    }
+  }
+
+  function updateParticles(dt) {
+    const gravity = 120;
+    const drag = 0.99;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+
+      p.vx += windX * 8 * dt;
+      p.vy += gravity * dt;
+      p.vx *= drag;
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      // Wrap horizontally
+      if (p.x < 0) p.x += W;
+      if (p.x >= W) p.x -= W;
+
+      // Check landing on ground
+      const col = Math.floor(p.x / cellW);
+      if (col >= 0 && col < cols) {
+        const surfaceY = H - grid[col] * CELL_HEIGHT;
+        if (p.y >= surfaceY && p.vy > 0) {
+          if (grid[col] < MAX_HEIGHT) {
+            grid[col] += 1;
+          }
+          particles.splice(i, 1);
+          continue;
+        }
+      }
+
+      // Remove if way off screen
+      if (p.y > H + 100 || p.y < -200) {
+        particles.splice(i, 1);
+        continue;
+      }
+
+      p.life -= dt * 0.05;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+      }
+    }
+  }
+
+  function drawSky() {
+    const gradient = ctx.createLinearGradient(0, 0, 0, H);
+    gradient.addColorStop(0, `rgb(${SKY_TOP[0]},${SKY_TOP[1]},${SKY_TOP[2]})`);
+    gradient.addColorStop(0.7, `rgb(${SKY_BOTTOM[0]},${SKY_BOTTOM[1]},${SKY_BOTTOM[2]})`);
+    gradient.addColorStop(1, `rgb(${HORIZON_GLOW[0]},${HORIZON_GLOW[1]},${HORIZON_GLOW[2]})`);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, W, H);
+
+    // Stars
+    if (!drawSky._stars || drawSky._starsW !== W) {
+      drawSky._starsW = W;
+      drawSky._stars = [];
+      for (let i = 0; i < 120; i++) {
+        drawSky._stars.push({
+          x: Math.random() * W,
+          y: Math.random() * H * 0.6,
+          r: Math.random() * 1.2 + 0.3,
+          a: Math.random() * 0.5 + 0.2,
+          phase: Math.random() * Math.PI * 2,
+          speed: Math.random() * 0.5 + 0.3,
+        });
+      }
+    }
+
+    const t = performance.now() * 0.001;
+    for (const s of drawSky._stars) {
+      const flicker = 0.5 + 0.5 * Math.sin(t * s.speed + s.phase);
+      const alpha = s.a * flicker;
+      ctx.fillStyle = `rgba(255,240,220,${alpha})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawGround() {
+    // Build a path along the surface and fill down
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+
+    for (let i = 0; i < cols; i++) {
+      const x = i * cellW;
+      const surfaceY = H - grid[i] * CELL_HEIGHT;
+      ctx.lineTo(x, surfaceY);
+    }
+    ctx.lineTo(W, H - grid[cols - 1] * CELL_HEIGHT);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+
+    // Sand gradient
+    const minSurface = H - Math.max(...grid) * CELL_HEIGHT;
+    const sandGrad = ctx.createLinearGradient(0, minSurface, 0, H);
+    sandGrad.addColorStop(0, 'rgb(222, 184, 135)');
+    sandGrad.addColorStop(0.3, 'rgb(200, 160, 110)');
+    sandGrad.addColorStop(0.7, 'rgb(165, 125, 80)');
+    sandGrad.addColorStop(1, 'rgb(120, 85, 55)');
+    ctx.fillStyle = sandGrad;
+    ctx.fill();
+
+    // Surface highlight
+    ctx.beginPath();
+    for (let i = 0; i < cols; i++) {
+      const x = i * cellW;
+      const surfaceY = H - grid[i] * CELL_HEIGHT;
+      if (i === 0) ctx.moveTo(x, surfaceY);
+      else ctx.lineTo(x, surfaceY);
+    }
+    ctx.strokeStyle = 'rgba(245, 220, 180, 0.3)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Subtle shadow lines for depth
+    for (let layer = 1; layer <= 3; layer++) {
+      ctx.beginPath();
+      for (let i = 0; i < cols; i++) {
+        const x = i * cellW;
+        const surfaceY = H - grid[i] * CELL_HEIGHT + layer * 4;
+        if (i === 0) ctx.moveTo(x, surfaceY);
+        else ctx.lineTo(x, surfaceY);
+      }
+      ctx.strokeStyle = `rgba(80, 55, 30, ${0.15 - layer * 0.04})`;
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+    }
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      const alpha = Math.max(0.1, p.life);
+      ctx.fillStyle = `rgba(${p.color[0]},${p.color[1]},${p.color[2]},${alpha})`;
+      ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+    }
+  }
+
+  function drawWindIndicator() {
+    const absWind = Math.abs(windX);
+    if (absWind < 0.1) return;
+
+    const alpha = Math.min(absWind * 0.15, 0.35);
+    const lineCount = Math.floor(absWind * 3);
+
+    ctx.strokeStyle = `rgba(210, 180, 140, ${alpha})`;
+    ctx.lineWidth = 0.5;
+
+    for (let i = 0; i < lineCount; i++) {
+      const y = Math.random() * H * 0.8;
+      const x = Math.random() * W;
+      const len = 20 + Math.random() * 40;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + len * Math.sign(windX), y + (Math.random() - 0.5) * 4);
+      ctx.stroke();
+    }
+  }
+
+  let lastTime = 0;
+  let elapsed = 0;
+
+  function loop(time) {
+    const dt = Math.min((time - lastTime) / 1000, 0.05);
+    lastTime = time;
+    elapsed += dt;
+
+    // Smooth wind
+    windX += (windTarget - windX) * 0.05;
+    if (!mouseDown) {
+      // Ambient wind: slow oscillation
+      const ambientWind = Math.sin(elapsed * 0.1) * 0.3 + Math.sin(elapsed * 0.037) * 0.2;
+      windTarget = ambientWind;
+    }
+
+    emitNatural();
+    erode();
+    updateParticles(dt);
+    avalanche();
+
+    // Draw
+    drawSky();
+    drawWindIndicator();
+    drawGround();
+    drawParticles();
+
+    requestAnimationFrame(loop);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

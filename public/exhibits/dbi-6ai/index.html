@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #1a1a1a;
+  font-family: 'Courier New', monospace;
+  color: #ccc;
+  cursor: crosshair;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  font-size: 11px;
+  opacity: 0.5;
+  pointer-events: none;
+  line-height: 1.5;
+  transition: opacity 0.5s;
+}
+#title-overlay {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 2s ease-out;
+}
+#title-overlay h1 {
+  font-size: 48px;
+  font-weight: 300;
+  letter-spacing: 12px;
+  text-transform: uppercase;
+  color: #ddd;
+  margin-bottom: 8px;
+}
+#title-overlay p {
+  font-size: 12px;
+  letter-spacing: 3px;
+  color: #888;
+}
+.faded { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="title-overlay">
+  <h1>Erosion</h1>
+  <p>click to add rain</p>
+</div>
+<div id="info">
+  <span id="age">0</span> kyr
+</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl2');
+  if (!gl) {
+    document.body.innerHTML = '<p style="padding:40px;color:#888;">WebGL 2 is required.</p>';
+    return;
+  }
+
+  const SIM_SIZE = 512;
+  let mouseX = -1, mouseY = -1, mouseDown = false;
+  let age = 0;
+  let started = false;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = canvas.clientWidth * dpr;
+    canvas.height = canvas.clientHeight * dpr;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function compileShader(src, type) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(s));
+      return null;
+    }
+    return s;
+  }
+
+  function createProgram(vsSrc, fsSrc) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(vsSrc, gl.VERTEX_SHADER));
+    gl.attachShader(p, compileShader(fsSrc, gl.FRAGMENT_SHADER));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      console.error(gl.getProgramInfoLog(p));
+      return null;
+    }
+    return p;
+  }
+
+  const quadVerts = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+  const quadBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
+
+  function drawQuad(prog) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    const loc = gl.getAttribLocation(prog, 'a_pos');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  function createFBO(w, h, internalFmt, fmt, type) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internalFmt, w, h, 0, fmt, type, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { tex, fb };
+  }
+
+  function createDoubleFBO(w, h, internalFmt, fmt, type) {
+    return {
+      read: createFBO(w, h, internalFmt, fmt, type),
+      write: createFBO(w, h, internalFmt, fmt, type),
+      swap() { [this.read, this.write] = [this.write, this.read]; }
+    };
+  }
+
+  const ext = gl.getExtension('EXT_color_buffer_float');
+  if (!ext) {
+    document.body.innerHTML = '<p style="padding:40px;color:#888;">Float framebuffers required.</p>';
+    return;
+  }
+
+  // terrain: R = height, G = water, B = sediment, A = hardness
+  const terrain = createDoubleFBO(SIM_SIZE, SIM_SIZE, gl.RGBA32F, gl.RGBA, gl.FLOAT);
+  // flux: R = left, G = right, B = up, A = down
+  const flux = createDoubleFBO(SIM_SIZE, SIM_SIZE, gl.RGBA32F, gl.RGBA, gl.FLOAT);
+  // velocity: RG = velocity XY
+  const velocity = createDoubleFBO(SIM_SIZE, SIM_SIZE, gl.RGBA32F, gl.RGBA, gl.FLOAT);
+
+  const vsQuad = `#version 300 es
+    in vec2 a_pos;
+    out vec2 v_uv;
+    void main() {
+      v_uv = a_pos * 0.5 + 0.5;
+      gl_Position = vec4(a_pos, 0, 1);
+    }`;
+
+  // --- Init terrain ---
+  const initProg = createProgram(vsQuad, `#version 300 es
+    precision highp float;
+    in vec2 v_uv;
+    out vec4 fragColor;
+
+    float hash(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash(i);
+      float b = hash(i + vec2(1, 0));
+      float c = hash(i + vec2(0, 1));
+      float d = hash(i + vec2(1, 1));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+
+    float fbm(vec2 p) {
+      float v = 0.0, a = 0.5;
+      mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+      for (int i = 0; i < 8; i++) {
+        v += a * noise(p);
+        p = rot * p * 2.0;
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    float ridged(vec2 p) {
+      float v = 0.0, a = 0.5;
+      mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+      for (int i = 0; i < 6; i++) {
+        float n = abs(noise(p) * 2.0 - 1.0);
+        n = 1.0 - n;
+        n = n * n;
+        v += a * n;
+        p = rot * p * 2.0;
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    void main() {
+      vec2 p = v_uv;
+
+      float h = 0.0;
+      h += fbm(p * 6.0) * 0.6;
+      h += ridged(p * 3.0 + 5.0) * 0.4;
+
+      // central ridge
+      float ridge = 1.0 - abs(p.x - 0.5) * 2.0;
+      ridge = pow(ridge, 1.5);
+      h = h * 0.7 + ridge * 0.3;
+
+      // bowl edges to keep water in
+      float edge = smoothstep(0.0, 0.15, min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y)));
+      h *= edge;
+      h += (1.0 - edge) * 0.05;
+
+      float hardness = mix(0.3, 1.0, ridged(p * 8.0 + 20.0));
+
+      fragColor = vec4(h, 0.0, 0.0, hardness);
+    }`);
+
+  // --- Water increment (rain + mouse) ---
+  const waterProg = createProgram(vsQuad, `#version 300 es
+    precision highp float;
+    in vec2 v_uv;
+    uniform sampler2D u_terrain;
+    uniform vec2 u_mouse;
+    uniform float u_mouseDown;
+    uniform float u_time;
+    out vec4 fragColor;
+
+    float hash(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    void main() {
+      vec4 t = texture(u_terrain, v_uv);
+      float h = t.r;
+      float w = t.g;
+      float s = t.b;
+      float hard = t.a;
+
+      // ambient rain
+      float rain = 0.0001;
+      float r = hash(v_uv * 1000.0 + u_time);
+      if (r < 0.02) rain = 0.001;
+
+      // mouse rain
+      if (u_mouseDown > 0.5) {
+        float d = length(v_uv - u_mouse);
+        rain += 0.008 * smoothstep(0.08, 0.0, d);
+      }
+
+      w += rain;
+
+      fragColor = vec4(h, w, s, hard);
+    }`);
+
+  // --- Flux computation ---
+  const fluxProg = createProgram(vsQuad, `#version 300 es
+    precision highp float;
+    in vec2 v_uv;
+    uniform sampler2D u_terrain;
+    uniform sampler2D u_flux;
+    uniform float u_dt;
+    out vec4 fragColor;
+
+    void main() {
+      float dx = 1.0 / ${SIM_SIZE}.0;
+      vec4 t = texture(u_terrain, v_uv);
+      float totalH = t.r + t.g;
+
+      float hL = texture(u_terrain, v_uv + vec2(-dx, 0)).r + texture(u_terrain, v_uv + vec2(-dx, 0)).g;
+      float hR = texture(u_terrain, v_uv + vec2( dx, 0)).r + texture(u_terrain, v_uv + vec2( dx, 0)).g;
+      float hU = texture(u_terrain, v_uv + vec2(0,  dx)).r + texture(u_terrain, v_uv + vec2(0,  dx)).g;
+      float hD = texture(u_terrain, v_uv + vec2(0, -dx)).r + texture(u_terrain, v_uv + vec2(0, -dx)).g;
+
+      vec4 oldFlux = texture(u_flux, v_uv);
+      float g = 9.81;
+      float A = dx;
+      float l = dx;
+
+      vec4 newFlux;
+      newFlux.r = max(0.0, oldFlux.r + u_dt * A * g * (totalH - hL) / l);
+      newFlux.g = max(0.0, oldFlux.g + u_dt * A * g * (totalH - hR) / l);
+      newFlux.b = max(0.0, oldFlux.b + u_dt * A * g * (totalH - hU) / l);
+      newFlux.a = max(0.0, oldFlux.a + u_dt * A * g * (totalH - hD) / l);
+
+      // scale to conserve water
+      float totalOut = newFlux.r + newFlux.g + newFlux.b + newFlux.a;
+      if (totalOut > 0.0) {
+        float scale = min(1.0, t.g * dx * dx / (totalOut * u_dt));
+        newFlux *= scale;
+      }
+
+      // damping
+      newFlux *= 0.995;
+
+      // boundary: no outflow at edges
+      vec2 pixel = v_uv * ${SIM_SIZE}.0;
+      if (pixel.x < 1.0) newFlux.r = 0.0;
+      if (pixel.x > ${SIM_SIZE}.0 - 1.0) newFlux.g = 0.0;
+      if (pixel.y > ${SIM_SIZE}.0 - 1.0) newFlux.b = 0.0;
+      if (pixel.y < 1.0) newFlux.a = 0.0;
+
+      fragColor = newFlux;
+    }`);
+
+  // --- Update water level ---
+  const updateProg = createProgram(vsQuad, `#version 300 es
+    precision highp float;
+    in vec2 v_uv;
+    uniform sampler2D u_terrain;
+    uniform sampler2D u_flux;
+    uniform float u_dt;
+    out vec4 fragColor;
+
+    void main() {
+      float dx = 1.0 / ${SIM_SIZE}.0;
+      vec4 t = texture(u_terrain, v_uv);
+
+      vec4 f = texture(u_flux, v_uv);
+      float outFlow = f.r + f.g + f.b + f.a;
+
+      vec4 fL = texture(u_flux, v_uv + vec2(-dx, 0));
+      vec4 fR = texture(u_flux, v_uv + vec2( dx, 0));
+      vec4 fU = texture(u_flux, v_uv + vec2(0,  dx));
+      vec4 fD = texture(u_flux, v_uv + vec2(0, -dx));
+      float inFlow = fL.g + fR.r + fU.a + fD.b;
+
+      float dv = u_dt * (inFlow - outFlow) / (dx * dx);
+      float newW = max(0.0, t.g + dv);
+
+      newW *= 0.9995;
+
+      fragColor = vec4(t.r, newW, t.b, t.a);
+    }`);
+
+  // --- Compute velocity from flux ---
+  const velProg = createProgram(vsQuad, `#version 300 es
+    precision highp float;
+    in vec2 v_uv;
+    uniform sampler2D u_terrain;
+    uniform sampler2D u_flux;
+    out vec4 fragColor;
+
+    void main() {
+      float dx = 1.0 / ${SIM_SIZE}.0;
+      vec4 t = texture(u_terrain, v_uv);
+      float w = t.g;
+
+      vec4 f = texture(u_flux, v_uv);
+      vec4 fL = texture(u_flux, v_uv + vec2(-dx, 0));
+      vec4 fR = texture(u_flux, v_uv + vec2( dx, 0));
+      vec4 fU = texture(u_flux, v_uv + vec2(0,  dx));
+      vec4 fD = texture(u_flux, v_uv + vec2(0, -dx));
+
+      vec2 vel = vec2(0.0);
+      if (w > 0.0001) {
+        vel.x = (fL.g - f.r + f.g - fR.r) * 0.5 / (dx * w);
+        vel.y = (fD.b - f.a + f.b - fU.a) * 0.5 / (dx * w);
+      }
+
+      fragColor = vec4(vel, length(vel), 0.0);
+    }`);
+
+  // --- Erosion + deposition ---
+  const erosionProg = createProgram(vsQuad, `#version 300 es
+    precision highp float;
+    in vec2 v_uv;
+    uniform sampler2D u_terrain;
+    uniform sampler2D u_velocity;
+    uniform float u_dt;
+    out vec4 fragColor;
+
+    void main() {
+      float dx = 1.0 / ${SIM_SIZE}.0;
+      vec4 t = texture(u_terrain, v_uv);
+      float h = t.r;
+      float w = t.g;
+      float s = t.b;
+      float hard = t.a;
+
+      vec4 vel = texture(u_velocity, v_uv);
+      float speed = vel.b;
+
+      // local slope
+      float hL = texture(u_terrain, v_uv + vec2(-dx, 0)).r;
+      float hR = texture(u_terrain, v_uv + vec2( dx, 0)).r;
+      float hU = texture(u_terrain, v_uv + vec2(0,  dx)).r;
+      float hD = texture(u_terrain, v_uv + vec2(0, -dx)).r;
+      float slope = max(abs(hR - hL), abs(hU - hD)) / (2.0 * dx);
+      slope = max(slope, 0.01);
+
+      float Kc = 0.8;
+      float Ks = 0.02;
+      float Kd = 0.02;
+      float capacity = Kc * slope * speed * w;
+
+      float dh = 0.0;
+      if (s < capacity) {
+        float erode = Ks * (capacity - s) * (1.0 - hard * 0.7);
+        erode = min(erode, h * 0.1);
+        dh = -erode;
+        s += erode;
+      } else {
+        float deposit = Kd * (s - capacity);
+        dh = deposit;
+        s -= deposit;
+      }
+
+      h += dh;
+
+      // thermal erosion: collapse steep slopes
+      float maxDiff = max(max(h - hL, h - hR), max(h - hU, h - hD));
+      float threshold = 0.05;
+      if (maxDiff > threshold) {
+        float transfer = (maxDiff - threshold) * 0.05;
+        h -= transfer;
+      }
+
+      fragColor = vec4(h, w, s, hard);
+    }`);
+
+  // --- Render ---
+  const renderProg = createProgram(vsQuad, `#version 300 es
+    precision highp float;
+    in vec2 v_uv;
+    uniform sampler2D u_terrain;
+    uniform vec2 u_resolution;
+    uniform float u_time;
+    out vec4 fragColor;
+
+    vec3 terrainColor(float h, float w, float s, float slope) {
+      // base rock colors
+      vec3 rock1 = vec3(0.35, 0.30, 0.25);
+      vec3 rock2 = vec3(0.55, 0.40, 0.30);
+      vec3 rock3 = vec3(0.65, 0.55, 0.45);
+
+      vec3 base = mix(rock1, rock2, smoothstep(0.1, 0.4, h));
+      base = mix(base, rock3, smoothstep(0.4, 0.7, h));
+
+      // green on gentle slopes with some moisture history
+      vec3 grass = vec3(0.25, 0.40, 0.20);
+      float greenFactor = smoothstep(0.3, 0.05, slope) * smoothstep(0.05, 0.2, h);
+      base = mix(base, grass, greenFactor * 0.5);
+
+      // dark where eroded (low sediment, steep)
+      vec3 exposed = vec3(0.25, 0.22, 0.20);
+      base = mix(base, exposed, smoothstep(0.2, 0.6, slope) * 0.4);
+
+      // sediment deposits are lighter, sandier
+      vec3 sand = vec3(0.70, 0.62, 0.48);
+      base = mix(base, sand, smoothstep(0.0, 0.01, s) * 0.3);
+
+      return base;
+    }
+
+    void main() {
+      float dx = 1.0 / ${SIM_SIZE}.0;
+      vec4 t = texture(u_terrain, v_uv);
+      float h = t.r;
+      float w = t.g;
+      float s = t.b;
+
+      // compute normal from height
+      float hL = texture(u_terrain, v_uv + vec2(-dx, 0)).r;
+      float hR = texture(u_terrain, v_uv + vec2( dx, 0)).r;
+      float hU = texture(u_terrain, v_uv + vec2(0,  dx)).r;
+      float hD = texture(u_terrain, v_uv + vec2(0, -dx)).r;
+
+      vec3 normal = normalize(vec3(hL - hR, hD - hU, dx * 4.0));
+      float slope = max(abs(hR - hL), abs(hU - hD)) / (2.0 * dx);
+
+      // lighting
+      vec3 lightDir = normalize(vec3(0.5, 0.3, 0.8));
+      float diff = max(dot(normal, lightDir), 0.0);
+      float amb = 0.3;
+      float light = amb + diff * 0.7;
+
+      vec3 col = terrainColor(h, w, s, slope) * light;
+
+      // specular highlight on steep wet surfaces
+      vec3 viewDir = vec3(0, 0, 1);
+      vec3 halfDir = normalize(lightDir + viewDir);
+      float spec = pow(max(dot(normal, halfDir), 0.0), 40.0);
+
+      // water rendering
+      if (w > 0.001) {
+        vec3 waterCol = vec3(0.15, 0.25, 0.40);
+        vec3 shallowWater = vec3(0.30, 0.45, 0.55);
+
+        float depth = smoothstep(0.0, 0.05, w);
+        vec3 wc = mix(shallowWater, waterCol, depth);
+
+        // blend water over terrain
+        float alpha = smoothstep(0.001, 0.01, w);
+        col = mix(col, wc * light, alpha * 0.7);
+
+        // water specular
+        spec += pow(max(dot(normal, halfDir), 0.0), 80.0) * alpha * 0.5;
+      }
+
+      col += vec3(1.0, 0.95, 0.9) * spec * 0.3;
+
+      // vignette
+      vec2 vc = v_uv * 2.0 - 1.0;
+      float vignette = 1.0 - dot(vc, vc) * 0.3;
+      col *= vignette;
+
+      // tone mapping
+      col = col / (col + 0.5);
+      col = pow(col, vec3(1.0 / 2.2));
+
+      fragColor = vec4(col, 1.0);
+    }`);
+
+  // --- Initialize terrain ---
+  gl.bindFramebuffer(gl.FRAMEBUFFER, terrain.write.fb);
+  gl.viewport(0, 0, SIM_SIZE, SIM_SIZE);
+  gl.useProgram(initProg);
+  drawQuad(initProg);
+  terrain.swap();
+
+  // also clear flux and velocity
+  gl.bindFramebuffer(gl.FRAMEBUFFER, flux.write.fb);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  flux.swap();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, velocity.write.fb);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  velocity.swap();
+
+  function setUniform(prog, name, type, ...vals) {
+    const loc = gl.getUniformLocation(prog, name);
+    if (loc === null) return;
+    if (type === '1f') gl.uniform1f(loc, vals[0]);
+    else if (type === '2f') gl.uniform2f(loc, vals[0], vals[1]);
+    else if (type === '1i') gl.uniform1i(loc, vals[0]);
+  }
+
+  const titleOverlay = document.getElementById('title-overlay');
+  const ageEl = document.getElementById('age');
+  const dt = 0.016;
+  let frame = 0;
+
+  canvas.addEventListener('mousedown', (e) => { mouseDown = true; updateMouse(e); fadeTitle(); });
+  canvas.addEventListener('mouseup', () => { mouseDown = false; });
+  canvas.addEventListener('mousemove', (e) => { if (mouseDown) updateMouse(e); });
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    mouseDown = true;
+    updateTouch(e);
+    fadeTitle();
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    updateTouch(e);
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+  function updateMouse(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = (e.clientX - rect.left) / rect.width;
+    mouseY = 1.0 - (e.clientY - rect.top) / rect.height;
+  }
+
+  function updateTouch(e) {
+    const touch = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    mouseX = (touch.clientX - rect.left) / rect.width;
+    mouseY = 1.0 - (touch.clientY - rect.top) / rect.height;
+  }
+
+  function fadeTitle() {
+    if (!started) {
+      started = true;
+      titleOverlay.classList.add('faded');
+    }
+  }
+
+  setTimeout(fadeTitle, 6000);
+
+  function simulate() {
+    gl.viewport(0, 0, SIM_SIZE, SIM_SIZE);
+    const stepsPerFrame = 3;
+
+    for (let step = 0; step < stepsPerFrame; step++) {
+      // 1. Add water (rain + mouse)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, terrain.write.fb);
+      gl.useProgram(waterProg);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, terrain.read.tex);
+      setUniform(waterProg, 'u_terrain', '1i', 0);
+      setUniform(waterProg, 'u_mouse', '2f', mouseX, mouseY);
+      setUniform(waterProg, 'u_mouseDown', '1f', mouseDown ? 1.0 : 0.0);
+      setUniform(waterProg, 'u_time', '1f', frame * 0.01);
+      drawQuad(waterProg);
+      terrain.swap();
+
+      // 2. Compute flux
+      gl.bindFramebuffer(gl.FRAMEBUFFER, flux.write.fb);
+      gl.useProgram(fluxProg);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, terrain.read.tex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, flux.read.tex);
+      setUniform(fluxProg, 'u_terrain', '1i', 0);
+      setUniform(fluxProg, 'u_flux', '1i', 1);
+      setUniform(fluxProg, 'u_dt', '1f', dt);
+      drawQuad(fluxProg);
+      flux.swap();
+
+      // 3. Update water level
+      gl.bindFramebuffer(gl.FRAMEBUFFER, terrain.write.fb);
+      gl.useProgram(updateProg);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, terrain.read.tex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, flux.read.tex);
+      setUniform(updateProg, 'u_terrain', '1i', 0);
+      setUniform(updateProg, 'u_flux', '1i', 1);
+      setUniform(updateProg, 'u_dt', '1f', dt);
+      drawQuad(updateProg);
+      terrain.swap();
+
+      // 4. Compute velocity
+      gl.bindFramebuffer(gl.FRAMEBUFFER, velocity.write.fb);
+      gl.useProgram(velProg);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, terrain.read.tex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, flux.read.tex);
+      setUniform(velProg, 'u_terrain', '1i', 0);
+      setUniform(velProg, 'u_flux', '1i', 1);
+      drawQuad(velProg);
+      velocity.swap();
+
+      // 5. Erosion + deposition
+      gl.bindFramebuffer(gl.FRAMEBUFFER, terrain.write.fb);
+      gl.useProgram(erosionProg);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, terrain.read.tex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, velocity.read.tex);
+      setUniform(erosionProg, 'u_terrain', '1i', 0);
+      setUniform(erosionProg, 'u_velocity', '1i', 1);
+      setUniform(erosionProg, 'u_dt', '1f', dt);
+      drawQuad(erosionProg);
+      terrain.swap();
+    }
+  }
+
+  function render() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(renderProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, terrain.read.tex);
+    setUniform(renderProg, 'u_terrain', '1i', 0);
+    setUniform(renderProg, 'u_resolution', '2f', canvas.width, canvas.height);
+    setUniform(renderProg, 'u_time', '1f', frame * 0.01);
+    drawQuad(renderProg);
+  }
+
+  function loop() {
+    frame++;
+    age += 0.05;
+    ageEl.textContent = age.toFixed(0);
+    simulate();
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  loop();
+})();
+</script>
+</body>
+</html>

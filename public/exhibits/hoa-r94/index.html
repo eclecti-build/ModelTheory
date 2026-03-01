@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ephemeral Data Structures</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="glcanvas"></canvas>
+    <script>
+        const canvas = document.getElementById('glcanvas');
+        const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
+
+        if (!gl) {
+            document.body.innerHTML = '<h1 style="color:white; text-align:center; padding-top:20%">WebGL not supported</h1>';
+            throw new Error("WebGL not supported");
+        }
+
+        // --- Shaders ---
+        const vsSource = `
+            attribute float a_index;
+            
+            uniform float u_time;
+            uniform vec2 u_resolution;
+            uniform vec2 u_mouse;
+            uniform float u_total;
+
+            varying vec3 vColor;
+            
+            #define PI 3.14159265359
+
+            // Hash
+            float hash(float n) { return fract(sin(n) * 43758.5453123); }
+
+            // 3D Noise
+            float noise(vec3 x) {
+                vec3 p = floor(x);
+                vec3 f = fract(x);
+                f = f * f * (3.0 - 2.0 * f);
+                float n = p.x + p.y * 57.0 + 113.0 * p.z;
+                return mix(mix(mix(hash(n + 0.0), hash(n + 1.0), f.x),
+                               mix(hash(n + 57.0), hash(n + 58.0), f.x), f.y),
+                           mix(mix(hash(n + 113.0), hash(n + 114.0), f.x),
+                               mix(hash(n + 170.0), hash(n + 171.0), f.x), f.y), f.z);
+            }
+
+            void main() {
+                float i = a_index / u_total; // 0..1
+                
+                // Base shapes
+                
+                // 1. Sphere
+                float phi = acos(-1.0 + 2.0 * i);
+                float theta = sqrt(u_total * PI) * phi;
+                vec3 posSphere = vec3(
+                    sin(phi) * cos(theta),
+                    sin(phi) * sin(theta),
+                    cos(phi)
+                ) * 1.5;
+
+                // 2. Torus
+                float t_u = i * PI * 2.0 * 20.0;
+                float t_v = i * PI * 2.0;
+                float R = 1.2;
+                float r = 0.5;
+                vec3 posTorus = vec3(
+                    (R + r * cos(t_u)) * cos(t_v),
+                    (R + r * cos(t_u)) * sin(t_v),
+                    r * sin(t_u)
+                );
+
+                // 3. Galaxy Spiral
+                float angle = i * PI * 20.0;
+                float rad = pow(i, 0.5) * 2.0;
+                vec3 posGalaxy = vec3(
+                    rad * cos(angle),
+                    rad * sin(angle),
+                    (hash(i) - 0.5) * 0.5 * (1.0 - i) // thickness
+                );
+
+                // Morphing
+                float t = u_time * 0.2;
+                float cycle = mod(t, 3.0);
+                vec3 pos;
+                
+                // Smooth interpolation between shapes
+                float mixFactor = smoothstep(0.0, 1.0, fract(t));
+                
+                if (cycle < 1.0) {
+                    pos = mix(posSphere, posTorus, mixFactor);
+                } else if (cycle < 2.0) {
+                    pos = mix(posTorus, posGalaxy, mixFactor);
+                } else {
+                    pos = mix(posGalaxy, posSphere, mixFactor);
+                }
+
+                // Noise Displacement
+                float n = noise(pos * 1.5 + u_time * 0.5);
+                pos += pos * n * 0.2;
+
+                // Mouse Rotation
+                vec2 m = (u_mouse / u_resolution) * 2.0 - 1.0;
+                m.y *= -1.0;
+                
+                // Idle animation if no mouse interaction yet
+                if (u_mouse.x == 0.0 && u_mouse.y == 0.0) {
+                     m = vec2(sin(u_time * 0.2) * 0.5, cos(u_time * 0.1) * 0.3);
+                }
+                
+                float rotX = m.y * 2.0 + u_time * 0.1;
+                float rotY = m.x * 2.0 + u_time * 0.15;
+                
+                float cx = cos(rotX); float sx = sin(rotX);
+                float cy = cos(rotY); float sy = sin(rotY);
+                
+                mat3 rot = mat3(
+                    cy, 0.0, -sy,
+                    sx*sy, cx, sx*cy,
+                    cx*sy, -sx, cx*cy
+                );
+                
+                pos = rot * pos;
+
+                // Perspective Projection
+                float aspect = u_resolution.x / u_resolution.y;
+                vec3 cameraPos = vec3(0.0, 0.0, 4.0);
+                vec3 viewDir = pos - cameraPos;
+                
+                // Simple projection: x / -z, y / -z
+                // We use gl_Position.w to do the division
+                
+                gl_Position = vec4(pos.x / aspect, pos.y, pos.z, -viewDir.z);
+                
+                // Size attenuation
+                float dist = length(viewDir);
+                gl_PointSize = (300.0 / dist);
+                
+                // Color
+                vec3 c1 = vec3(0.1, 0.8, 0.9); // Cyan
+                vec3 c2 = vec3(0.9, 0.2, 0.5); // Pink
+                vec3 c3 = vec3(0.9, 0.8, 0.1); // Gold
+                
+                vec3 color;
+                if (cycle < 1.0) color = mix(c1, c2, mixFactor);
+                else if (cycle < 2.0) color = mix(c2, c3, mixFactor);
+                else color = mix(c3, c1, mixFactor);
+                
+                // Variation based on index
+                vColor = color * (0.5 + 0.5 * hash(i * 10.0));
+                // Add depth fade to color
+                vColor *= (1.5 - dist * 0.2); 
+            }
+        `;
+
+        const fsSource = `
+            precision mediump float;
+            varying vec3 vColor;
+
+            void main() {
+                vec2 coord = gl_PointCoord - vec2(0.5);
+                float dist = length(coord);
+                if (dist > 0.5) discard;
+                
+                // Soft particle
+                float alpha = 1.0 - smoothstep(0.3, 0.5, dist);
+                
+                gl_FragColor = vec4(vColor, alpha);
+            }
+        `;
+
+        // --- Boilerplate ---
+        function createShader(gl, type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                console.error('Shader compile error:', gl.getShaderInfoLog(shader));
+                gl.deleteShader(shader);
+                return null;
+            }
+            return shader;
+        }
+
+        const program = gl.createProgram();
+        const vs = createShader(gl, gl.VERTEX_SHADER, vsSource);
+        const fs = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
+        
+        if (!vs || !fs) throw new Error("Shader error");
+
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            console.error('Program link error:', gl.getProgramInfoLog(program));
+            throw new Error("Link error");
+        }
+
+        gl.useProgram(program);
+
+        // --- Buffers ---
+        const particleCount = 100000;
+        const indices = new Float32Array(particleCount);
+        for(let i=0; i<particleCount; i++) indices[i] = i;
+
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+        const aIndex = gl.getAttribLocation(program, 'a_index');
+        gl.enableVertexAttribArray(aIndex);
+        gl.vertexAttribPointer(aIndex, 1, gl.FLOAT, false, 0, 0);
+
+        // --- Uniforms ---
+        const uTime = gl.getUniformLocation(program, 'u_time');
+        const uResolution = gl.getUniformLocation(program, 'u_resolution');
+        const uMouse = gl.getUniformLocation(program, 'u_mouse');
+        const uTotal = gl.getUniformLocation(program, 'u_total');
+
+        // --- Render Loop ---
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE); // Additive blending
+        
+        let mouseX = 0, mouseY = 0;
+        window.addEventListener('mousemove', e => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            gl.viewport(0, 0, canvas.width, canvas.height);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function loop(time) {
+            gl.clearColor(0.05, 0.05, 0.08, 1.0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+
+            gl.uniform1f(uTime, time * 0.001);
+            gl.uniform2f(uResolution, canvas.width, canvas.height);
+            gl.uniform2f(uMouse, mouseX, mouseY);
+            gl.uniform1f(uTotal, particleCount);
+
+            gl.drawArrays(gl.POINTS, 0, particleCount);
+            
+            requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop);
+    </script>
+</body>
+</html>

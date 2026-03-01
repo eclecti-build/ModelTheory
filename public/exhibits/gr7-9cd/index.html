@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #1a1410;
+  font-family: 'Courier New', monospace;
+  color: #d4c4a8;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  position: absolute; top: 0; left: 0;
+}
+#overlay {
+  position: absolute;
+  bottom: 20px; left: 20px;
+  pointer-events: none;
+  z-index: 10;
+  opacity: 0.7;
+  transition: opacity 0.5s;
+  font-size: 13px;
+  line-height: 1.6;
+  letter-spacing: 0.03em;
+}
+#overlay .epoch {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #a89878;
+}
+#overlay .age {
+  font-size: 22px;
+  font-weight: bold;
+  color: #e8d8b8;
+  margin: 2px 0;
+}
+#overlay .hint {
+  font-size: 10px;
+  color: #8a7a5a;
+  margin-top: 8px;
+}
+#title-card {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+  background: #1a1410;
+  transition: opacity 1.5s ease-out;
+  cursor: pointer;
+}
+#title-card h1 {
+  font-size: clamp(28px, 5vw, 52px);
+  font-weight: 300;
+  letter-spacing: 0.15em;
+  color: #e8d8b8;
+  margin-bottom: 12px;
+}
+#title-card p {
+  font-size: clamp(11px, 1.8vw, 15px);
+  color: #8a7a5a;
+  letter-spacing: 0.08em;
+}
+.fade-out { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="title-card">
+  <h1>EROSION CLOCK</h1>
+  <p>click anywhere to begin</p>
+</div>
+<canvas id="c"></canvas>
+<div id="overlay">
+  <div class="epoch" id="epoch-name">Precambrian</div>
+  <div class="age" id="age-display">4,500 Ma</div>
+  <div class="hint">move cursor to shape erosion</div>
+</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl', { antialias: true, preserveDrawingBuffer: false });
+  if (!gl) {
+    document.body.innerHTML = '<p style="padding:40px;color:#a89878;">WebGL not available.</p>';
+    return;
+  }
+
+  const titleCard = document.getElementById('title-card');
+  const epochEl = document.getElementById('epoch-name');
+  const ageEl = document.getElementById('age-display');
+  let started = false;
+  let startTime = 0;
+
+  titleCard.addEventListener('click', function() {
+    titleCard.classList.add('fade-out');
+    started = true;
+    startTime = performance.now();
+  });
+
+  // Geological epochs (going backward from 4500 Ma to 0)
+  const epochs = [
+    { name: 'Hadean', startMa: 4500, color: [0.45, 0.20, 0.10] },
+    { name: 'Archean', startMa: 4000, color: [0.35, 0.30, 0.18] },
+    { name: 'Proterozoic', startMa: 2500, color: [0.30, 0.35, 0.25] },
+    { name: 'Cambrian', startMa: 541, color: [0.25, 0.40, 0.35] },
+    { name: 'Ordovician', startMa: 485, color: [0.28, 0.38, 0.42] },
+    { name: 'Silurian', startMa: 444, color: [0.32, 0.42, 0.38] },
+    { name: 'Devonian', startMa: 419, color: [0.40, 0.38, 0.28] },
+    { name: 'Carboniferous', startMa: 359, color: [0.22, 0.32, 0.20] },
+    { name: 'Permian', startMa: 299, color: [0.50, 0.30, 0.22] },
+    { name: 'Triassic', startMa: 252, color: [0.55, 0.40, 0.28] },
+    { name: 'Jurassic', startMa: 201, color: [0.30, 0.42, 0.30] },
+    { name: 'Cretaceous', startMa: 145, color: [0.48, 0.50, 0.35] },
+    { name: 'Paleogene', startMa: 66, color: [0.52, 0.45, 0.32] },
+    { name: 'Neogene', startMa: 23, color: [0.55, 0.48, 0.35] },
+    { name: 'Quaternary', startMa: 2.6, color: [0.50, 0.52, 0.48] },
+    { name: 'Present', startMa: 0, color: [0.45, 0.55, 0.42] },
+  ];
+
+  let mouse = { x: 0.5, y: 0.5 };
+  let mouseActive = false;
+
+  canvas.addEventListener('mousemove', function(e) {
+    mouse.x = e.clientX / window.innerWidth;
+    mouse.y = 1.0 - e.clientY / window.innerHeight;
+    mouseActive = true;
+  });
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX / window.innerWidth;
+    mouse.y = 1.0 - t.clientY / window.innerHeight;
+    mouseActive = true;
+  }, { passive: false });
+
+  function compileShader(src, type) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(s));
+      return null;
+    }
+    return s;
+  }
+
+  function createProgram(vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      console.error(gl.getProgramInfoLog(p));
+      return null;
+    }
+    return p;
+  }
+
+  const vertSrc = `
+    attribute vec2 a_pos;
+    varying vec2 v_uv;
+    void main() {
+      v_uv = a_pos * 0.5 + 0.5;
+      gl_Position = vec4(a_pos, 0.0, 1.0);
+    }
+  `;
+
+  const fragSrc = `
+    precision highp float;
+    varying vec2 v_uv;
+
+    uniform float u_time;
+    uniform float u_age;       // 0..1 representing 4500Ma..0Ma
+    uniform vec2 u_mouse;
+    uniform float u_mouseActive;
+    uniform vec2 u_resolution;
+
+    // Noise functions
+    vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+    vec2 mod289(vec2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+    vec3 permute(vec3 x) { return mod289(((x*34.0)+1.0)*x); }
+
+    float snoise(vec2 v) {
+      const vec4 C = vec4(0.211324865405187, 0.366025403784439,
+                          -0.577350269189626, 0.024390243902439);
+      vec2 i = floor(v + dot(v, C.yy));
+      vec2 x0 = v - i + dot(i, C.xx);
+      vec2 i1;
+      i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+      vec4 x12 = x0.xyxy + C.xxzz;
+      x12.xy -= i1;
+      i = mod289(i);
+      vec3 p = permute(permute(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));
+      vec3 m = max(0.5 - vec3(dot(x0,x0), dot(x12.xy,x12.xy), dot(x12.zw,x12.zw)), 0.0);
+      m = m*m; m = m*m;
+      vec3 x = 2.0 * fract(p * C.www) - 1.0;
+      vec3 h = abs(x) - 0.5;
+      vec3 ox = floor(x + 0.5);
+      vec3 a0 = x - ox;
+      m *= 1.79284291400159 - 0.85373472095314 * (a0*a0 + h*h);
+      vec3 g;
+      g.x = a0.x * x0.x + h.x * x0.y;
+      g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+      return 130.0 * dot(m, g);
+    }
+
+    float fbm(vec2 p, float t) {
+      float f = 0.0;
+      float amp = 0.5;
+      float freq = 1.0;
+      for (int i = 0; i < 6; i++) {
+        f += amp * snoise(p * freq + t * 0.02 * float(i + 1));
+        freq *= 2.1;
+        amp *= 0.48;
+      }
+      return f;
+    }
+
+    float ridgedNoise(vec2 p, float t) {
+      float n = 1.0 - abs(snoise(p + t * 0.01));
+      return n * n;
+    }
+
+    vec3 getEpochColor(float age) {
+      // Blend between epoch colors based on geological age
+      // age: 0 = 4500Ma (Hadean), 1 = 0Ma (Present)
+      float ma = 4500.0 * (1.0 - age);
+
+      // Hadean: deep red-brown
+      vec3 c0 = vec3(0.45, 0.20, 0.10);
+      // Archean: dark olive
+      vec3 c1 = vec3(0.35, 0.30, 0.18);
+      // Proterozoic: muted green
+      vec3 c2 = vec3(0.30, 0.35, 0.25);
+      // Paleozoic: teal-green
+      vec3 c3 = vec3(0.28, 0.40, 0.38);
+      // Mesozoic: warm olive
+      vec3 c4 = vec3(0.42, 0.42, 0.28);
+      // Cenozoic: light sage
+      vec3 c5 = vec3(0.50, 0.52, 0.42);
+
+      float t01 = smoothstep(4500.0, 4000.0, ma);
+      float t12 = smoothstep(4000.0, 2500.0, ma);
+      float t23 = smoothstep(2500.0, 541.0, ma);
+      float t34 = smoothstep(541.0, 66.0, ma);
+      float t45 = smoothstep(66.0, 0.0, ma);
+
+      vec3 col = mix(c0, c1, t01);
+      col = mix(col, c2, t12);
+      col = mix(col, c3, t23);
+      col = mix(col, c4, t34);
+      col = mix(col, c5, t45);
+      return col;
+    }
+
+    void main() {
+      vec2 uv = v_uv;
+      float aspect = u_resolution.x / u_resolution.y;
+      vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+      float t = u_time;
+
+      // Terrain height from layered noise
+      float terrain = fbm(p * 3.0, t * 0.3) * 0.6;
+      terrain += ridgedNoise(p * 5.0 + vec2(t * 0.05), t * 0.2) * 0.3;
+
+      // Erosion effect: mouse proximity carves channels
+      float mouseDist = length(p - (u_mouse - 0.5) * vec2(aspect, 1.0));
+      float erosionRadius = 0.25 + 0.1 * sin(t * 0.5);
+      float erosion = smoothstep(erosionRadius, 0.0, mouseDist) * u_mouseActive;
+
+      // Time-based erosion that slowly reveals layers
+      float timeErosion = u_age * 0.4;
+      float channelNoise = snoise(p * 8.0 + vec2(t * 0.1, 0.0));
+      float channels = smoothstep(0.3, 0.7, channelNoise) * timeErosion;
+
+      float totalErosion = erosion * 0.5 + channels + timeErosion * 0.3;
+      float eroded = terrain - totalErosion;
+
+      // Determine layer depth for coloring
+      float layerDepth = fract(eroded * 4.0 + u_age * 2.0);
+      float layerIndex = floor(eroded * 4.0 + u_age * 2.0);
+
+      // Base color from geological epoch
+      vec3 baseColor = getEpochColor(u_age);
+
+      // Layer striations
+      float striation = smoothstep(0.02, 0.05, abs(layerDepth - 0.5));
+      vec3 layerColor = baseColor * (0.7 + 0.3 * striation);
+
+      // Vary color per layer
+      float layerHue = snoise(vec2(layerIndex * 1.37, 0.0));
+      layerColor += vec3(layerHue * 0.08, -layerHue * 0.04, layerHue * 0.06);
+
+      // Fossil glyphs: small geometric marks revealed by erosion
+      float fossilChance = step(0.85, snoise(p * 20.0 + vec2(layerIndex * 3.7)));
+      float fossilShape = 0.0;
+      if (fossilChance > 0.0) {
+        vec2 fossilUV = fract(p * 20.0) - 0.5;
+        float ring = abs(length(fossilUV) - 0.15);
+        float spiral = abs(length(fossilUV) - 0.15 + 0.05 * sin(atan(fossilUV.y, fossilUV.x) * 5.0));
+        fossilShape = smoothstep(0.03, 0.01, min(ring, spiral));
+        fossilShape *= smoothstep(0.2, 0.6, totalErosion);
+      }
+
+      vec3 fossilColor = vec3(0.75, 0.70, 0.60);
+      layerColor = mix(layerColor, fossilColor, fossilShape * 0.6);
+
+      // Lighting: simulate side-lit terrain
+      float dx = fbm((p + vec2(0.001, 0.0)) * 3.0, t * 0.3) - fbm((p - vec2(0.001, 0.0)) * 3.0, t * 0.3);
+      float dy = fbm((p + vec2(0.0, 0.001)) * 3.0, t * 0.3) - fbm((p - vec2(0.0, 0.001)) * 3.0, t * 0.3);
+      vec3 normal = normalize(vec3(-dx * 100.0, -dy * 100.0, 1.0));
+      vec3 lightDir = normalize(vec3(0.5, 0.7, 1.0));
+      float diffuse = max(dot(normal, lightDir), 0.0);
+      float ambient = 0.35;
+
+      vec3 lit = layerColor * (ambient + diffuse * 0.65);
+
+      // Edge darkening where erosion is active
+      float edgeDark = smoothstep(0.0, 0.3, totalErosion) * 0.15;
+      lit -= edgeDark;
+
+      // Subtle wind particles (dust)
+      float dust = snoise(vec2(p.x * 30.0 + t * 2.0, p.y * 30.0 + t * 0.5));
+      dust = smoothstep(0.92, 1.0, dust) * erosion * 0.3;
+      lit += vec3(dust * 0.6, dust * 0.5, dust * 0.3);
+
+      // Vignette
+      float vig = 1.0 - 0.4 * length(uv - 0.5);
+      lit *= vig;
+
+      // Color grading: warm shadows
+      lit = pow(lit, vec3(0.95, 1.0, 1.05));
+
+      gl_FragColor = vec4(lit, 1.0);
+    }
+  `;
+
+  const vs = compileShader(vertSrc, gl.VERTEX_SHADER);
+  const fs = compileShader(fragSrc, gl.FRAGMENT_SHADER);
+  const prog = createProgram(vs, fs);
+
+  const posLoc = gl.getAttribLocation(prog, 'a_pos');
+  const uTime = gl.getUniformLocation(prog, 'u_time');
+  const uAge = gl.getUniformLocation(prog, 'u_age');
+  const uMouse = gl.getUniformLocation(prog, 'u_mouse');
+  const uMouseActive = gl.getUniformLocation(prog, 'u_mouseActive');
+  const uRes = gl.getUniformLocation(prog, 'u_resolution');
+
+  const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = window.innerWidth * dpr;
+    canvas.height = window.innerHeight * dpr;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Full cycle duration: 4500 Ma compressed into ~180 seconds
+  const cycleDuration = 180.0;
+
+  function getCurrentEpoch(ageFraction) {
+    const ma = 4500 * (1.0 - ageFraction);
+    for (let i = epochs.length - 1; i >= 0; i--) {
+      if (ma <= epochs[i].startMa) return epochs[i];
+    }
+    return epochs[0];
+  }
+
+  function formatAge(ageFraction) {
+    const ma = 4500 * (1.0 - ageFraction);
+    if (ma >= 1000) return Math.round(ma).toLocaleString() + ' Ma';
+    if (ma >= 1) return ma.toFixed(1) + ' Ma';
+    return (ma * 1000).toFixed(0) + ' Ka';
+  }
+
+  let lastEpochUpdate = 0;
+
+  function render(now) {
+    requestAnimationFrame(render);
+
+    const elapsed = started ? (now - startTime) / 1000.0 : 0;
+    const ageFraction = started ? Math.min((elapsed % cycleDuration) / cycleDuration, 1.0) : 0;
+
+    if (started && now - lastEpochUpdate > 100) {
+      const ep = getCurrentEpoch(ageFraction);
+      epochEl.textContent = ep.name;
+      ageEl.textContent = formatAge(ageFraction);
+      lastEpochUpdate = now;
+    }
+
+    gl.useProgram(prog);
+
+    gl.enableVertexAttribArray(posLoc);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.uniform1f(uTime, elapsed);
+    gl.uniform1f(uAge, ageFraction);
+    gl.uniform2f(uMouse, mouse.x, mouse.y);
+    gl.uniform1f(uMouseActive, mouseActive ? 1.0 : 0.0);
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

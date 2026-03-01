@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Anamnesis</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0c0b0e;
+  cursor: crosshair;
+  touch-action: none;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#hint {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(160, 150, 170, 0.35);
+  font-family: 'Georgia', serif;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  transition: opacity 2s ease;
+}
+#hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hint">press into the surface</div>
+<script>
+const canvas = document.getElementById('gl');
+const hint = document.getElementById('hint');
+const gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false });
+
+if (!gl) {
+  document.body.innerHTML = '<p style="color:#888;padding:40px;font-family:serif">WebGL not available.</p>';
+  throw new Error('No WebGL');
+}
+
+let W, H;
+let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// --- Simulation state on CPU (wave equation on a grid) ---
+const SIM_W = 256;
+const SIM_H = 256;
+const field = new Float32Array(SIM_W * SIM_H);
+const fieldVel = new Float32Array(SIM_W * SIM_H);
+const memory = new Float32Array(SIM_W * SIM_H);
+
+const DAMPING = 0.992;
+const TENSION = 0.38;
+const MEMORY_DEPOSIT = 0.003;
+const MEMORY_DECAY = 0.99992;
+
+function simStep() {
+  for (let y = 1; y < SIM_H - 1; y++) {
+    for (let x = 1; x < SIM_W - 1; x++) {
+      const i = y * SIM_W + x;
+      const laplacian =
+        field[i - 1] + field[i + 1] +
+        field[i - SIM_W] + field[i + SIM_W] -
+        4 * field[i];
+
+      fieldVel[i] += laplacian * TENSION;
+      fieldVel[i] *= DAMPING;
+    }
+  }
+
+  for (let i = 0; i < field.length; i++) {
+    field[i] += fieldVel[i];
+    const absVal = Math.abs(field[i]);
+    if (absVal > 0.01) {
+      memory[i] = Math.min(1.0, memory[i] + absVal * MEMORY_DEPOSIT);
+    }
+    memory[i] *= MEMORY_DECAY;
+  }
+}
+
+function pokeField(normX, normY, radius, strength) {
+  const cx = Math.floor(normX * SIM_W);
+  const cy = Math.floor(normY * SIM_H);
+  const r = Math.floor(radius * SIM_W);
+
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      const px = cx + dx;
+      const py = cy + dy;
+      if (px < 1 || px >= SIM_W - 1 || py < 1 || py >= SIM_H - 1) continue;
+      const dist = Math.sqrt(dx * dx + dy * dy) / r;
+      if (dist > 1) continue;
+      const falloff = 1 - dist * dist;
+      const i = py * SIM_W + px;
+      field[i] += strength * falloff;
+    }
+  }
+}
+
+// --- Upload simulation to GPU via texture ---
+const simData = new Uint8Array(SIM_W * SIM_H * 4);
+
+function updateSimTexture() {
+  for (let i = 0; i < SIM_W * SIM_H; i++) {
+    const v = field[i];
+    const pos = Math.min(255, Math.max(0, Math.floor((v * 0.5 + 0.5) * 255)));
+    const mem = Math.min(255, Math.floor(memory[i] * 255));
+    const vel = Math.min(255, Math.max(0, Math.floor((fieldVel[i] * 2.0 + 0.5) * 255)));
+    simData[i * 4 + 0] = pos;     // displacement
+    simData[i * 4 + 1] = mem;     // memory
+    simData[i * 4 + 2] = vel;     // velocity
+    simData[i * 4 + 3] = 255;
+  }
+
+  gl.bindTexture(gl.TEXTURE_2D, simTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, SIM_W, SIM_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, simData);
+}
+
+// --- Shaders ---
+const vertSrc = `
+attribute vec2 pos;
+varying vec2 uv;
+void main() {
+  uv = pos * 0.5 + 0.5;
+  gl_Position = vec4(pos, 0.0, 1.0);
+}
+`;
+
+const fragSrc = `
+precision highp float;
+varying vec2 uv;
+uniform sampler2D simTex;
+uniform float time;
+uniform vec2 resolution;
+uniform vec2 texelSize;
+
+vec3 palette(float t) {
+  vec3 a = vec3(0.05, 0.04, 0.08);
+  vec3 b = vec3(0.12, 0.10, 0.18);
+  vec3 c = vec3(0.6, 0.5, 0.7);
+  vec3 d = vec3(0.15, 0.25, 0.45);
+  return a + b * cos(6.28318 * (c * t + d));
+}
+
+void main() {
+  vec2 st = uv;
+  vec4 sim = texture2D(simTex, st);
+
+  float displacement = (sim.r - 0.5) * 2.0;
+  float mem = sim.g;
+  float vel = (sim.b - 0.5) * 2.0;
+
+  float dR = (texture2D(simTex, st + vec2(texelSize.x, 0.0)).r - 0.5) * 2.0;
+  float dL = (texture2D(simTex, st - vec2(texelSize.x, 0.0)).r - 0.5) * 2.0;
+  float dU = (texture2D(simTex, st + vec2(0.0, texelSize.y)).r - 0.5) * 2.0;
+  float dD = (texture2D(simTex, st - vec2(0.0, texelSize.y)).r - 0.5) * 2.0;
+  float ddx = (dR - dL) * 0.5;
+  float ddy = (dU - dD) * 0.5;
+  vec3 normal = normalize(vec3(-ddx * 25.0, -ddy * 25.0, 1.0));
+
+  vec3 lightDir = normalize(vec3(0.4, 0.6, 0.8));
+  float diffuse = max(dot(normal, lightDir), 0.0);
+  float specular = pow(max(dot(reflect(-lightDir, normal), vec3(0.0, 0.0, 1.0)), 0.0), 32.0);
+
+  vec3 baseColor = palette(displacement * 0.5 + mem * 0.3 + time * 0.01);
+
+  vec3 memColor = vec3(0.6, 0.35, 0.15) * mem * mem * 1.5;
+
+  float activity = abs(displacement) + abs(vel) * 0.5;
+  vec3 activeColor = vec3(0.2, 0.3, 0.7) * activity * 0.8;
+
+  vec3 color = baseColor * (0.15 + diffuse * 0.5) + specular * vec3(0.5, 0.45, 0.6) * 0.4;
+  color += memColor;
+  color += activeColor;
+
+  float vignette = 1.0 - length((uv - 0.5) * 1.5) * 0.4;
+  color *= vignette;
+
+  float grain = (fract(sin(dot(st * resolution + time, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.02;
+  color += grain;
+
+  gl_FragColor = vec4(color, 1.0);
+}
+`;
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+const vs = compileShader(gl.VERTEX_SHADER, vertSrc);
+const fs = compileShader(gl.FRAGMENT_SHADER, fragSrc);
+const prog = gl.createProgram();
+gl.attachShader(prog, vs);
+gl.attachShader(prog, fs);
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const posLoc = gl.getAttribLocation(prog, 'pos');
+const simTexLoc = gl.getUniformLocation(prog, 'simTex');
+const timeLoc = gl.getUniformLocation(prog, 'time');
+const resLoc = gl.getUniformLocation(prog, 'resolution');
+const texelSizeLoc = gl.getUniformLocation(prog, 'texelSize');
+
+const quad = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(posLoc);
+gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+const simTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, simTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+// --- Web Audio ---
+let audioCtx = null;
+let masterGain = null;
+let reverbGain = null;
+
+function initAudio() {
+  if (audioCtx) return;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.15;
+
+    reverbGain = audioCtx.createGain();
+    reverbGain.gain.value = 0.3;
+
+    // simple reverb via feedback delay
+    const delay = audioCtx.createDelay(1.0);
+    delay.delayTime.value = 0.15;
+    const feedback = audioCtx.createGain();
+    feedback.gain.value = 0.4;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 2000;
+
+    masterGain.connect(audioCtx.destination);
+    masterGain.connect(delay);
+    delay.connect(filter);
+    filter.connect(feedback);
+    feedback.connect(delay);
+    filter.connect(reverbGain);
+    reverbGain.connect(audioCtx.destination);
+  } catch (e) {
+    audioCtx = null;
+  }
+}
+
+function playTouchTone(normX, normY, strength) {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+
+  // pitch mapped to position: pentatonic-ish scale
+  const notes = [130.81, 146.83, 164.81, 196.00, 220.00, 261.63, 293.66, 329.63, 392.00, 440.00];
+  const noteIdx = Math.floor(normX * notes.length);
+  const baseFreq = notes[Math.min(noteIdx, notes.length - 1)];
+  const freq = baseFreq * (1 + (normY - 0.5) * 0.3);
+
+  const osc = audioCtx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, now);
+  osc.frequency.exponentialRampToValueAtTime(freq * 0.7, now + 0.8);
+
+  const env = audioCtx.createGain();
+  const vol = Math.min(0.25, Math.abs(strength) * 0.15);
+  env.gain.setValueAtTime(0.001, now);
+  env.gain.exponentialRampToValueAtTime(vol, now + 0.02);
+  env.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+
+  const filt = audioCtx.createBiquadFilter();
+  filt.type = 'lowpass';
+  filt.frequency.setValueAtTime(800 + normY * 2000, now);
+  filt.Q.value = 2;
+
+  osc.connect(filt);
+  filt.connect(env);
+  env.connect(masterGain);
+
+  osc.start(now);
+  osc.stop(now + 0.7);
+}
+
+function playDragTone(normX, normY, speed) {
+  if (!audioCtx || audioCtx.currentTime < (playDragTone._last || 0) + 0.06) return;
+  playDragTone._last = audioCtx.currentTime;
+
+  const now = audioCtx.currentTime;
+  const freq = 80 + normX * 300 + normY * 150;
+
+  const osc = audioCtx.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(freq, now);
+
+  const env = audioCtx.createGain();
+  const vol = Math.min(0.08, speed * 0.03);
+  env.gain.setValueAtTime(vol, now);
+  env.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+  osc.connect(env);
+  env.connect(masterGain);
+  osc.start(now);
+  osc.stop(now + 0.2);
+}
+
+// --- Input ---
+let isDown = false;
+let lastPointer = { x: 0, y: 0 };
+let hintHidden = false;
+
+function getNorm(e) {
+  const rect = canvas.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return {
+    x: (clientX - rect.left) / rect.width,
+    y: (clientY - rect.top) / rect.height
+  };
+}
+
+function handleDown(e) {
+  e.preventDefault();
+  initAudio();
+  isDown = true;
+  const p = getNorm(e);
+  lastPointer = p;
+  pokeField(p.x, p.y, 0.04, -1.2);
+  playTouchTone(p.x, p.y, -1.2);
+
+  if (!hintHidden) {
+    hint.classList.add('hidden');
+    hintHidden = true;
+  }
+}
+
+function handleMove(e) {
+  e.preventDefault();
+  if (!isDown) return;
+  const p = getNorm(e);
+  const dx = p.x - lastPointer.x;
+  const dy = p.y - lastPointer.y;
+  const speed = Math.sqrt(dx * dx + dy * dy);
+
+  const strength = -0.6 - speed * 8;
+  const radius = 0.02 + speed * 0.15;
+  pokeField(p.x, p.y, Math.min(radius, 0.08), strength);
+  playDragTone(p.x, p.y, speed);
+
+  lastPointer = p;
+}
+
+function handleUp(e) {
+  isDown = false;
+}
+
+canvas.addEventListener('mousedown', handleDown);
+canvas.addEventListener('mousemove', handleMove);
+canvas.addEventListener('mouseup', handleUp);
+canvas.addEventListener('mouseleave', handleUp);
+canvas.addEventListener('touchstart', handleDown, { passive: false });
+canvas.addEventListener('touchmove', handleMove, { passive: false });
+canvas.addEventListener('touchend', handleUp);
+
+// --- Ambient disturbances ---
+let ambientTimer = 0;
+function ambientPoke(t) {
+  ambientTimer += 1;
+  if (ambientTimer % 120 === 0) {
+    const ax = 0.2 + Math.random() * 0.6;
+    const ay = 0.2 + Math.random() * 0.6;
+    pokeField(ax, ay, 0.03, (Math.random() - 0.5) * 0.3);
+  }
+}
+
+// --- Render loop ---
+let startTime = 0;
+function frame(t) {
+  if (!startTime) startTime = t;
+  const elapsed = (t - startTime) / 1000;
+
+  // run sim multiple steps for stability
+  for (let s = 0; s < 3; s++) {
+    simStep();
+  }
+  ambientPoke(t);
+
+  updateSimTexture();
+
+  gl.uniform1f(timeLoc, elapsed);
+  gl.uniform2f(resLoc, canvas.width, canvas.height);
+  gl.uniform2f(texelSizeLoc, 1.0 / SIM_W, 1.0 / SIM_H);
+  gl.uniform1i(simTexLoc, 0);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

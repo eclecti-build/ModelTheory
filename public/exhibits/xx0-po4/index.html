@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Soft Proof Garden</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" id="app">
+      <div class="hud" role="region" aria-label="Exhibit controls">
+        <div class="hud__title">
+          <h1>Soft Proof Garden</h1>
+          <p>
+            Move your pointer to bend the threads. Tap to place a calm pulse. Sound is
+            optional.
+          </p>
+        </div>
+        <div class="hud__controls">
+          <button class="btn" id="toggleSound" type="button" aria-pressed="false">
+            Sound off
+          </button>
+          <button class="btn btn--quiet" id="newSeed" type="button">New seed</button>
+        </div>
+      </div>
+
+      <svg
+        id="stage"
+        class="stage"
+        viewBox="0 0 1000 700"
+        preserveAspectRatio="none"
+        aria-label="Generative threads and blooms"
+        role="img"
+      >
+        <defs>
+          <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#f8f1e7" />
+            <stop offset="55%" stop-color="#f1f6ff" />
+            <stop offset="100%" stop-color="#f7f9ef" />
+          </linearGradient>
+
+          <filter id="paper">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.9"
+              numOctaves="3"
+              seed="2"
+              result="noise"
+            />
+            <feColorMatrix
+              type="matrix"
+              values="
+                1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 .18 0"
+              in="noise"
+              result="alphaNoise"
+            />
+            <feComposite in="alphaNoise" in2="SourceGraphic" operator="in" />
+          </filter>
+
+          <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="2.2" result="b" />
+            <feColorMatrix
+              in="b"
+              type="matrix"
+              values="
+                1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 .65 0"
+              result="g"
+            />
+            <feMerge>
+              <feMergeNode in="g" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+
+          <g id="petal">
+            <path
+              d="M 0 0 C 10 -18 34 -18 44 0 C 34 18 10 18 0 0 Z"
+              fill="currentColor"
+              opacity="0.92"
+            />
+          </g>
+        </defs>
+
+        <rect x="0" y="0" width="1000" height="700" fill="url(#bgGrad)" />
+        <rect x="0" y="0" width="1000" height="700" filter="url(#paper)" opacity="0.7" />
+
+        <g id="threads" class="threads" filter="url(#softGlow)"></g>
+        <g id="blooms" class="blooms" filter="url(#softGlow)"></g>
+        <g id="sparks" class="sparks"></g>
+      </svg>
+
+      <noscript>
+        <div class="noscript">
+          This exhibit needs JavaScript to animate. You can still enjoy the colors.
+        </div>
+      </noscript>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

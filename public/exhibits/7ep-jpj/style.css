@@ -1,0 +1,220 @@
+:root{
+  --bg: #070914;
+  --panel: rgba(255,255,255,0.06);
+  --panel2: rgba(255,255,255,0.10);
+  --text: rgba(255,255,255,0.88);
+  --muted: rgba(255,255,255,0.62);
+  --line: rgba(255,255,255,0.14);
+  --accent: #86f7ff;
+  --accent2: #ff6bd6;
+  --shadow: rgba(0,0,0,0.35);
+  --radius: 14px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+}
+
+html, body{
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  margin: 0;
+}
+
+body{
+  font-family: var(--sans);
+  overflow: hidden;
+}
+
+#app{
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+.top{
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.02));
+}
+
+.brand .title{
+  font-family: var(--mono);
+  letter-spacing: 0.2px;
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.brand .subtitle{
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 70ch;
+}
+
+.actions{
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.btn{
+  border: 1px solid var(--line);
+  background: rgba(255,255,255,0.06);
+  color: var(--text);
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: 0 10px 18px var(--shadow);
+}
+.btn:hover{
+  border-color: rgba(255,255,255,0.22);
+  background: rgba(255,255,255,0.08);
+}
+.btn:active{
+  transform: translateY(1px);
+}
+.btn.small{
+  padding: 8px 10px;
+  border-radius: 11px;
+}
+.btn[aria-pressed="true"]{
+  border-color: rgba(134,247,255,0.40);
+  box-shadow: 0 0 0 1px rgba(134,247,255,0.18) inset, 0 10px 18px var(--shadow);
+}
+
+.stage{
+  position: relative;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 1fr minmax(260px, 320px);
+}
+
+#c{
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: radial-gradient(1200px 900px at 30% 35%, rgba(134,247,255,0.06), rgba(7,9,20,0.0) 60%),
+              radial-gradient(900px 700px at 70% 65%, rgba(255,107,214,0.05), rgba(7,9,20,0.0) 65%),
+              var(--bg);
+}
+
+.panel{
+  position: relative;
+  padding: 14px 14px 12px;
+  border-left: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+  overflow: auto;
+}
+
+.row{
+  display: grid;
+  grid-template-columns: 78px 1fr 44px;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 6px;
+  border-bottom: 1px dashed rgba(255,255,255,0.10);
+}
+.row.tight{
+  grid-template-columns: 1fr;
+}
+.row.stats{
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 0;
+}
+
+.lbl{
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.txt{
+  width: 100%;
+  border: 1px solid var(--line);
+  background: rgba(0,0,0,0.20);
+  color: var(--text);
+  padding: 9px 10px;
+  border-radius: 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  outline: none;
+}
+.txt:focus{
+  border-color: rgba(134,247,255,0.40);
+  box-shadow: 0 0 0 3px rgba(134,247,255,0.10);
+}
+
+.rng{
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.out{
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+
+.hint{
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+  padding: 2px 2px 6px;
+}
+
+.noscript{
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(0,0,0,0.35);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (max-width: 920px){
+  .stage{
+    grid-template-columns: 1fr;
+  }
+  .panel{
+    position: absolute;
+    right: 14px;
+    top: 14px;
+    width: min(340px, calc(100% - 28px));
+    max-height: calc(100% - 28px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: rgba(7,9,20,0.72);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 22px 44px var(--shadow);
+  }
+  .top{
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .brand .subtitle{
+    max-width: 48ch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce){
+  .btn:active{
+    transform: none;
+  }
+}

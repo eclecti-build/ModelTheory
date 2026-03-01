@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Standing Waves</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #000000;
+  overflow: hidden;
+  cursor: crosshair;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#hint {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.15);
+  font: 11px/1 system-ui, sans-serif;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+  transition: opacity 3s;
+  white-space: nowrap;
+}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hint">move across the surface</div>
+<script>
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+if (!gl) {
+  document.body.innerHTML = '<p style="color:#666;padding:40px;font:16px sans-serif">WebGL required</p>';
+  throw new Error('No WebGL');
+}
+
+const isWebGL2 = gl instanceof WebGL2RenderingContext;
+const floatExt = isWebGL2 ? null : (gl.getExtension('OES_texture_float') || gl.getExtension('OES_texture_half_float'));
+
+let W, H;
+let simW, simH;
+const SIM_SCALE = 0.5;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  simW = Math.floor(W * SIM_SCALE);
+  simH = Math.floor(H * SIM_SCALE);
+  gl.viewport(0, 0, W, H);
+}
+
+let mouse = { x: 0.5, y: 0.5, px: 0.5, py: 0.5, down: false, velocity: 0 };
+let hintVisible = true;
+let totalMouseDist = 0;
+
+canvas.addEventListener('mousemove', e => {
+  const nx = e.clientX / W;
+  const ny = 1.0 - e.clientY / H;
+  const dx = nx - mouse.x;
+  const dy = ny - mouse.y;
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+  mouse.x = nx;
+  mouse.y = ny;
+  mouse.velocity = Math.sqrt(dx * dx + dy * dy);
+  totalMouseDist += mouse.velocity;
+  if (hintVisible && totalMouseDist > 0.1) {
+    document.getElementById('hint').style.opacity = '0';
+    hintVisible = false;
+  }
+});
+
+canvas.addEventListener('mousedown', () => { mouse.down = true; });
+canvas.addEventListener('mouseup', () => { mouse.down = false; });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  const nx = t.clientX / W;
+  const ny = 1.0 - t.clientY / H;
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+  mouse.x = nx;
+  mouse.y = ny;
+  mouse.velocity = Math.hypot(nx - mouse.px, ny - mouse.py);
+  totalMouseDist += mouse.velocity;
+  if (hintVisible && totalMouseDist > 0.1) {
+    document.getElementById('hint').style.opacity = '0';
+    hintVisible = false;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  mouse.down = true;
+  const t = e.touches[0];
+  mouse.x = t.clientX / W;
+  mouse.y = 1.0 - t.clientY / H;
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { mouse.down = false; });
+
+function compileShader(src, type) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+function createProgram(vSrc, fSrc) {
+  const v = compileShader(vSrc, gl.VERTEX_SHADER);
+  const f = compileShader(fSrc, gl.FRAGMENT_SHADER);
+  const p = gl.createProgram();
+  gl.attachShader(p, v);
+  gl.attachShader(p, f);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(p));
+    return null;
+  }
+  return p;
+}
+
+const precisionHeader = isWebGL2
+  ? '#version 300 es\nprecision highp float;\n'
+  : 'precision highp float;\n';
+
+const quadVert = isWebGL2
+  ? `#version 300 es
+  in vec2 a_pos;
+  out vec2 v_uv;
+  void main() {
+    v_uv = a_pos * 0.5 + 0.5;
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+  }`
+  : `attribute vec2 a_pos;
+  varying vec2 v_uv;
+  void main() {
+    v_uv = a_pos * 0.5 + 0.5;
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+  }`;
+
+// Wave simulation: 2D wave equation with damping
+// Stores: R = current height, G = previous height, B = velocity (unused but available)
+const waveFrag = isWebGL2
+  ? `#version 300 es
+  precision highp float;
+  in vec2 v_uv;
+  out vec4 fragColor;
+  uniform sampler2D u_state;
+  uniform vec2 u_resolution;
+  uniform vec2 u_mouse;
+  uniform vec2 u_prevMouse;
+  uniform float u_mouseVel;
+  uniform int u_mouseDown;
+  uniform float u_time;
+  uniform float u_dt;
+
+  void main() {
+    vec2 texel = 1.0 / u_resolution;
+    
+    vec4 c = texture(u_state, v_uv);
+    float curr = c.r;
+    float prev = c.g;
+    
+    // sample neighbors
+    float l = texture(u_state, v_uv + vec2(-texel.x, 0.0)).r;
+    float r = texture(u_state, v_uv + vec2( texel.x, 0.0)).r;
+    float u = texture(u_state, v_uv + vec2(0.0,  texel.y)).r;
+    float d = texture(u_state, v_uv + vec2(0.0, -texel.y)).r;
+    
+    // wave equation: next = 2*curr - prev + c^2 * laplacian
+    float laplacian = l + r + u + d - 4.0 * curr;
+    float speed = 0.45;
+    float next = 2.0 * curr - prev + speed * speed * laplacian;
+    
+    // damping
+    float damp = 0.997;
+    next = mix(curr, next, 1.0) * damp;
+    
+    // mouse input: create ripples
+    float dist = length(v_uv - u_mouse);
+    
+    // continuous disturbance from mouse movement
+    float mouseStrength = u_mouseVel * 8.0;
+    mouseStrength = min(mouseStrength, 1.5);
+    
+    // frequency depends on position (horizontal = frequency, vertical = amplitude)
+    float freq = 3.0 + u_mouse.x * 20.0;
+    float wave = sin(u_time * freq) * mouseStrength;
+    
+    // apply as gaussian splash
+    float radius = 0.03 + u_mouseVel * 0.05;
+    float splash = exp(-dist * dist / (radius * radius)) * wave;
+    next += splash;
+    
+    // click creates a sharp impulse
+    if (u_mouseDown == 1) {
+      float clickRadius = 0.02;
+      float clickSplash = exp(-dist * dist / (clickRadius * clickRadius)) * 0.8;
+      next += clickSplash * sin(u_time * 30.0);
+    }
+    
+    // autonomous oscillators: standing wave seeds
+    float osc1 = sin(u_time * 7.3) * 0.02 * exp(-length(v_uv - vec2(0.15, 0.15)) * 40.0);
+    float osc2 = sin(u_time * 11.7) * 0.015 * exp(-length(v_uv - vec2(0.85, 0.8)) * 40.0);
+    float osc3 = sin(u_time * 5.1) * 0.01 * exp(-length(v_uv - vec2(0.5, 0.5)) * 30.0);
+    next += osc1 + osc2 + osc3;
+    
+    next = clamp(next, -2.0, 2.0);
+    
+    fragColor = vec4(next, curr, 0.0, 1.0);
+  }`
+  : `precision highp float;
+  varying vec2 v_uv;
+  uniform sampler2D u_state;
+  uniform vec2 u_resolution;
+  uniform vec2 u_mouse;
+  uniform vec2 u_prevMouse;
+  uniform float u_mouseVel;
+  uniform int u_mouseDown;
+  uniform float u_time;
+  uniform float u_dt;
+
+  void main() {
+    vec2 texel = 1.0 / u_resolution;
+    
+    vec4 c = texture2D(u_state, v_uv);
+    float curr = c.r;
+    float prev = c.g;
+    
+    float l = texture2D(u_state, v_uv + vec2(-texel.x, 0.0)).r;
+    float r = texture2D(u_state, v_uv + vec2( texel.x, 0.0)).r;
+    float u = texture2D(u_state, v_uv + vec2(0.0,  texel.y)).r;
+    float d = texture2D(u_state, v_uv + vec2(0.0, -texel.y)).r;
+    
+    float laplacian = l + r + u + d - 4.0 * curr;
+    float speed = 0.45;
+    float next = 2.0 * curr - prev + speed * speed * laplacian;
+    
+    float damp = 0.997;
+    next = mix(curr, next, 1.0) * damp;
+    
+    float dist = length(v_uv - u_mouse);
+    float mouseStrength = u_mouseVel * 8.0;
+    mouseStrength = min(mouseStrength, 1.5);
+    float freq = 3.0 + u_mouse.x * 20.0;
+    float wave = sin(u_time * freq) * mouseStrength;
+    float radius = 0.03 + u_mouseVel * 0.05;
+    float splash = exp(-dist * dist / (radius * radius)) * wave;
+    next += splash;
+    
+    if (u_mouseDown == 1) {
+      float clickRadius = 0.02;
+      float clickSplash = exp(-dist * dist / (clickRadius * clickRadius)) * 0.8;
+      next += clickSplash * sin(u_time * 30.0);
+    }
+    
+    float osc1 = sin(u_time * 7.3) * 0.02 * exp(-length(v_uv - vec2(0.15, 0.15)) * 40.0);
+    float osc2 = sin(u_time * 11.7) * 0.015 * exp(-length(v_uv - vec2(0.85, 0.8)) * 40.0);
+    float osc3 = sin(u_time * 5.1) * 0.01 * exp(-length(v_uv - vec2(0.5, 0.5)) * 30.0);
+    next += osc1 + osc2 + osc3;
+    
+    next = clamp(next, -2.0, 2.0);
+    
+    gl_FragColor = vec4(next, curr, 0.0, 1.0);
+  }`;
+
+// Rendering: map wave height to visual with cymatics-inspired coloring
+const renderFrag = isWebGL2
+  ? `#version 300 es
+  precision highp float;
+  in vec2 v_uv;
+  out vec4 fragColor;
+  uniform sampler2D u_state;
+  uniform float u_time;
+  uniform vec2 u_resolution;
+
+  vec3 palette(float t, float shift) {
+    // complex palette that shifts over time
+    vec3 a = vec3(0.02, 0.01, 0.04);
+    vec3 b = vec3(0.4, 0.35, 0.5);
+    vec3 c = vec3(1.0, 1.0, 1.0);
+    vec3 d = vec3(0.0 + shift * 0.1, 0.15 + shift * 0.05, 0.35);
+    return a + b * cos(6.28318 * (c * t + d));
+  }
+
+  void main() {
+    vec4 state = texture(u_state, v_uv);
+    float h = state.r;
+    float prev = state.g;
+    float vel = h - prev;
+    
+    // gradient for normal estimation
+    vec2 texel = 1.0 / u_resolution;
+    float hL = texture(u_state, v_uv + vec2(-texel.x, 0.0)).r;
+    float hR = texture(u_state, v_uv + vec2( texel.x, 0.0)).r;
+    float hU = texture(u_state, v_uv + vec2(0.0,  texel.y)).r;
+    float hD = texture(u_state, v_uv + vec2(0.0, -texel.y)).r;
+    
+    vec3 normal = normalize(vec3(hL - hR, hD - hU, 0.15));
+    
+    // light from above-left, shifting over time
+    float lt = u_time * 0.05;
+    vec3 lightDir = normalize(vec3(sin(lt) * 0.5, cos(lt * 0.7) * 0.5, 1.0));
+    float diffuse = max(dot(normal, lightDir), 0.0);
+    
+    // specular
+    vec3 viewDir = vec3(0.0, 0.0, 1.0);
+    vec3 halfDir = normalize(lightDir + viewDir);
+    float spec = pow(max(dot(normal, halfDir), 0.0), 64.0);
+    
+    // color based on height and velocity
+    float timeShift = u_time * 0.02;
+    float absH = abs(h);
+    float absV = abs(vel);
+    
+    vec3 baseColor = palette(absH * 2.0 + timeShift, sin(u_time * 0.03));
+    
+    // interference fringes: thin film effect
+    float fringe = sin(h * 40.0 + u_time * 0.5) * 0.5 + 0.5;
+    vec3 fringeColor = palette(fringe * 0.5 + timeShift + 0.3, cos(u_time * 0.02));
+    
+    vec3 color = mix(baseColor, fringeColor, 0.4 * absH);
+    
+    // add lighting
+    color *= 0.6 + diffuse * 0.5;
+    color += spec * vec3(0.7, 0.75, 0.9) * 0.5;
+    
+    // velocity highlights
+    color += vec3(0.3, 0.2, 0.5) * absV * 3.0;
+    
+    // subtle vignette
+    vec2 vig = v_uv * (1.0 - v_uv);
+    float vigFactor = pow(vig.x * vig.y * 16.0, 0.3);
+    color *= vigFactor;
+    
+    // node lines: where the wave is near zero and neighbors aren't
+    float nodeIntensity = 1.0 - smoothstep(0.0, 0.015, absH);
+    float neighborActivity = (abs(hL) + abs(hR) + abs(hU) + abs(hD)) * 0.25;
+    float nodeLine = nodeIntensity * smoothstep(0.01, 0.06, neighborActivity);
+    color += vec3(0.15, 0.2, 0.35) * nodeLine;
+    
+    // background: very dark blue-black when surface is still
+    float activity = absH + absV * 2.0;
+    color = mix(vec3(0.005, 0.005, 0.015), color, smoothstep(0.0, 0.02, activity));
+    
+    fragColor = vec4(color, 1.0);
+  }`
+  : `precision highp float;
+  varying vec2 v_uv;
+  uniform sampler2D u_state;
+  uniform float u_time;
+  uniform vec2 u_resolution;
+
+  vec3 palette(float t, float shift) {
+    vec3 a = vec3(0.02, 0.01, 0.04);
+    vec3 b = vec3(0.4, 0.35, 0.5);
+    vec3 c = vec3(1.0, 1.0, 1.0);
+    vec3 d = vec3(0.0 + shift * 0.1, 0.15 + shift * 0.05, 0.35);
+    return a + b * cos(6.28318 * (c * t + d));
+  }
+
+  void main() {
+    vec4 state = texture2D(u_state, v_uv);
+    float h = state.r;
+    float prev = state.g;
+    float vel = h - prev;
+    
+    vec2 texel = 1.0 / u_resolution;
+    float hL = texture2D(u_state, v_uv + vec2(-texel.x, 0.0)).r;
+    float hR = texture2D(u_state, v_uv + vec2( texel.x, 0.0)).r;
+    float hU = texture2D(u_state, v_uv + vec2(0.0,  texel.y)).r;
+    float hD = texture2D(u_state, v_uv + vec2(0.0, -texel.y)).r;
+    
+    vec3 normal = normalize(vec3(hL - hR, hD - hU, 0.15));
+    
+    float lt = u_time * 0.05;
+    vec3 lightDir = normalize(vec3(sin(lt) * 0.5, cos(lt * 0.7) * 0.5, 1.0));
+    float diffuse = max(dot(normal, lightDir), 0.0);
+    
+    vec3 viewDir = vec3(0.0, 0.0, 1.0);
+    vec3 halfDir = normalize(lightDir + viewDir);
+    float spec = pow(max(dot(normal, halfDir), 0.0), 64.0);
+    
+    float timeShift = u_time * 0.02;
+    float absH = abs(h);
+    float absV = abs(vel);
+    
+    vec3 baseColor = palette(absH * 2.0 + timeShift, sin(u_time * 0.03));
+    
+    float fringe = sin(h * 40.0 + u_time * 0.5) * 0.5 + 0.5;
+    vec3 fringeColor = palette(fringe * 0.5 + timeShift + 0.3, cos(u_time * 0.02));
+    
+    vec3 color = mix(baseColor, fringeColor, 0.4 * absH);
+    color *= 0.6 + diffuse * 0.5;
+    color += spec * vec3(0.7, 0.75, 0.9) * 0.5;
+    color += vec3(0.3, 0.2, 0.5) * absV * 3.0;
+    
+    vec2 vig = v_uv * (1.0 - v_uv);
+    float vigFactor = pow(vig.x * vig.y * 16.0, 0.3);
+    color *= vigFactor;
+    
+    float nodeIntensity = 1.0 - smoothstep(0.0, 0.015, absH);
+    float neighborActivity = (abs(hL) + abs(hR) + abs(hU) + abs(hD)) * 0.25;
+    float nodeLine = nodeIntensity * smoothstep(0.01, 0.06, neighborActivity);
+    color += vec3(0.15, 0.2, 0.35) * nodeLine;
+    
+    float activity = absH + absV * 2.0;
+    color = mix(vec3(0.005, 0.005, 0.015), color, smoothstep(0.0, 0.02, activity));
+    
+    gl_FragColor = vec4(color, 1.0);
+  }`;
+
+// Set up quad geometry
+const quadBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+
+const waveProg = createProgram(quadVert, waveFrag);
+const renderProg = createProgram(quadVert, renderFrag);
+
+function getUniforms(prog) {
+  const out = {};
+  const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) {
+    const info = gl.getActiveUniform(prog, i);
+    out[info.name] = gl.getUniformLocation(prog, info.name);
+  }
+  return out;
+}
+
+const waveU = getUniforms(waveProg);
+const renderU = getUniforms(renderProg);
+
+function bindQuad(prog) {
+  const loc = gl.getAttribLocation(prog, 'a_pos');
+  gl.enableVertexAttribArray(loc);
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+}
+
+// Ping-pong framebuffers for wave simulation
+let fbos = [];
+
+function createFBO(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  
+  if (isWebGL2) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+  } else {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.FLOAT, null);
+  }
+  
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  
+  return { texture: tex, framebuffer: fb };
+}
+
+function initFBOs() {
+  fbos.forEach(fbo => {
+    gl.deleteTexture(fbo.texture);
+    gl.deleteFramebuffer(fbo.framebuffer);
+  });
+  fbos = [createFBO(simW, simH), createFBO(simW, simH)];
+}
+
+resize();
+initFBOs();
+
+window.addEventListener('resize', () => {
+  resize();
+  initFBOs();
+});
+
+let frame = 0;
+let time = 0;
+let currentFBO = 0;
+
+function step() {
+  time += 0.016;
+  frame++;
+  
+  // multiple simulation steps per frame for stability
+  const steps = 3;
+  for (let s = 0; s < steps; s++) {
+    const src = fbos[currentFBO];
+    const dst = fbos[1 - currentFBO];
+    
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.framebuffer);
+    gl.viewport(0, 0, simW, simH);
+    
+    gl.useProgram(waveProg);
+    bindQuad(waveProg);
+    
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, src.texture);
+    gl.uniform1i(waveU.u_state, 0);
+    gl.uniform2f(waveU.u_resolution, simW, simH);
+    gl.uniform2f(waveU.u_mouse, mouse.x, mouse.y);
+    gl.uniform2f(waveU.u_prevMouse, mouse.px, mouse.py);
+    gl.uniform1f(waveU.u_mouseVel, s === 0 ? mouse.velocity : 0);
+    gl.uniform1i(waveU.u_mouseDown, mouse.down ? 1 : 0);
+    gl.uniform1f(waveU.u_time, time + s * 0.005);
+    gl.uniform1f(waveU.u_dt, 0.016 / steps);
+    
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    currentFBO = 1 - currentFBO;
+  }
+  
+  // render to screen
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  
+  gl.useProgram(renderProg);
+  bindQuad(renderProg);
+  
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, fbos[currentFBO].texture);
+  gl.uniform1i(renderU.u_state, 0);
+  gl.uniform1f(renderU.u_time, time);
+  gl.uniform2f(renderU.u_resolution, simW, simH);
+  
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  
+  mouse.velocity *= 0.9;
+  
+  requestAnimationFrame(step);
+}
+
+step();
+</script>
+</body>
+</html>

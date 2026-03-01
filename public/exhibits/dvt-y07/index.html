@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axiom Loom</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="kicker">dvt-y07</div>
+          <h1>Axiom Loom</h1>
+          <p class="subtitle">
+            Pick axioms about a tiny structure. The page counts how many finite models fit.
+          </p>
+        </div>
+        <div class="status" aria-live="polite">
+          <div class="statusRow">
+            <div class="pill" id="statusPill">Idle</div>
+            <div class="meta" id="statusMeta">Ready.</div>
+          </div>
+          <div class="bar">
+            <div class="barFill" id="progressFill" style="width: 0%"></div>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel controls" aria-label="Controls">
+          <div class="sectionTitle">Language</div>
+          <div class="controlRow">
+            <label for="sizeSelect">Universe size</label>
+            <select id="sizeSelect">
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4" selected>4</option>
+            </select>
+          </div>
+          <div class="hint">
+            The language has one binary relation <span class="mono">R</span> and one unary predicate
+            <span class="mono">P</span>.
+          </div>
+
+          <div class="sectionTitle">Axioms for R</div>
+          <div class="grid2">
+            <label class="check">
+              <input type="checkbox" id="axReflexive" />
+              <span>Reflexive</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axIrreflexive" />
+              <span>Irreflexive</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axSymmetric" />
+              <span>Symmetric</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axAntisymmetric" />
+              <span>Antisymmetric</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axTransitive" />
+              <span>Transitive</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axTotal" />
+              <span>Total (for distinct points)</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axTournament" />
+              <span>Tournament (exactly one direction)</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axNoLoops" />
+              <span>No self loops</span>
+            </label>
+          </div>
+          <div class="hint">
+            Some combinations contradict. That is fine. The counter will return zero.
+          </div>
+
+          <div class="sectionTitle">Axioms for P</div>
+          <div class="grid2">
+            <label class="check">
+              <input type="checkbox" id="axPNonempty" checked />
+              <span>P is nonempty</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axPEmpty" />
+              <span>P is empty</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axPAll" />
+              <span>P is everything</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axPExactlyOne" />
+              <span>P has exactly one point</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axPUpwardClosed" />
+              <span>P is upward closed along R</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="axPDownwardClosed" />
+              <span>P is downward closed along R</span>
+            </label>
+          </div>
+
+          <div class="actions">
+            <button id="btnRecount" class="primary">Count models</button>
+            <button id="btnStop" class="ghost" disabled>Stop</button>
+            <button id="btnExample" class="ghost" disabled>New example</button>
+          </div>
+
+          <div class="summaryBox" aria-label="Results">
+            <div class="summaryRow">
+              <div class="label">Models</div>
+              <div class="value" id="outCount">0</div>
+            </div>
+            <div class="summaryRow">
+              <div class="label">Total structures</div>
+              <div class="value" id="outTotal">0</div>
+            </div>
+            <div class="summaryRow">
+              <div class="label">Fraction</div>
+              <div class="value" id="outFrac">0</div>
+            </div>
+            <div class="summaryRow">
+              <div class="label">Log2(models)</div>
+              <div class="value" id="outLog2">-∞</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel viz" aria-label="Visualization">
+          <div class="vizTop">
+            <div>
+              <div class="sectionTitle">One witness</div>
+              <div class="hint" id="witnessHint">
+                When the count finishes, a sample model appears here.
+              </div>
+            </div>
+            <div class="legend">
+              <div class="key">
+                <span class="dot p"></span>
+                <span>in P</span>
+              </div>
+              <div class="key">
+                <span class="dot np"></span>
+                <span>not in P</span>
+              </div>
+            </div>
+          </div>
+
+          <canvas id="canvas" width="900" height="600"></canvas>
+
+          <div class="matrixWrap">
+            <div class="sectionTitle small">Adjacency</div>
+            <div class="matrix" id="matrix"></div>
+            <div class="hint small">
+              Row <span class="mono">i</span>, column <span class="mono">j</span> shows whether
+              <span class="mono">R(i, j)</span> holds.
+            </div>
+          </div>
+
+          <details class="about">
+            <summary>What is this doing?</summary>
+            <div class="aboutBody">
+              <p>
+                A finite structure is a set of points with a relation <span class="mono">R</span> and a
+                marked subset <span class="mono">P</span>.
+              </p>
+              <p>
+                Each checkbox is a first order style constraint. The counter goes through every possible
+                <span class="mono">R</span> and <span class="mono">P</span> on a small universe and counts
+                the ones that satisfy your choices.
+              </p>
+              <p>
+                This is not a theorem prover. It is a microscope. Small models can still surprise you.
+              </p>
+            </div>
+          </details>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="footLeft">
+          Tip: Start with <span class="mono">transitive + antisymmetric + total</span> to watch partial
+          orders tighten into linear orders.
+        </div>
+        <div class="footRight">
+          All computation runs in your browser.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Lexicon</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0e1a;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: fixed;
+  bottom: 16px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: rgba(120, 160, 200, 0.4);
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  transition: opacity 2s ease;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click to place an attractor. drag to move it. double-click to remove.</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H, dpr;
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // --- Vocabulary ---
+  const vocabulary = [
+    'drift', 'salt', 'current', 'depth', 'luminous', 'reef', 'undertow',
+    'phosphor', 'kelp', 'tide', 'abyssal', 'surface', 'wave', 'shimmer',
+    'echo', 'fathom', 'swell', 'murmur', 'dissolve', 'surge', 'still',
+    'horizon', 'meridian', 'plankton', 'rift', 'estuary', 'brine',
+    'nebula', 'passage', 'lull', 'vessel', 'wake', 'flux', 'pearl',
+    'iridescent', 'cetacean', 'nautilus', 'benthic', 'pelagic', 'littoral',
+    'thermocline', 'halocline', 'gyre', 'atoll', 'archipelago',
+    'memory', 'silence', 'breath', 'gravity', 'orbit', 'erosion',
+    'sediment', 'prism', 'refract', 'scatter', 'convergence', 'boundary',
+    'threshold', 'gradient', 'resonance', 'fracture', 'filament',
+    'tendril', 'canopy', 'stratum', 'veil', 'translucent', 'opaque',
+    'remnant', 'vestige', 'patina', 'lacuna', 'penumbra', 'solstice',
+    'syzygy', 'aphelion', 'perihelion', 'albedo', 'corona', 'liminal'
+  ];
+
+  // --- Color palette (deep ocean) ---
+  function wordColor(proximity) {
+    const base = [60, 120, 180];
+    const bright = [180, 230, 255];
+    const t = Math.min(1, proximity);
+    const r = base[0] + (bright[0] - base[0]) * t;
+    const g = base[1] + (bright[1] - base[1]) * t;
+    const b = base[2] + (bright[2] - base[2]) * t;
+    return { r, g, b };
+  }
+
+  // --- Word particles ---
+  const PARTICLE_COUNT = 80;
+  const particles = [];
+
+  function createParticle(x, y) {
+    const word = vocabulary[Math.floor(Math.random() * vocabulary.length)];
+    const size = 11 + Math.random() * 10;
+    return {
+      x: x !== undefined ? x : Math.random() * W,
+      y: y !== undefined ? y : Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: (Math.random() - 0.5) * 0.3,
+      word: word,
+      size: size,
+      baseAlpha: 0.15 + Math.random() * 0.35,
+      alpha: 0,
+      targetAlpha: 0,
+      proximity: 0,
+      age: 0,
+      maxAge: 600 + Math.random() * 1200,
+      fadeIn: 60 + Math.random() * 60,
+      fadeOut: 120,
+      phase: Math.random() * Math.PI * 2,
+      drift: 0.1 + Math.random() * 0.15,
+    };
+  }
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const p = createParticle();
+    p.age = Math.random() * p.maxAge * 0.5;
+    particles.push(p);
+  }
+
+  // --- Attractors ---
+  const attractors = [];
+  const MAX_ATTRACTORS = 6;
+  const ATTRACTOR_STRENGTH = 2800;
+  const ATTRACTOR_RADIUS = 220;
+
+  function createAttractor(x, y) {
+    return {
+      x, y,
+      pulsePhase: Math.random() * Math.PI * 2,
+      birth: performance.now(),
+      strength: 0,
+    };
+  }
+
+  // --- Interaction ---
+  let dragAttractor = null;
+  let dragOffset = { x: 0, y: 0 };
+  let lastClick = 0;
+  let hintDismissed = false;
+
+  function dismissHint() {
+    if (!hintDismissed) {
+      hintDismissed = true;
+      hint.classList.add('hidden');
+    }
+  }
+
+  function findAttractorAt(x, y) {
+    for (let i = attractors.length - 1; i >= 0; i--) {
+      const a = attractors[i];
+      const dx = x - a.x;
+      const dy = y - a.y;
+      if (dx * dx + dy * dy < 30 * 30) return i;
+    }
+    return -1;
+  }
+
+  canvas.addEventListener('pointerdown', function(e) {
+    const x = e.clientX;
+    const y = e.clientY;
+    const now = performance.now();
+
+    dismissHint();
+
+    if (now - lastClick < 350) {
+      const idx = findAttractorAt(x, y);
+      if (idx >= 0) {
+        attractors.splice(idx, 1);
+        lastClick = 0;
+        return;
+      }
+    }
+    lastClick = now;
+
+    const idx = findAttractorAt(x, y);
+    if (idx >= 0) {
+      dragAttractor = attractors[idx];
+      dragOffset.x = dragAttractor.x - x;
+      dragOffset.y = dragAttractor.y - y;
+    } else if (attractors.length < MAX_ATTRACTORS) {
+      const a = createAttractor(x, y);
+      attractors.push(a);
+      dragAttractor = a;
+      dragOffset.x = 0;
+      dragOffset.y = 0;
+    }
+  });
+
+  canvas.addEventListener('pointermove', function(e) {
+    if (dragAttractor) {
+      dragAttractor.x = e.clientX + dragOffset.x;
+      dragAttractor.y = e.clientY + dragOffset.y;
+    }
+  });
+
+  canvas.addEventListener('pointerup', function() {
+    dragAttractor = null;
+  });
+
+  canvas.addEventListener('pointerleave', function() {
+    dragAttractor = null;
+  });
+
+  // --- Ambient current field ---
+  function ambientForce(x, y, time) {
+    const scale = 0.002;
+    const t = time * 0.0001;
+    const fx = Math.sin(y * scale + t * 1.3) * 0.02 + Math.cos((x + y) * scale * 0.7 + t) * 0.01;
+    const fy = Math.cos(x * scale + t * 0.9) * 0.015 + Math.sin((x - y) * scale * 0.5 + t * 1.1) * 0.008;
+    return { fx, fy };
+  }
+
+  // --- Proximity connections ---
+  const CONNECTION_DIST = 90;
+
+  // --- Main loop ---
+  let lastTime = performance.now();
+
+  function update(now) {
+    const dt = Math.min(now - lastTime, 50);
+    lastTime = now;
+    const time = now;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Draw subtle background gradient
+    const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, 0, W * 0.5, H * 0.5, Math.max(W, H) * 0.7);
+    bgGrad.addColorStop(0, '#0f1525');
+    bgGrad.addColorStop(1, '#0a0e1a');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Update attractor strength (fade in)
+    for (const a of attractors) {
+      const age = (now - a.birth) / 1000;
+      a.strength = Math.min(1, age / 0.5);
+      a.pulsePhase += dt * 0.002;
+    }
+
+    // Draw attractor fields
+    for (const a of attractors) {
+      const pulse = 0.7 + 0.3 * Math.sin(a.pulsePhase);
+      const radius = ATTRACTOR_RADIUS * pulse * a.strength;
+      const grad = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, radius);
+      grad.addColorStop(0, 'rgba(80, 140, 200, 0.06)');
+      grad.addColorStop(0.5, 'rgba(60, 110, 170, 0.025)');
+      grad.addColorStop(1, 'rgba(40, 80, 140, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Attractor core
+      const coreAlpha = 0.25 * a.strength * pulse;
+      ctx.fillStyle = `rgba(130, 190, 240, ${coreAlpha})`;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.age += dt / 16.67;
+
+      // Lifecycle alpha
+      let lifeAlpha;
+      if (p.age < p.fadeIn) {
+        lifeAlpha = p.age / p.fadeIn;
+      } else if (p.age > p.maxAge - p.fadeOut) {
+        lifeAlpha = (p.maxAge - p.age) / p.fadeOut;
+      } else {
+        lifeAlpha = 1;
+      }
+      lifeAlpha = Math.max(0, Math.min(1, lifeAlpha));
+
+      if (p.age > p.maxAge) {
+        particles[i] = createParticle(
+          Math.random() < 0.5 ? (Math.random() < 0.5 ? -20 : W + 20) : Math.random() * W,
+          Math.random() < 0.5 ? (Math.random() < 0.5 ? -20 : H + 20) : Math.random() * H
+        );
+        continue;
+      }
+
+      // Ambient drift
+      const amb = ambientForce(p.x, p.y, time);
+      p.vx += amb.fx * dt * 0.1;
+      p.vy += amb.fy * dt * 0.1;
+
+      // Sinusoidal drift
+      p.vx += Math.sin(p.phase + time * 0.0003) * p.drift * 0.01;
+      p.vy += Math.cos(p.phase * 1.3 + time * 0.00025) * p.drift * 0.01;
+
+      // Attractor forces
+      let totalProximity = 0;
+      for (const a of attractors) {
+        const dx = a.x - p.x;
+        const dy = a.y - p.y;
+        const distSq = dx * dx + dy * dy;
+        const dist = Math.sqrt(distSq);
+        const pulse = 0.7 + 0.3 * Math.sin(a.pulsePhase);
+
+        if (dist < ATTRACTOR_RADIUS * 2 && dist > 5) {
+          const force = (ATTRACTOR_STRENGTH * a.strength * pulse) / (distSq + 800);
+          p.vx += (dx / dist) * force * dt * 0.001;
+          p.vy += (dy / dist) * force * dt * 0.001;
+
+          if (dist < ATTRACTOR_RADIUS) {
+            totalProximity += (1 - dist / ATTRACTOR_RADIUS) * a.strength;
+          }
+        }
+
+        // Soft repulsion at very close range
+        if (dist < 40 && dist > 1) {
+          const repel = 0.5 / (dist * dist);
+          p.vx -= (dx / dist) * repel * dt;
+          p.vy -= (dy / dist) * repel * dt;
+        }
+      }
+
+      p.proximity += (Math.min(1, totalProximity) - p.proximity) * 0.05;
+
+      // Damping
+      p.vx *= 0.985;
+      p.vy *= 0.985;
+
+      // Speed limit
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      if (speed > 2) {
+        p.vx = (p.vx / speed) * 2;
+        p.vy = (p.vy / speed) * 2;
+      }
+
+      p.x += p.vx * dt * 0.06;
+      p.y += p.vy * dt * 0.06;
+
+      // Wrap edges with margin
+      const margin = 50;
+      if (p.x < -margin) p.x = W + margin;
+      if (p.x > W + margin) p.x = -margin;
+      if (p.y < -margin) p.y = H + margin;
+      if (p.y > H + margin) p.y = -margin;
+
+      p.targetAlpha = p.baseAlpha + p.proximity * 0.5;
+      p.alpha += (p.targetAlpha - p.alpha) * 0.08;
+    }
+
+    // Draw connections between nearby words
+    ctx.lineWidth = 0.5;
+    for (let i = 0; i < particles.length; i++) {
+      const a = particles[i];
+      const aLife = a.age < a.fadeIn ? a.age / a.fadeIn :
+                    a.age > a.maxAge - a.fadeOut ? (a.maxAge - a.age) / a.fadeOut : 1;
+      if (aLife <= 0) continue;
+
+      for (let j = i + 1; j < particles.length; j++) {
+        const b = particles[j];
+        const bLife = b.age < b.fadeIn ? b.age / b.fadeIn :
+                      b.age > b.maxAge - b.fadeOut ? (b.maxAge - b.age) / b.fadeOut : 1;
+        if (bLife <= 0) continue;
+
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist < CONNECTION_DIST) {
+          const t = 1 - dist / CONNECTION_DIST;
+          const avgProx = (a.proximity + b.proximity) * 0.5;
+          const connAlpha = t * t * 0.12 * Math.min(aLife, bLife) * (0.3 + avgProx * 0.7);
+
+          if (connAlpha > 0.005) {
+            const color = wordColor(avgProx);
+            ctx.strokeStyle = `rgba(${color.r|0}, ${color.g|0}, ${color.b|0}, ${connAlpha})`;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    // Draw words
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (const p of particles) {
+      let lifeAlpha;
+      if (p.age < p.fadeIn) {
+        lifeAlpha = p.age / p.fadeIn;
+      } else if (p.age > p.maxAge - p.fadeOut) {
+        lifeAlpha = (p.maxAge - p.age) / p.fadeOut;
+      } else {
+        lifeAlpha = 1;
+      }
+      lifeAlpha = Math.max(0, Math.min(1, lifeAlpha));
+
+      if (lifeAlpha <= 0) continue;
+
+      const color = wordColor(p.proximity);
+      const finalAlpha = p.alpha * lifeAlpha;
+
+      if (finalAlpha < 0.01) continue;
+
+      ctx.font = `${p.size}px Georgia, 'Times New Roman', serif`;
+
+      // Glow effect for words near attractors
+      if (p.proximity > 0.3) {
+        const glowAlpha = (p.proximity - 0.3) * 0.15 * lifeAlpha;
+        ctx.shadowColor = `rgba(${color.r|0}, ${color.g|0}, ${color.b|0}, ${glowAlpha})`;
+        ctx.shadowBlur = 12 + p.proximity * 8;
+      } else {
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+      }
+
+      ctx.fillStyle = `rgba(${color.r|0}, ${color.g|0}, ${color.b|0}, ${finalAlpha})`;
+      ctx.fillText(p.word, p.x, p.y);
+    }
+
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+
+    requestAnimationFrame(update);
+  }
+
+  requestAnimationFrame(update);
+})();
+</script>
+</body>
+</html>

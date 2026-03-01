@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Thermal Gradient</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<svg id="field" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <filter id="goo">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="12" result="blur"/>
+      <feColorMatrix in="blur" mode="matrix"
+        values="1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 20 -8" result="goo"/>
+      <feComposite in="SourceGraphic" in2="goo" operator="atop"/>
+    </filter>
+    <filter id="turbulence">
+      <feTurbulence type="fractalNoise" baseFrequency="0.015" numOctaves="3" seed="2" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="30" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="softglow">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <radialGradient id="grad-warm" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF6B4A" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#FF6B4A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="grad-hot" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFB84D" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#FFB84D" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="grad-cool" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E8475F" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#E8475F" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="grad-ember" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF8C42" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#FF8C42" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="grad-rose" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#D64570" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#D64570" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="layer-back" filter="url(#turbulence)"></g>
+  <g id="layer-mid" filter="url(#goo)"></g>
+  <g id="layer-front" filter="url(#softglow)"></g>
+</svg>
+<script src="./main.js"></script>
+</body>
+</html>

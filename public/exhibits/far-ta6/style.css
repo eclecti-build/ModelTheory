@@ -1,0 +1,127 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #f4ede4;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  color: #3a322a;
+}
+
+#container {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+#score-area {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+#playhead {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #c45a3a44 10%,
+    #c45a3aaa 30%,
+    #c45a3aaa 70%,
+    #c45a3a44 90%,
+    transparent 100%
+  );
+  z-index: 10;
+  pointer-events: none;
+  transition: none;
+}
+
+#title-overlay {
+  position: absolute;
+  bottom: 24px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  pointer-events: none;
+  z-index: 20;
+  opacity: 0.4;
+}
+
+#title-overlay h1 {
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #7a6e62;
+}
+
+#prompt-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
+  cursor: pointer;
+  background: #f4ede4ee;
+  transition: opacity 0.8s ease;
+}
+
+#prompt-overlay.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#prompt-overlay p {
+  font-size: 16px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #7a6e62;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+.staff-line {
+  stroke: #c9bfb2;
+  stroke-width: 0.5;
+}
+
+.bar-line {
+  stroke: #b0a495;
+  stroke-width: 1;
+}
+
+.glyph {
+  transition: opacity 0.3s ease;
+}
+
+.glyph-triggered {
+  filter: drop-shadow(0 0 4px #c45a3a88);
+}
+
+@keyframes noteFlash {
+  0% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.6; transform: scale(1.15); }
+  100% { opacity: 1; transform: scale(1); }
+}

@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Folding Light</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #f0e8dc;
+  font-family: 'Georgia', serif;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+svg#scene {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #9e8e7e;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 1.5s ease;
+  z-index: 10;
+}
+
+.hint.faded { opacity: 0; }
+</style>
+</head>
+<body>
+
+<svg id="scene" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter id="paper-texture">
+      <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" result="noise" />
+      <feDiffuseLighting in="noise" lighting-color="#fff" surfaceScale="1.2" result="lit">
+        <feDistantLight azimuth="45" elevation="55" />
+      </feDiffuseLighting>
+      <feComposite in="SourceGraphic" in2="lit" operator="arithmetic" k1="0.8" k2="0.3" k3="0.1" k4="0" />
+    </filter>
+
+    <filter id="soft-shadow">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="8" result="blur" />
+      <feOffset dx="3" dy="5" result="offset" />
+      <feFlood flood-color="rgba(80,60,40,0.12)" result="color" />
+      <feComposite in="color" in2="offset" operator="in" result="shadow" />
+      <feMerge>
+        <feMergeNode in="shadow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+  <g id="folds"></g>
+</svg>
+
+<div class="hint" id="hint">touch to fold</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const scene = document.getElementById('scene');
+  const foldsGroup = document.getElementById('folds');
+  const hint = document.getElementById('hint');
+  const NS = 'http://www.w3.org/2000/svg';
+
+  const palette = [
+    { fill: '#d4a574', opacity: 0.45 },
+    { fill: '#b8d4e3', opacity: 0.40 },
+    { fill: '#e3c8b8', opacity: 0.50 },
+    { fill: '#c4d4b8', opacity: 0.38 },
+    { fill: '#d4b8c4', opacity: 0.42 },
+    { fill: '#e8d8c0', opacity: 0.48 },
+    { fill: '#a8c8d8', opacity: 0.35 },
+    { fill: '#d8c0a8', opacity: 0.44 },
+    { fill: '#c0b8d4', opacity: 0.40 },
+    { fill: '#b8d4c0', opacity: 0.36 },
+  ];
+
+  let foldSheets = [];
+  let time = 0;
+  let hintDismissed = false;
+
+  function vw() { return window.innerWidth; }
+  function vh() { return window.innerHeight; }
+
+  function rand(min, max) {
+    return min + Math.random() * (max - min);
+  }
+
+  function pick(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  // Generate a convex polygon (a "sheet" of paper)
+  function generateSheet(cx, cy, size) {
+    const sides = Math.floor(rand(4, 8));
+    const points = [];
+    const baseAngle = rand(0, Math.PI * 2);
+
+    for (let i = 0; i < sides; i++) {
+      const angle = baseAngle + (Math.PI * 2 * i) / sides + rand(-0.2, 0.2);
+      const r = size * rand(0.6, 1.0);
+      points.push({
+        x: cx + Math.cos(angle) * r,
+        y: cy + Math.sin(angle) * r
+      });
+    }
+    return points;
+  }
+
+  function pointsToPath(points) {
+    if (points.length === 0) return '';
+    let d = `M ${points[0].x} ${points[0].y}`;
+    for (let i = 1; i < points.length; i++) {
+      d += ` L ${points[i].x} ${points[i].y}`;
+    }
+    d += ' Z';
+    return d;
+  }
+
+  // Split a polygon along a fold line, returning two halves
+  function splitPolygon(points, lineP, lineDir) {
+    const left = [];
+    const right = [];
+
+    function side(p) {
+      const dx = p.x - lineP.x;
+      const dy = p.y - lineP.y;
+      return dx * lineDir.y - dy * lineDir.x;
+    }
+
+    function intersect(a, b) {
+      const sa = side(a);
+      const sb = side(b);
+      if (Math.abs(sa - sb) < 0.001) return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const t = sa / (sa - sb);
+      return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+    }
+
+    for (let i = 0; i < points.length; i++) {
+      const curr = points[i];
+      const next = points[(i + 1) % points.length];
+      const sCurr = side(curr);
+      const sNext = side(next);
+
+      if (sCurr >= 0) left.push(curr);
+      if (sCurr <= 0) right.push(curr);
+
+      if ((sCurr > 0 && sNext < 0) || (sCurr < 0 && sNext > 0)) {
+        const ip = intersect(curr, next);
+        left.push({ ...ip });
+        right.push({ ...ip });
+      }
+    }
+
+    return { left, right };
+  }
+
+  // Reflect points across a line for the fold effect
+  function reflectPoints(points, lineP, lineDir) {
+    const lenSq = lineDir.x * lineDir.x + lineDir.y * lineDir.y;
+    return points.map(p => {
+      const dx = p.x - lineP.x;
+      const dy = p.y - lineP.y;
+      const dot = (dx * lineDir.x + dy * lineDir.y) / lenSq;
+      return {
+        x: 2 * (lineP.x + dot * lineDir.x) - p.x,
+        y: 2 * (lineP.y + dot * lineDir.y) - p.y
+      };
+    });
+  }
+
+  function createFoldSheet(cx, cy, size) {
+    const color = pick(palette);
+    const sheetPoints = generateSheet(cx, cy, size);
+
+    // Fold line through the center at a random angle
+    const foldAngle = rand(0, Math.PI);
+    const lineDir = { x: Math.cos(foldAngle), y: Math.sin(foldAngle) };
+    const lineP = { x: cx, y: cy };
+
+    const { left, right } = splitPolygon(sheetPoints, lineP, lineDir);
+    const reflected = reflectPoints(right, lineP, lineDir);
+
+    // Create SVG group
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('filter', 'url(#soft-shadow)');
+
+    // Back half (stationary side)
+    if (left.length >= 3) {
+      const backPath = document.createElementNS(NS, 'path');
+      backPath.setAttribute('d', pointsToPath(left));
+      backPath.setAttribute('fill', color.fill);
+      backPath.setAttribute('opacity', color.opacity);
+      backPath.setAttribute('filter', 'url(#paper-texture)');
+      g.appendChild(backPath);
+    }
+
+    // Front half (the folding part)
+    let foldPath = null;
+    if (right.length >= 3) {
+      foldPath = document.createElementNS(NS, 'path');
+      foldPath.setAttribute('d', pointsToPath(right));
+      foldPath.setAttribute('fill', color.fill);
+      foldPath.setAttribute('opacity', color.opacity * 1.15);
+      foldPath.setAttribute('filter', 'url(#paper-texture)');
+      g.appendChild(foldPath);
+    }
+
+    // Fold crease line
+    if (left.length >= 3 && right.length >= 3) {
+      const crease = document.createElementNS(NS, 'line');
+      const ext = Math.max(size * 1.2, 60);
+      crease.setAttribute('x1', cx - lineDir.x * ext);
+      crease.setAttribute('y1', cy - lineDir.y * ext);
+      crease.setAttribute('x2', cx + lineDir.x * ext);
+      crease.setAttribute('y2', cy + lineDir.y * ext);
+      crease.setAttribute('stroke', color.fill);
+      crease.setAttribute('stroke-opacity', '0.25');
+      crease.setAttribute('stroke-width', '0.8');
+
+      // Clip the crease to the shape
+      const clipId = 'clip-' + Math.random().toString(36).slice(2, 9);
+      const clipPath = document.createElementNS(NS, 'clipPath');
+      clipPath.setAttribute('id', clipId);
+      const clipPoly = document.createElementNS(NS, 'path');
+      clipPoly.setAttribute('d', pointsToPath(sheetPoints));
+      clipPath.appendChild(clipPoly);
+      scene.querySelector('defs').appendChild(clipPath);
+
+      crease.setAttribute('clip-path', `url(#${clipId})`);
+      g.appendChild(crease);
+    }
+
+    foldsGroup.appendChild(g);
+
+    return {
+      group: g,
+      foldPath,
+      originalPoints: right,
+      reflectedPoints: reflected,
+      lineP,
+      lineDir,
+      cx, cy,
+      phase: rand(0, Math.PI * 2),
+      speed: rand(0.3, 0.8),
+      breathAmp: rand(0.15, 0.5),
+      born: time,
+      size,
+      color
+    };
+  }
+
+  function lerpPoints(a, b, t) {
+    if (a.length !== b.length) return a;
+    return a.map((p, i) => ({
+      x: p.x + (b[i].x - p.x) * t,
+      y: p.y + (b[i].y - p.y) * t
+    }));
+  }
+
+  function addFoldAt(x, y) {
+    const minDim = Math.min(vw(), vh());
+    const size = rand(minDim * 0.08, minDim * 0.22);
+    const sheet = createFoldSheet(x, y, size);
+    foldSheets.push(sheet);
+
+    // Limit total sheets for performance
+    if (foldSheets.length > 80) {
+      const old = foldSheets.shift();
+      if (old.group.parentNode) old.group.parentNode.removeChild(old.group);
+    }
+  }
+
+  function seedInitialFolds() {
+    const w = vw();
+    const h = vh();
+    const count = Math.floor(rand(18, 30));
+
+    for (let i = 0; i < count; i++) {
+      const x = rand(w * 0.05, w * 0.95);
+      const y = rand(h * 0.05, h * 0.95);
+      addFoldAt(x, y);
+    }
+  }
+
+  // Interaction
+  function handleInteraction(e) {
+    e.preventDefault();
+
+    if (!hintDismissed) {
+      hint.classList.add('faded');
+      hintDismissed = true;
+    }
+
+    let x, y;
+    if (e.touches) {
+      x = e.touches[0].clientX;
+      y = e.touches[0].clientY;
+    } else {
+      x = e.clientX;
+      y = e.clientY;
+    }
+
+    // Add a cluster of folds near the click point
+    const count = Math.floor(rand(2, 5));
+    for (let i = 0; i < count; i++) {
+      const ox = x + rand(-40, 40);
+      const oy = y + rand(-40, 40);
+      addFoldAt(ox, oy);
+    }
+  }
+
+  scene.addEventListener('click', handleInteraction);
+  scene.addEventListener('touchstart', handleInteraction, { passive: false });
+
+  // Slow ambient generation
+  let ambientTimer = 0;
+  function ambientTick() {
+    ambientTimer += 0.016;
+    if (ambientTimer > 3.5) {
+      ambientTimer = 0;
+      const x = rand(vw() * 0.1, vw() * 0.9);
+      const y = rand(vh() * 0.1, vh() * 0.9);
+      addFoldAt(x, y);
+    }
+  }
+
+  // Main loop
+  function loop() {
+    time += 0.016;
+    ambientTick();
+
+    for (const sheet of foldSheets) {
+      if (!sheet.foldPath || sheet.originalPoints.length < 3) continue;
+
+      const breathT = (Math.sin(time * sheet.speed + sheet.phase) + 1) / 2;
+      const foldAmount = breathT * sheet.breathAmp;
+      const currentPoints = lerpPoints(sheet.originalPoints, sheet.reflectedPoints, foldAmount);
+
+      sheet.foldPath.setAttribute('d', pointsToPath(currentPoints));
+
+      const baseOpacity = sheet.color.opacity * 1.15;
+      const opacityShift = foldAmount * 0.15;
+      sheet.foldPath.setAttribute('opacity', (baseOpacity + opacityShift).toFixed(3));
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // Init
+  seedInitialFolds();
+  loop();
+
+  // Dismiss hint after a few seconds regardless
+  setTimeout(function() {
+    if (!hintDismissed) {
+      hint.classList.add('faded');
+      hintDismissed = true;
+    }
+  }, 5000);
+
+})();
+</script>
+
+</body>
+</html>

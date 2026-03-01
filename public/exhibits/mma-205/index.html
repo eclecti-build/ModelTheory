@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0c10;
+    font-family: 'Courier New', monospace;
+    cursor: crosshair;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #hint {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(140, 170, 210, 0.5);
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    pointer-events: none;
+    transition: opacity 2s ease;
+  }
+
+  #hint.hidden {
+    opacity: 0;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click or drag to disturb the surface</div>
+<script>
+(function () {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Wave simulation on a grid
+  const GRID = 200;
+  let cols, rows, cellW, cellH;
+
+  function initGrid() {
+    const aspect = W / H;
+    if (aspect >= 1) {
+      cols = GRID;
+      rows = Math.max(20, Math.round(GRID / aspect));
+    } else {
+      rows = GRID;
+      cols = Math.max(20, Math.round(GRID * aspect));
+    }
+    cellW = W / cols;
+    cellH = H / rows;
+  }
+
+  // Wave buffers: current, previous, velocity
+  let curr, prev, vel, mem;
+
+  function initBuffers() {
+    const size = cols * rows;
+    curr = new Float32Array(size);
+    prev = new Float32Array(size);
+    vel = new Float32Array(size);
+    mem = new Float32Array(size);
+  }
+
+  initGrid();
+  initBuffers();
+
+  window.addEventListener('resize', function () {
+    initGrid();
+    initBuffers();
+  });
+
+  // Wave sources from interaction
+  const sources = [];
+  const MAX_SOURCES = 80;
+
+  function addSource(x, y, strength) {
+    if (sources.length >= MAX_SOURCES) {
+      sources.shift();
+    }
+    sources.push({
+      x: x,
+      y: y,
+      strength: strength || 1,
+      birth: performance.now(),
+      life: 3000 + Math.random() * 2000
+    });
+
+    // Also directly perturb the grid
+    const gi = Math.floor(x / cellW);
+    const gj = Math.floor(y / cellH);
+    const radius = 3;
+    for (let di = -radius; di <= radius; di++) {
+      for (let dj = -radius; dj <= radius; dj++) {
+        const ci = gi + di;
+        const cj = gj + dj;
+        if (ci >= 0 && ci < cols && cj >= 0 && cj < rows) {
+          const dist = Math.sqrt(di * di + dj * dj);
+          if (dist <= radius) {
+            const idx = cj * cols + ci;
+            const falloff = 1 - dist / radius;
+            curr[idx] += strength * 4 * falloff;
+          }
+        }
+      }
+    }
+  }
+
+  // Interaction
+  let isDown = false;
+  let lastX = -1, lastY = -1;
+  let hintHidden = false;
+
+  function hideHint() {
+    if (!hintHidden) {
+      hintHidden = true;
+      hint.classList.add('hidden');
+    }
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    isDown = true;
+    hideHint();
+    const x = e.clientX;
+    const y = e.clientY;
+    addSource(x, y, 1.5);
+    lastX = x;
+    lastY = y;
+  });
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (!isDown) return;
+    const x = e.clientX;
+    const y = e.clientY;
+    const dx = x - lastX;
+    const dy = y - lastY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist > cellW * 0.8) {
+      addSource(x, y, 0.6 + Math.min(dist / 100, 1));
+      lastX = x;
+      lastY = y;
+    }
+  });
+
+  canvas.addEventListener('pointerup', function () {
+    isDown = false;
+    lastX = -1;
+    lastY = -1;
+  });
+
+  canvas.addEventListener('pointerleave', function () {
+    isDown = false;
+  });
+
+  // Touch support
+  canvas.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
+  canvas.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+
+  // Ambient sources that drift slowly
+  const ambientSources = [];
+  const NUM_AMBIENT = 3;
+
+  for (let i = 0; i < NUM_AMBIENT; i++) {
+    ambientSources.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: (Math.random() - 0.5) * 0.3,
+      phase: Math.random() * Math.PI * 2,
+      freq: 0.002 + Math.random() * 0.003,
+      amp: 0.15 + Math.random() * 0.1
+    });
+  }
+
+  // Color palette: deep ocean tones
+  function waveColor(val, memVal) {
+    // val is roughly -4..4, memVal is 0..1
+    const clamped = Math.max(-1, Math.min(1, val * 0.25));
+    const abs = Math.abs(clamped);
+
+    let r, g, b;
+
+    if (clamped > 0) {
+      // Crests: cool cyan-white
+      r = 20 + abs * 120;
+      g = 40 + abs * 180;
+      b = 80 + abs * 175;
+    } else {
+      // Troughs: deep blue-violet
+      r = 10 + abs * 40;
+      g = 12 + abs * 20;
+      b = 30 + abs * 100;
+    }
+
+    // Memory adds a warm undertone
+    const mf = memVal * 0.4;
+    r += mf * 60;
+    g += mf * 30;
+    b += mf * 10;
+
+    return [Math.min(255, r | 0), Math.min(255, g | 0), Math.min(255, b | 0)];
+  }
+
+  // Simulation step
+  const DAMPING = 0.995;
+  const SPEED = 0.38;
+  const MEM_DECAY = 0.998;
+
+  function simulate(now) {
+    // Apply ambient sources
+    for (let a = 0; a < ambientSources.length; a++) {
+      const src = ambientSources[a];
+      src.x += src.vx;
+      src.y += src.vy;
+
+      // Wrap around
+      if (src.x < 0) src.x += W;
+      if (src.x > W) src.x -= W;
+      if (src.y < 0) src.y += H;
+      if (src.y > H) src.y -= H;
+
+      const pulse = Math.sin(now * src.freq + src.phase) * src.amp;
+      const gi = Math.floor(src.x / cellW);
+      const gj = Math.floor(src.y / cellH);
+      if (gi >= 0 && gi < cols && gj >= 0 && gj < rows) {
+        curr[gj * cols + gi] += pulse;
+      }
+    }
+
+    // Apply active sources
+    for (let s = sources.length - 1; s >= 0; s--) {
+      const src = sources[s];
+      const age = now - src.birth;
+      if (age > src.life) {
+        sources.splice(s, 1);
+        continue;
+      }
+      const t = age / src.life;
+      const envelope = Math.sin(t * Math.PI) * (1 - t * 0.5);
+      const pulse = Math.sin(age * 0.008) * envelope * src.strength * 0.6;
+      const gi = Math.floor(src.x / cellW);
+      const gj = Math.floor(src.y / cellH);
+      if (gi >= 0 && gi < cols && gj >= 0 && gj < rows) {
+        curr[gj * cols + gi] += pulse;
+      }
+    }
+
+    // Wave equation: 2D with Laplacian
+    for (let j = 1; j < rows - 1; j++) {
+      for (let i = 1; i < cols - 1; i++) {
+        const idx = j * cols + i;
+        const laplacian =
+          curr[idx - 1] + curr[idx + 1] +
+          curr[idx - cols] + curr[idx + cols] -
+          4 * curr[idx];
+
+        vel[idx] += laplacian * SPEED;
+        vel[idx] *= DAMPING;
+      }
+    }
+
+    // Update positions
+    for (let k = 0; k < cols * rows; k++) {
+      prev[k] = curr[k];
+      curr[k] += vel[k];
+
+      // Update memory (peak tracking)
+      const absVal = Math.abs(curr[k]);
+      if (absVal > mem[k]) {
+        mem[k] = absVal * 0.3 + mem[k] * 0.7;
+      }
+      mem[k] *= MEM_DECAY;
+    }
+
+    // Boundary: absorb
+    for (let i = 0; i < cols; i++) {
+      curr[i] *= 0.8;
+      vel[i] *= 0.8;
+      curr[(rows - 1) * cols + i] *= 0.8;
+      vel[(rows - 1) * cols + i] *= 0.8;
+    }
+    for (let j = 0; j < rows; j++) {
+      curr[j * cols] *= 0.8;
+      vel[j * cols] *= 0.8;
+      curr[j * cols + cols - 1] *= 0.8;
+      vel[j * cols + cols - 1] *= 0.8;
+    }
+  }
+
+  // Rendering with ImageData for performance
+  function render() {
+    const imgData = ctx.createImageData(W, H);
+    const data = imgData.data;
+
+    for (let py = 0; py < H; py++) {
+      const gj = (py / cellH) | 0;
+      const fj = (py / cellH) - gj;
+      const gj1 = Math.min(gj + 1, rows - 1);
+
+      for (let px = 0; px < W; px++) {
+        const gi = (px / cellW) | 0;
+        const fi = (px / cellW) - gi;
+        const gi1 = Math.min(gi + 1, cols - 1);
+
+        // Bilinear interpolation of wave height
+        const v00 = curr[gj * cols + gi];
+        const v10 = curr[gj * cols + gi1];
+        const v01 = curr[gj1 * cols + gi];
+        const v11 = curr[gj1 * cols + gi1];
+        const val = v00 * (1 - fi) * (1 - fj) + v10 * fi * (1 - fj) +
+                    v01 * (1 - fi) * fj + v11 * fi * fj;
+
+        // Bilinear interpolation of memory
+        const m00 = mem[gj * cols + gi];
+        const m10 = mem[gj * cols + gi1];
+        const m01 = mem[gj1 * cols + gi];
+        const m11 = mem[gj1 * cols + gi1];
+        const memVal = m00 * (1 - fi) * (1 - fj) + m10 * fi * (1 - fj) +
+                       m01 * (1 - fi) * fj + m11 * fi * fj;
+
+        const [r, g, b] = waveColor(val, memVal);
+
+        const offset = (py * W + px) * 4;
+        data[offset] = r;
+        data[offset + 1] = g;
+        data[offset + 2] = b;
+        data[offset + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  // Animation loop with fixed timestep simulation
+  let lastTime = 0;
+  const SIM_STEPS = 2;
+
+  function frame(now) {
+    if (!lastTime) lastTime = now;
+    lastTime = now;
+
+    for (let s = 0; s < SIM_STEPS; s++) {
+      simulate(now);
+    }
+
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

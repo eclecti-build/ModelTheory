@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #1a1610;
+  overflow: hidden;
+  font-family: 'Georgia', 'Times New Roman', serif;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0; left: 0;
+}
+#prompt {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 165, 140, 0.4);
+  font-size: 13px;
+  font-family: 'Georgia', serif;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  transition: opacity 2s;
+  z-index: 10;
+}
+#prompt.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="surface"></canvas>
+<div id="prompt">type anything</div>
+<script>
+(function() {
+  const canvas = document.getElementById('surface');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const prompt = document.getElementById('prompt');
+
+  let W, H;
+  let cursorX, cursorY;
+  let breathPhase = 0;
+  let hasTyped = false;
+  let layers = [];
+  let dustParticles = [];
+  let lastFrameTime = 0;
+
+  const PARCHMENT = { r: 26, g: 22, b: 16 };
+  const MAX_LAYERS = 600;
+  const MAX_DUST = 2000;
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cursorX = W / 2;
+    cursorY = H / 2;
+    ctx.fillStyle = `rgb(${PARCHMENT.r}, ${PARCHMENT.g}, ${PARCHMENT.b})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  class TextLayer {
+    constructor(char, x, y, size) {
+      this.char = char;
+      this.x = x;
+      this.y = y;
+      this.size = size;
+      this.born = performance.now();
+      this.opacity = 1.0;
+      this.rotation = (Math.random() - 0.5) * 0.08;
+      this.decayRate = 0.0003 + Math.random() * 0.0005;
+      this.decayVariance = Math.random();
+      this.hue = 25 + Math.random() * 20;
+      this.sat = 15 + Math.random() * 25;
+      this.settled = false;
+      this.settleVy = 0;
+      this.settleTarget = y + (Math.random() - 0.3) * 4;
+      this.dissolvePattern = Math.floor(Math.random() * 4);
+      this.pixelMask = null;
+      this.maskW = 0;
+      this.maskH = 0;
+      this.erosionProgress = 0;
+    }
+
+    generateMask() {
+      const tempCanvas = document.createElement('canvas');
+      const s = Math.ceil(this.size * 1.5);
+      tempCanvas.width = s;
+      tempCanvas.height = s;
+      const tctx = tempCanvas.getContext('2d');
+      tctx.font = `${this.size}px Georgia, "Times New Roman", serif`;
+      tctx.textAlign = 'center';
+      tctx.textBaseline = 'middle';
+      tctx.fillStyle = '#fff';
+      tctx.fillText(this.char, s / 2, s / 2);
+      const imgData = tctx.getImageData(0, 0, s, s);
+      this.maskW = s;
+      this.maskH = s;
+      this.pixelMask = new Float32Array(s * s);
+      for (let i = 0; i < s * s; i++) {
+        this.pixelMask[i] = imgData.data[i * 4 + 3] > 30 ? 1.0 : 0.0;
+      }
+    }
+
+    erode(breath, dt) {
+      if (!this.pixelMask) this.generateMask();
+
+      this.opacity -= this.decayRate * dt * 0.06 * (0.5 + breath * 0.8);
+      this.erosionProgress += this.decayRate * dt * 0.04 * (0.3 + breath * 0.5);
+
+      const erosion = this.erosionProgress;
+      const pattern = this.dissolvePattern;
+      let spawnedDust = 0;
+
+      for (let py = 0; py < this.maskH; py += 2) {
+        for (let px = 0; px < this.maskW; px += 2) {
+          const mi = py * this.maskW + px;
+          if (this.pixelMask[mi] <= 0) continue;
+
+          let erodeChance = 0;
+          const nx = px / this.maskW;
+          const ny = py / this.maskH;
+
+          switch (pattern) {
+            case 0: // edges first
+              const distEdge = Math.min(nx, ny, 1 - nx, 1 - ny);
+              erodeChance = erosion - distEdge * 2;
+              break;
+            case 1: // top-down dissolve
+              erodeChance = erosion - ny * 1.5;
+              break;
+            case 2: // radial from center
+              const dx = nx - 0.5, dy = ny - 0.5;
+              const distCenter = Math.sqrt(dx * dx + dy * dy) * 2;
+              erodeChance = erosion - (1 - distCenter) * 1.5;
+              break;
+            case 3: // random scatter
+              erodeChance = erosion - Math.random() * 0.8;
+              break;
+          }
+
+          if (erodeChance > 0 && Math.random() < erodeChance * 0.3) {
+            this.pixelMask[mi] = 0;
+            if (spawnedDust < 3 && dustParticles.length < MAX_DUST) {
+              dustParticles.push(new DustParticle(
+                this.x - this.maskW / 2 + px,
+                this.y - this.maskH / 2 + py,
+                this.hue, this.sat, this.opacity * 0.6
+              ));
+              spawnedDust++;
+            }
+          }
+        }
+      }
+    }
+
+    draw(ctx) {
+      if (this.opacity <= 0.02) return;
+
+      const age = (performance.now() - this.born) * 0.001;
+      const lum = Math.max(20, 65 - age * 3);
+      const alpha = Math.min(1, this.opacity);
+
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.rotation);
+
+      if (this.pixelMask && this.erosionProgress > 0.05) {
+        const imgData = ctx.createImageData(this.maskW, this.maskH);
+        const r = Math.floor(lum * 2.2);
+        const g = Math.floor(lum * 1.8);
+        const b = Math.floor(lum * 1.2);
+        for (let i = 0; i < this.maskW * this.maskH; i++) {
+          if (this.pixelMask[i] > 0) {
+            imgData.data[i * 4] = r;
+            imgData.data[i * 4 + 1] = g;
+            imgData.data[i * 4 + 2] = b;
+            imgData.data[i * 4 + 3] = Math.floor(alpha * 255 * this.pixelMask[i]);
+          }
+        }
+        ctx.putImageData(imgData, -this.maskW / 2, -this.maskH / 2);
+      } else {
+        ctx.font = `${this.size}px Georgia, "Times New Roman", serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = `hsla(${this.hue}, ${this.sat}%, ${lum}%, ${alpha})`;
+        ctx.fillText(this.char, 0, 0);
+      }
+
+      ctx.restore();
+    }
+
+    isDead() {
+      if (this.opacity <= 0.02) return true;
+      if (!this.pixelMask) return false;
+      let alive = 0;
+      for (let i = 0; i < this.pixelMask.length; i++) {
+        if (this.pixelMask[i] > 0) alive++;
+      }
+      return alive < 5;
+    }
+  }
+
+  class DustParticle {
+    constructor(x, y, hue, sat, opacity) {
+      this.x = x;
+      this.y = y;
+      this.vx = (Math.random() - 0.5) * 0.8;
+      this.vy = -0.2 - Math.random() * 0.5;
+      this.life = 1.0;
+      this.decay = 0.003 + Math.random() * 0.008;
+      this.size = 1 + Math.random() * 2;
+      this.hue = hue;
+      this.sat = sat;
+      this.opacity = opacity;
+    }
+
+    update(dt, breath) {
+      this.x += this.vx * dt * 0.06;
+      this.y += this.vy * dt * 0.06;
+      this.vy += 0.01 * dt * 0.06;
+      this.vx += Math.sin(breathPhase * 2) * 0.005 * breath;
+      this.life -= this.decay * dt * 0.06;
+    }
+
+    draw(ctx) {
+      if (this.life <= 0) return;
+      const a = this.life * this.opacity;
+      ctx.fillStyle = `hsla(${this.hue}, ${this.sat}%, 45%, ${a})`;
+      ctx.fillRect(this.x, this.y, this.size, this.size);
+    }
+  }
+
+  class Stain {
+    constructor(x, y, char) {
+      this.x = x;
+      this.y = y;
+      this.char = char;
+      this.opacity = 0.08 + Math.random() * 0.06;
+      this.size = 14 + Math.random() * 8;
+      this.rotation = (Math.random() - 0.5) * 0.3;
+      this.hue = 20 + Math.random() * 15;
+    }
+
+    draw(ctx) {
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.rotation);
+      ctx.font = `${this.size}px Georgia, serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = `hsla(${this.hue}, 20%, 25%, ${this.opacity})`;
+      ctx.fillText(this.char, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  let stains = [];
+  const MAX_STAINS = 400;
+  let typingX = 0;
+  let typingY = 0;
+  let lineHeight = 0;
+  let fontSize = 0;
+
+  function resetTypingPosition() {
+    fontSize = Math.max(20, Math.min(48, Math.floor(Math.min(W, H) * 0.04)));
+    lineHeight = fontSize * 1.6;
+    typingX = W * 0.1;
+    typingY = H * 0.15;
+  }
+
+  function addChar(char) {
+    if (!hasTyped) {
+      hasTyped = true;
+      prompt.classList.add('hidden');
+      resetTypingPosition();
+    }
+
+    if (char === '\n' || char === 'Enter') {
+      typingX = W * 0.1;
+      typingY += lineHeight;
+      if (typingY > H * 0.85) {
+        typingY = H * 0.15;
+      }
+      return;
+    }
+
+    if (char === ' ') {
+      typingX += fontSize * 0.4;
+      if (typingX > W * 0.88) {
+        typingX = W * 0.1;
+        typingY += lineHeight;
+        if (typingY > H * 0.85) typingY = H * 0.15;
+      }
+      return;
+    }
+
+    if (char.length !== 1) return;
+
+    const jitterX = (Math.random() - 0.5) * 3;
+    const jitterY = (Math.random() - 0.5) * 3;
+    const sizeVariance = fontSize + (Math.random() - 0.5) * 6;
+
+    const layer = new TextLayer(char, typingX + jitterX, typingY + jitterY, sizeVariance);
+    layers.push(layer);
+
+    if (layers.length > MAX_LAYERS) {
+      const dead = layers.shift();
+      if (stains.length < MAX_STAINS) {
+        stains.push(new Stain(dead.x, dead.y, dead.char));
+      }
+    }
+
+    typingX += fontSize * 0.55 + (Math.random() - 0.5) * 2;
+    if (typingX > W * 0.88) {
+      typingX = W * 0.1;
+      typingY += lineHeight;
+      if (typingY > H * 0.85) typingY = H * 0.15;
+    }
+  }
+
+  function drawParchmentTexture() {
+    ctx.fillStyle = `rgb(${PARCHMENT.r}, ${PARCHMENT.g}, ${PARCHMENT.b})`;
+    ctx.fillRect(0, 0, W, H);
+
+    const grain = ctx.createImageData(W, H);
+    for (let i = 0; i < grain.data.length; i += 4) {
+      const noise = (Math.random() - 0.5) * 8;
+      grain.data[i] = PARCHMENT.r + noise;
+      grain.data[i + 1] = PARCHMENT.g + noise;
+      grain.data[i + 2] = PARCHMENT.b + noise;
+      grain.data[i + 3] = 255;
+    }
+    ctx.putImageData(grain, 0, 0);
+  }
+
+  let frameCount = 0;
+  let textureDrawn = false;
+
+  function getBreath() {
+    breathPhase += 0.008;
+    return (Math.sin(breathPhase) * 0.5 + 0.5) *
+           (0.6 + Math.sin(breathPhase * 0.37) * 0.4);
+  }
+
+  let audioContext = null;
+  let analyser = null;
+  let micConnected = false;
+
+  function tryMicrophone() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+
+    navigator.mediaDevices.getUserMedia({ audio: true })
+      .then(stream => {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 256;
+        const source = audioContext.createMediaStreamSource(stream);
+        source.connect(analyser);
+        micConnected = true;
+      })
+      .catch(() => {});
+  }
+
+  function getMicBreath() {
+    if (!micConnected || !analyser) return getBreath();
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteTimeDomainData(data);
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) {
+      const v = (data[i] - 128) / 128;
+      sum += v * v;
+    }
+    const rms = Math.sqrt(sum / data.length);
+    return Math.min(1, rms * 4 + 0.1);
+  }
+
+  function frame(ts) {
+    const dt = Math.min(32, ts - lastFrameTime);
+    lastFrameTime = ts;
+    frameCount++;
+
+    if (!textureDrawn || frameCount % 300 === 0) {
+      drawParchmentTexture();
+      textureDrawn = true;
+    } else {
+      ctx.fillStyle = `rgba(${PARCHMENT.r}, ${PARCHMENT.g}, ${PARCHMENT.b}, 0.03)`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    const breath = micConnected ? getMicBreath() : getBreath();
+
+    for (const stain of stains) {
+      stain.draw(ctx);
+    }
+
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const layer = layers[i];
+      layer.erode(breath, dt);
+      layer.draw(ctx);
+      if (layer.isDead()) {
+        if (stains.length < MAX_STAINS) {
+          stains.push(new Stain(layer.x, layer.y, layer.char));
+        }
+        layers.splice(i, 1);
+      }
+    }
+
+    for (let i = dustParticles.length - 1; i >= 0; i--) {
+      const p = dustParticles[i];
+      p.update(dt, breath);
+      p.draw(ctx);
+      if (p.life <= 0) {
+        dustParticles.splice(i, 1);
+      }
+    }
+
+    if (!hasTyped && frameCount > 120) {
+      const ghostAlpha = 0.02 + Math.sin(frameCount * 0.02) * 0.01;
+      ctx.save();
+      ctx.font = '18px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = `rgba(120, 105, 85, ${ghostAlpha})`;
+      const ghostY = H / 2 + Math.sin(frameCount * 0.01) * 10;
+      ctx.fillText('everything written here will fade', W / 2, ghostY);
+      ctx.restore();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      addChar('Enter');
+      return;
+    }
+    if (e.key === 'Backspace' || e.key === 'Tab' || e.key === 'Escape') return;
+    if (e.key.length === 1) {
+      addChar(e.key);
+    }
+  });
+
+  canvas.addEventListener('click', () => {
+    tryMicrophone();
+  });
+
+  window.addEventListener('resize', () => {
+    resize();
+    textureDrawn = false;
+    if (hasTyped) resetTypingPosition();
+  });
+
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

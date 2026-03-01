@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Paper Orchestra</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="stage" aria-label="Paper Orchestra">
+      <div class="hud" role="region" aria-label="Controls and status">
+        <div class="hud__title">
+          <div class="hud__name">Paper Orchestra</div>
+          <div class="hud__hint">Move your cursor to conduct. Tap to wake sound.</div>
+        </div>
+
+        <div class="hud__row">
+          <button class="btn" id="startAudio" type="button">Start sound</button>
+          <button class="btn btn--ghost" id="shuffle" type="button">Shuffle</button>
+          <div class="pill" id="status" aria-live="polite">Sound: off</div>
+        </div>
+
+        <div class="hud__row hud__row--fine">
+          <div class="meter" aria-label="Tempo">
+            <div class="meter__label">Tempo</div>
+            <div class="meter__bar"><div class="meter__fill" id="tempoFill"></div></div>
+          </div>
+          <div class="meter" aria-label="Density">
+            <div class="meter__label">Density</div>
+            <div class="meter__bar"><div class="meter__fill" id="densFill"></div></div>
+          </div>
+          <div class="meter" aria-label="Brightness">
+            <div class="meter__label">Brightness</div>
+            <div class="meter__bar"><div class="meter__fill" id="briteFill"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <svg
+        class="score"
+        id="score"
+        viewBox="0 0 1000 700"
+        preserveAspectRatio="xMidYMid slice"
+        role="img"
+        aria-label="An animated score drawn on paper"
+      >
+        <defs>
+          <linearGradient id="paperWash" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#fbf7ee" />
+            <stop offset="0.45" stop-color="#f7efe2" />
+            <stop offset="1" stop-color="#f3ead8" />
+          </linearGradient>
+          <filter id="soften" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="0.6" />
+          </filter>
+          <filter id="inkBleed" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="1.4" result="b" />
+            <feColorMatrix
+              in="b"
+              type="matrix"
+              values="
+                1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 0.22 0"
+              result="a"
+            />
+            <feMerge>
+              <feMergeNode in="a" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        <rect x="0" y="0" width="1000" height="700" fill="url(#paperWash)" />
+
+        <g id="paperGrain" opacity="0.24"></g>
+        <g id="staves" opacity="0.9"></g>
+        <g id="ribbons" filter="url(#inkBleed)"></g>
+        <g id="notes" filter="url(#soften)"></g>
+        <g id="caption" opacity="0.8"></g>
+      </svg>
+
+      <div class="corner">
+        <div class="corner__tip">
+          Drag slowly for long tones. Flick for sparks. Press <span class="kbd">M</span> for mode.
+        </div>
+      </div>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

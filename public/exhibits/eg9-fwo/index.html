@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Small Structure Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="top__title">
+          <h1>Small Structure Lab</h1>
+          <p class="sub">
+            Build a tiny directed structure. Toggle a unary predicate. Watch a few fixed formulas flip as you edit.
+          </p>
+        </div>
+        <div class="top__status" aria-live="polite">
+          <div class="chip" id="chipMode">Mode: edges</div>
+          <div class="chip" id="chipHint">Click empty space to add. Drag to move.</div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="stage" aria-label="Structure canvas">
+          <canvas id="canvas"></canvas>
+          <div class="stage__legend">
+            <div class="legendRow">
+              <span class="dot dot--p"></span><span>P(x) is true</span>
+            </div>
+            <div class="legendRow">
+              <span class="dot dot--n"></span><span>P(x) is false</span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="panel" aria-label="Controls and formulas">
+          <section class="card">
+            <h2>Controls</h2>
+            <div class="controls">
+              <button class="btn" id="btnAdd" type="button">Add element</button>
+              <button class="btn" id="btnClear" type="button">Clear</button>
+              <button class="btn" id="btnRandom" type="button">Randomize</button>
+              <button class="btn btn--ghost" id="btnHelp" type="button">Help</button>
+            </div>
+            <div class="toggles">
+              <label class="toggle">
+                <input id="togglePaintP" type="checkbox" />
+                <span>Paint P with click</span>
+              </label>
+              <label class="toggle">
+                <input id="toggleKeepSource" type="checkbox" checked />
+                <span>Keep source node selected</span>
+              </label>
+            </div>
+            <div class="kbs">
+              <div class="kb">
+                <span class="kb__key">Click</span><span class="kb__txt">select source, then click target to toggle R(source,target)</span>
+              </div>
+              <div class="kb">
+                <span class="kb__key">Alt</span><span class="kb__txt">toggle P on a node</span>
+              </div>
+              <div class="kb">
+                <span class="kb__key">Esc</span><span class="kb__txt">clear selection</span>
+              </div>
+            </div>
+            <div class="stats" id="stats"></div>
+          </section>
+
+          <section class="card">
+            <h2>Formulas</h2>
+            <ol class="formulas" id="formulas"></ol>
+            <p class="note">
+              These are evaluated on your current finite structure. Variables range over the drawn elements.
+            </p>
+          </section>
+
+          <section class="card">
+            <h2>Export</h2>
+            <div class="controls">
+              <button class="btn btn--ghost" id="btnExport" type="button">Generate JSON</button>
+              <button class="btn btn--ghost" id="btnCopy" type="button">Copy</button>
+            </div>
+            <textarea id="exportBox" class="export" rows="7" spellcheck="false" aria-label="Export JSON"></textarea>
+            <p class="note">Saved locally in this browser. Clearing storage removes it.</p>
+          </section>
+        </aside>
+      </main>
+
+      <div class="modal" id="helpModal" role="dialog" aria-modal="true" aria-hidden="true">
+        <div class="modal__backdrop" id="helpBackdrop"></div>
+        <div class="modal__panel" role="document" aria-label="Help">
+          <h2>Help</h2>
+          <p>
+            This is a finite structure with a set of elements, one binary relation R, and one unary predicate P.
+          </p>
+          <ul>
+            <li>Click empty space to add an element (up to 12).</li>
+            <li>Drag an element to move it.</li>
+            <li>Click an element to select it as a source, then click another to toggle an arrow R.</li>
+            <li>Alt-click an element to toggle P on that element.</li>
+            <li>Press Esc to clear the selected source element.</li>
+          </ul>
+          <p>
+            The formulas list is a small fixed set. It is not a general parser. It is meant to be a tactile way to
+            feel quantifiers.
+          </p>
+          <div class="controls controls--end">
+            <button class="btn" id="btnCloseHelp" type="button">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <noscript>
+      <div class="noscript">
+        This exhibit needs JavaScript.
+      </div>
+    </noscript>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

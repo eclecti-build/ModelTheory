@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Palimpsest</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #08080b;
+  overflow: hidden;
+  cursor: text;
+}
+canvas { display: block; }
+#hidden-input {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+#prompt {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(120, 120, 145, 0.35);
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 4s;
+  white-space: nowrap;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<input id="hidden-input" type="text" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+<div id="prompt">click, then type</div>
+<script>
+(function() {
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const promptEl = document.getElementById('prompt');
+const hiddenInput = document.getElementById('hidden-input');
+
+let W, H, dpr;
+let COLS, ROWS;
+const BASE_CELL_W = 9;
+const BASE_CELL_H = 15;
+let CELL_W, CELL_H;
+
+const grid = [];
+let cursorCol = 0;
+let cursorRow = 0;
+let hasTyped = false;
+let audioCtx = null;
+let time = 0;
+
+const GLYPHS = '\u00b7\u2218\u2219\u25e6\u00b0\u22c5\u2058\u2059\u205a\u2236\u2237\u2056\u2025\u2026\u22ee\u22ef\u22f0\u22f1\u2591\u2592\u2593\u258c\u2590\u2580\u2584\u2500\u2502\u250c\u2510\u2514\u2518\u251c\u2524\u252c\u2534\u253c\u254c\u254e\u2574\u2575\u2576\u2577\u2981\u29bf\u29be\u25cc\u25cb\u25cf\u2022\u2023\u204b\u2042\u2051\u2053\u2234\u2235\u223f\u2248\u2261\u22c8\u22a5\u22a4\u2207\u2202\u222b\u2211\u220f\u221e\u03b1\u03b2\u03b3\u03b4\u03b5\u03b6\u03b7\u03b8\u03bb\u03bc\u03c0\u03c3\u03c6\u03c8\u03c9';
+const TYPED_DECAY = 0.00006;
+const NOISE_REGROW = 0.00025;
+const NOISE_CEIL = 0.12;
+const CLEAR_RADIUS = 5;
+
+function makeCell() {
+  return {
+    glyph: GLYPHS[Math.floor(Math.random() * GLYPHS.length)],
+    nOp: Math.random() * NOISE_CEIL * 0.6,
+    nHue: Math.random() * 360,
+    nPhase: Math.random() * Math.PI * 2,
+    tChar: null,
+    tOp: 0,
+    tHue: 0,
+    clr: 0,
+  };
+}
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  CELL_W = BASE_CELL_W;
+  CELL_H = BASE_CELL_H;
+  COLS = Math.ceil(W / CELL_W);
+  ROWS = Math.ceil(H / CELL_H);
+
+  const oldGrid = grid.map(r => r.slice());
+  const oldRows = grid.length;
+  const oldCols = oldRows > 0 ? grid[0].length : 0;
+
+  grid.length = 0;
+  for (let r = 0; r < ROWS; r++) {
+    const row = [];
+    for (let c = 0; c < COLS; c++) {
+      if (r < oldRows && c < oldCols) {
+        row.push(oldGrid[r][c]);
+      } else {
+        row.push(makeCell());
+      }
+    }
+    grid.push(row);
+  }
+
+  if (!hasTyped) {
+    cursorCol = Math.floor(COLS / 2);
+    cursorRow = Math.floor(ROWS / 2);
+  }
+}
+
+function initAudio() {
+  if (audioCtx) return;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  } catch(e) {}
+}
+
+function playTone(charCode) {
+  if (!audioCtx) return;
+  try {
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    const f = audioCtx.createBiquadFilter();
+
+    const freq = 180 + (charCode % 50) * 12;
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.4, t + 0.12);
+
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(900, t);
+    f.frequency.exponentialRampToValueAtTime(150, t + 0.1);
+    f.Q.value = 2;
+
+    g.gain.setValueAtTime(0.045, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+
+    osc.connect(f).connect(g).connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + 0.12);
+  } catch(e) {}
+}
+
+function playNoise() {
+  if (!audioCtx) return;
+  try {
+    const t = audioCtx.currentTime;
+    const src = audioCtx.createBufferSource();
+    const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.04, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.02;
+    src.buffer = buf;
+
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.03, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+
+    const f = audioCtx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = 3000;
+
+    src.connect(f).connect(g).connect(audioCtx.destination);
+    src.start(t);
+  } catch(e) {}
+}
+
+function clearNeighbors(col, row) {
+  for (let dr = -CLEAR_RADIUS; dr <= CLEAR_RADIUS; dr++) {
+    for (let dc = -CLEAR_RADIUS; dc <= CLEAR_RADIUS; dc++) {
+      const r2 = row + dr, c2 = col + dc;
+      if (r2 < 0 || r2 >= ROWS || c2 < 0 || c2 >= COLS) continue;
+      const d = Math.sqrt(dr * dr + dc * dc);
+      if (d > CLEAR_RADIUS) continue;
+      grid[r2][c2].clr = Math.max(grid[r2][c2].clr, 1 - d / CLEAR_RADIUS);
+    }
+  }
+}
+
+function advanceCursor() {
+  cursorCol++;
+  if (cursorCol >= COLS) {
+    cursorCol = 0;
+    cursorRow++;
+    if (cursorRow >= ROWS) cursorRow = 0;
+  }
+}
+
+function typeChar(ch) {
+  if (!hasTyped) {
+    hasTyped = true;
+    promptEl.style.opacity = '0';
+  }
+  initAudio();
+
+  if (ch === '\n') {
+    cursorRow = (cursorRow + 1) % ROWS;
+    cursorCol = 0;
+    return;
+  }
+
+  const cell = grid[cursorRow][cursorCol];
+  cell.tChar = ch;
+  cell.tOp = 1;
+  cell.tHue = (cursorCol * 4.1 + cursorRow * 6.7 + ch.charCodeAt(0) * 2.9) % 360;
+
+  clearNeighbors(cursorCol, cursorRow);
+  playTone(ch.charCodeAt(0));
+  advanceCursor();
+}
+
+function eraseChar() {
+  initAudio();
+  if (cursorCol > 0) {
+    cursorCol--;
+  } else if (cursorRow > 0) {
+    cursorRow--;
+    cursorCol = COLS - 1;
+  } else {
+    return;
+  }
+  const cell = grid[cursorRow][cursorCol];
+  cell.tChar = null;
+  cell.tOp = 0;
+  playNoise();
+}
+
+function update(dt) {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = grid[r][c];
+
+      if (cell.tChar && cell.tOp > 0) {
+        cell.tOp -= TYPED_DECAY * dt;
+        if (cell.tOp <= 0) {
+          cell.tOp = 0;
+          cell.tChar = null;
+        }
+      }
+
+      if (cell.clr > 0) {
+        cell.nOp -= cell.clr * 0.003 * dt;
+        if (cell.nOp < 0) cell.nOp = 0;
+        cell.clr *= (1 - 0.003 * dt);
+        if (cell.clr < 0.005) cell.clr = 0;
+      }
+
+      if (cell.nOp < NOISE_CEIL && cell.clr <= 0) {
+        cell.nOp += NOISE_REGROW * dt * (1 - cell.nOp / NOISE_CEIL);
+      }
+
+      if (Math.random() < 0.00008 * dt) {
+        cell.glyph = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+      }
+    }
+  }
+}
+
+function render() {
+  ctx.fillStyle = '#08080b';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = 'top';
+  ctx.font = '11px "Courier New", Courier, monospace';
+
+  const batchNoise = [];
+  const batchTyped = [];
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = grid[r][c];
+      const x = c * CELL_W;
+      const y = r * CELL_H;
+
+      if (cell.nOp > 0.003) {
+        batchNoise.push(cell, x, y);
+      }
+      if (cell.tChar && cell.tOp > 0.003) {
+        batchTyped.push(cell, x, y);
+      }
+    }
+  }
+
+  for (let i = 0; i < batchNoise.length; i += 3) {
+    const cell = batchNoise[i];
+    const x = batchNoise[i + 1];
+    const y = batchNoise[i + 2];
+    const hue = cell.nHue + Math.sin(time * 0.00025 + cell.nPhase) * 25;
+    const sat = 15 + Math.sin(time * 0.0004 + cell.nPhase) * 10;
+    ctx.globalAlpha = cell.nOp;
+    ctx.fillStyle = `hsl(${hue}, ${sat}%, 55%)`;
+    ctx.fillText(cell.glyph, x, y);
+  }
+
+  for (let i = 0; i < batchTyped.length; i += 3) {
+    const cell = batchTyped[i];
+    const x = batchTyped[i + 1];
+    const y = batchTyped[i + 2];
+    const hue = cell.tHue + Math.sin(time * 0.0008) * 8;
+    const lit = 65 + cell.tOp * 25;
+    ctx.globalAlpha = cell.tOp;
+    ctx.fillStyle = `hsl(${hue}, 35%, ${lit}%)`;
+    ctx.fillText(cell.tChar, x, y);
+  }
+
+  ctx.globalAlpha = 1;
+
+  const blink = Math.sin(time * 0.003) > 0;
+  if (!hasTyped || blink) {
+    const cx = cursorCol * CELL_W;
+    const cy = cursorRow * CELL_H;
+    ctx.fillStyle = hasTyped ? 'rgba(130,130,160,0.55)' : 'rgba(130,130,160,0.25)';
+    ctx.fillRect(cx, cy, 1.5, CELL_H);
+  }
+}
+
+let prevT = 0;
+function loop(ts) {
+  const dt = prevT ? Math.min(ts - prevT, 50) : 16;
+  prevT = ts;
+  time = ts;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Backspace') { e.preventDefault(); eraseChar(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); typeChar('\n'); return; }
+  if (e.key === 'Tab') { e.preventDefault(); return; }
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    typeChar(e.key);
+  }
+});
+
+hiddenInput.addEventListener('input', function(e) {
+  const val = hiddenInput.value;
+  if (val.length > 0) {
+    for (let i = 0; i < val.length; i++) typeChar(val[i]);
+    hiddenInput.value = '';
+  }
+});
+
+function placeCursor(clientX, clientY) {
+  initAudio();
+  hiddenInput.focus();
+  const col = Math.floor(clientX / CELL_W);
+  const row = Math.floor(clientY / CELL_H);
+  if (col >= 0 && col < COLS && row >= 0 && row < ROWS) {
+    cursorCol = col;
+    cursorRow = row;
+  }
+}
+
+canvas.addEventListener('click', function(e) {
+  placeCursor(e.clientX, e.clientY);
+});
+
+canvas.addEventListener('touchstart', function(e) {
+  const t = e.touches[0];
+  placeCursor(t.clientX, t.clientY);
+}, { passive: true });
+
+window.addEventListener('resize', resize);
+
+resize();
+requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>

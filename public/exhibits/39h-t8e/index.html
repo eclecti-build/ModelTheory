@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interference Patterns</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0a12;
+    font-family: 'Courier New', monospace;
+    color: #c0c0d0;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  #ui-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    pointer-events: none;
+    z-index: 10;
+    padding: 16px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+
+  #title-block {
+    opacity: 0.7;
+    transition: opacity 0.3s;
+  }
+
+  #title-block:hover {
+    opacity: 1;
+  }
+
+  #title-block h1 {
+    font-size: 14px;
+    font-weight: normal;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #8888aa;
+  }
+
+  #title-block p {
+    font-size: 11px;
+    color: #555568;
+    margin-top: 4px;
+  }
+
+  #controls {
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    opacity: 0.6;
+    transition: opacity 0.3s;
+  }
+
+  #controls:hover {
+    opacity: 1;
+  }
+
+  .control-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: #666680;
+  }
+
+  .control-row label {
+    min-width: 70px;
+    text-align: right;
+  }
+
+  .control-row input[type="range"] {
+    width: 100px;
+    height: 4px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: #222238;
+    border-radius: 2px;
+    outline: none;
+  }
+
+  .control-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #6666aa;
+    cursor: pointer;
+  }
+
+  .control-row input[type="range"]::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #6666aa;
+    border: none;
+    cursor: pointer;
+  }
+
+  .control-row .val {
+    min-width: 28px;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+  }
+
+  button.ctrl-btn {
+    pointer-events: auto;
+    background: #1a1a2e;
+    border: 1px solid #333350;
+    color: #7777aa;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    padding: 4px 10px;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: background 0.2s, color 0.2s;
+  }
+
+  button.ctrl-btn:hover {
+    background: #25254a;
+    color: #9999cc;
+  }
+
+  #hint {
+    position: fixed;
+    bottom: 16px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    font-size: 11px;
+    color: #444458;
+    pointer-events: none;
+    z-index: 10;
+    transition: opacity 1.5s;
+  }
+
+  #source-count {
+    position: fixed;
+    bottom: 16px;
+    right: 20px;
+    font-size: 11px;
+    color: #444458;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  @media (max-width: 500px) {
+    #controls { display: none; }
+    #title-block h1 { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="ui-overlay">
+  <div id="title-block">
+    <h1>Interference Patterns</h1>
+    <p>click to place wave sources</p>
+  </div>
+  <div id="controls">
+    <div class="control-row">
+      <label>frequency</label>
+      <input type="range" id="freq-slider" min="1" max="40" value="12">
+      <span class="val" id="freq-val">12</span>
+    </div>
+    <div class="control-row">
+      <label>speed</label>
+      <input type="range" id="speed-slider" min="1" max="80" value="30">
+      <span class="val" id="speed-val">30</span>
+    </div>
+    <div class="control-row">
+      <label>palette</label>
+      <input type="range" id="palette-slider" min="0" max="4" value="0" step="1">
+      <span class="val" id="palette-val">A</span>
+    </div>
+    <button class="ctrl-btn" id="clear-btn">clear</button>
+  </div>
+</div>
+
+<div id="hint">click anywhere to begin</div>
+<div id="source-count"></div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  const freqSlider = document.getElementById('freq-slider');
+  const speedSlider = document.getElementById('speed-slider');
+  const paletteSlider = document.getElementById('palette-slider');
+  const freqVal = document.getElementById('freq-val');
+  const speedVal = document.getElementById('speed-val');
+  const paletteVal = document.getElementById('palette-val');
+  const clearBtn = document.getElementById('clear-btn');
+  const hint = document.getElementById('hint');
+  const sourceCountEl = document.getElementById('source-count');
+
+  const paletteNames = ['A', 'B', 'C', 'D', 'E'];
+
+  let sources = [];
+  let time = 0;
+  let frequency = 12;
+  let speed = 30;
+  let paletteIndex = 0;
+  let pixelRatio = 1;
+  let renderW = 0;
+  let renderH = 0;
+  let scale = 4; // render at 1/scale resolution for performance
+  let imageData = null;
+  let hintVisible = true;
+
+  // Color palettes: each maps a normalized wave value [-1, 1] to RGB
+  const palettes = [
+    // A: deep ocean (indigo/cyan/white)
+    function(v) {
+      const t = (v + 1) * 0.5; // 0..1
+      const r = Math.floor(10 + 60 * t * t);
+      const g = Math.floor(10 + 120 * t * t + 80 * t * t * t);
+      const b = Math.floor(30 + 200 * t);
+      return [r, g, b];
+    },
+    // B: fire (black/red/orange/yellow)
+    function(v) {
+      const t = (v + 1) * 0.5;
+      const r = Math.floor(255 * Math.min(1, t * 2.2));
+      const g = Math.floor(255 * Math.max(0, t - 0.35) * 1.8);
+      const b = Math.floor(60 * Math.max(0, t - 0.7) * 3.3);
+      return [r, g, b];
+    },
+    // C: phosphor green (black/green/bright green)
+    function(v) {
+      const t = (v + 1) * 0.5;
+      const r = Math.floor(15 * t);
+      const g = Math.floor(40 + 215 * t * t);
+      const b = Math.floor(20 + 40 * t);
+      return [r, g, b];
+    },
+    // D: violet/pink/white
+    function(v) {
+      const t = (v + 1) * 0.5;
+      const r = Math.floor(40 + 200 * t);
+      const g = Math.floor(10 + 80 * t * t);
+      const b = Math.floor(60 + 180 * t);
+      return [r, g, b];
+    },
+    // E: monochrome
+    function(v) {
+      const t = (v + 1) * 0.5;
+      const c = Math.floor(20 + 220 * t);
+      return [c, c, c];
+    }
+  ];
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    pixelRatio = dpr;
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+
+    // Determine scale factor: aim for ~300-400px wide render buffer
+    const targetW = 300;
+    scale = Math.max(2, Math.round(canvas.width / targetW));
+
+    renderW = Math.ceil(canvas.width / scale);
+    renderH = Math.ceil(canvas.height / scale);
+    imageData = ctx.createImageData(renderW, renderH);
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+  }
+
+  function getCanvasCoords(e) {
+    const rect = canvas.getBoundingClientRect();
+    let x, y;
+    if (e.touches) {
+      x = e.touches[0].clientX - rect.left;
+      y = e.touches[0].clientY - rect.top;
+    } else {
+      x = e.clientX - rect.left;
+      y = e.clientY - rect.top;
+    }
+    return {
+      x: x / rect.width,
+      y: y / rect.height
+    };
+  }
+
+  function addSource(normX, normY) {
+    if (sources.length >= 20) return; // cap at 20
+
+    sources.push({
+      x: normX,
+      y: normY,
+      birth: time,
+      amplitude: 1.0
+    });
+
+    if (hintVisible) {
+      hintVisible = false;
+      hint.style.opacity = '0';
+    }
+
+    updateSourceCount();
+  }
+
+  function updateSourceCount() {
+    if (sources.length === 0) {
+      sourceCountEl.textContent = '';
+    } else {
+      sourceCountEl.textContent = sources.length + ' source' + (sources.length > 1 ? 's' : '');
+    }
+  }
+
+  canvas.addEventListener('click', function(e) {
+    const coords = getCanvasCoords(e);
+    addSource(coords.x, coords.y);
+  });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    const coords = getCanvasCoords(e);
+    addSource(coords.x, coords.y);
+  }, { passive: false });
+
+  freqSlider.addEventListener('input', function() {
+    frequency = parseInt(this.value);
+    freqVal.textContent = frequency;
+  });
+
+  speedSlider.addEventListener('input', function() {
+    speed = parseInt(this.value);
+    speedVal.textContent = speed;
+  });
+
+  paletteSlider.addEventListener('input', function() {
+    paletteIndex = parseInt(this.value);
+    paletteVal.textContent = paletteNames[paletteIndex];
+  });
+
+  clearBtn.addEventListener('click', function() {
+    sources = [];
+    updateSourceCount();
+    hintVisible = true;
+    hint.style.opacity = '1';
+  });
+
+  // Build a lookup table for sin to avoid repeated Math.sin calls
+  const SIN_TABLE_SIZE = 4096;
+  const sinTable = new Float32Array(SIN_TABLE_SIZE);
+  for (let i = 0; i < SIN_TABLE_SIZE; i++) {
+    sinTable[i] = Math.sin((i / SIN_TABLE_SIZE) * Math.PI * 2);
+  }
+
+  function fastSin(x) {
+    // Normalize x to [0, 2*PI)
+    const norm = ((x % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const idx = (norm / (Math.PI * 2)) * SIN_TABLE_SIZE;
+    const i0 = idx | 0;
+    const frac = idx - i0;
+    const i1 = (i0 + 1) & (SIN_TABLE_SIZE - 1);
+    return sinTable[i0] + frac * (sinTable[i1] - sinTable[i0]);
+  }
+
+  // Pre-build palette LUT for current palette
+  const PALETTE_LUT_SIZE = 512;
+  let paletteLUT_R = new Uint8Array(PALETTE_LUT_SIZE);
+  let paletteLUT_G = new Uint8Array(PALETTE_LUT_SIZE);
+  let paletteLUT_B = new Uint8Array(PALETTE_LUT_SIZE);
+  let lastPaletteIndex = -1;
+
+  function buildPaletteLUT() {
+    if (paletteIndex === lastPaletteIndex) return;
+    lastPaletteIndex = paletteIndex;
+    const fn = palettes[paletteIndex];
+    for (let i = 0; i < PALETTE_LUT_SIZE; i++) {
+      const v = (i / (PALETTE_LUT_SIZE - 1)) * 2 - 1; // map to [-1, 1]
+      const [r, g, b] = fn(v);
+      paletteLUT_R[i] = Math.max(0, Math.min(255, r));
+      paletteLUT_G[i] = Math.max(0, Math.min(255, g));
+      paletteLUT_B[i] = Math.max(0, Math.min(255, b));
+    }
+  }
+
+  function render() {
+    if (!imageData || sources.length === 0) {
+      // Draw a subtle gradient background when no sources
+      const data = imageData ? imageData.data : null;
+      if (data) {
+        for (let y = 0; y < renderH; y++) {
+          const t = y / renderH;
+          const r = Math.floor(10 + 5 * t);
+          const g = Math.floor(10 + 5 * t);
+          const b = Math.floor(18 + 8 * t);
+          for (let x = 0; x < renderW; x++) {
+            const idx = (y * renderW + x) * 4;
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = 255;
+          }
+        }
+      }
+      return;
+    }
+
+    buildPaletteLUT();
+
+    const data = imageData.data;
+    const numSources = sources.length;
+    const freqFactor = frequency * 0.15;
+    const speedFactor = speed * 0.04;
+    const invNumSources = 1 / numSources;
+    const canvasW = canvas.width;
+    const canvasH = canvas.height;
+
+    // Pre-compute source positions in pixel space (at render resolution)
+    const srcX = new Float32Array(numSources);
+    const srcY = new Float32Array(numSources);
+    const srcBirth = new Float32Array(numSources);
+    for (let s = 0; s < numSources; s++) {
+      srcX[s] = sources[s].x * canvasW;
+      srcY[s] = sources[s].y * canvasH;
+      srcBirth[s] = sources[s].birth;
+    }
+
+    const timeSpeed = time * speedFactor;
+
+    for (let py = 0; py < renderH; py++) {
+      const worldY = py * scale;
+      const rowOffset = py * renderW;
+
+      for (let px = 0; px < renderW; px++) {
+        const worldX = px * scale;
+        let sum = 0;
+
+        for (let s = 0; s < numSources; s++) {
+          const dx = worldX - srcX[s];
+          const dy = worldY - srcY[s];
+          const dist = Math.sqrt(dx * dx + dy * dy);
+
+          // Age-based amplitude ramp (fade in over ~0.5s)
+          const age = time - srcBirth[s];
+          const amp = age < 0.5 ? age * 2 : 1;
+
+          sum += amp * fastSin(dist * freqFactor * 0.1 - timeSpeed);
+        }
+
+        // Normalize and apply slight nonlinearity for visual contrast
+        let v = sum * invNumSources;
+        // Soft clamp
+        if (v > 1) v = 1;
+        else if (v < -1) v = -1;
+
+        // Map to palette LUT index
+        const lutIdx = ((v + 1) * 0.5 * (PALETTE_LUT_SIZE - 1)) | 0;
+
+        const idx = (rowOffset + px) * 4;
+        data[idx]     = paletteLUT_R[lutIdx];
+        data[idx + 1] = paletteLUT_G[lutIdx];
+        data[idx + 2] = paletteLUT_B[lutIdx];
+        data[idx + 3] = 255;
+      }
+    }
+  }
+
+  function drawSourceDots() {
+    if (sources.length === 0) return;
+    const dpr = pixelRatio;
+
+    ctx.save();
+    for (let i = 0; i < sources.length; i++) {
+      const s = sources[i];
+      const sx = s.x * canvas.width;
+      const sy = s.y * canvas.height;
+      const age = time - s.birth;
+      const alpha = Math.min(1, age * 3) * 0.7;
+
+      // Outer glow
+      ctx.beginPath();
+      ctx.arc(sx, sy, 6 * dpr, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(140, 140, 200, ' + (alpha * 0.25) + ')';
+      ctx.fill();
+
+      // Inner dot
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.5 * dpr, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(200, 200, 255, ' + alpha + ')';
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Offscreen canvas for upscaling
+  let offCanvas = document.createElement('canvas');
+  let offCtx = offCanvas.getContext('2d');
+
+  let lastFrame = 0;
+
+  function loop(ts) {
+    requestAnimationFrame(loop);
+
+    const dt = Math.min(0.05, (ts - lastFrame) / 1000);
+    lastFrame = ts;
+    time += dt;
+
+    render();
+
+    if (imageData) {
+      // Put imageData onto small offscreen canvas, then draw scaled up
+      if (offCanvas.width !== renderW || offCanvas.height !== renderH) {
+        offCanvas.width = renderW;
+        offCanvas.height = renderH;
+      }
+      offCtx.putImageData(imageData, 0, 0);
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(offCanvas, 0, 0, renderW, renderH, 0, 0, canvas.width, canvas.height);
+    }
+
+    drawSourceDots();
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(loop);
+
+  // Seed with two sources to start with something visible
+  setTimeout(function() {
+    // Don't auto-seed. Let the user click.
+  }, 100);
+
+})();
+</script>
+
+</body>
+</html>

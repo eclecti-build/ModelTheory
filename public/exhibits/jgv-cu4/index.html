@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rain Harp</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #0b0c10;
+  overflow: hidden;
+  cursor: crosshair;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#label {
+  position: fixed;
+  bottom: 14px;
+  right: 16px;
+  font: 10px/1.4 'SF Mono', 'Menlo', 'Consolas', monospace;
+  color: rgba(140, 150, 170, 0.35);
+  pointer-events: none;
+  text-align: right;
+  user-select: none;
+}
+#start-hint {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  font: 13px/1.6 'SF Mono', 'Menlo', 'Consolas', monospace;
+  color: rgba(160, 170, 190, 0.6);
+  letter-spacing: 2px;
+  text-transform: lowercase;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 2s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="start-hint">click to begin</div>
+<div id="label">rain harp</div>
+<script>
+(function() {
+'use strict';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hintEl = document.getElementById('start-hint');
+
+let W, H;
+let audioCtx = null;
+let masterGain = null;
+let reverbNode = null;
+let strings = [];
+let drops = [];
+let splashes = [];
+let started = false;
+let time = 0;
+let dropTimer = 0;
+let windPhase = 0;
+
+// Pentatonic scale frequencies across several octaves
+const SCALE = [];
+const BASE_NOTES = [261.63, 293.66, 329.63, 392.00, 440.00]; // C D E G A
+for (let oct = 0; oct < 3; oct++) {
+  for (const f of BASE_NOTES) {
+    SCALE.push(f * Math.pow(2, oct - 1));
+  }
+}
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  layoutStrings();
+}
+
+function layoutStrings() {
+  const count = Math.max(5, Math.min(15, Math.floor(W / 90)));
+  const margin = W * 0.08;
+  const spacing = (W - margin * 2) / (count - 1);
+
+  strings = [];
+  for (let i = 0; i < count; i++) {
+    const x = margin + i * spacing;
+    const noteIdx = i % SCALE.length;
+    strings.push({
+      x: x,
+      freq: SCALE[noteIdx],
+      amplitude: 0,       // current vibration amplitude
+      phase: Math.random() * Math.PI * 2,
+      decay: 0.97,
+      thickness: 1 + Math.random() * 0.5,
+      hue: 200 + (i / count) * 60,
+      lastPluck: -1000,
+    });
+  }
+}
+
+function initAudio() {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.15;
+
+  // Simple convolution-free reverb using feedback delay
+  const dryGain = audioCtx.createGain();
+  dryGain.gain.value = 0.7;
+
+  const wetGain = audioCtx.createGain();
+  wetGain.gain.value = 0.4;
+
+  const delay1 = audioCtx.createDelay(1.0);
+  delay1.delayTime.value = 0.12;
+  const fb1 = audioCtx.createGain();
+  fb1.gain.value = 0.35;
+
+  const delay2 = audioCtx.createDelay(1.0);
+  delay2.delayTime.value = 0.23;
+  const fb2 = audioCtx.createGain();
+  fb2.gain.value = 0.28;
+
+  const delay3 = audioCtx.createDelay(1.0);
+  delay3.delayTime.value = 0.37;
+  const fb3 = audioCtx.createGain();
+  fb3.gain.value = 0.22;
+
+  const lpFilter = audioCtx.createBiquadFilter();
+  lpFilter.type = 'lowpass';
+  lpFilter.frequency.value = 2500;
+
+  // Dry path
+  masterGain.connect(dryGain);
+  dryGain.connect(audioCtx.destination);
+
+  // Wet path (parallel delays)
+  masterGain.connect(delay1);
+  delay1.connect(fb1);
+  fb1.connect(delay1);
+  delay1.connect(lpFilter);
+
+  masterGain.connect(delay2);
+  delay2.connect(fb2);
+  fb2.connect(delay2);
+  delay2.connect(lpFilter);
+
+  masterGain.connect(delay3);
+  delay3.connect(fb3);
+  fb3.connect(delay3);
+  delay3.connect(lpFilter);
+
+  lpFilter.connect(wetGain);
+  wetGain.connect(audioCtx.destination);
+
+  reverbNode = masterGain;
+}
+
+function pluckString(str, velocity) {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+
+  str.amplitude = Math.min(str.amplitude + velocity * 12, 20);
+  str.lastPluck = time;
+
+  const fundamental = str.freq;
+  const dur = 1.5 + Math.random() * 1.5;
+  const vol = 0.08 + velocity * 0.12;
+
+  // Karplus-Strong-ish: a few harmonics with fast high-harmonic decay
+  const harmonics = [1, 2, 3, 4, 5, 7];
+  const amps =      [1, 0.5, 0.25, 0.12, 0.06, 0.03];
+  const decays =    [dur, dur * 0.6, dur * 0.35, dur * 0.2, dur * 0.12, dur * 0.08];
+
+  for (let h = 0; h < harmonics.length; h++) {
+    const freq = fundamental * harmonics[h];
+    if (freq > 8000) continue;
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+
+    gain.gain.setValueAtTime(vol * amps[h], now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + decays[h]);
+
+    osc.connect(gain);
+    gain.connect(reverbNode);
+    osc.start(now);
+    osc.stop(now + decays[h] + 0.1);
+  }
+}
+
+function spawnDrop() {
+  const wind = Math.sin(windPhase) * 0.3;
+  const x = Math.random() * W;
+  drops.push({
+    x: x,
+    y: -5,
+    vx: wind * 40 + (Math.random() - 0.5) * 15,
+    vy: 120 + Math.random() * 180,
+    radius: 1.2 + Math.random() * 1.8,
+    opacity: 0.3 + Math.random() * 0.4,
+    trail: [],
+  });
+}
+
+function spawnSplash(x, y, hue) {
+  const count = 3 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < count; i++) {
+    const angle = -Math.PI * 0.2 - Math.random() * Math.PI * 0.6;
+    const speed = 20 + Math.random() * 60;
+    splashes.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 1,
+      decay: 0.015 + Math.random() * 0.02,
+      radius: 0.8 + Math.random() * 1,
+      hue: hue,
+    });
+  }
+}
+
+function update(dt) {
+  time += dt;
+  windPhase += dt * 0.15;
+
+  // Spawn drops at variable rate
+  const rate = 3 + Math.sin(time * 0.3) * 2 + Math.sin(time * 0.07) * 3;
+  dropTimer += dt * Math.max(0.5, rate);
+  while (dropTimer > 0) {
+    spawnDrop();
+    dropTimer -= 1;
+  }
+
+  // Update drops
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.vy += 300 * dt; // gravity
+
+    d.trail.push({ x: d.x, y: d.y, opacity: d.opacity });
+    if (d.trail.length > 4) d.trail.shift();
+
+    // Check string collisions
+    let hit = false;
+    for (const s of strings) {
+      const dx = d.x - s.x;
+      if (Math.abs(dx) < 6) {
+        const velocity = Math.sqrt(d.vx * d.vx + d.vy * d.vy) / 400;
+        pluckString(s, Math.min(velocity, 1));
+        spawnSplash(d.x, d.y, s.hue);
+        hit = true;
+        break;
+      }
+    }
+
+    if (hit || d.y > H + 10 || d.x < -20 || d.x > W + 20) {
+      drops.splice(i, 1);
+    }
+  }
+
+  // Update splashes
+  for (let i = splashes.length - 1; i >= 0; i--) {
+    const s = splashes[i];
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.vy += 200 * dt;
+    s.life -= s.decay;
+    if (s.life <= 0) splashes.splice(i, 1);
+  }
+
+  // Decay string vibrations
+  for (const s of strings) {
+    s.amplitude *= Math.pow(s.decay, dt * 60);
+    if (s.amplitude < 0.01) s.amplitude = 0;
+    s.phase += dt * 12;
+  }
+}
+
+function drawString(s) {
+  const topY = H * 0.06;
+  const botY = H * 0.94;
+  const segments = 80;
+  const segH = (botY - topY) / segments;
+
+  ctx.beginPath();
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const y = topY + t * (botY - topY);
+    // Standing wave: sin envelope with traveling component
+    const envelope = Math.sin(t * Math.PI);
+    const wave = Math.sin(s.phase + t * Math.PI * 3) * envelope;
+    const x = s.x + wave * s.amplitude;
+
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+
+  // Glow intensity based on amplitude
+  const glow = Math.min(s.amplitude / 8, 1);
+  const alpha = 0.15 + glow * 0.7;
+  ctx.strokeStyle = `hsla(${s.hue}, 50%, ${55 + glow * 30}%, ${alpha})`;
+  ctx.lineWidth = s.thickness + glow * 2;
+  ctx.stroke();
+
+  // Bright core
+  if (glow > 0.05) {
+    ctx.strokeStyle = `hsla(${s.hue}, 30%, 90%, ${glow * 0.5})`;
+    ctx.lineWidth = s.thickness * 0.5;
+    ctx.stroke();
+  }
+
+  // Anchor points
+  const anchorAlpha = 0.15 + glow * 0.3;
+  ctx.fillStyle = `hsla(${s.hue}, 40%, 70%, ${anchorAlpha})`;
+  ctx.beginPath();
+  ctx.arc(s.x, topY, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(s.x, botY, 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawDrop(d) {
+  // Trail
+  for (let i = 0; i < d.trail.length; i++) {
+    const t = d.trail[i];
+    const a = (i / d.trail.length) * 0.15 * t.opacity;
+    ctx.fillStyle = `rgba(160, 180, 210, ${a})`;
+    ctx.beginPath();
+    const r = d.radius * (i / d.trail.length) * 0.6;
+    ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Drop body
+  ctx.fillStyle = `rgba(180, 195, 220, ${d.opacity})`;
+  ctx.beginPath();
+  ctx.arc(d.x, d.y, d.radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawSplash(s) {
+  const a = s.life * 0.6;
+  ctx.fillStyle = `hsla(${s.hue}, 50%, 75%, ${a})`;
+  ctx.beginPath();
+  ctx.arc(s.x, s.y, s.radius * s.life, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawBackground() {
+  // Subtle gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#0b0c10');
+  grad.addColorStop(0.5, '#0e1018');
+  grad.addColorStop(1, '#0b0c10');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+let lastTime = 0;
+function frame(ts) {
+  const dt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+
+  if (started) {
+    update(dt);
+  }
+
+  drawBackground();
+
+  // Draw strings
+  for (const s of strings) {
+    drawString(s);
+  }
+
+  // Draw drops
+  for (const d of drops) {
+    drawDrop(d);
+  }
+
+  // Draw splashes
+  for (const s of splashes) {
+    drawSplash(s);
+  }
+
+  requestAnimationFrame(frame);
+}
+
+// Interaction: click/tap to pluck nearest string, or drag to strum
+let isDragging = false;
+let lastDragX = 0;
+const pluckedDuringDrag = new Set();
+
+function getPointerPos(e) {
+  const t = e.touches ? e.touches[0] : e;
+  return { x: t.clientX, y: t.clientY };
+}
+
+function handlePluck(x, y) {
+  let nearest = null;
+  let nearDist = Infinity;
+  for (const s of strings) {
+    const d = Math.abs(s.x - x);
+    if (d < nearDist) { nearDist = d; nearest = s; }
+  }
+  if (nearest && nearDist < 60) {
+    const velocity = 0.4 + Math.random() * 0.4;
+    pluckString(nearest, velocity);
+    spawnSplash(x, y, nearest.hue);
+    return nearest;
+  }
+  return null;
+}
+
+function handleStrum(fromX, toX, y) {
+  for (const s of strings) {
+    if (pluckedDuringDrag.has(s)) continue;
+    if ((fromX <= s.x && s.x <= toX) || (toX <= s.x && s.x <= fromX)) {
+      const velocity = 0.3 + Math.random() * 0.3;
+      pluckString(s, velocity);
+      spawnSplash(s.x, y, s.hue);
+      pluckedDuringDrag.add(s);
+    }
+  }
+}
+
+function onStart(e) {
+  if (!started) {
+    started = true;
+    initAudio();
+    hintEl.style.opacity = '0';
+  }
+  const pos = getPointerPos(e);
+  isDragging = true;
+  lastDragX = pos.x;
+  pluckedDuringDrag.clear();
+  handlePluck(pos.x, pos.y);
+}
+
+function onMove(e) {
+  if (!isDragging) return;
+  const pos = getPointerPos(e);
+  handleStrum(lastDragX, pos.x, pos.y);
+  lastDragX = pos.x;
+}
+
+function onEnd() {
+  isDragging = false;
+  pluckedDuringDrag.clear();
+}
+
+canvas.addEventListener('mousedown', onStart);
+canvas.addEventListener('mousemove', onMove);
+canvas.addEventListener('mouseup', onEnd);
+canvas.addEventListener('mouseleave', onEnd);
+canvas.addEventListener('touchstart', (e) => { e.preventDefault(); onStart(e); }, { passive: false });
+canvas.addEventListener('touchmove', (e) => { e.preventDefault(); onMove(e); }, { passive: false });
+canvas.addEventListener('touchend', onEnd);
+
+window.addEventListener('resize', resize);
+resize();
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

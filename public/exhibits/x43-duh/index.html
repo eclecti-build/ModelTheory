@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>x43-duh</title>
+    <link rel="stylesheet" href="./style.css" />
+    <meta name="color-scheme" content="dark light" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="top__title">
+          <div class="kicker">Finite structures, drawn by hand</div>
+          <h1>Back-and-forth sketchpad</h1>
+          <p class="sub">
+            Build two tiny worlds. Then ask if they match, exactly or up to a fixed number of rounds.
+          </p>
+        </div>
+        <div class="top__controls">
+          <div class="pill">
+            <label for="kDepth">Rounds</label>
+            <input id="kDepth" type="range" min="0" max="6" step="1" value="3" />
+            <output id="kDepthOut" for="kDepth">3</output>
+          </div>
+          <div class="btnrow">
+            <button class="btn" id="randomizeBtn" type="button">Randomize</button>
+            <button class="btn" id="swapBtn" type="button">Swap</button>
+            <button class="btn danger" id="clearBtn" type="button">Clear</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="status" aria-live="polite">
+        <div class="status__item">
+          <div class="status__label">Exact isomorphism</div>
+          <div class="status__value" id="isoStatus">Not checked</div>
+        </div>
+        <div class="status__item">
+          <div class="status__label">Back-and-forth (k rounds)</div>
+          <div class="status__value" id="kStatus">Not checked</div>
+        </div>
+        <div class="status__item">
+          <div class="status__label">Mapping (if found)</div>
+          <div class="status__value mono" id="mapStatus">-</div>
+        </div>
+      </section>
+
+      <main class="grid">
+        <section class="panel" data-which="A">
+          <div class="panel__head">
+            <div class="panel__title">
+              <h2>Structure A</h2>
+              <div class="panel__meta" id="metaA">0 nodes</div>
+            </div>
+            <div class="tools" role="group" aria-label="Tools for A">
+              <button class="tool" data-tool="node" data-which="A" type="button">Add nodes</button>
+              <button class="tool" data-tool="edge" data-which="A" type="button">Toggle edges</button>
+              <button class="tool" data-tool="paint" data-which="A" type="button">Paint</button>
+              <button class="tool" data-tool="erase" data-which="A" type="button">Erase</button>
+              <div class="colorchip">
+                <label class="sr" for="colorA">Color</label>
+                <select id="colorA" data-which="A">
+                  <option value="0">None</option>
+                  <option value="1">Amber</option>
+                  <option value="2">Cyan</option>
+                  <option value="3">Violet</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="canvasWrap">
+            <canvas id="canvasA" class="canvas" aria-label="Canvas for structure A"></canvas>
+            <div class="hint">
+              Drag nodes. Click to act. Edge tool uses two clicks. Erase removes a node.
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" data-which="B">
+          <div class="panel__head">
+            <div class="panel__title">
+              <h2>Structure B</h2>
+              <div class="panel__meta" id="metaB">0 nodes</div>
+            </div>
+            <div class="tools" role="group" aria-label="Tools for B">
+              <button class="tool" data-tool="node" data-which="B" type="button">Add nodes</button>
+              <button class="tool" data-tool="edge" data-which="B" type="button">Toggle edges</button>
+              <button class="tool" data-tool="paint" data-which="B" type="button">Paint</button>
+              <button class="tool" data-tool="erase" data-which="B" type="button">Erase</button>
+              <div class="colorchip">
+                <label class="sr" for="colorB">Color</label>
+                <select id="colorB" data-which="B">
+                  <option value="0">None</option>
+                  <option value="1">Amber</option>
+                  <option value="2">Cyan</option>
+                  <option value="3">Violet</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="canvasWrap">
+            <canvas id="canvasB" class="canvas" aria-label="Canvas for structure B"></canvas>
+            <div class="hint">
+              Tip: try same node count first. The game result can be true even when not isomorphic.
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="footer__left">
+          This exhibit uses one binary relation (edges) and one unary label (node color).
+        </div>
+        <div class="footer__right">
+          Your drawings are saved locally in this browser.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

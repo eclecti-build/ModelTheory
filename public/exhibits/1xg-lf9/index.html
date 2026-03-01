@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0e14;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  position: absolute; top: 0; left: 0;
+}
+#ui {
+  position: absolute; bottom: 16px; left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 170, 200, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 4s ease;
+  text-align: center;
+}
+#ui.faded { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">touch to disturb</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const ui = document.getElementById('ui');
+
+  let W, H, dpr;
+  let particles = [];
+  let attractors = [];
+  let time = 0;
+  let audioCtx = null;
+  let gainNode = null;
+  let oscillators = [];
+  let audioStarted = false;
+
+  const CONFIG = {
+    particleCount: 2400,
+    trailAlpha: 0.012,
+    particleAlpha: 0.6,
+    speed: 0.4,
+    noiseScale: 0.0018,
+    attractorDecay: 0.985,
+    attractorStrength: 120,
+    colorCycleSpeed: 0.00008,
+    tideFrequency: 0.0003,
+    tideAmplitude: 0.35
+  };
+
+  // Simple 2D noise via permutation table
+  const perm = new Uint8Array(512);
+  const grad = [
+    [1,1],[-1,1],[1,-1],[-1,-1],
+    [1,0],[-1,0],[0,1],[0,-1]
+  ];
+
+  function initNoise() {
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  }
+
+  function dot2(g, x, y) { return g[0]*x + g[1]*y; }
+
+  function noise2D(x, y) {
+    const X = Math.floor(x) & 255;
+    const Y = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const aa = perm[perm[X] + Y] & 7;
+    const ab = perm[perm[X] + Y + 1] & 7;
+    const ba = perm[perm[X + 1] + Y] & 7;
+    const bb = perm[perm[X + 1] + Y + 1] & 7;
+    const x1 = dot2(grad[aa], xf, yf) * (1-u) + dot2(grad[ba], xf-1, yf) * u;
+    const x2 = dot2(grad[ab], xf, yf-1) * (1-u) + dot2(grad[bb], xf-1, yf-1) * u;
+    return x1 * (1-v) + x2 * v;
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function hslToRgb(h, s, l) {
+    h = h % 360;
+    if (h < 0) h += 360;
+    s /= 100; l /= 100;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+    const m = l - c / 2;
+    let r, g, b;
+    if (h < 60)       { r=c; g=x; b=0; }
+    else if (h < 120) { r=x; g=c; b=0; }
+    else if (h < 180) { r=0; g=c; b=x; }
+    else if (h < 240) { r=0; g=x; b=c; }
+    else if (h < 300) { r=x; g=0; b=c; }
+    else              { r=c; g=0; b=x; }
+    return [
+      Math.round((r+m)*255),
+      Math.round((g+m)*255),
+      Math.round((b+m)*255)
+    ];
+  }
+
+  class Particle {
+    constructor() {
+      this.reset();
+      this.age = Math.random() * 400;
+    }
+
+    reset() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.vx = 0;
+      this.vy = 0;
+      this.age = 0;
+      this.maxAge = 300 + Math.random() * 500;
+      this.size = 0.5 + Math.random() * 1.5;
+      this.hueOffset = (Math.random() - 0.5) * 30;
+    }
+
+    update(dt) {
+      const ns = CONFIG.noiseScale;
+      const t = time * 0.0005;
+
+      // Flow field from layered noise
+      const n1 = noise2D(this.x * ns + t, this.y * ns + t * 0.7);
+      const n2 = noise2D(this.x * ns * 2.3 + 100 + t * 0.3, this.y * ns * 2.3 + 100);
+      const angle = (n1 + n2 * 0.4) * Math.PI * 2.5;
+
+      // Tidal pull: oscillating vertical bias
+      const tide = Math.sin(time * CONFIG.tideFrequency) * CONFIG.tideAmplitude;
+      const tideLateral = Math.cos(time * CONFIG.tideFrequency * 0.7) * CONFIG.tideAmplitude * 0.5;
+
+      let fx = Math.cos(angle) * CONFIG.speed + tideLateral;
+      let fy = Math.sin(angle) * CONFIG.speed + tide;
+
+      // Attractor influence
+      for (let i = 0; i < attractors.length; i++) {
+        const a = attractors[i];
+        const dx = a.x - this.x;
+        const dy = a.y - this.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) + 1;
+        if (dist < 300) {
+          const force = a.strength / (dist * dist) * CONFIG.attractorStrength;
+          // Spiral instead of direct pull
+          fx += (dx * Math.cos(0.8) - dy * Math.sin(0.8)) / dist * force;
+          fy += (dx * Math.sin(0.8) + dy * Math.cos(0.8)) / dist * force;
+        }
+      }
+
+      this.vx = this.vx * 0.92 + fx * 0.08;
+      this.vy = this.vy * 0.92 + fy * 0.08;
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      this.age += dt;
+
+      // Wrap edges with margin
+      const margin = 20;
+      if (this.x < -margin) this.x += W + margin * 2;
+      if (this.x > W + margin) this.x -= W + margin * 2;
+      if (this.y < -margin) this.y += H + margin * 2;
+      if (this.y > H + margin) this.y -= H + margin * 2;
+
+      if (this.age > this.maxAge) this.reset();
+    }
+
+    draw(baseHue) {
+      const lifeFraction = this.age / this.maxAge;
+      // Fade in and out
+      const alpha = lifeFraction < 0.1
+        ? lifeFraction / 0.1
+        : lifeFraction > 0.8
+          ? 1 - (lifeFraction - 0.8) / 0.2
+          : 1;
+
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      const speedAlpha = Math.min(speed / 2, 1);
+
+      const h = baseHue + this.hueOffset + speed * 15;
+      const s = 40 + speed * 20;
+      const l = 45 + speed * 15;
+      const [r, g, b] = hslToRgb(h, Math.min(s, 70), Math.min(l, 75));
+
+      const finalAlpha = alpha * speedAlpha * CONFIG.particleAlpha;
+      ctx.fillStyle = `rgba(${r},${g},${b},${finalAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function initParticles() {
+    particles = [];
+    for (let i = 0; i < CONFIG.particleCount; i++) {
+      particles.push(new Particle());
+    }
+  }
+
+  function addAttractor(x, y) {
+    attractors.push({
+      x, y,
+      strength: 1 + Math.random() * 0.5,
+      born: time
+    });
+    if (attractors.length > 12) attractors.shift();
+  }
+
+  // Audio
+  function initAudio() {
+    if (audioStarted) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = 0;
+      gainNode.connect(audioCtx.destination);
+
+      // Drone layer: several detuned sine waves
+      const freqs = [55, 82.5, 110, 165];
+      freqs.forEach(f => {
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = f + (Math.random() - 0.5) * 2;
+        g.gain.value = 0.04;
+        osc.connect(g);
+        g.connect(gainNode);
+        osc.start();
+        oscillators.push({ osc, gain: g, baseFreq: f });
+      });
+
+      // Fade in master
+      gainNode.gain.setTargetAtTime(0.15, audioCtx.currentTime, 2);
+      audioStarted = true;
+    } catch(e) {
+      // Audio not available, that's fine
+    }
+  }
+
+  function updateAudio() {
+    if (!audioCtx || !audioStarted) return;
+    const tide = Math.sin(time * CONFIG.tideFrequency);
+
+    oscillators.forEach((o, i) => {
+      const detune = tide * 3 + Math.sin(time * 0.0001 + i) * 2;
+      o.osc.frequency.setTargetAtTime(
+        o.baseFreq + detune,
+        audioCtx.currentTime, 0.1
+      );
+      // Subtle volume modulation
+      const vol = 0.03 + Math.abs(tide) * 0.02 + (attractors.length > 0 ? 0.01 : 0);
+      o.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.3);
+    });
+  }
+
+  // Interaction
+  function onPointer(e) {
+    e.preventDefault();
+    initAudio();
+
+    const rect = canvas.getBoundingClientRect();
+    let touches;
+    if (e.touches) {
+      touches = Array.from(e.touches).map(t => ({
+        x: t.clientX - rect.left,
+        y: t.clientY - rect.top
+      }));
+    } else {
+      touches = [{ x: e.clientX - rect.left, y: e.clientY - rect.top }];
+    }
+
+    touches.forEach(t => addAttractor(t.x, t.y));
+
+    if (!ui.classList.contains('faded')) {
+      ui.classList.add('faded');
+    }
+  }
+
+  canvas.addEventListener('pointerdown', onPointer);
+  canvas.addEventListener('pointermove', function(e) {
+    if (e.buttons > 0) onPointer(e);
+  });
+  canvas.addEventListener('touchstart', onPointer, { passive: false });
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    onPointer(e);
+  }, { passive: false });
+
+  window.addEventListener('resize', function() {
+    resize();
+  });
+
+  // Main loop
+  let lastTime = 0;
+
+  function frame(ts) {
+    if (!lastTime) lastTime = ts;
+    const rawDt = Math.min(ts - lastTime, 50);
+    const dt = rawDt / 16.667;
+    lastTime = ts;
+    time += rawDt;
+
+    // Clear with semi-transparent overlay for trails
+    ctx.fillStyle = `rgba(10, 14, 20, ${CONFIG.trailAlpha})`;
+    ctx.fillRect(0, 0, W, H);
+
+    // Update attractors
+    for (let i = attractors.length - 1; i >= 0; i--) {
+      attractors[i].strength *= CONFIG.attractorDecay;
+      if (attractors[i].strength < 0.01) {
+        attractors.splice(i, 1);
+      }
+    }
+
+    // Base hue drifts slowly
+    const baseHue = 200 + Math.sin(time * CONFIG.colorCycleSpeed) * 40;
+
+    // Update and draw particles
+    for (let i = 0; i < particles.length; i++) {
+      particles[i].update(dt);
+      particles[i].draw(baseHue);
+    }
+
+    // Subtle vignette
+    const vGrad = ctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.3, W/2, H/2, Math.max(W,H)*0.8);
+    vGrad.addColorStop(0, 'rgba(10,14,20,0)');
+    vGrad.addColorStop(1, 'rgba(10,14,20,0.5)');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    updateAudio();
+    requestAnimationFrame(frame);
+  }
+
+  initNoise();
+  resize();
+  initParticles();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

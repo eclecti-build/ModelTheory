@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Folding Light</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #f5ede3;
+  }
+  canvas#gl {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #info {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Georgia', serif;
+    font-size: 13px;
+    color: rgba(120, 90, 60, 0.5);
+    letter-spacing: 0.08em;
+    pointer-events: none;
+    user-select: none;
+    text-align: center;
+    transition: opacity 3s ease;
+  }
+  #info.faded { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="info">move to shift the light</div>
+<script>
+(function() {
+  const canvas = document.getElementById('gl');
+  const gl = canvas.getContext('webgl', { alpha: false, antialias: true, preserveDrawingBuffer: false });
+
+  if (!gl) {
+    document.body.innerHTML = '<p style="padding:2em;font-family:Georgia,serif;color:#785a3c;">WebGL not available.</p>';
+    return;
+  }
+
+  let mouse = { x: 0.5, y: 0.5 };
+  let smoothMouse = { x: 0.5, y: 0.5 };
+
+  document.addEventListener('mousemove', function(e) {
+    mouse.x = e.clientX / window.innerWidth;
+    mouse.y = 1.0 - e.clientY / window.innerHeight;
+  });
+  document.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX / window.innerWidth;
+    mouse.y = 1.0 - t.clientY / window.innerHeight;
+  }, { passive: false });
+
+  setTimeout(function() {
+    const info = document.getElementById('info');
+    if (info) info.classList.add('faded');
+  }, 4000);
+
+  const vertSrc = `
+    attribute vec2 a_position;
+    varying vec2 v_uv;
+    void main() {
+      v_uv = a_position * 0.5 + 0.5;
+      gl_Position = vec4(a_position, 0.0, 1.0);
+    }
+  `;
+
+  const fragSrc = `
+    precision highp float;
+    varying vec2 v_uv;
+    uniform float u_time;
+    uniform vec2 u_mouse;
+    uniform vec2 u_resolution;
+
+    // Attempt at capturing how light bends through translucent layers,
+    // the soft caustics you see on a wall when sun hits a glass of water.
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash(i);
+      float b = hash(i + vec2(1.0, 0.0));
+      float c = hash(i + vec2(0.0, 1.0));
+      float d = hash(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+
+    float fbm(vec2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+      for (int i = 0; i < 6; i++) {
+        v += a * noise(p);
+        p = rot * p * 2.0;
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    // Simulate caustic-like interference patterns
+    float caustic(vec2 uv, float t) {
+      float s = 0.0;
+      for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        vec2 p = uv * (3.0 + fi * 1.5);
+        p += vec2(
+          sin(t * 0.3 + fi * 1.7) * 0.8,
+          cos(t * 0.25 + fi * 2.1) * 0.6
+        );
+        float n = fbm(p + fbm(p + t * 0.1));
+        s += n / (1.0 + fi * 0.5);
+      }
+      return s / 2.0;
+    }
+
+    // Soft fold function: models refraction through layered sheets
+    float fold(float x, float sharpness) {
+      return 1.0 - abs(2.0 * fract(x * 0.5) - 1.0);
+    }
+
+    void main() {
+      vec2 uv = v_uv;
+      float aspect = u_resolution.x / u_resolution.y;
+      vec2 st = vec2(uv.x * aspect, uv.y);
+
+      // Light source influenced by mouse
+      vec2 light = u_mouse * vec2(aspect, 1.0);
+
+      float t = u_time * 0.15;
+
+      // Distance from light center
+      float d = length(st - light);
+
+      // Primary caustic layers
+      float c1 = caustic(st * 1.2, t);
+      float c2 = caustic(st * 0.8 + vec2(3.7, 1.2), t * 1.3 + 2.0);
+      float c3 = caustic(st * 1.5 + vec2(-1.3, 2.8), t * 0.7 + 5.0);
+
+      // Fold the caustics to get that refractive look
+      float f1 = fold(c1 * 3.0, 2.0);
+      float f2 = fold(c2 * 2.5, 1.5);
+      float f3 = fold(c3 * 2.8, 1.8);
+
+      // Radial attenuation from light source
+      float radial = 1.0 / (1.0 + d * d * 0.6);
+      float softGlow = exp(-d * 0.8);
+
+      // Base warm paper color
+      vec3 paper = vec3(0.961, 0.929, 0.89); // #f5ede3
+
+      // Light colors: golden, rose, soft amber
+      vec3 golden  = vec3(0.95, 0.85, 0.55);
+      vec3 rose    = vec3(0.95, 0.75, 0.7);
+      vec3 amber   = vec3(0.98, 0.88, 0.65);
+      vec3 cream   = vec3(0.99, 0.95, 0.88);
+
+      // Combine caustic layers with different tints
+      vec3 light1 = mix(cream, golden, f1) * f1;
+      vec3 light2 = mix(cream, rose, f2) * f2;
+      vec3 light3 = mix(cream, amber, f3) * f3;
+
+      vec3 caustics = (light1 + light2 * 0.7 + light3 * 0.5) * 0.35;
+
+      // Apply radial falloff so it feels like light spreading from a source
+      caustics *= mix(0.5, 1.0, radial);
+      caustics += cream * softGlow * 0.15;
+
+      // Subtle warm shadow in the periphery
+      float vignette = 1.0 - smoothstep(0.3, 1.5, d);
+
+      // Slow breathing pulse
+      float breath = 0.95 + 0.05 * sin(t * 2.0);
+
+      // Compose
+      vec3 color = paper + caustics * breath;
+
+      // Very subtle paper texture
+      float grain = (noise(st * 40.0) - 0.5) * 0.015;
+      color += vec3(grain);
+
+      // Warm vignette at edges of viewport (not light source)
+      float edgeD = length((v_uv - 0.5) * vec2(aspect, 1.0));
+      float edgeVig = smoothstep(0.4, 1.2, edgeD);
+      color = mix(color, paper * 0.92, edgeVig * 0.3);
+
+      // Keep values in a pleasant range, not too bright
+      color = clamp(color, 0.0, 1.0);
+
+      gl_FragColor = vec4(color, 1.0);
+    }
+  `;
+
+  function createShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(s));
+      gl.deleteShader(s);
+      return null;
+    }
+    return s;
+  }
+
+  const vs = createShader(gl.VERTEX_SHADER, vertSrc);
+  const fs = createShader(gl.FRAGMENT_SHADER, fragSrc);
+  if (!vs || !fs) return;
+
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(prog));
+    return;
+  }
+  gl.useProgram(prog);
+
+  const aPos = gl.getAttribLocation(prog, 'a_position');
+  const uTime = gl.getUniformLocation(prog, 'u_time');
+  const uMouse = gl.getUniformLocation(prog, 'u_mouse');
+  const uRes = gl.getUniformLocation(prog, 'u_resolution');
+
+  const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.floor(canvas.clientWidth * dpr);
+    const h = Math.floor(canvas.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+
+  const startTime = performance.now();
+
+  function frame() {
+    resize();
+    gl.viewport(0, 0, canvas.width, canvas.height);
+
+    smoothMouse.x += (mouse.x - smoothMouse.x) * 0.03;
+    smoothMouse.y += (mouse.y - smoothMouse.y) * 0.03;
+
+    const t = (performance.now() - startTime) / 1000.0;
+    gl.uniform1f(uTime, t);
+    gl.uniform2f(uMouse, smoothMouse.x, smoothMouse.y);
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

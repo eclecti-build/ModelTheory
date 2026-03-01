@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0a0f;
+    cursor: crosshair;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #info {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(180, 190, 210, 0.4);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    pointer-events: none;
+    transition: opacity 3s ease;
+    text-align: center;
+  }
+  #info.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move your cursor to disturb the surface</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let cols, rows;
+  const SPACING = 14;
+  const DAMPING = 0.965;
+  const SPREAD = 0.24;
+  const MOUSE_RADIUS = 120;
+  const MOUSE_FORCE = 4.5;
+
+  // Two height buffers for wave simulation
+  let current, previous;
+  // Velocity buffer for color generation
+  let velocity;
+  // Accumulated color memory
+  let colorR, colorG, colorB;
+
+  let mouseX = -9999, mouseY = -9999;
+  let prevMouseX = -9999, prevMouseY = -9999;
+  let mouseActive = false;
+  let interacted = false;
+  let frameCount = 0;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    cols = Math.ceil(W / SPACING) + 2;
+    rows = Math.ceil(H / SPACING) + 2;
+    const len = cols * rows;
+
+    current = new Float32Array(len);
+    previous = new Float32Array(len);
+    velocity = new Float32Array(len);
+    colorR = new Float32Array(len);
+    colorG = new Float32Array(len);
+    colorB = new Float32Array(len);
+  }
+
+  function idx(x, y) {
+    return y * cols + x;
+  }
+
+  function propagate() {
+    for (let y = 1; y < rows - 1; y++) {
+      for (let x = 1; x < cols - 1; x++) {
+        const i = idx(x, y);
+        const neighbors =
+          current[idx(x - 1, y)] +
+          current[idx(x + 1, y)] +
+          current[idx(x, y - 1)] +
+          current[idx(x, y + 1)];
+
+        const val = (neighbors * SPREAD * 2 + current[i] * (1 - SPREAD * 4)) * 2 - previous[i];
+        previous[i] = val * DAMPING;
+      }
+    }
+
+    // Swap buffers
+    const temp = current;
+    current = previous;
+    previous = temp;
+  }
+
+  function applyMouse() {
+    if (!mouseActive) return;
+
+    const dx = mouseX - prevMouseX;
+    const dy = mouseY - prevMouseY;
+    const speed = Math.sqrt(dx * dx + dy * dy);
+    const force = Math.min(speed * 0.3, MOUSE_FORCE);
+
+    const cx = Math.floor(mouseX / SPACING);
+    const cy = Math.floor(mouseY / SPACING);
+    const r = Math.ceil(MOUSE_RADIUS / SPACING);
+
+    for (let oy = -r; oy <= r; oy++) {
+      for (let ox = -r; ox <= r; ox++) {
+        const gx = cx + ox;
+        const gy = cy + oy;
+        if (gx < 1 || gx >= cols - 1 || gy < 1 || gy >= rows - 1) continue;
+
+        const px = gx * SPACING;
+        const py = gy * SPACING;
+        const distSq = (px - mouseX) * (px - mouseX) + (py - mouseY) * (py - mouseY);
+        const rSq = MOUSE_RADIUS * MOUSE_RADIUS;
+
+        if (distSq < rSq) {
+          const falloff = 1 - distSq / rSq;
+          const strength = falloff * falloff * force;
+          current[idx(gx, gy)] += strength;
+        }
+      }
+    }
+
+    prevMouseX = mouseX;
+    prevMouseY = mouseY;
+  }
+
+  function computeVelocity() {
+    for (let i = 0; i < current.length; i++) {
+      velocity[i] = current[i] - previous[i];
+    }
+  }
+
+  // Color palette based on wave height and velocity
+  function heightToColor(h, v, memory) {
+    const absH = Math.abs(h);
+    const absV = Math.abs(v);
+
+    // Positive displacement: warm tones (amber to coral)
+    // Negative displacement: cool tones (teal to indigo)
+    // Velocity adds brightness
+
+    let r, g, b;
+
+    if (h >= 0) {
+      r = 0.15 + absH * 0.6 + absV * 0.3;
+      g = 0.06 + absH * 0.2 + absV * 0.15;
+      b = 0.04 + absV * 0.2;
+    } else {
+      r = 0.04 + absV * 0.15;
+      g = 0.08 + absH * 0.3 + absV * 0.2;
+      b = 0.18 + absH * 0.5 + absV * 0.3;
+    }
+
+    return { r: Math.min(r, 1), g: Math.min(g, 1), b: Math.min(b, 1) };
+  }
+
+  function accumulateColor() {
+    const decay = 0.992;
+    const deposit = 0.12;
+
+    for (let i = 0; i < current.length; i++) {
+      const h = current[i];
+      const v = velocity[i];
+      const absH = Math.abs(h);
+
+      if (absH > 0.01) {
+        const c = heightToColor(h, v);
+        colorR[i] = colorR[i] * decay + c.r * deposit * absH;
+        colorG[i] = colorG[i] * decay + c.g * deposit * absH;
+        colorB[i] = colorB[i] * decay + c.b * deposit * absH;
+      } else {
+        colorR[i] *= 0.997;
+        colorG[i] *= 0.997;
+        colorB[i] *= 0.997;
+      }
+    }
+  }
+
+  function draw() {
+    // Fade the background slowly to build trails
+    ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    for (let y = 1; y < rows - 1; y++) {
+      for (let x = 1; x < cols - 1; x++) {
+        const i = idx(x, y);
+        const h = current[i];
+        const absH = Math.abs(h);
+        const v = velocity[i];
+        const absV = Math.abs(v);
+
+        // Skip nearly-still points with no color memory
+        const mem = colorR[i] + colorG[i] + colorB[i];
+        if (absH < 0.005 && mem < 0.003) continue;
+
+        const px = x * SPACING;
+        const py = y * SPACING;
+
+        // Active wave color
+        const waveColor = heightToColor(h, v);
+
+        // Blend wave color with accumulated memory
+        const memStr = Math.min(mem * 2, 0.8);
+        const waveStr = Math.min(absH * 3, 1);
+
+        const r = Math.min(255, Math.floor((waveColor.r * waveStr + colorR[i] * memStr) * 255));
+        const g = Math.min(255, Math.floor((waveColor.g * waveStr + colorG[i] * memStr) * 255));
+        const b = Math.min(255, Math.floor((waveColor.b * waveStr + colorB[i] * memStr) * 255));
+        const a = Math.min(1, waveStr * 0.9 + memStr * 0.5);
+
+        if (a < 0.01) continue;
+
+        // Particle size responds to wave energy
+        const baseSize = 1.5;
+        const energySize = absH * 3 + absV * 2;
+        const memSize = mem * 1.5;
+        const size = baseSize + energySize + memSize;
+
+        ctx.beginPath();
+        ctx.arc(px, py, Math.min(size, SPACING * 0.45), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + a.toFixed(3) + ')';
+        ctx.fill();
+      }
+    }
+
+    // Draw a subtle glow around the mouse position when active
+    if (mouseActive && interacted) {
+      const gradient = ctx.createRadialGradient(mouseX, mouseY, 0, mouseX, mouseY, MOUSE_RADIUS * 0.7);
+      gradient.addColorStop(0, 'rgba(200, 180, 160, 0.03)');
+      gradient.addColorStop(1, 'rgba(200, 180, 160, 0)');
+      ctx.beginPath();
+      ctx.arc(mouseX, mouseY, MOUSE_RADIUS * 0.7, 0, Math.PI * 2);
+      ctx.fillStyle = gradient;
+      ctx.fill();
+    }
+  }
+
+  function tick() {
+    frameCount++;
+    applyMouse();
+    propagate();
+    computeVelocity();
+    accumulateColor();
+    draw();
+
+    // Fade out the info text after first interaction
+    if (interacted && frameCount > 120) {
+      info.classList.add('hidden');
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  // Event listeners
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.clientX - rect.left;
+    mouseY = e.clientY - rect.top;
+    mouseActive = true;
+    if (!interacted) {
+      interacted = true;
+      frameCount = 0;
+    }
+  }
+
+  function onPointerLeave() {
+    mouseActive = false;
+  }
+
+  // Touch support
+  function onTouchMove(e) {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    mouseX = touch.clientX - rect.left;
+    mouseY = touch.clientY - rect.top;
+    mouseActive = true;
+    if (!interacted) {
+      interacted = true;
+      frameCount = 0;
+    }
+  }
+
+  function onTouchEnd() {
+    mouseActive = false;
+  }
+
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerleave', onPointerLeave);
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  canvas.addEventListener('touchend', onTouchEnd);
+
+  window.addEventListener('resize', function() {
+    resize();
+  });
+
+  // Add some gentle initial disturbance so the surface isn't completely dead
+  function seedInitial() {
+    const cx = Math.floor(cols / 2);
+    const cy = Math.floor(rows / 2);
+    for (let i = 0; i < 3; i++) {
+      const ox = Math.floor((Math.random() - 0.5) * cols * 0.4);
+      const oy = Math.floor((Math.random() - 0.5) * rows * 0.4);
+      const sx = cx + ox;
+      const sy = cy + oy;
+      if (sx > 1 && sx < cols - 2 && sy > 1 && sy < rows - 2) {
+        current[idx(sx, sy)] = (Math.random() - 0.5) * 3;
+        current[idx(sx + 1, sy)] = (Math.random() - 0.5) * 2;
+        current[idx(sx, sy + 1)] = (Math.random() - 0.5) * 2;
+      }
+    }
+  }
+
+  resize();
+  seedInitial();
+  tick();
+
+})();
+</script>
+</body>
+</html>

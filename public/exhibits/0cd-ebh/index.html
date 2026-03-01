@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #2a2520;
+  overflow: hidden;
+  cursor: none;
+}
+canvas { display: block; }
+#cursor-light {
+  position: fixed;
+  width: 220px; height: 220px;
+  border-radius: 50%;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  z-index: 10;
+  background: radial-gradient(circle, rgba(255,240,200,0.07) 0%, rgba(255,230,180,0.02) 40%, transparent 70%);
+  mix-blend-mode: screen;
+  transition: opacity 0.3s;
+  opacity: 0;
+}
+#hint {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 160, 130, 0.35);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11px;
+  font-style: italic;
+  pointer-events: none;
+  user-select: none;
+  letter-spacing: 0.5px;
+  transition: opacity 3s;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cursor-light"></div>
+<div id="hint">move to illuminate</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const cursorEl = document.getElementById('cursor-light');
+const hintEl = document.getElementById('hint');
+
+let W, H;
+let mouse = { x: -500, y: -500, active: false };
+let layers = [];
+let time = 0;
+let hasMoved = false;
+let parchmentCanvas = null;
+
+const LAYER_COUNT = 12;
+const REVEAL_RADIUS = 190;
+
+const TEXT_FRAGMENTS = {
+  code: [
+    'function traverse(node) {',
+    '  if (!node) return null;',
+    '  let result = [];',
+    '  for (let child of node.children) {',
+    '    result.push(traverse(child));',
+    '  }',
+    '  return result.flat();',
+    '}',
+    'const memo = new Map();',
+    'while (stack.length > 0) {',
+    '  const current = stack.pop();',
+    'if (visited.has(key)) continue;',
+    'async function* stream(source) {',
+    '  for await (const chunk of source) {',
+    '    yield transform(chunk);',
+    'export default class Graph {',
+    '  #adjacency = new Map();',
+    '  addEdge(u, v, weight = 1) {',
+    'return Object.freeze(state);',
+    'const [head, ...tail] = items;',
+  ],
+  poetry: [
+    'The fog comes on little cat feet.',
+    'It sits looking over harbor and city',
+    'on silent haunches and then moves on.',
+    'I have measured out my life with coffee spoons.',
+    'Do I dare disturb the universe?',
+    'In a minute there is time',
+    'for decisions and revisions',
+    'which a minute will reverse.',
+    'So much depends upon a red wheel barrow',
+    'glazed with rain water beside the white chickens.',
+    'The apparition of these faces in the crowd;',
+    'petals on a wet, black bough.',
+    'After the first death, there is no other.',
+    'I saw the best minds of my generation',
+    'Not with a bang but a whimper.',
+    'Between the idea and the reality falls the Shadow.',
+    'April is the cruellest month, breeding',
+    'lilacs out of the dead land, mixing',
+    'memory and desire, stirring',
+    'dull roots with spring rain.',
+  ],
+  math: [
+    '\u2200\u03b5 > 0, \u2203\u03b4 > 0 : |x - a| < \u03b4 \u2192 |f(x) - L| < \u03b5',
+    '\u222b\u2080\u221e f(x)dx = lim \u03a3 f(x\u1d62)\u0394x',
+    '\u2207 \u00d7 E = -\u2202B/\u2202t',
+    'det(A - \u03bbI) = 0',
+    'e^(i\u03c0) + 1 = 0',
+    '\u2211 1/n\u00b2 = \u03c0\u00b2/6',
+    'P(A|B) = P(B|A)P(A) / P(B)',
+    '\u2202\u00b2u/\u2202t\u00b2 = c\u00b2\u2207\u00b2u',
+    'dim(V) = dim(ker(T)) + dim(im(T))',
+    'lim (1 + 1/n)^n = e',
+    '\u222b\u222b\u222b \u2207\u00b7F dV = \u222e\u222e F\u00b7dS',
+    'H = -\u03a3 p(x) log p(x)',
+    '\u03c7(S) = V - E + F = 2',
+    'a\u00b2 + b\u00b2 = c\u00b2',
+    'x = (-b \u00b1 \u221a(b\u00b2-4ac)) / 2a',
+    'd\u03c9 = 0 \u21d2 \u03c9 = d\u03b1 locally',
+    '\u2207f = (\u2202f/\u2202x, \u2202f/\u2202y, \u2202f/\u2202z)',
+    '\u03b6(s) = \u03a3 1/n^s for Re(s) > 1',
+    '|G/H| = |G| / |H|',
+    'f\'(x) = lim [f(x+h) - f(x)] / h',
+  ],
+  letters: [
+    'My dearest, I write this not knowing if you will read it.',
+    'The days here are long and the nights longer still.',
+    'I keep your photograph in my breast pocket.',
+    'Tell the children I will be home before the snow.',
+    'The silence between your letters is unbearable.',
+    'I have forgotten the sound of your voice.',
+    'Forgive the state of this paper.',
+    'We moved camp again yesterday.',
+    'Please do not worry about me.',
+    'I dream of the garden and the old oak tree.',
+    'Send word if the roof has been repaired.',
+    'I count the days by the changing of the light.',
+    'Your last letter was dated November, it is now March.',
+    'The others here speak of home constantly.',
+    'I re-read your words until the ink fades.',
+    'When this is over, I want nothing more than quiet.',
+    'Do not believe what the papers say.',
+    'I saw wild geese today, heading north.',
+    'There is beauty here, despite everything.',
+    'Yours, always and without condition.',
+  ],
+  lists: [
+    'eggs, flour, butter, salt',
+    'pick up prescription',
+    'call the landlord about the leak',
+    'return library books (overdue)',
+    'dentist Tuesday 3pm',
+    'buy birthday present for M.',
+    'fix the squeaky hinge',
+    'bread, milk, apples, cheese',
+    'cancel subscription',
+    'water the plants',
+    'replace the lightbulb in the hall',
+    'write thank-you note',
+    'check tire pressure',
+    'dog to the vet, Thursday',
+    'renew passport',
+    'batteries, tape, envelopes',
+    'schedule oil change',
+    'tomatoes, basil, garlic, olive oil',
+    'pay electric bill',
+    'clean the gutters before rain',
+  ],
+  diplomatic: [
+    'The Ambassador presents compliments to the Ministry',
+    'and has the honour to refer to the Note Verbale',
+    'dated 14 March concerning the territorial waters.',
+    'The Government of [REDACTED] wishes to express',
+    'its firm opposition to the proposed amendments.',
+    'Pursuant to Article VII of the Convention,',
+    'the undersigned plenipotentiary declares',
+    'that the terms set forth herein shall be binding.',
+    'In witness whereof, the respective representatives',
+    'have signed the present Protocol.',
+    'The High Contracting Parties agree',
+    'to submit the dispute to arbitration.',
+    'Reservations to Article XII are not permitted.',
+    'The depositary shall notify all signatories.',
+    'This treaty shall enter into force',
+    'on the thirtieth day following ratification.',
+    'CONFIDENTIAL // EYES ONLY',
+    'Classification: RESTRICTED',
+    'The delegation requests an extension',
+    'of the negotiation period by sixty days.',
+  ],
+};
+
+const CATEGORIES = Object.keys(TEXT_FRAGMENTS);
+
+const FONTS = [
+  'Georgia', '"Times New Roman"', '"Courier New"', 'Palatino',
+  'Garamond', 'serif', 'monospace'
+];
+
+const INK_COLORS = [
+  [50, 38, 28],
+  [58, 42, 32],
+  [42, 32, 52],
+  [62, 48, 36],
+  [38, 28, 22],
+  [52, 38, 48],
+  [72, 52, 32],
+  [34, 32, 42],
+  [58, 34, 28],
+  [44, 42, 38],
+  [48, 28, 35],
+  [36, 40, 30],
+];
+
+function seededRandom(seed) {
+  let s = seed | 0;
+  return function() {
+    s = (s * 1664525 + 1013904223) | 0;
+    return (s >>> 0) / 0xFFFFFFFF;
+  };
+}
+
+function createLayer(index) {
+  const rng = seededRandom(index * 7919 + 31);
+  const category = CATEGORIES[Math.floor(rng() * CATEGORIES.length)];
+  const texts = TEXT_FRAGMENTS[category];
+  const font = FONTS[Math.floor(rng() * FONTS.length)];
+  const inkColor = INK_COLORS[Math.floor(rng() * INK_COLORS.length)];
+  const angle = (rng() - 0.5) * 0.3;
+  const fontSize = 11 + rng() * 14;
+  const baseOpacity = 0.025 + rng() * 0.05;
+  const revealOpacity = 0.3 + rng() * 0.5;
+  const depth = index / LAYER_COUNT;
+  const driftX = (rng() - 0.5) * 0.06;
+  const driftY = (rng() - 0.5) * 0.03;
+  const offsetX = (rng() - 0.5) * W * 0.25;
+  const offsetY = (rng() - 0.5) * H * 0.25;
+
+  const fragments = [];
+  const lineHeight = fontSize * 1.65;
+  const linesNeeded = Math.ceil(H * 1.8 / lineHeight);
+
+  for (let row = 0; row < linesNeeded; row++) {
+    const textIndex = Math.floor(rng() * texts.length);
+    const x = -W * 0.3 + (rng() - 0.5) * 80;
+    const y = -H * 0.3 + row * lineHeight;
+    const text = texts[textIndex];
+
+    if (rng() < 0.12) continue;
+
+    const worn = rng() * 0.35;
+    fragments.push({ text, x, y, worn });
+  }
+
+  return {
+    category, font, inkColor, angle, fontSize,
+    baseOpacity, revealOpacity, depth,
+    driftX, driftY, offsetX, offsetY,
+    fragments, lineHeight, cosA: Math.cos(angle), sinA: Math.sin(angle)
+  };
+}
+
+function initLayers() {
+  layers = [];
+  for (let i = 0; i < LAYER_COUNT; i++) {
+    layers.push(createLayer(i));
+  }
+}
+
+function buildParchment() {
+  parchmentCanvas = document.createElement('canvas');
+  parchmentCanvas.width = W;
+  parchmentCanvas.height = H;
+  const pctx = parchmentCanvas.getContext('2d');
+
+  const imgData = pctx.createImageData(W, H);
+  const d = imgData.data;
+  const rng = seededRandom(1337);
+
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      const i = (py * W + px) * 4;
+      const grain = Math.sin(px * 0.47 + py * 0.13) * Math.cos(py * 0.31 + px * 0.07) * 3;
+      const spot = Math.sin(px * 0.019 + py * 0.014) * 5;
+      const fine = (rng() - 0.5) * 4;
+
+      d[i]     = 44 + grain + spot + fine;
+      d[i + 1] = 39 + grain + spot + fine * 0.8;
+      d[i + 2] = 33 + grain * 0.5 + fine * 0.5;
+      d[i + 3] = 255;
+    }
+  }
+
+  pctx.putImageData(imgData, 0, 0);
+
+  // foxing (age spots)
+  const frng = seededRandom(42);
+  for (let i = 0; i < 35; i++) {
+    const x = frng() * W;
+    const y = frng() * H;
+    const r = 8 + frng() * 30;
+    const grad = pctx.createRadialGradient(x, y, 0, x, y, r);
+    const a = 0.03 + frng() * 0.05;
+    grad.addColorStop(0, `rgba(65, 48, 32, ${a})`);
+    grad.addColorStop(1, 'rgba(65, 48, 32, 0)');
+    pctx.fillStyle = grad;
+    pctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // subtle crease lines
+  pctx.strokeStyle = 'rgba(30, 25, 20, 0.04)';
+  pctx.lineWidth = 1;
+  for (let i = 0; i < 5; i++) {
+    pctx.beginPath();
+    const sx = frng() * W;
+    const sy = frng() * H;
+    pctx.moveTo(sx, sy);
+    for (let j = 0; j < 4; j++) {
+      pctx.lineTo(sx + (frng() - 0.5) * W * 0.6, sy + (frng() - 0.5) * H * 0.4);
+    }
+    pctx.stroke();
+  }
+}
+
+function drawLayer(layer, revealX, revealY) {
+  ctx.save();
+
+  const t = time * 0.00025;
+  const dx = layer.offsetX + Math.sin(t + layer.depth * 5) * layer.driftX * 100;
+  const dy = layer.offsetY + Math.cos(t * 0.7 + layer.depth * 3) * layer.driftY * 100;
+
+  const cx = W / 2;
+  const cy = H / 2;
+  ctx.translate(cx + dx, cy + dy);
+  ctx.rotate(layer.angle);
+  ctx.translate(-cx, -cy);
+
+  ctx.font = `${layer.fontSize}px ${layer.font}`;
+  ctx.textBaseline = 'top';
+
+  const cosA = layer.cosA;
+  const sinA = layer.sinA;
+
+  for (let fi = 0; fi < layer.fragments.length; fi++) {
+    const frag = layer.fragments[fi];
+
+    // approximate screen-space position accounting for rotation
+    const rx = frag.x - cx;
+    const ry = frag.y - cy;
+    const sx = (cosA * rx - sinA * ry) + cx + dx;
+    const sy = (sinA * rx + cosA * ry) + cy + dy;
+
+    const ddx = sx - revealX;
+    const ddy = sy - revealY;
+    const distSq = ddx * ddx + ddy * ddy;
+    const radSq = REVEAL_RADIUS * REVEAL_RADIUS;
+
+    let reveal = 0;
+    if (mouse.active && distSq < radSq) {
+      const dist = Math.sqrt(distSq);
+      reveal = 1 - (dist / REVEAL_RADIUS);
+      reveal = reveal * reveal * reveal;
+    }
+
+    const depthPenalty = layer.depth * 0.45;
+    reveal = Math.max(0, reveal - depthPenalty);
+
+    let opacity = layer.baseOpacity + reveal * (layer.revealOpacity - layer.baseOpacity);
+    opacity *= (1 - frag.worn);
+
+    if (opacity < 0.01) continue;
+
+    let r = layer.inkColor[0];
+    let g = layer.inkColor[1];
+    let b = layer.inkColor[2];
+
+    if (reveal > 0.08) {
+      const boost = reveal * 0.8;
+      r = Math.min(255, r + boost * 35);
+      g = Math.min(255, g + boost * 25);
+      b = Math.min(255, b + boost * 12);
+    }
+
+    ctx.fillStyle = `rgba(${r|0}, ${g|0}, ${b|0}, ${opacity.toFixed(3)})`;
+    ctx.fillText(frag.text, frag.x, frag.y);
+  }
+
+  ctx.restore();
+}
+
+function drawCursorGlow(x, y) {
+  if (!mouse.active) return;
+  const grad = ctx.createRadialGradient(x, y, 0, x, y, 170);
+  grad.addColorStop(0, 'rgba(255, 242, 205, 0.04)');
+  grad.addColorStop(0.35, 'rgba(255, 232, 185, 0.015)');
+  grad.addColorStop(1, 'rgba(255, 232, 185, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(x, y, 170, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawVignette() {
+  const grad = ctx.createRadialGradient(
+    W / 2, H / 2, Math.min(W, H) * 0.25,
+    W / 2, H / 2, Math.max(W, H) * 0.72
+  );
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(0.7, 'rgba(0,0,0,0.15)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.45)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function render() {
+  time++;
+
+  if (parchmentCanvas) {
+    ctx.drawImage(parchmentCanvas, 0, 0);
+  }
+
+  for (let i = layers.length - 1; i >= 0; i--) {
+    drawLayer(layers[i], mouse.x, mouse.y);
+  }
+
+  drawCursorGlow(mouse.x, mouse.y);
+  drawVignette();
+
+  requestAnimationFrame(render);
+}
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  buildParchment();
+  initLayers();
+}
+
+canvas.addEventListener('mousemove', (e) => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+  mouse.active = true;
+  cursorEl.style.left = e.clientX + 'px';
+  cursorEl.style.top = e.clientY + 'px';
+  cursorEl.style.opacity = '1';
+  if (!hasMoved) {
+    hasMoved = true;
+    hintEl.style.opacity = '0';
+  }
+});
+
+canvas.addEventListener('mouseleave', () => {
+  mouse.active = false;
+  cursorEl.style.opacity = '0';
+});
+
+canvas.addEventListener('mouseenter', () => {
+  mouse.active = true;
+  cursorEl.style.opacity = '1';
+});
+
+canvas.addEventListener('touchstart', (e) => {
+  mouse.x = e.touches[0].clientX;
+  mouse.y = e.touches[0].clientY;
+  mouse.active = true;
+  cursorEl.style.left = mouse.x + 'px';
+  cursorEl.style.top = mouse.y + 'px';
+  cursorEl.style.opacity = '1';
+  if (!hasMoved) {
+    hasMoved = true;
+    hintEl.style.opacity = '0';
+  }
+  e.preventDefault();
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  mouse.x = e.touches[0].clientX;
+  mouse.y = e.touches[0].clientY;
+  cursorEl.style.left = mouse.x + 'px';
+  cursorEl.style.top = mouse.y + 'px';
+  e.preventDefault();
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+  mouse.active = false;
+  cursorEl.style.opacity = '0';
+});
+
+window.addEventListener('resize', resize);
+resize();
+render();
+</script>
+</body>
+</html>

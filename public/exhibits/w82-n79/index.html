@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0c14;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  position: fixed; top: 0; left: 0;
+}
+#info {
+  position: fixed;
+  bottom: 20px; left: 50%;
+  transform: translateX(-50%);
+  color: rgba(160, 180, 210, 0.4);
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  transition: opacity 3s ease;
+  text-align: center;
+}
+#info.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move to shift the tide</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let mouse = { x: 0.5, y: 0.5, active: false };
+  let time = 0;
+  let infoVisible = true;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function onPointerMove(e) {
+    const cx = e.clientX !== undefined ? e.clientX : (e.touches ? e.touches[0].clientX : W / 2);
+    const cy = e.clientY !== undefined ? e.clientY : (e.touches ? e.touches[0].clientY : H / 2);
+    mouse.x = cx / W;
+    mouse.y = cy / H;
+    mouse.active = true;
+    if (infoVisible) {
+      infoVisible = false;
+      info.classList.add('hidden');
+    }
+  }
+  window.addEventListener('mousemove', onPointerMove);
+  window.addEventListener('touchmove', onPointerMove, { passive: true });
+
+  // Palette: deep ocean blues, seafoam greens, occasional warm amber
+  const palette = [
+    [70, 130, 180],   // steel blue
+    [100, 180, 220],  // sky
+    [50, 200, 180],   // teal
+    [30, 100, 160],   // deep blue
+    [180, 200, 140],  // seafoam
+    [220, 180, 100],  // amber (rare)
+    [140, 160, 200],  // lavender-blue
+    [80, 160, 140],   // muted teal
+  ];
+
+  // --- Particles ---
+  const PARTICLE_COUNT = 600;
+  const particles = [];
+
+  function createParticle(i) {
+    const colorIdx = Math.random() < 0.08 ? 5 : Math.floor(Math.random() * palette.length);
+    const col = palette[colorIdx];
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: 0,
+      vy: 0,
+      size: 1.5 + Math.random() * 2.5,
+      color: col,
+      alpha: 0.2 + Math.random() * 0.5,
+      phase: Math.random() * Math.PI * 2,
+      freq: 0.3 + Math.random() * 0.7,
+      amp: 20 + Math.random() * 60,
+      drift: (Math.random() - 0.5) * 0.3,
+      life: 0,
+      maxLife: 400 + Math.random() * 600,
+    };
+  }
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    particles.push(createParticle(i));
+  }
+
+  // --- Trail buffer ---
+  const trailCanvas = document.createElement('canvas');
+  const trailCtx = trailCanvas.getContext('2d');
+
+  function resizeTrail() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    trailCanvas.width = W * dpr;
+    trailCanvas.height = H * dpr;
+    trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resizeTrail);
+  resizeTrail();
+
+  // --- Wave field ---
+  function waveField(x, y, t) {
+    const mx = mouse.x;
+    const my = mouse.y;
+
+    // Several overlapping sine waves create a flowing current
+    const s1 = Math.sin(x * 0.003 + t * 0.4 + my * 4) * 0.8;
+    const s2 = Math.cos(y * 0.005 + t * 0.3 + mx * 3) * 0.6;
+    const s3 = Math.sin((x + y) * 0.002 + t * 0.25) * 0.5;
+    const s4 = Math.cos(x * 0.007 - t * 0.15 + mx * 2) * 0.3;
+
+    // Mouse influence: gentle pull toward a shifting attractor
+    const attractX = mx * W;
+    const attractY = my * H;
+    const dx = attractX - x;
+    const dy = attractY - y;
+    const dist = Math.sqrt(dx * dx + dy * dy) + 1;
+    const pull = Math.min(80 / dist, 0.4);
+
+    const fx = s1 + s3 + s4 + dx * pull * 0.01;
+    const fy = s2 + s3 + dy * pull * 0.01;
+
+    return { fx, fy };
+  }
+
+  // --- Shoreline: a shifting curve across the canvas ---
+  function shorelineY(x, t) {
+    const base = H * 0.55;
+    const w1 = Math.sin(x * 0.004 + t * 0.2) * H * 0.08;
+    const w2 = Math.sin(x * 0.009 + t * 0.35 + 1.5) * H * 0.04;
+    const w3 = Math.cos(x * 0.002 + t * 0.12) * H * 0.06;
+    const mouseShift = (mouse.y - 0.5) * H * 0.15;
+    return base + w1 + w2 + w3 + mouseShift;
+  }
+
+  // --- Foam dots along the shoreline ---
+  const FOAM_COUNT = 200;
+  const foamParticles = [];
+  for (let i = 0; i < FOAM_COUNT; i++) {
+    foamParticles.push({
+      x: Math.random() * W,
+      offset: (Math.random() - 0.5) * 40,
+      phase: Math.random() * Math.PI * 2,
+      size: 0.8 + Math.random() * 1.5,
+      speed: 0.5 + Math.random() * 1.5,
+      alpha: 0.1 + Math.random() * 0.3,
+    });
+  }
+
+  // --- Render ---
+  function render() {
+    time += 0.016;
+
+    // Fade the trail buffer
+    trailCtx.fillStyle = 'rgba(10, 12, 20, 0.035)';
+    trailCtx.fillRect(0, 0, W, H);
+
+    // Update and draw particles onto trail
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.life++;
+
+      if (p.life > p.maxLife || p.x < -50 || p.x > W + 50 || p.y < -50 || p.y > H + 50) {
+        // Reset particle
+        const np = createParticle(i);
+        // Spawn near shoreline sometimes
+        if (Math.random() < 0.4) {
+          np.x = Math.random() * W;
+          np.y = shorelineY(np.x, time) + (Math.random() - 0.5) * 80;
+        }
+        Object.assign(p, np);
+        p.life = 0;
+      }
+
+      const field = waveField(p.x, p.y, time);
+      const waveX = Math.sin(time * p.freq + p.phase) * p.amp * 0.01;
+      const waveY = Math.cos(time * p.freq * 0.7 + p.phase) * p.amp * 0.008;
+
+      p.vx = p.vx * 0.92 + (field.fx * 0.6 + waveX + p.drift) * 0.08;
+      p.vy = p.vy * 0.92 + (field.fy * 0.6 + waveY) * 0.08;
+
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Fade in and out
+      const lifeFrac = p.life / p.maxLife;
+      let fadeAlpha = p.alpha;
+      if (lifeFrac < 0.1) fadeAlpha *= lifeFrac / 0.1;
+      if (lifeFrac > 0.8) fadeAlpha *= (1 - lifeFrac) / 0.2;
+
+      // Proximity to shoreline increases brightness
+      const shY = shorelineY(p.x, time);
+      const distToShore = Math.abs(p.y - shY);
+      const shoreBoost = Math.max(0, 1 - distToShore / 120) * 0.3;
+
+      const a = Math.min(fadeAlpha + shoreBoost, 0.85);
+      const [r, g, b] = p.color;
+
+      trailCtx.beginPath();
+      trailCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      trailCtx.fillStyle = `rgba(${r},${g},${b},${a})`;
+      trailCtx.fill();
+    }
+
+    // Draw foam along shoreline
+    for (let i = 0; i < foamParticles.length; i++) {
+      const f = foamParticles[i];
+      f.x += f.speed * 0.3;
+      if (f.x > W + 10) f.x = -10;
+
+      const sy = shorelineY(f.x, time) + f.offset + Math.sin(time * 1.5 + f.phase) * 8;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 2 + f.phase);
+      const a = f.alpha * (0.6 + pulse * 0.4);
+
+      trailCtx.beginPath();
+      trailCtx.arc(f.x, sy, f.size, 0, Math.PI * 2);
+      trailCtx.fillStyle = `rgba(200, 220, 240, ${a})`;
+      trailCtx.fill();
+    }
+
+    // Compose to main canvas
+    ctx.fillStyle = '#0a0c14';
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle gradient: darker at top, slightly lighter near shore
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, 'rgba(10, 12, 20, 1)');
+    grad.addColorStop(0.4, 'rgba(12, 18, 35, 1)');
+    grad.addColorStop(0.7, 'rgba(15, 25, 45, 1)');
+    grad.addColorStop(1, 'rgba(10, 15, 30, 1)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw trail layer
+    ctx.drawImage(trailCanvas, 0, 0, W, H);
+
+    // Soft glow along the shoreline
+    const shoreGrad = ctx.createLinearGradient(0, 0, 0, H);
+    const shoreCenter = shorelineY(W * 0.5, time) / H;
+    shoreGrad.addColorStop(Math.max(0, shoreCenter - 0.08), 'rgba(80, 160, 200, 0)');
+    shoreGrad.addColorStop(shoreCenter, 'rgba(80, 160, 200, 0.03)');
+    shoreGrad.addColorStop(Math.min(1, shoreCenter + 0.08), 'rgba(80, 160, 200, 0)');
+    ctx.fillStyle = shoreGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    requestAnimationFrame(render);
+  }
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tidal Notation</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Tidal Notation exhibit">
+      <div class="stage" aria-hidden="true">
+        <svg id="stageSvg" role="img" aria-label="A drifting musical score in motion">
+          <defs>
+            <linearGradient id="wash" x1="0" x2="1" y1="0" y2="1">
+              <stop offset="0" stop-color="#ffe6b7" stop-opacity="0.75" />
+              <stop offset="0.55" stop-color="#c9f1ff" stop-opacity="0.55" />
+              <stop offset="1" stop-color="#ffd6e6" stop-opacity="0.65" />
+            </linearGradient>
+
+            <filter id="paper" x="-20%" y="-20%" width="140%" height="140%">
+              <feTurbulence
+                type="fractalNoise"
+                baseFrequency="0.9"
+                numOctaves="2"
+                seed="7"
+                stitchTiles="stitch"
+                result="n"
+              />
+              <feColorMatrix
+                in="n"
+                type="matrix"
+                values="
+                  1 0 0 0 0
+                  0 1 0 0 0
+                  0 0 1 0 0
+                  0 0 0 0.15 0"
+                result="n2"
+              />
+              <feComposite in="n2" in2="SourceGraphic" operator="over" />
+            </filter>
+
+            <filter id="softEdge" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="0.8" result="b" />
+              <feColorMatrix
+                in="b"
+                type="matrix"
+                values="
+                  1 0 0 0 0
+                  0 1 0 0 0
+                  0 0 1 0 0
+                  0 0 0 0.85 0"
+              />
+            </filter>
+          </defs>
+
+          <rect class="wash" x="0" y="0" width="100%" height="100%" />
+          <g id="staff" class="staff"></g>
+          <g id="notes" class="notes"></g>
+          <g id="glints" class="glints"></g>
+        </svg>
+      </div>
+
+      <section class="hud" aria-label="Controls and description">
+        <div class="hud__top">
+          <div class="titleBlock">
+            <div class="title">Tidal Notation</div>
+            <div class="subtitle">Move your pointer to conduct. Tap to wake sound.</div>
+          </div>
+          <div class="controls">
+            <button id="soundBtn" class="btn" type="button" aria-pressed="false">
+              Sound off
+            </button>
+            <button id="shuffleBtn" class="btn btn--ghost" type="button">Reseed</button>
+          </div>
+        </div>
+
+        <div class="hud__bottom">
+          <div class="hint">
+            The score never repeats the same way twice. Slow down, listen, then push it.
+          </div>
+          <div id="status" class="status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <noscript>
+        <div class="noscript">
+          This exhibit needs JavaScript. It draws an SVG score and can synthesize sound after you tap.
+        </div>
+      </noscript>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

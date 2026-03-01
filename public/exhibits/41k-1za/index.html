@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Local Worlds</title>
+    <meta
+      name="description"
+      content="A grid of tiny finite worlds. Pick a sentence. See where it holds."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Local Worlds</div>
+          <div class="subtitle">Pick a sentence. Watch it flip across small models.</div>
+        </div>
+
+        <div class="controls" role="group" aria-label="controls">
+          <button id="regen" class="btn" type="button">Regenerate</button>
+
+          <label class="field">
+            <span class="label">Size</span>
+            <input id="n" type="range" min="3" max="14" step="1" value="9" />
+            <span id="nOut" class="out">9</span>
+          </label>
+
+          <label class="field">
+            <span class="label">Density</span>
+            <input id="p" type="range" min="0" max="100" step="1" value="28" />
+            <span id="pOut" class="out">0.28</span>
+          </label>
+
+          <label class="field">
+            <span class="label">Sentence</span>
+            <select id="phi" class="select" aria-label="sentence"></select>
+          </label>
+
+          <button id="sound" class="btn ghost" type="button" aria-pressed="false">
+            Sound: off
+          </button>
+
+          <button id="help" class="btn ghost" type="button">Help</button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel left">
+          <div class="panelTitle">Atlas</div>
+          <canvas id="atlas" width="900" height="600" aria-label="atlas canvas"></canvas>
+          <div class="hint">
+            Click a tile to focus it. Drag in the focus view to rotate.
+          </div>
+        </section>
+
+        <section class="panel right">
+          <div class="panelTitle">
+            Focus
+            <span id="badge" class="badge" aria-live="polite">?</span>
+          </div>
+          <canvas id="focus" width="900" height="600" aria-label="focus canvas"></canvas>
+          <div id="explain" class="explain" aria-live="polite"></div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="footLeft">
+          Relation: one binary symbol <span class="mono">R(x,y)</span>.
+        </div>
+        <div class="footRight mono" id="seed">seed</div>
+      </footer>
+    </div>
+
+    <div id="modal" class="modal" hidden>
+      <div class="modalCard" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+        <div class="modalHeader">
+          <div id="helpTitle" class="modalTitle">Help</div>
+          <button id="closeHelp" class="btn ghost" type="button">Close</button>
+        </div>
+        <div class="modalBody">
+          <p>
+            Each tile is a finite directed graph on the same number of nodes.
+            Think of it as a structure with one relation, <span class="mono">R</span>.
+          </p>
+          <p>
+            The sentence you pick is evaluated in each world. Tiles light up when it
+            is true. The focus view shows witnesses when there are some.
+          </p>
+          <ul>
+            <li><span class="mono">∀</span> means "for all"</li>
+            <li><span class="mono">∃</span> means "there exists"</li>
+            <li><span class="mono">¬</span> means "not"</li>
+            <li><span class="mono">∧</span> means "and"</li>
+            <li><span class="mono">∨</span> means "or"</li>
+          </ul>
+          <p class="small">
+            Sound is local and optional. It plays a short tone on truth changes in the
+            focused world.
+          </p>
+        </div>
+      </div>
+      <div class="modalShade" aria-hidden="true"></div>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>
+

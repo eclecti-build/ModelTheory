@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Finite Witness</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="c" aria-hidden="true"></canvas>
+
+    <aside class="panel" aria-label="Controls">
+      <header class="panel__header">
+        <div class="panel__title">Finite Witness</div>
+        <div class="panel__subtitle">Pick axioms. Watch a small structure try to exist.</div>
+      </header>
+
+      <section class="panel__section">
+        <div class="row">
+          <label class="label" for="n">Size</label>
+          <input id="n" type="range" min="6" max="22" step="1" value="12" />
+          <div class="value" id="nVal">12</div>
+        </div>
+
+        <div class="checks">
+          <label class="check"><input id="triangleFree" type="checkbox" checked />Triangle-free</label>
+          <label class="check"><input id="squareFree" type="checkbox" />Square-free</label>
+          <label class="check"><input id="connected" type="checkbox" checked />Connected</label>
+          <label class="check"><input id="regular" type="checkbox" />Regular</label>
+        </div>
+
+        <div class="row" id="kRow" hidden>
+          <label class="label" for="k">Degree</label>
+          <input id="k" type="range" min="0" max="21" step="1" value="3" />
+          <div class="value" id="kVal">3</div>
+        </div>
+      </section>
+
+      <section class="panel__section">
+        <div class="buttons">
+          <button id="toggleRun" class="btn primary" type="button">Pause</button>
+          <button id="shake" class="btn" type="button">Shake</button>
+          <button id="newSeed" class="btn" type="button">New seed</button>
+        </div>
+        <div class="buttons">
+          <button id="freeze" class="btn" type="button">Freeze</button>
+          <button id="clearSaved" class="btn danger" type="button">Clear</button>
+          <button id="listen" class="btn" type="button">Listen</button>
+        </div>
+      </section>
+
+      <section class="panel__section">
+        <div class="status">
+          <div class="status__line"><span class="muted">score</span> <span id="score">...</span></div>
+          <div class="status__line"><span class="muted">tri</span> <span id="tri">...</span></div>
+          <div class="status__line"><span class="muted">sq</span> <span id="sq">...</span></div>
+          <div class="status__line"><span class="muted">deg</span> <span id="deg">...</span></div>
+          <div class="status__line"><span class="muted">cmp</span> <span id="cmp">...</span></div>
+          <div class="status__line"><span class="muted">step</span> <span id="step">...</span></div>
+        </div>
+        <div class="hint" id="hint">Working in a background thread.</div>
+      </section>
+
+      <section class="panel__section" id="mixSection" hidden>
+        <div class="mixTitle">Blend two frozen snapshots</div>
+        <div class="row">
+          <label class="label" for="mix">Blend</label>
+          <input id="mix" type="range" min="0" max="1" step="0.001" value="0.5" />
+          <div class="value" id="mixVal">0.50</div>
+        </div>
+        <div class="savedRow">
+          <div class="savedPick">
+            <div class="muted">A</div>
+            <select id="pickA"></select>
+          </div>
+          <div class="savedPick">
+            <div class="muted">B</div>
+            <select id="pickB"></select>
+          </div>
+        </div>
+        <label class="check"><input id="blendView" type="checkbox" checked />Show blend</label>
+      </section>
+
+      <footer class="panel__footer">
+        <div class="muted">Tip: freeze a witness. Then blend it with another.</div>
+      </footer>
+    </aside>
+
+    <noscript>
+      <div class="noscript">This exhibit needs JavaScript to run.</div>
+    </noscript>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

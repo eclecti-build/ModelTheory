@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pressure</title>
+<style>
+*{margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#0a0a12}
+canvas{display:block;width:100%;height:100%;cursor:crosshair}
+#hint{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+  color:rgba(120,130,180,0.35);font:12px/1 monospace;
+  letter-spacing:1px;pointer-events:none;
+  transition:opacity 3s;
+}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hint">press and hold</div>
+<script>
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
+
+if (!gl) {
+  document.body.innerHTML = '<p style="color:#556;font:16px monospace;padding:40px">WebGL not available.</p>';
+  throw new Error('no webgl');
+}
+
+let W, H, dpr;
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Compile shaders
+function compileShader(src, type) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+function createProgram(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(p));
+    return null;
+  }
+  return p;
+}
+
+const vertSrc = `
+attribute vec2 a_pos;
+void main(){
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+const fragSrc = `
+precision highp float;
+
+uniform vec2 u_res;
+uniform float u_time;
+uniform vec2 u_mouse;
+uniform float u_pressure;
+uniform float u_pressureSmooth;
+uniform vec2 u_mouseVel;
+
+// Ripple buffer: up to 16 ripples
+uniform vec4 u_ripples[16]; // xy=position, z=birth time, w=strength
+
+#define PI 3.14159265359
+
+// Smooth noise
+float hash(vec2 p){
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise(vec2 p){
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f*f*(3.0 - 2.0*f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
+}
+
+float fbm(vec2 p){
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  for(int i = 0; i < 5; i++){
+    v += a * noise(p);
+    p = rot * p * 2.0;
+    a *= 0.5;
+  }
+  return v;
+}
+
+// Domain warping
+vec2 warp(vec2 p, float t){
+  vec2 q = vec2(
+    fbm(p + vec2(0.0, 0.0) + 0.1 * t),
+    fbm(p + vec2(5.2, 1.3) + 0.12 * t)
+  );
+  vec2 r = vec2(
+    fbm(p + 4.0*q + vec2(1.7, 9.2) + 0.08 * t),
+    fbm(p + 4.0*q + vec2(8.3, 2.8) + 0.1 * t)
+  );
+  return r;
+}
+
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec2 aspect = vec2(u_res.x / u_res.y, 1.0);
+  vec2 p = uv * aspect;
+  float t = u_time;
+
+  // Base domain warp
+  vec2 w = warp(p * 2.5, t * 0.3);
+
+  // Mouse influence: distort space near cursor
+  vec2 mp = u_mouse * aspect;
+  vec2 diff = p - mp;
+  float dist = length(diff);
+
+  // Pressure creates a gravitational lens effect
+  float lensStrength = u_pressureSmooth * 0.4;
+  float lensRadius = 0.15 + u_pressureSmooth * 0.2;
+  if(dist < lensRadius){
+    float factor = smoothstep(lensRadius, 0.0, dist);
+    float bend = factor * factor * lensStrength;
+    p += normalize(diff + 0.001) * bend;
+
+    // Swirl effect under pressure
+    float angle = factor * u_pressureSmooth * 1.5;
+    float cs = cos(angle), sn = sin(angle);
+    vec2 centered = p - mp;
+    p = mp + vec2(centered.x * cs - centered.y * sn, centered.x * sn + centered.y * cs);
+  }
+
+  // Velocity trail distortion
+  float velMag = length(u_mouseVel);
+  if(velMag > 0.001 && dist < 0.3){
+    float vInfluence = smoothstep(0.3, 0.0, dist) * min(velMag * 2.0, 0.15);
+    p += normalize(u_mouseVel) * vInfluence;
+  }
+
+  // Ripple distortions
+  for(int i = 0; i < 16; i++){
+    vec4 rip = u_ripples[i];
+    if(rip.z < 0.0) continue;
+    float age = t - rip.z;
+    if(age > 4.0) continue;
+    vec2 rp = rip.xy * aspect;
+    float rd = length(p - rp);
+    float wave = sin(rd * 30.0 - age * 6.0) * exp(-age * 1.2) * rip.w * 0.02;
+    float env = smoothstep(0.5, 0.0, abs(rd - age * 0.15));
+    p += normalize(p - rp + 0.001) * wave * env;
+  }
+
+  // Recalculate warp with distorted coordinates
+  vec2 w2 = warp(p * 2.5, t * 0.3);
+
+  // Color: deep underwater palette
+  float n1 = fbm(p * 3.0 + w2 * 2.0 + t * 0.05);
+  float n2 = fbm(p * 2.0 - w2 * 1.5 + t * 0.07);
+  float n3 = fbm(p * 4.0 + vec2(n1, n2) * 1.0);
+
+  // Palette mixing
+  vec3 deep   = vec3(0.04, 0.04, 0.10);
+  vec3 mid    = vec3(0.08, 0.12, 0.25);
+  vec3 bright = vec3(0.15, 0.22, 0.45);
+  vec3 accent = vec3(0.35, 0.20, 0.50);
+  vec3 warm   = vec3(0.30, 0.10, 0.15);
+
+  vec3 col = deep;
+  col = mix(col, mid, smoothstep(0.2, 0.6, n1));
+  col = mix(col, bright, smoothstep(0.4, 0.8, n2) * 0.7);
+  col = mix(col, accent, smoothstep(0.5, 0.9, n3) * 0.4);
+
+  // Warm highlights near pressure point
+  float mouseGlow = exp(-dist * dist * 8.0) * u_pressureSmooth;
+  col = mix(col, warm, mouseGlow * 0.6);
+
+  // Subtle caustic highlights
+  float caustic = pow(n3, 3.0) * 0.4;
+  col += caustic * vec3(0.1, 0.15, 0.3);
+
+  // Edge darkening (vignette)
+  vec2 vig = uv * 2.0 - 1.0;
+  float vigAmount = 1.0 - dot(vig * 0.5, vig * 0.5);
+  col *= smoothstep(0.0, 1.0, vigAmount);
+
+  // Pressure intensifies contrast
+  float contrast = 1.0 + u_pressureSmooth * 0.5;
+  col = pow(col, vec3(contrast));
+
+  // Subtle film grain
+  float grain = (hash(gl_FragCoord.xy + fract(t)) - 0.5) * 0.03;
+  col += grain;
+
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+const vs = compileShader(vertSrc, gl.VERTEX_SHADER);
+const fs = compileShader(fragSrc, gl.FRAGMENT_SHADER);
+const prog = createProgram(vs, fs);
+gl.useProgram(prog);
+
+// Full-screen quad
+const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, 'a_pos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+// Uniforms
+const uRes = gl.getUniformLocation(prog, 'u_res');
+const uTime = gl.getUniformLocation(prog, 'u_time');
+const uMouse = gl.getUniformLocation(prog, 'u_mouse');
+const uPressure = gl.getUniformLocation(prog, 'u_pressure');
+const uPressureSmooth = gl.getUniformLocation(prog, 'u_pressureSmooth');
+const uMouseVel = gl.getUniformLocation(prog, 'u_mouseVel');
+const uRipples = [];
+for (let i = 0; i < 16; i++) {
+  uRipples.push(gl.getUniformLocation(prog, `u_ripples[${i}]`));
+}
+
+// State
+let mouseX = 0.5, mouseY = 0.5;
+let targetMX = 0.5, targetMY = 0.5;
+let velX = 0, velY = 0;
+let pressing = false;
+let pressure = 0;
+let pressureSmooth = 0;
+let hintShown = true;
+
+const ripples = [];
+for (let i = 0; i < 16; i++) ripples.push({ x: 0, y: 0, birth: -100, strength: 0 });
+let rippleIdx = 0;
+
+function addRipple(x, y, strength) {
+  ripples[rippleIdx % 16] = { x, y, birth: (performance.now() / 1000) - startTime, strength };
+  rippleIdx++;
+}
+
+function onMove(nx, ny) {
+  targetMX = nx;
+  targetMY = ny;
+}
+
+canvas.addEventListener('mousemove', e => {
+  onMove(e.clientX / W, 1.0 - e.clientY / H);
+});
+canvas.addEventListener('mousedown', e => {
+  pressing = true;
+  onMove(e.clientX / W, 1.0 - e.clientY / H);
+  addRipple(targetMX, targetMY, 1.0);
+  if (hintShown) { hintShown = false; document.getElementById('hint').style.opacity = '0'; }
+});
+canvas.addEventListener('mouseup', () => {
+  pressing = false;
+  addRipple(mouseX, mouseY, 0.5);
+});
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  pressing = true;
+  const t = e.touches[0];
+  onMove(t.clientX / W, 1.0 - t.clientY / H);
+  addRipple(targetMX, targetMY, 1.0);
+  if (hintShown) { hintShown = false; document.getElementById('hint').style.opacity = '0'; }
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  onMove(t.clientX / W, 1.0 - t.clientY / H);
+}, { passive: false });
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  pressing = false;
+  addRipple(mouseX, mouseY, 0.5);
+}, { passive: false });
+
+// Audio: low drone that shifts with pressure
+let audioCtx = null;
+let osc1, osc2, osc3, gainNode, filterNode;
+
+function initAudio() {
+  if (audioCtx) return;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = 0;
+
+    filterNode = audioCtx.createBiquadFilter();
+    filterNode.type = 'lowpass';
+    filterNode.frequency.value = 200;
+    filterNode.Q.value = 2;
+
+    osc1 = audioCtx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.value = 55;
+
+    osc2 = audioCtx.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.value = 82.5;
+
+    const gain2 = audioCtx.createGain();
+    gain2.gain.value = 0.3;
+
+    osc3 = audioCtx.createOscillator();
+    osc3.type = 'triangle';
+    osc3.frequency.value = 110;
+
+    const gain3 = audioCtx.createGain();
+    gain3.gain.value = 0.1;
+
+    osc1.connect(filterNode);
+    osc2.connect(gain2);
+    gain2.connect(filterNode);
+    osc3.connect(gain3);
+    gain3.connect(filterNode);
+    filterNode.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+
+    osc1.start();
+    osc2.start();
+    osc3.start();
+  } catch(e) {}
+}
+
+function updateAudio() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+
+  const targetGain = pressing ? 0.08 + pressureSmooth * 0.04 : 0.0;
+  gainNode.gain.setTargetAtTime(targetGain, now, 0.3);
+
+  const freqShift = pressureSmooth * 20;
+  osc1.frequency.setTargetAtTime(55 - freqShift, now, 0.1);
+  osc2.frequency.setTargetAtTime(82.5 - freqShift * 0.7, now, 0.1);
+  osc3.frequency.setTargetAtTime(110 + freqShift * 0.5, now, 0.1);
+
+  filterNode.frequency.setTargetAtTime(200 + pressureSmooth * 300, now, 0.2);
+}
+
+// Render loop
+const startTime = performance.now() / 1000;
+
+function frame() {
+  const now = performance.now() / 1000;
+  const t = now - startTime;
+
+  // Smooth mouse position
+  const smoothing = 0.08;
+  const prevMX = mouseX, prevMY = mouseY;
+  mouseX += (targetMX - mouseX) * smoothing;
+  mouseY += (targetMY - mouseY) * smoothing;
+  velX = mouseX - prevMX;
+  velY = mouseY - prevMY;
+
+  // Pressure accumulation
+  if (pressing) {
+    pressure = Math.min(pressure + 0.008, 1.0);
+  } else {
+    pressure = Math.max(pressure - 0.015, 0.0);
+  }
+  pressureSmooth += (pressure - pressureSmooth) * 0.05;
+
+  // Spawn ripples while moving with pressure
+  if (pressing && Math.sqrt(velX*velX + velY*velY) > 0.002) {
+    if (Math.random() < 0.15) {
+      addRipple(mouseX, mouseY, 0.3 + pressureSmooth * 0.5);
+    }
+  }
+
+  // Set uniforms
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+  gl.uniform1f(uTime, t);
+  gl.uniform2f(uMouse, mouseX, mouseY);
+  gl.uniform1f(uPressure, pressure);
+  gl.uniform1f(uPressureSmooth, pressureSmooth);
+  gl.uniform2f(uMouseVel, velX, velY);
+
+  for (let i = 0; i < 16; i++) {
+    const r = ripples[i];
+    gl.uniform4f(uRipples[i], r.x, r.y, r.birth, r.strength);
+  }
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  updateAudio();
+
+  requestAnimationFrame(frame);
+}
+
+// Start audio on first interaction
+canvas.addEventListener('mousedown', initAudio, { once: true });
+canvas.addEventListener('touchstart', initAudio, { once: true });
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

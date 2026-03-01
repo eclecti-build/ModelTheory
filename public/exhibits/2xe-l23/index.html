@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Apocryphal Text</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #1a1710;
+  cursor: default;
+  -webkit-font-smoothing: antialiased;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 165, 140, 0.35);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  transition: opacity 1.5s;
+  text-align: center;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">scroll to read. hover to focus.</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const info = document.getElementById('info');
+
+let W, H, dpr;
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---- Procedural text generation ----
+
+const vowels = 'aeiou';
+const consonants = 'bcdfghjklmnpqrstvwxyz';
+const common = [
+  'the','of','and','a','to','in','is','it','that','was','for','on','with','as','at',
+  'by','from','or','an','but','not','are','this','be','which','one','had','have','has',
+  'were','all','their','there','been','if','would','when','who','what','said','each',
+  'she','he','do','how','will','up','about','out','them','then','its','no','into','could',
+  'other','than','can','only','my','over','such','after','also','did','some','these','so',
+  'new','may','just','between','through','very','where','much','should','well','back',
+  'still','down','own','found','long','made','world','before','must','while','last',
+  'night','upon','came','every','under','thought','looked','hand','never','far','without',
+  'those','began','place','nothing','once','small','turned','something','light','against',
+  'left','might','next','door','stood','seemed','mind','eyes','head','face','water','room',
+  'old','voice','known','morning','air','words','among','house','children','until',
+  'great','away','time','same','another','went','know','end','here','most','both','few',
+  'many','part','take','things','told','going','three','given','quite','seen','way','two',
+  'being','high','work','days','enough','again','because','open','around','side','even',
+  'young','whole','keep','feel','above','name','year','came','different','kind','point',
+  'almost','rather','certain','think','called','used','body','matter','moment','second'
+];
+
+const fragments = [
+  'the weight of unread pages','a sentence half-remembered','paper foxing at the edges',
+  'the margin note that outlived its author','words wearing thin from use',
+  'a paragraph that resists summary','the sound a library makes at night',
+  'ink settling into fiber','the patience of an index',
+  'footnotes that dream of being text','a binding cracked open for the first time',
+  'the gap between chapters','letters pressed into willing paper',
+  'a translation of a translation','the first word anyone ever wrote',
+  'what the colophon knows','the silence between stanzas',
+  'pages the reader never reaches','a book remembering itself',
+  'the heft of an unfinished manuscript','type aligned against intention',
+  'the afterimage of a read page','where the spine meets gravity',
+  'a word chosen over all other words','the reader as accomplice',
+  'punctuation as breath','the paragraph as a unit of thought',
+  'what remains when the language is gone','a sentence with no verb',
+  'the color of old paper','a margin wide enough to think in',
+  'the book that reads its reader back','every library is an argument',
+  'the first draft of forgetting','a period that ends nothing'
+];
+
+class TextGenerator {
+  constructor(seed) {
+    this.seed = seed;
+    this.state = seed;
+  }
+
+  rand() {
+    this.state = (this.state * 1664525 + 1013904223) & 0x7fffffff;
+    return this.state / 0x7fffffff;
+  }
+
+  word() {
+    if (this.rand() < 0.7) {
+      return common[Math.floor(this.rand() * common.length)];
+    }
+    const len = 2 + Math.floor(this.rand() * 7);
+    let w = '';
+    let useConsonant = this.rand() < 0.6;
+    for (let i = 0; i < len; i++) {
+      if (useConsonant) {
+        w += consonants[Math.floor(this.rand() * consonants.length)];
+      } else {
+        w += vowels[Math.floor(this.rand() * vowels.length)];
+      }
+      useConsonant = !useConsonant;
+      if (this.rand() < 0.15) useConsonant = !useConsonant;
+    }
+    return w;
+  }
+
+  sentence() {
+    if (this.rand() < 0.12) {
+      return fragments[Math.floor(this.rand() * fragments.length)];
+    }
+    const len = 4 + Math.floor(this.rand() * 14);
+    let words = [];
+    for (let i = 0; i < len; i++) {
+      words.push(this.word());
+    }
+    words[0] = words[0][0].toUpperCase() + words[0].slice(1);
+    const punctuation = this.rand() < 0.85 ? '.' : (this.rand() < 0.5 ? '?' : ';');
+    return words.join(' ') + punctuation;
+  }
+
+  paragraph() {
+    const count = 2 + Math.floor(this.rand() * 5);
+    let sentences = [];
+    for (let i = 0; i < count; i++) {
+      sentences.push(this.sentence());
+    }
+    return sentences.join(' ');
+  }
+}
+
+// ---- Glyph system ----
+
+const LINE_HEIGHT = 24;
+const FONT_SIZE = 16;
+const MARGIN_X = 60;
+const PARAGRAPH_GAP = 18;
+
+class Glyph {
+  constructor(char, x, y, wordIndex, sentenceIndex, paragraphRow) {
+    this.char = char;
+    this.originalChar = char;
+    this.x = x;
+    this.y = y;
+    this.wordIndex = wordIndex;
+    this.sentenceIndex = sentenceIndex;
+    this.paragraphRow = paragraphRow;
+    this.clarity = 0.0;
+    this.targetClarity = 0.0;
+    this.offsetX = 0;
+    this.offsetY = 0;
+    this.targetOffsetX = 0;
+    this.targetOffsetY = 0;
+    this.hue = 0;
+    this.dissolveChar = null;
+  }
+}
+
+let glyphs = [];
+let totalContentHeight = 0;
+let scrollY = 0;
+let scrollVelocity = 0;
+let targetScrollY = 0;
+let mouseX = -1000, mouseY = -1000;
+let lastMouseX = -1000, lastMouseY = -1000;
+let mouseSpeed = 0;
+let time = 0;
+let infoTimer = 0;
+let infoShown = true;
+
+const FOCUS_RADIUS = 120;
+const DISSOLVE_CHARS = 'abcdefghijklmnopqrstuvwxyz.,;:!? '.split('');
+
+function buildText() {
+  glyphs = [];
+  const gen = new TextGenerator(42);
+  const maxWidth = Math.min(W - MARGIN_X * 2, 680);
+  const leftEdge = (W - maxWidth) / 2;
+
+  ctx.font = `${FONT_SIZE}px Georgia, 'Times New Roman', serif`;
+
+  let cursorX = 0;
+  let cursorY = LINE_HEIGHT * 2;
+  let paraCount = 0;
+  let wordIdx = 0;
+  let sentIdx = 0;
+  let paraRow = 0;
+
+  const targetGlyphs = Math.max(3000, Math.floor(H * 8));
+
+  while (glyphs.length < targetGlyphs) {
+    const para = gen.paragraph();
+    const words = para.split(' ');
+    sentIdx = 0;
+
+    for (let wi = 0; wi < words.length; wi++) {
+      const word = words[wi];
+      const wordWidth = ctx.measureText(word + ' ').width;
+
+      if (cursorX + wordWidth > maxWidth && cursorX > 0) {
+        cursorX = 0;
+        cursorY += LINE_HEIGHT;
+      }
+
+      for (let ci = 0; ci < word.length; ci++) {
+        const charWidth = ctx.measureText(word[ci]).width;
+        const g = new Glyph(
+          word[ci],
+          leftEdge + cursorX + charWidth / 2,
+          cursorY,
+          wordIdx,
+          sentIdx,
+          paraRow
+        );
+        g.dissolveChar = DISSOLVE_CHARS[Math.floor(gen.rand() * DISSOLVE_CHARS.length)];
+        g.hue = 30 + gen.rand() * 20;
+        glyphs.push(g);
+        cursorX += charWidth;
+      }
+
+      // space after word
+      const spaceW = ctx.measureText(' ').width;
+      const sg = new Glyph(' ', leftEdge + cursorX + spaceW / 2, cursorY, wordIdx, sentIdx, paraRow);
+      sg.dissolveChar = ' ';
+      glyphs.push(sg);
+      cursorX += spaceW;
+
+      if (word.endsWith('.') || word.endsWith('?') || word.endsWith(';')) {
+        sentIdx++;
+      }
+      wordIdx++;
+    }
+
+    cursorX = 0;
+    cursorY += LINE_HEIGHT + PARAGRAPH_GAP;
+    paraRow++;
+    paraCount++;
+  }
+
+  totalContentHeight = cursorY + H;
+}
+
+buildText();
+window.addEventListener('resize', () => {
+  resize();
+  buildText();
+});
+
+// ---- Scroll handling ----
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  targetScrollY += e.deltaY * 0.8;
+  targetScrollY = Math.max(0, Math.min(targetScrollY, totalContentHeight - H));
+  if (infoShown) {
+    infoShown = false;
+    info.style.opacity = '0';
+  }
+}, { passive: false });
+
+let touchStartY = 0;
+canvas.addEventListener('touchstart', (e) => {
+  touchStartY = e.touches[0].clientY;
+  if (infoShown) {
+    infoShown = false;
+    info.style.opacity = '0';
+  }
+});
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const dy = touchStartY - e.touches[0].clientY;
+  touchStartY = e.touches[0].clientY;
+  targetScrollY += dy * 1.5;
+  targetScrollY = Math.max(0, Math.min(targetScrollY, totalContentHeight - H));
+  mouseX = e.touches[0].clientX;
+  mouseY = e.touches[0].clientY;
+}, { passive: false });
+
+canvas.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+canvas.addEventListener('mouseleave', () => {
+  mouseX = -1000;
+  mouseY = -1000;
+});
+
+// ---- Render loop ----
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function pseudoRand(x, y) {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+function draw(timestamp) {
+  time = timestamp * 0.001;
+
+  // Smooth scroll
+  const prevScroll = scrollY;
+  scrollY = lerp(scrollY, targetScrollY, 0.12);
+  scrollVelocity = Math.abs(scrollY - prevScroll);
+
+  // Mouse speed
+  const mdx = mouseX - lastMouseX;
+  const mdy = mouseY - lastMouseY;
+  mouseSpeed = lerp(mouseSpeed, Math.sqrt(mdx * mdx + mdy * mdy), 0.1);
+  lastMouseX = mouseX;
+  lastMouseY = mouseY;
+
+  // Clear
+  ctx.clearRect(0, 0, W, H);
+
+  // Background gradient: warm paper at top, darker at bottom
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, '#1e1b14');
+  bgGrad.addColorStop(1, '#100e0a');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Very subtle paper texture via noise dots
+  ctx.globalAlpha = 0.02;
+  for (let i = 0; i < 200; i++) {
+    const px = pseudoRand(i, time * 0.01) * W;
+    const py = pseudoRand(i + 500, time * 0.01 + 3.7) * H;
+    ctx.fillStyle = '#c8b89a';
+    ctx.fillRect(px, py, 1, 1);
+  }
+  ctx.globalAlpha = 1.0;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const scrollNorm = scrollVelocity / 20;
+  const dissolveFromScroll = Math.min(scrollNorm * 0.6, 0.8);
+
+  for (let i = 0; i < glyphs.length; i++) {
+    const g = glyphs[i];
+    const screenY = g.y - scrollY;
+
+    if (screenY < -LINE_HEIGHT * 2 || screenY > H + LINE_HEIGHT * 2) continue;
+    if (g.char === ' ' && g.clarity < 0.3) continue;
+
+    const dx = mouseX - g.x;
+    const dy = mouseY - screenY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    // Clarity: 1.0 = fully legible, 0.0 = fully dissolved
+    const mouseFocus = Math.max(0, 1.0 - dist / FOCUS_RADIUS);
+    const focusPower = mouseFocus * mouseFocus * (1.0 - mouseSpeed * 0.03);
+    const baseChaos = 0.25 + dissolveFromScroll * 0.5;
+
+    g.targetClarity = Math.min(1.0, Math.max(0.0, focusPower - baseChaos + 0.3));
+
+    // Smooth toward target
+    g.clarity = lerp(g.clarity, g.targetClarity, 0.08);
+
+    // Displacement
+    const chaos = 1.0 - g.clarity;
+    const drift = pseudoRand(i * 0.1, Math.floor(time * 2)) * 2.0 - 1.0;
+    const drift2 = pseudoRand(i * 0.3 + 100, Math.floor(time * 1.7)) * 2.0 - 1.0;
+    g.targetOffsetX = chaos * drift * 8;
+    g.targetOffsetY = chaos * drift2 * 4;
+    g.offsetX = lerp(g.offsetX, g.targetOffsetX, 0.06);
+    g.offsetY = lerp(g.offsetY, g.targetOffsetY, 0.06);
+
+    const drawX = g.x + g.offsetX;
+    const drawY = screenY + g.offsetY;
+
+    // Character substitution in the dissolved state
+    let displayChar = g.originalChar;
+    if (g.clarity < 0.4) {
+      const sub = pseudoRand(i + Math.floor(time * 3), g.wordIndex);
+      if (sub < (0.4 - g.clarity) * 1.5) {
+        displayChar = g.dissolveChar;
+      }
+    }
+
+    // Color: warm ochre when clear, desaturated/chromatic when dissolved
+    const alpha = 0.15 + g.clarity * 0.75;
+    const saturation = Math.floor(10 + g.clarity * 30);
+    const lightness = Math.floor(30 + g.clarity * 45);
+    const hueShift = (1.0 - g.clarity) * 40 * Math.sin(time * 0.5 + i * 0.01);
+    const hue = g.hue + hueShift;
+
+    ctx.font = `${FONT_SIZE}px Georgia, 'Times New Roman', serif`;
+    ctx.fillStyle = `hsla(${hue}, ${saturation}%, ${lightness}%, ${alpha})`;
+
+    // Slight size variation for dissolved glyphs
+    if (g.clarity < 0.3) {
+      const scale = 0.7 + g.clarity * 1.0;
+      ctx.save();
+      ctx.translate(drawX, drawY);
+      ctx.scale(scale, scale);
+      ctx.fillText(displayChar, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.fillText(displayChar, drawX, drawY);
+    }
+  }
+
+  // Vignette
+  const vigGrad = ctx.createRadialGradient(W/2, H/2, H * 0.3, W/2, H/2, H * 0.85);
+  vigGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  vigGrad.addColorStop(1, 'rgba(10,8,5,0.6)');
+  ctx.fillStyle = vigGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Focus glow around cursor
+  if (mouseX > 0 && mouseY > 0) {
+    const glowGrad = ctx.createRadialGradient(mouseX, mouseY, 0, mouseX, mouseY, FOCUS_RADIUS);
+    glowGrad.addColorStop(0, 'rgba(200, 180, 140, 0.025)');
+    glowGrad.addColorStop(1, 'rgba(200, 180, 140, 0)');
+    ctx.fillStyle = glowGrad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  requestAnimationFrame(draw);
+}
+
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

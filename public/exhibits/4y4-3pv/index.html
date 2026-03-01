@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="title">
+          <h1>Back and Forth</h1>
+          <p>
+            Two graphs. You are Spoiler and Duplicator. Try to keep the match consistent for
+            <span id="kInline">4</span> rounds.
+          </p>
+        </div>
+        <div class="controls" aria-label="Game controls">
+          <div class="row">
+            <button id="newPairBtn" class="btn primary" type="button">New pair</button>
+            <button id="restartBtn" class="btn" type="button">Restart round 1</button>
+            <label class="check">
+              <input id="autoDup" type="checkbox" />
+              <span>Auto Duplicator</span>
+            </label>
+          </div>
+
+          <div class="row grid">
+            <label class="field">
+              <span class="label">Nodes</span>
+              <input id="nRange" type="range" min="6" max="18" step="1" value="12" />
+              <span class="value" id="nValue">12</span>
+            </label>
+            <label class="field">
+              <span class="label">Edge chance</span>
+              <input id="pRange" type="range" min="0.15" max="0.75" step="0.05" value="0.35" />
+              <span class="value" id="pValue">0.35</span>
+            </label>
+            <label class="field">
+              <span class="label">Rounds (k)</span>
+              <input id="kRange" type="range" min="1" max="10" step="1" value="4" />
+              <span class="value" id="kValue">4</span>
+            </label>
+            <label class="field">
+              <span class="label">Seed</span>
+              <input id="seedInput" class="seed" type="text" inputmode="text" autocomplete="off" />
+              <span class="hint" id="seedHint">Press Enter to apply</span>
+            </label>
+          </div>
+
+          <div class="row">
+            <div class="seg" role="group" aria-label="Spoiler chooses which graph">
+              <button id="pickA" class="seg-btn active" type="button" aria-pressed="true">
+                Spoiler picks left
+              </button>
+              <button id="pickB" class="seg-btn" type="button" aria-pressed="false">
+                Spoiler picks right
+              </button>
+            </div>
+            <label class="check">
+              <input id="showEdges" type="checkbox" checked />
+              <span>Show edges</span>
+            </label>
+          </div>
+        </div>
+      </header>
+
+      <main class="stage" aria-label="Graphs">
+        <section class="panel" aria-label="Left graph">
+          <div class="panel-top">
+            <div class="panel-title">Left</div>
+            <div class="panel-sub" id="statsA">n=12</div>
+          </div>
+          <canvas id="canvasA" class="canvas" aria-label="Left graph canvas"></canvas>
+        </section>
+
+        <section class="panel" aria-label="Right graph">
+          <div class="panel-top">
+            <div class="panel-title">Right</div>
+            <div class="panel-sub" id="statsB">n=12</div>
+          </div>
+          <canvas id="canvasB" class="canvas" aria-label="Right graph canvas"></canvas>
+        </section>
+      </main>
+
+      <section class="bottom" aria-label="Status">
+        <div class="status">
+          <div class="badge" id="roundBadge">Round 1 of 4</div>
+          <div class="msg" id="message" role="status" aria-live="polite">
+            Click a node in the chosen graph to start.
+          </div>
+        </div>
+        <div class="mapping" id="mapping" aria-label="Current mapping"></div>
+      </section>
+
+      <footer class="foot">
+        <div>
+          This is a small Ehrenfeucht-Fraisse style game on finite graphs. It is not a proof tool.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

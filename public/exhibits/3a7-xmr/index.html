@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0a0c;
+    font-family: 'Courier New', monospace;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  let W, H, cx, cy, radius;
+  let particles = [];
+  let grains = [];
+  let revealedPixels = null;
+  let grainCanvas, grainCtx;
+  let timeCanvas, timeCtx;
+  let lastSecond = -1;
+  let dpr = window.devicePixelRatio || 1;
+
+  const GRAIN_COUNT = 28000;
+  const PARTICLE_COUNT = 120;
+  const EROSION_RADIUS = 3;
+  const COLORS = {
+    bg: '#0a0a0c',
+    stone: '#3a3632',
+    stoneLight: '#5a5550',
+    stoneDark: '#252220',
+    timeGlow: '#d4a054',
+    timeText: '#e8c888',
+    particle: '#c8a060',
+    particleDim: '#6a5a3a',
+    dust: '#8a7a5a',
+  };
+
+  function resize() {
+    W = canvas.width = window.innerWidth * dpr;
+    H = canvas.height = window.innerHeight * dpr;
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    cx = W / 2;
+    cy = H / 2;
+    radius = Math.min(W, H) * 0.35;
+
+    initGrainLayer();
+    initTimeLayer();
+    initGrains();
+    initParticles();
+  }
+
+  function initGrainLayer() {
+    grainCanvas = document.createElement('canvas');
+    grainCanvas.width = W;
+    grainCanvas.height = H;
+    grainCtx = grainCanvas.getContext('2d');
+  }
+
+  function initTimeLayer() {
+    timeCanvas = document.createElement('canvas');
+    timeCanvas.width = W;
+    timeCanvas.height = H;
+    timeCtx = timeCanvas.getContext('2d');
+  }
+
+  function initGrains() {
+    grains = [];
+    for (let i = 0; i < GRAIN_COUNT; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * radius;
+      const x = cx + Math.cos(angle) * r;
+      const y = cy + Math.sin(angle) * r;
+
+      const distFromCenter = r / radius;
+      const layerNoise = Math.random();
+      let color;
+      if (layerNoise < 0.15) {
+        color = COLORS.stoneDark;
+      } else if (layerNoise < 0.7) {
+        color = COLORS.stone;
+      } else {
+        color = COLORS.stoneLight;
+      }
+
+      const ringPattern = Math.sin(r * 0.08) * 0.5 + 0.5;
+      const brightness = 0.7 + ringPattern * 0.3;
+
+      grains.push({
+        x, y,
+        baseX: x,
+        baseY: y,
+        size: 1.2 + Math.random() * 2.2,
+        color,
+        brightness,
+        alive: true,
+        falling: false,
+        fallVx: 0,
+        fallVy: 0,
+        fallLife: 0,
+        opacity: 1,
+        distFromCenter,
+      });
+    }
+  }
+
+  function initParticles() {
+    particles = [];
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      particles.push(createParticle());
+    }
+  }
+
+  function createParticle() {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 0.3 + Math.random() * 0.8;
+    const orbitRadius = radius * (0.3 + Math.random() * 0.7);
+    const orbitAngle = Math.random() * Math.PI * 2;
+
+    return {
+      angle: orbitAngle,
+      orbitRadius,
+      speed: speed * (0.0008 + Math.random() * 0.0015),
+      size: 1 + Math.random() * 2,
+      erosionPower: 1,
+      trail: [],
+      wobble: Math.random() * Math.PI * 2,
+      wobbleSpeed: 0.002 + Math.random() * 0.005,
+      wobbleAmp: 5 + Math.random() * 15,
+    };
+  }
+
+  function getTimeString() {
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    const s = String(now.getSeconds()).padStart(2, '0');
+    return { h, m, s, full: `${h}:${m}:${s}` };
+  }
+
+  function renderTimeLayer() {
+    const time = getTimeString();
+    if (time.s === lastSecond) return;
+    lastSecond = time.s;
+
+    timeCtx.clearRect(0, 0, W, H);
+
+    const fontSize = radius * 0.38;
+    timeCtx.font = `bold ${fontSize}px 'Courier New', monospace`;
+    timeCtx.textAlign = 'center';
+    timeCtx.textBaseline = 'middle';
+
+    timeCtx.shadowColor = COLORS.timeGlow;
+    timeCtx.shadowBlur = 20;
+    timeCtx.fillStyle = COLORS.timeText;
+    timeCtx.fillText(time.full, cx, cy);
+
+    timeCtx.shadowBlur = 40;
+    timeCtx.globalAlpha = 0.3;
+    timeCtx.fillText(time.full, cx, cy);
+    timeCtx.globalAlpha = 1;
+    timeCtx.shadowBlur = 0;
+
+    const smallSize = fontSize * 0.22;
+    timeCtx.font = `${smallSize}px 'Courier New', monospace`;
+    timeCtx.globalAlpha = 0.4;
+    timeCtx.fillStyle = COLORS.timeGlow;
+
+    const now = new Date();
+    const dayNames = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+    const monthNames = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+    const dateStr = `${dayNames[now.getDay()]} ${monthNames[now.getMonth()]} ${now.getDate()}`;
+    timeCtx.fillText(dateStr, cx, cy + fontSize * 0.55);
+    timeCtx.globalAlpha = 1;
+  }
+
+  function updateParticles() {
+    const now = Date.now() * 0.001;
+
+    for (const p of particles) {
+      p.angle += p.speed;
+      p.wobble += p.wobbleSpeed;
+
+      const wobbleOffset = Math.sin(p.wobble) * p.wobbleAmp;
+      const r = p.orbitRadius + wobbleOffset;
+
+      const px = cx + Math.cos(p.angle) * r;
+      const py = cy + Math.sin(p.angle) * r;
+
+      p.trail.unshift({ x: px, y: py });
+      if (p.trail.length > 12) p.trail.pop();
+
+      p.x = px;
+      p.y = py;
+    }
+  }
+
+  function erodeGrains() {
+    for (const p of particles) {
+      if (!p.x) continue;
+      const px = p.x;
+      const py = p.y;
+      const erR = EROSION_RADIUS * dpr;
+
+      for (let i = 0; i < grains.length; i++) {
+        const g = grains[i];
+        if (!g.alive || g.falling) continue;
+
+        const dx = g.x - px;
+        const dy = g.y - py;
+        const dist = dx * dx + dy * dy;
+
+        if (dist < erR * erR * 9) {
+          if (Math.random() < 0.012 * p.erosionPower) {
+            g.falling = true;
+            g.alive = false;
+            const angle = Math.atan2(dy, dx);
+            g.fallVx = Math.cos(angle) * (0.5 + Math.random() * 1.5);
+            g.fallVy = 0.5 + Math.random() * 1;
+            g.fallLife = 60 + Math.random() * 90;
+            g.opacity = 1;
+          }
+        }
+      }
+    }
+  }
+
+  function updateFallingGrains() {
+    for (let i = grains.length - 1; i >= 0; i--) {
+      const g = grains[i];
+      if (!g.falling) continue;
+
+      g.x += g.fallVx;
+      g.y += g.fallVy;
+      g.fallVy += 0.04;
+      g.fallVx *= 0.99;
+      g.fallLife--;
+      g.opacity = Math.max(0, g.fallLife / 60);
+
+      if (g.fallLife <= 0) {
+        grains.splice(i, 1);
+      }
+    }
+  }
+
+  function drawGrainLayer() {
+    grainCtx.clearRect(0, 0, W, H);
+
+    for (const g of grains) {
+      if (!g.alive && !g.falling) continue;
+
+      grainCtx.globalAlpha = g.opacity * g.brightness;
+      grainCtx.fillStyle = g.color;
+      grainCtx.fillRect(g.x - g.size * 0.5, g.y - g.size * 0.5, g.size, g.size);
+    }
+
+    grainCtx.globalAlpha = 1;
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      if (!p.trail.length) continue;
+
+      for (let i = 0; i < p.trail.length; i++) {
+        const t = p.trail[i];
+        const alpha = (1 - i / p.trail.length) * 0.6;
+        const size = p.size * (1 - i / p.trail.length * 0.5);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = i < 3 ? COLORS.particle : COLORS.particleDim;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawCircleOutline() {
+    ctx.strokeStyle = COLORS.stone;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.15;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius + 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawVignette() {
+    const gradient = ctx.createRadialGradient(cx, cy, radius * 0.5, cx, cy, Math.max(W, H) * 0.7);
+    gradient.addColorStop(0, 'transparent');
+    gradient.addColorStop(1, 'rgba(0, 0, 0, 0.6)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawSubtitle() {
+    const fontSize = Math.max(10, radius * 0.055) ;
+    ctx.font = `${fontSize}px 'Courier New', monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = COLORS.dust;
+    ctx.globalAlpha = 0.25;
+    ctx.fillText('erosion clock', cx, cy + radius + fontSize * 3);
+    ctx.globalAlpha = 1;
+  }
+
+  function frame() {
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    renderTimeLayer();
+
+    ctx.drawImage(timeCanvas, 0, 0);
+
+    drawGrainLayer();
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(grainCanvas, 0, 0);
+
+    updateParticles();
+    erodeGrains();
+    updateFallingGrains();
+
+    drawParticles();
+    drawCircleOutline();
+    drawVignette();
+    drawSubtitle();
+
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  frame();
+})();
+</script>
+</body>
+</html>

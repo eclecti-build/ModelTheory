@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a12;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 160, 200, 0.6);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  text-align: center;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="field"></canvas>
+<div id="hint">click to place wave sources. they remember each other.</div>
+<script>
+(function() {
+  const canvas = document.getElementById('field');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  let simW, simH;
+  const SIM_SCALE = 3;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * pixelRatio;
+    canvas.height = H * pixelRatio;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    simW = Math.ceil(W / SIM_SCALE);
+    simH = Math.ceil(H / SIM_SCALE);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  const sources = [];
+  const MAX_SOURCES = 40;
+  const MEMORY_TRACES = [];
+  const MAX_TRACES = 200;
+
+  class WaveSource {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.birth = performance.now();
+      this.frequency = 0.015 + Math.random() * 0.02;
+      this.amplitude = 0.8 + Math.random() * 0.4;
+      this.phase = Math.random() * Math.PI * 2;
+      this.lifespan = 8000 + Math.random() * 12000;
+      this.decay = 1.0;
+      this.hue = 200 + Math.random() * 60;
+      this.speed = 0.08 + Math.random() * 0.04;
+    }
+
+    age(now) {
+      return now - this.birth;
+    }
+
+    alive(now) {
+      return this.age(now) < this.lifespan;
+    }
+
+    strength(now) {
+      const age = this.age(now);
+      const t = age / this.lifespan;
+      const fadeIn = Math.min(age / 600, 1);
+      const fadeOut = t > 0.6 ? 1 - ((t - 0.6) / 0.4) : 1;
+      return this.amplitude * fadeIn * fadeOut * this.decay;
+    }
+
+    waveAt(px, py, now) {
+      const age = this.age(now);
+      const dx = px - this.x;
+      const dy = py - this.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const radius = age * this.speed;
+      const ringDist = Math.abs(dist - radius);
+      const envelope = Math.exp(-ringDist * ringDist * 0.0001);
+      const wave = Math.sin(dist * this.frequency - age * 0.003 + this.phase);
+      return wave * envelope * this.strength(now);
+    }
+  }
+
+  class MemoryTrace {
+    constructor(x, y, hue, intensity) {
+      this.x = x;
+      this.y = y;
+      this.hue = hue;
+      this.intensity = intensity * 0.3;
+      this.birth = performance.now();
+      this.lifespan = 15000 + Math.random() * 20000;
+    }
+
+    alive(now) {
+      return (now - this.birth) < this.lifespan;
+    }
+
+    strength(now) {
+      const t = (now - this.birth) / this.lifespan;
+      return this.intensity * (1 - t * t);
+    }
+  }
+
+  function addSource(clientX, clientY) {
+    if (sources.length >= MAX_SOURCES) {
+      const oldest = sources.shift();
+      MEMORY_TRACES.push(new MemoryTrace(oldest.x, oldest.y, oldest.hue, 0.5));
+    }
+
+    sources.push(new WaveSource(clientX, clientY));
+
+    if (!hint.classList.contains('hidden')) {
+      hint.classList.add('hidden');
+    }
+  }
+
+  canvas.addEventListener('click', function(e) {
+    addSource(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    for (let i = 0; i < e.touches.length; i++) {
+      addSource(e.touches[i].clientX, e.touches[i].clientY);
+    }
+  }, { passive: false });
+
+  let autoTimer = 0;
+  let lastAutoSpawn = 0;
+
+  function spawnAutoSource(now) {
+    if (sources.length < 3 && now - lastAutoSpawn > 4000) {
+      const x = 0.2 + Math.random() * 0.6;
+      const y = 0.2 + Math.random() * 0.6;
+      sources.push(new WaveSource(x * W, y * H));
+      lastAutoSpawn = now;
+    }
+  }
+
+  const palette = [
+    [60, 100, 180],
+    [80, 140, 220],
+    [120, 80, 200],
+    [40, 160, 180],
+    [100, 120, 240],
+  ];
+
+  function lerpColor(a, b, t) {
+    return [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+  }
+
+  function valueToColor(val, interference) {
+    const bg = [10, 10, 18];
+    const absVal = Math.abs(val);
+    const t = Math.min(absVal * 2.5, 1);
+
+    let baseColor;
+    if (val > 0) {
+      const idx = Math.min(Math.floor(interference * 3), 3);
+      baseColor = lerpColor(palette[0], palette[idx + 1], t * 0.7);
+    } else {
+      baseColor = lerpColor(palette[2], palette[4], t * 0.6);
+    }
+
+    const bright = t * (0.5 + interference * 0.5);
+    return [
+      bg[0] + (baseColor[0] - bg[0]) * bright,
+      bg[1] + (baseColor[1] - bg[1]) * bright,
+      bg[2] + (baseColor[2] - bg[2]) * bright,
+    ];
+  }
+
+  function render(now) {
+    requestAnimationFrame(render);
+
+    for (let i = sources.length - 1; i >= 0; i--) {
+      if (!sources[i].alive(now)) {
+        const dead = sources.splice(i, 1)[0];
+        MEMORY_TRACES.push(new MemoryTrace(dead.x, dead.y, dead.hue, dead.amplitude * 0.4));
+      }
+    }
+
+    for (let i = MEMORY_TRACES.length - 1; i >= 0; i--) {
+      if (!MEMORY_TRACES[i].alive(now)) {
+        MEMORY_TRACES.splice(i, 1);
+      }
+    }
+
+    while (MEMORY_TRACES.length > MAX_TRACES) {
+      MEMORY_TRACES.shift();
+    }
+
+    spawnAutoSource(now);
+
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const imgData = ctx.createImageData(cw, ch);
+    const data = imgData.data;
+
+    const activeSources = sources.length;
+    const activeTraces = MEMORY_TRACES.length;
+
+    for (let sy = 0; sy < simH; sy++) {
+      for (let sx = 0; sx < simW; sx++) {
+        const px = (sx / simW) * W;
+        const py = (sy / simH) * H;
+
+        let totalWave = 0;
+        let totalAbs = 0;
+        let sourceCount = 0;
+
+        for (let s = 0; s < activeSources; s++) {
+          const src = sources[s];
+          const w = src.waveAt(px, py, now);
+          totalWave += w;
+          totalAbs += Math.abs(w);
+          if (Math.abs(w) > 0.01) sourceCount++;
+        }
+
+        let traceGlow = 0;
+        for (let t = 0; t < activeTraces; t++) {
+          const tr = MEMORY_TRACES[t];
+          const dx = px - tr.x;
+          const dy = py - tr.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const falloff = Math.exp(-dist * dist * 0.00002);
+          traceGlow += tr.strength(now) * falloff;
+        }
+
+        const interference = sourceCount > 1 ? Math.min(totalAbs / (sourceCount * 0.3), 1) : 0;
+
+        const color = valueToColor(totalWave, interference);
+
+        color[0] += traceGlow * 30;
+        color[1] += traceGlow * 15;
+        color[2] += traceGlow * 50;
+
+        const renderScale = SIM_SCALE * pixelRatio;
+        const startPx = Math.floor(sx * renderScale);
+        const startPy = Math.floor(sy * renderScale);
+        const endPx = Math.min(Math.floor((sx + 1) * renderScale), cw);
+        const endPy = Math.min(Math.floor((sy + 1) * renderScale), ch);
+
+        const r = Math.max(0, Math.min(255, color[0] | 0));
+        const g = Math.max(0, Math.min(255, color[1] | 0));
+        const b = Math.max(0, Math.min(255, color[2] | 0));
+
+        for (let ry = startPy; ry < endPy; ry++) {
+          for (let rx = startPx; rx < endPx; rx++) {
+            const idx = (ry * cw + rx) * 4;
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = 255;
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+
+    if (activeSources > 0) {
+      ctx.save();
+      ctx.scale(pixelRatio, pixelRatio);
+      for (let s = 0; s < activeSources; s++) {
+        const src = sources[s];
+        const str = src.strength(now);
+        const alpha = str * 0.3;
+        if (alpha > 0.01) {
+          ctx.beginPath();
+          ctx.arc(src.x, src.y, 3 + str * 2, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(180, 200, 255, ${alpha})`;
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  requestAnimationFrame(render);
+
+  setTimeout(function() {
+    if (sources.length === 0) {
+      addSource(W * 0.35, H * 0.4);
+      setTimeout(function() {
+        if (sources.length <= 1) {
+          addSource(W * 0.65, H * 0.55);
+        }
+      }, 2000);
+    }
+  }, 3000);
+})();
+</script>
+</body>
+</html>

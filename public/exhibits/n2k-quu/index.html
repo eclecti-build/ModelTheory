@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Back and Forth</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Back and Forth exhibit">
+      <header class="top">
+        <div class="top__title">
+          <h1>Back and Forth</h1>
+          <p class="sub">
+            Click a node to make Spoiler’s move. Try to break the match. If the match survives all rounds,
+            Duplicator wins.
+          </p>
+        </div>
+
+        <section class="controls" aria-label="Controls">
+          <div class="control">
+            <label for="nodes">Nodes</label>
+            <input id="nodes" type="range" min="4" max="12" step="1" value="8" />
+            <output id="nodesOut" for="nodes">8</output>
+          </div>
+
+          <div class="control">
+            <label for="density">Edge density</label>
+            <input id="density" type="range" min="0" max="1" step="0.05" value="0.35" />
+            <output id="densityOut" for="density">0.35</output>
+          </div>
+
+          <div class="control">
+            <label for="rounds">Rounds</label>
+            <input id="rounds" type="range" min="1" max="12" step="1" value="6" />
+            <output id="roundsOut" for="rounds">6</output>
+          </div>
+
+          <div class="control control--toggle">
+            <label class="toggle">
+              <input id="manualDup" type="checkbox" />
+              <span>Manual Duplicator</span>
+            </label>
+          </div>
+
+          <div class="buttons">
+            <button id="newGraphs" type="button">New graphs</button>
+            <button id="restart" type="button">Restart</button>
+            <button id="undo" type="button" disabled>Undo</button>
+          </div>
+        </section>
+      </header>
+
+      <section class="stage" aria-label="Game area">
+        <div class="canvasWrap">
+          <canvas id="board" aria-label="Two graphs and pebbles"></canvas>
+          <div class="legend" aria-hidden="true">
+            <div class="legend__item"><span class="dot dot--left"></span>Left</div>
+            <div class="legend__item"><span class="dot dot--right"></span>Right</div>
+          </div>
+        </div>
+
+        <aside class="panel" aria-label="Status">
+          <div class="status">
+            <div class="status__row">
+              <div class="badge" id="phaseBadge">Your move</div>
+              <div class="mini">
+                Round <span id="roundNow">0</span>/<span id="roundMax">6</span>
+              </div>
+            </div>
+            <div class="message" id="message">
+              Pick any node on either side. The response must keep all pebbled pairs matching.
+            </div>
+          </div>
+
+          <div class="pairs" aria-label="Pebble pairs">
+            <div class="pairs__head">
+              <h2>Pebbles</h2>
+              <div class="hint" id="hint">
+                Matching means: equalities line up, and every edge between pebbled nodes is mirrored.
+              </div>
+            </div>
+            <ol class="pairs__list" id="pairsList"></ol>
+          </div>
+
+          <details class="details">
+            <summary>What is going on</summary>
+            <p>
+              This is a small back and forth game on two finite graphs. Each round, Spoiler picks a node on
+              one side. Duplicator replies with a node on the other side. The growing list of pairs must act
+              like a partial isomorphism of the pebbled subgraphs.
+            </p>
+            <p>
+              If you can force a mismatch within the chosen number of rounds, you have evidence that the two
+              structures can be told apart by a bounded depth first order view.
+            </p>
+          </details>
+        </aside>
+      </section>
+
+      <footer class="foot">
+        <div class="foot__note">
+          Tip: Regenerate graphs until they look similar, then try to still win as Spoiler.
+        </div>
+      </footer>
+    </main>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

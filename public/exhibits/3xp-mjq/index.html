@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Axiom Loom</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="top__title">
+          <div class="kicker">3xp-mjq</div>
+          <h1>Axiom Loom</h1>
+          <p class="sub">
+            Drag the field. Click a node to pin it. Sound is optional.
+          </p>
+        </div>
+        <div class="top__controls" aria-label="Controls">
+          <button type="button" class="btn" id="resetBtn">Reset</button>
+          <button type="button" class="btn" id="shuffleBtn">Shuffle</button>
+          <button type="button" class="btn btn--toggle" id="soundBtn" aria-pressed="false">
+            Sound: off
+          </button>
+        </div>
+      </header>
+
+      <main class="stage" aria-label="Interactive SVG field">
+        <svg
+          id="scene"
+          class="scene"
+          role="img"
+          aria-label="A dynamic graph of symbols and links"
+          preserveAspectRatio="xMidYMid slice"
+        >
+          <defs>
+            <filter id="soften" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="1.2" result="b" />
+              <feColorMatrix
+                in="b"
+                type="matrix"
+                values="
+                  1 0 0 0 0
+                  0 1 0 0 0
+                  0 0 1 0 0
+                  0 0 0 0.75 0"
+                result="c"
+              />
+              <feMerge>
+                <feMergeNode in="c" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+
+            <linearGradient id="edgeInk" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="var(--ink-2)" stop-opacity="0.18" />
+              <stop offset="1" stop-color="var(--ink-1)" stop-opacity="0.10" />
+            </linearGradient>
+          </defs>
+
+          <g id="edges" filter="url(#soften)"></g>
+          <g id="nodes" filter="url(#soften)"></g>
+        </svg>
+
+        <div class="hud" aria-label="Hint text">
+          <div class="hud__row">
+            <span class="hint">Tip</span>
+            <span>Hold Shift to pull harder. Double click the background to breathe.</span>
+          </div>
+        </div>
+      </main>
+
+      <footer class="bottom">
+        <div class="bottom__left">
+          <span class="chip">SVG</span>
+          <span class="chip">physics</span>
+          <span class="chip">soft tones</span>
+        </div>
+        <div class="bottom__right">
+          <span class="small">No data leaves this page.</span>
+        </div>
+      </footer>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #1a1714;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#timer {
+  position: fixed;
+  bottom: 16px;
+  right: 20px;
+  color: rgba(180, 160, 130, 0.5);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+}
+#cycle-label {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  color: rgba(180, 160, 130, 0.35);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="timer"></div>
+<div id="cycle-label"></div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const timerEl = document.getElementById('timer');
+  const cycleLabel = document.getElementById('cycle-label');
+
+  let W, H, cols, rows, cellSize;
+  let grid;            // 0 = air, 1+ = rock color index
+  let particles;       // falling grains
+  let settled;         // settled sand at bottom
+  let cycleCount = 0;
+  let cycleStartTime;
+  let totalEroded = 0;
+  let totalRock = 0;
+  let state = 'eroding'; // 'eroding' | 'fading' | 'growing'
+  let fadeAlpha = 1;
+  let growthProgress = 0;
+
+  const CELL = 3;
+  const MAX_PARTICLES = 8000;
+  const EROSION_RATE = 12;      // grains per frame
+  const PARTICLE_SPEED = 2.5;
+  const GRAVITY = 0.12;
+  const WIND_STRENGTH = 0.02;
+
+  const palette = [
+    [140, 120, 95],
+    [160, 135, 100],
+    [130, 110, 80],
+    [170, 150, 115],
+    [120, 100, 75],
+    [155, 130, 105],
+    [145, 125, 90],
+    [165, 145, 110],
+  ];
+
+  const sandPalette = [
+    [190, 170, 130],
+    [200, 180, 140],
+    [180, 160, 120],
+    [195, 175, 135],
+    [185, 165, 125],
+  ];
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cellSize = CELL;
+    cols = Math.ceil(W / cellSize);
+    rows = Math.ceil(H / cellSize);
+  }
+
+  function seededRandom(seed) {
+    let s = seed;
+    return function() {
+      s = (s * 16807 + 0) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  }
+
+  function generateFormations() {
+    grid = new Uint8Array(cols * rows);
+    particles = [];
+    settled = new Uint8Array(cols * rows);
+    totalEroded = 0;
+    totalRock = 0;
+
+    const seed = Date.now() ^ (cycleCount * 7919);
+    const rng = seededRandom(seed);
+
+    const groundLevel = Math.floor(rows * 0.78);
+
+    // base ground
+    for (let x = 0; x < cols; x++) {
+      const groundVariation = Math.floor(Math.sin(x * 0.02) * 4 + Math.cos(x * 0.05) * 2);
+      for (let y = groundLevel + groundVariation; y < rows; y++) {
+        const ci = Math.floor(rng() * palette.length) + 1;
+        grid[y * cols + x] = ci;
+        totalRock++;
+      }
+    }
+
+    const numFormations = 3 + Math.floor(rng() * 4);
+    for (let i = 0; i < numFormations; i++) {
+      const cx = Math.floor(rng() * cols * 0.8 + cols * 0.1);
+      const baseY = groundLevel - Math.floor(rng() * 4);
+      const formW = Math.floor(rng() * (cols * 0.12) + cols * 0.04);
+      const formH = Math.floor(rng() * (rows * 0.35) + rows * 0.12);
+      const narrowing = 0.3 + rng() * 0.5;
+      const lean = (rng() - 0.5) * 0.15;
+      const colorBase = Math.floor(rng() * palette.length) + 1;
+
+      for (let dy = 0; dy < formH; dy++) {
+        const t = dy / formH;
+        const widthAtHeight = formW * (1 - t * narrowing);
+        const offset = Math.floor(dy * lean);
+        const noiseAmp = 2 + t * 4;
+
+        for (let dx = -Math.floor(widthAtHeight / 2); dx < Math.ceil(widthAtHeight / 2); dx++) {
+          const nx = cx + dx + offset;
+          const ny = baseY - dy;
+          if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+
+          const noise = Math.sin(dx * 0.3 + dy * 0.2) * noiseAmp;
+          const edgeDist = Math.abs(dx) / (widthAtHeight / 2);
+          if (edgeDist + noise * 0.05 > 1.05) continue;
+
+          // occasional holes for natural look
+          if (rng() < 0.02 * t) continue;
+
+          const ci = ((colorBase + Math.floor(rng() * 3)) % palette.length) + 1;
+          if (grid[ny * cols + nx] === 0) {
+            grid[ny * cols + nx] = ci;
+            totalRock++;
+          }
+        }
+      }
+    }
+
+    // arches and overhangs
+    const numArches = Math.floor(rng() * 2);
+    for (let i = 0; i < numArches; i++) {
+      const ax = Math.floor(rng() * cols * 0.6 + cols * 0.2);
+      const ay = groundLevel - Math.floor(rng() * rows * 0.1 + rows * 0.02);
+      const archW = Math.floor(rng() * 30 + 15);
+      const archH = Math.floor(rng() * 20 + 10);
+
+      for (let dx = -archW; dx <= archW; dx++) {
+        for (let dy = -archH; dy <= 0; dy++) {
+          const nx = ax + dx;
+          const ny = ay + dy;
+          if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+          const ellipse = (dx * dx) / (archW * archW) + (dy * dy) / (archH * archH);
+          if (ellipse < 0.7) {
+            grid[ny * cols + nx] = 0;
+          }
+        }
+      }
+    }
+
+    // scattered boulders
+    const numBoulders = 2 + Math.floor(rng() * 5);
+    for (let i = 0; i < numBoulders; i++) {
+      const bx = Math.floor(rng() * cols);
+      const by = groundLevel - Math.floor(rng() * rows * 0.05);
+      const br = Math.floor(rng() * 8 + 4);
+      const ci = Math.floor(rng() * palette.length) + 1;
+      for (let dx = -br; dx <= br; dx++) {
+        for (let dy = -br; dy <= br; dy++) {
+          if (dx * dx + dy * dy > br * br) continue;
+          const nx = bx + dx;
+          const ny = by + dy;
+          if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+          if (grid[ny * cols + nx] === 0) {
+            grid[ny * cols + nx] = ci;
+            totalRock++;
+          }
+        }
+      }
+    }
+  }
+
+  function findExposedRock() {
+    // rock cells with at least one air neighbor on top or sides
+    const exposed = [];
+    for (let y = 1; y < rows - 1; y++) {
+      for (let x = 1; x < cols - 1; x++) {
+        if (grid[y * cols + x] === 0) continue;
+        const above = grid[(y - 1) * cols + x] === 0;
+        const left = grid[y * cols + (x - 1)] === 0;
+        const right = grid[y * cols + (x + 1)] === 0;
+        const aboveLeft = grid[(y - 1) * cols + (x - 1)] === 0;
+        const aboveRight = grid[(y - 1) * cols + (x + 1)] === 0;
+        if (above || left || right || aboveLeft || aboveRight) {
+          exposed.push(y * cols + x);
+        }
+      }
+    }
+    return exposed;
+  }
+
+  function erode() {
+    if (particles.length > MAX_PARTICLES) return;
+
+    const exposed = findExposedRock();
+    if (exposed.length === 0) {
+      if (particles.length === 0) {
+        startFade();
+      }
+      return;
+    }
+
+    const count = Math.min(EROSION_RATE, exposed.length);
+    for (let i = 0; i < count; i++) {
+      const idx = exposed[Math.floor(Math.random() * exposed.length)];
+      const x = idx % cols;
+      const y = Math.floor(idx / cols);
+      const colorIdx = grid[idx];
+      grid[idx] = 0;
+      totalEroded++;
+
+      const sandColor = sandPalette[Math.floor(Math.random() * sandPalette.length)];
+      particles.push({
+        x: x * cellSize + cellSize / 2,
+        y: y * cellSize + cellSize / 2,
+        vx: (Math.random() - 0.5) * 1.5,
+        vy: Math.random() * -0.5,
+        color: sandColor,
+        size: cellSize * (0.6 + Math.random() * 0.5),
+        life: 1,
+      });
+    }
+  }
+
+  function updateParticles() {
+    const windPhase = Date.now() * 0.0003;
+    const wind = Math.sin(windPhase) * WIND_STRENGTH;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.vy += GRAVITY;
+      p.vx += wind;
+      p.vx *= 0.995;
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // check if landed on grid or bottom
+      const gx = Math.floor(p.x / cellSize);
+      const gy = Math.floor(p.y / cellSize);
+
+      if (p.y >= H - cellSize) {
+        // settle at bottom
+        if (gx >= 0 && gx < cols) {
+          // find top of settled pile
+          for (let sy = rows - 1; sy >= 0; sy--) {
+            if (settled[sy * cols + gx] === 0) {
+              settled[sy * cols + gx] = 1;
+              break;
+            }
+          }
+        }
+        particles.splice(i, 1);
+        continue;
+      }
+
+      if (gx < 0 || gx >= cols) {
+        particles.splice(i, 1);
+        continue;
+      }
+
+      // check collision with existing rock
+      if (gy >= 0 && gy < rows && grid[gy * cols + gx] > 0) {
+        // settle on top
+        const aboveY = gy - 1;
+        if (aboveY >= 0 && grid[aboveY * cols + gx] === 0) {
+          settled[aboveY * cols + gx] = 1;
+        }
+        particles.splice(i, 1);
+        continue;
+      }
+
+      // check settled sand collision
+      if (gy >= 0 && gy < rows && settled[gy * cols + gx] > 0) {
+        const aboveY = gy - 1;
+        if (aboveY >= 0 && settled[aboveY * cols + gx] === 0) {
+          settled[aboveY * cols + gx] = 1;
+        }
+        particles.splice(i, 1);
+        continue;
+      }
+    }
+  }
+
+  function startFade() {
+    state = 'fading';
+    fadeAlpha = 1;
+  }
+
+  function startGrowth() {
+    state = 'growing';
+    growthProgress = 0;
+    cycleCount++;
+    generateFormations();
+    cycleStartTime = Date.now();
+  }
+
+  function render() {
+    ctx.fillStyle = '#1a1714';
+    ctx.fillRect(0, 0, W, H);
+
+    const currentAlpha = state === 'fading' ? fadeAlpha : (state === 'growing' ? growthProgress : 1);
+
+    ctx.globalAlpha = currentAlpha;
+
+    // draw rock
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const ci = grid[y * cols + x];
+        if (ci > 0) {
+          const c = palette[ci - 1];
+          // subtle depth variation
+          const depth = Math.sin(x * 0.1) * 5 + Math.cos(y * 0.08) * 5;
+          ctx.fillStyle = `rgb(${c[0] + depth}, ${c[1] + depth}, ${c[2] + depth})`;
+          ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+        }
+      }
+    }
+
+    // draw settled sand
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (settled[y * cols + x] > 0) {
+          const sc = sandPalette[(x + y) % sandPalette.length];
+          const depth = Math.sin(x * 0.15) * 3;
+          ctx.fillStyle = `rgb(${sc[0] + depth}, ${sc[1] + depth}, ${sc[2] + depth})`;
+          ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+        }
+      }
+    }
+
+    // draw particles
+    ctx.globalAlpha = 1;
+    for (const p of particles) {
+      ctx.globalAlpha = Math.min(1, p.life) * currentAlpha;
+      ctx.fillStyle = `rgb(${p.color[0]}, ${p.color[1]}, ${p.color[2]})`;
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+
+    ctx.globalAlpha = 1;
+  }
+
+  function formatTime(ms) {
+    const s = Math.floor(ms / 1000);
+    const m = Math.floor(s / 60);
+    const sec = s % 60;
+    return m + ':' + (sec < 10 ? '0' : '') + sec;
+  }
+
+  function update() {
+    if (state === 'eroding') {
+      erode();
+      updateParticles();
+    } else if (state === 'fading') {
+      fadeAlpha -= 0.008;
+      updateParticles();
+      if (fadeAlpha <= 0) {
+        fadeAlpha = 0;
+        startGrowth();
+      }
+    } else if (state === 'growing') {
+      growthProgress += 0.012;
+      if (growthProgress >= 1) {
+        growthProgress = 1;
+        state = 'eroding';
+      }
+    }
+
+    render();
+
+    // update timer
+    const elapsed = Date.now() - cycleStartTime;
+    const pct = totalRock > 0 ? Math.floor((totalEroded / totalRock) * 100) : 0;
+    timerEl.textContent = formatTime(elapsed) + '  ' + pct + '% eroded';
+    cycleLabel.textContent = 'cycle ' + (cycleCount + 1);
+
+    requestAnimationFrame(update);
+  }
+
+  function init() {
+    resize();
+    generateFormations();
+    cycleStartTime = Date.now();
+    update();
+  }
+
+  window.addEventListener('resize', () => {
+    resize();
+    // regenerate on resize since grid dimensions change
+    generateFormations();
+    cycleStartTime = Date.now();
+    totalEroded = 0;
+    particles = [];
+    state = 'eroding';
+    fadeAlpha = 1;
+    growthProgress = 0;
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>

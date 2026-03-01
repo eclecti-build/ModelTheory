@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  background: #f5f0e8;
+  width: 100%; height: 100%;
+  overflow: hidden;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  cursor: crosshair;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+const LAYER_COUNT = 5;
+const layers = [];
+let cursorX = -1000, cursorY = -1000;
+let cursorDown = false;
+let eraseRadius = 45;
+let frame = 0;
+
+let parchmentCanvas = null;
+let stainCanvas = null;
+let stainCtx = null;
+
+const PARCHMENT = [245, 240, 232];
+const INK_COLORS = [
+  [40, 28, 18],
+  [60, 32, 22],
+  [45, 38, 55],
+  [65, 22, 12],
+  [28, 42, 38],
+];
+
+const starters = [
+  'the', 'a', 'in', 'from', 'when', 'what', 'here', 'there', 'we', 'they',
+  'all', 'some', 'no', 'every', 'this', 'that', 'if', 'before', 'after', 'while',
+  'once', 'never', 'always', 'perhaps', 'beneath', 'above', 'between',
+];
+
+const middles = {
+  'the': ['water', 'light', 'silence', 'weight', 'name', 'word', 'hour', 'door', 'stone', 'field', 'shore', 'breath', 'page', 'dust', 'margin', 'surface'],
+  'a': ['memory', 'voice', 'thread', 'shadow', 'sound', 'letter', 'mark', 'trace', 'line', 'fold', 'remnant', 'fragment', 'stain', 'echo', 'gesture'],
+  'in': ['the spaces', 'the margins', 'the quiet', 'the absence', 'the interval', 'the grain', 'the texture', 'every fold'],
+  'from': ['the surface', 'the underneath', 'the residue', 'the prior hand', 'the older ink', 'the worn grain'],
+  'when': ['the ink fades', 'the page turns', 'the hand lifts', 'the light shifts', 'the text dissolves', 'the surface cracks'],
+  'what': ['remains', 'was written', 'the hand left', 'persists', 'the surface holds', 'the fiber remembers'],
+  'here': ['the older text', 'the first words', 'a trace remains', 'the ink bled through', 'the grain remembers'],
+  'there': ['was writing', 'were marks', 'the surface broke', 'the ink pooled', 'a sentence lived'],
+  'we': ['read backward', 'erase forward', 'write over', 'trace the edge', 'scrape the surface'],
+  'they': ['wrote first', 'left marks', 'scraped clean', 'began again', 'pressed harder'],
+  'all': ['text is temporary', 'surfaces remember', 'ink migrates', 'pages forget', 'marks accumulate'],
+  'some': ['letters persist', 'words dissolve', 'traces remain', 'layers compress', 'meaning shifts'],
+  'no': ['surface is blank', 'page forgets', 'erasure is complete', 'text is final', 'word stands alone'],
+  'every': ['page carries ghosts', 'surface has depth', 'word overwrites', 'mark leaves residue', 'letter displaces'],
+  'this': ['was written before', 'overwrites something', 'will be erased', 'layer is thin', 'text replaces text'],
+  'that': ['was the first layer', 'bled through', 'the hand scratched out', 'remains underneath', 'was never fully gone'],
+  'if': ['you look closely', 'the light angles', 'the surface tilts', 'you scrape gently', 'the ink thins'],
+  'before': ['this there was', 'the scraping', 'the new ink', 'the overwriting', 'the current hand'],
+  'after': ['the erasure', 'the rewriting', 'the palimpsest forms', 'each layer settles', 'the surface dries'],
+  'while': ['the ink dries', 'the page absorbs', 'the hand moves', 'the text forms', 'the surface gives'],
+  'once': ['this said something else', 'the page was clean', 'the ink was fresh', 'a different hand wrote here'],
+  'never': ['fully erased', 'entirely blank', 'completely rewritten', 'without residue', 'the same twice'],
+  'always': ['another layer', 'some trace left', 'the fiber remembers', 'the ghost text', 'overwritten'],
+  'perhaps': ['the first text was', 'the meaning has shifted', 'the surface conceals', 'this was once clear'],
+  'beneath': ['the current text', 'this layer of ink', 'the visible words', 'the fresh marks', 'the surface writing'],
+  'above': ['the ghost text', 'the residue', 'the older marks', 'the faded ink', 'what was first written'],
+  'between': ['the layers', 'the writings', 'the erasures', 'the surfaces', 'the marks and the blanks'],
+};
+
+const endings = [
+  '.', '.', '.', '.', ',', ',', ';',
+  ' and the surface holds.', ' where the ink pooled.',
+  ' still.', ' again.', ' quietly.', ' slowly.',
+  ', barely visible.', ', like a scar.',
+  ' in the grain.', ' under the new text.',
+];
+
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+function generateSentence() {
+  const start = pick(starters);
+  const mids = middles[start] || ['something remains'];
+  return start + ' ' + pick(mids) + pick(endings);
+}
+
+function generateParagraph() {
+  const count = 2 + Math.floor(Math.random() * 4);
+  const sentences = [];
+  for (let i = 0; i < count; i++) {
+    let s = generateSentence();
+    sentences.push(s.charAt(0).toUpperCase() + s.slice(1));
+  }
+  return sentences.join(' ');
+}
+
+function buildParchmentTexture() {
+  parchmentCanvas = document.createElement('canvas');
+  parchmentCanvas.width = W;
+  parchmentCanvas.height = H;
+  const pctx = parchmentCanvas.getContext('2d');
+
+  pctx.fillStyle = `rgb(${PARCHMENT[0]},${PARCHMENT[1]},${PARCHMENT[2]})`;
+  pctx.fillRect(0, 0, W, H);
+
+  const imgData = pctx.getImageData(0, 0, W, H);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (Math.random() - 0.5) * 10;
+    d[i] += n;
+    d[i + 1] += n;
+    d[i + 2] += n - 1;
+  }
+  pctx.putImageData(imgData, 0, 0);
+
+  // subtle age spots
+  for (let i = 0; i < 30; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const r = 20 + Math.random() * 60;
+    const grad = pctx.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, 'rgba(200,185,160,0.04)');
+    grad.addColorStop(1, 'rgba(200,185,160,0)');
+    pctx.fillStyle = grad;
+    pctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+}
+
+function buildStainCanvas() {
+  stainCanvas = document.createElement('canvas');
+  stainCanvas.width = W;
+  stainCanvas.height = H;
+  stainCtx = stainCanvas.getContext('2d');
+}
+
+function addStain(x, y) {
+  if (!stainCtx) return;
+  const r = 2 + Math.random() * 6;
+  stainCtx.beginPath();
+  stainCtx.arc(
+    x + (Math.random() - 0.5) * 10,
+    y + (Math.random() - 0.5) * 10,
+    r, 0, Math.PI * 2
+  );
+  const tone = 140 + Math.random() * 30;
+  stainCtx.fillStyle = `rgba(${tone|0},${(tone - 10)|0},${(tone - 30)|0},0.025)`;
+  stainCtx.fill();
+}
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  buildParchmentTexture();
+  buildStainCanvas();
+}
+
+class TextLayer {
+  constructor(index) {
+    this.index = index;
+    this.color = INK_COLORS[index % INK_COLORS.length];
+    this.writePos = 0;
+    this.writeSpeed = 0.4 + Math.random() * 0.6;
+    this.accumulator = 0;
+    this.fontSize = 13 + Math.floor(Math.random() * 3);
+    this.lineHeight = this.fontSize * 1.65;
+    this.margin = 35 + Math.random() * 30;
+    this.offsetX = (Math.random() - 0.5) * 10;
+    this.offsetY = (Math.random() - 0.5) * 14;
+    this.angle = (Math.random() - 0.5) * 0.015;
+    this.charPositions = [];
+    this.needsLayout = true;
+    this.text = '';
+    this.phase = 'writing'; // writing | fading | waiting
+    this.fadeCounter = 0;
+
+    // Deeper layers are fainter, the topmost is fresh ink
+    this.maxOpacity = index === LAYER_COUNT - 1
+      ? 0.7
+      : 0.04 + (index / LAYER_COUNT) * 0.08;
+    this.opacity = this.maxOpacity;
+
+    this.startNewText();
+  }
+
+  startNewText() {
+    let fullText = '';
+    for (let i = 0; i < 6 + Math.floor(Math.random() * 5); i++) {
+      fullText += generateParagraph() + '\n\n';
+    }
+    this.text = fullText;
+    this.writePos = 0;
+    this.charPositions = [];
+    this.needsLayout = true;
+    this.phase = 'writing';
+    this.opacity = this.maxOpacity;
+
+    this.offsetX = (Math.random() - 0.5) * 10;
+    this.offsetY = (Math.random() - 0.5) * 14;
+    this.angle = (Math.random() - 0.5) * 0.015;
+    this.fontSize = 13 + Math.floor(Math.random() * 3);
+    this.lineHeight = this.fontSize * 1.65;
+    this.color = INK_COLORS[Math.floor(Math.random() * INK_COLORS.length)];
+  }
+
+  layoutText() {
+    if (!this.needsLayout) return;
+    this.charPositions = [];
+
+    ctx.save();
+    ctx.font = this.fontStr();
+
+    let x = this.margin + this.offsetX;
+    let y = this.margin + this.offsetY + this.fontSize;
+    const chars = this.text.split('');
+
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      if (ch === '\n') {
+        x = this.margin + this.offsetX;
+        y += this.lineHeight * 0.55;
+        this.charPositions.push({ ch, x, y, w: 0, erased: 0 });
+        continue;
+      }
+      const w = ctx.measureText(ch).width;
+      if (x + w > W - this.margin) {
+        x = this.margin + this.offsetX;
+        y += this.lineHeight;
+      }
+      this.charPositions.push({ ch, x, y, w, erased: 0 });
+      x += w;
+    }
+
+    ctx.restore();
+    this.needsLayout = false;
+  }
+
+  fontStr() {
+    return `${this.fontSize}px Georgia, "Times New Roman", serif`;
+  }
+
+  update() {
+    this.layoutText();
+
+    if (this.phase === 'writing') {
+      this.accumulator += this.writeSpeed;
+      while (this.accumulator >= 1 && this.writePos < this.charPositions.length) {
+        this.writePos++;
+        this.accumulator -= 1;
+      }
+      if (this.writePos >= this.charPositions.length) {
+        this.phase = 'fading';
+        this.fadeCounter = 0;
+      }
+    } else if (this.phase === 'fading') {
+      this.opacity *= 0.998;
+      this.fadeCounter++;
+      if (this.opacity < 0.02) {
+        this.phase = 'waiting';
+        this.fadeCounter = 0;
+        // keep this layer as ghost at very low opacity
+        this.opacity = 0.015 + Math.random() * 0.02;
+      }
+    } else if (this.phase === 'waiting') {
+      this.fadeCounter++;
+      // after a pause, start writing again with new text
+      if (this.fadeCounter > 200 + Math.random() * 300) {
+        this.startNewText();
+      }
+    }
+  }
+
+  eraseAt(ex, ey, radius) {
+    const limit = Math.min(this.writePos, this.charPositions.length);
+    for (let i = 0; i < limit; i++) {
+      const cp = this.charPositions[i];
+      if (cp.ch === '\n') continue;
+      const dx = cp.x - ex;
+      const dy = cp.y - ey;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < radius * radius) {
+        const dist = Math.sqrt(distSq);
+        const strength = 1 - (dist / radius);
+        cp.erased = Math.min(1, cp.erased + strength * 0.12);
+      }
+    }
+  }
+
+  draw() {
+    ctx.save();
+
+    const cx = W / 2, cy = H / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate(this.angle);
+    ctx.translate(-cx, -cy);
+
+    ctx.font = this.fontStr();
+    ctx.textBaseline = 'alphabetic';
+
+    const [r, g, b] = this.color;
+    const limit = Math.min(this.writePos, this.charPositions.length);
+
+    for (let i = 0; i < limit; i++) {
+      const cp = this.charPositions[i];
+      if (cp.ch === '\n' || cp.ch === ' ') continue;
+
+      const charOpacity = this.opacity * (1 - cp.erased * 0.92);
+      if (charOpacity < 0.003) continue;
+
+      ctx.fillStyle = `rgba(${r},${g},${b},${charOpacity.toFixed(3)})`;
+      ctx.fillText(cp.ch, cp.x, cp.y);
+    }
+
+    ctx.restore();
+  }
+}
+
+function init() {
+  resize();
+  for (let i = 0; i < LAYER_COUNT; i++) {
+    const layer = new TextLayer(i);
+    if (i < LAYER_COUNT - 1) {
+      // older layers start fully written and faded
+      layer.layoutText();
+      layer.writePos = layer.charPositions.length;
+      layer.phase = 'waiting';
+      layer.fadeCounter = 0;
+      layer.opacity = 0.02 + i * 0.018;
+    }
+    layers.push(layer);
+  }
+}
+
+function drawFrame() {
+  if (parchmentCanvas) ctx.drawImage(parchmentCanvas, 0, 0);
+  if (stainCanvas) ctx.drawImage(stainCanvas, 0, 0);
+
+  for (let i = 0; i < layers.length; i++) {
+    layers[i].update();
+    layers[i].draw();
+  }
+
+  if (cursorDown) {
+    ctx.beginPath();
+    ctx.arc(cursorX, cursorY, eraseRadius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(180,160,130,0.25)';
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+  }
+}
+
+function loop() {
+  drawFrame();
+  frame++;
+  requestAnimationFrame(loop);
+}
+
+function handleErase(x, y) {
+  for (const layer of layers) {
+    layer.eraseAt(x, y, eraseRadius);
+  }
+  addStain(x, y);
+}
+
+window.addEventListener('resize', () => {
+  resize();
+  for (const layer of layers) {
+    layer.needsLayout = true;
+  }
+});
+
+canvas.addEventListener('mousedown', (e) => {
+  cursorDown = true;
+  cursorX = e.clientX; cursorY = e.clientY;
+  handleErase(cursorX, cursorY);
+});
+canvas.addEventListener('mousemove', (e) => {
+  cursorX = e.clientX; cursorY = e.clientY;
+  if (cursorDown) handleErase(cursorX, cursorY);
+});
+canvas.addEventListener('mouseup', () => { cursorDown = false; });
+canvas.addEventListener('mouseleave', () => { cursorDown = false; });
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  cursorDown = true;
+  for (const t of e.touches) {
+    cursorX = t.clientX; cursorY = t.clientY;
+    handleErase(t.clientX, t.clientY);
+  }
+}, { passive: false });
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  for (const t of e.touches) {
+    cursorX = t.clientX; cursorY = t.clientY;
+    handleErase(t.clientX, t.clientY);
+  }
+}, { passive: false });
+canvas.addEventListener('touchend', (e) => {
+  if (e.touches.length === 0) cursorDown = false;
+});
+
+init();
+loop();
+</script>
+</body>
+</html>

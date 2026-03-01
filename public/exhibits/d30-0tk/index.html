@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+  *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #e8ddd0;
+    font-family: Georgia, 'Times New Roman', serif;
+  }
+
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  svg {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+
+  .layer {
+    opacity: 0;
+    animation: fadeIn 2s ease forwards;
+  }
+
+  @keyframes fadeIn {
+    to { opacity: 1; }
+  }
+
+  .title-overlay {
+    position: fixed;
+    bottom: 24px;
+    right: 28px;
+    z-index: 10;
+    color: #6b5c4d;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    opacity: 0;
+    animation: titleFade 3s 4s ease forwards;
+    pointer-events: none;
+    text-transform: lowercase;
+  }
+
+  @keyframes titleFade {
+    to { opacity: 0.5; }
+  }
+</style>
+</head>
+<body>
+
+<svg id="scene" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <filter id="turbulence-warp" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence id="turb" type="fractalNoise" baseFrequency="0.003 0.006"
+        numOctaves="4" seed="7" stitchTiles="stitch" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise"
+        scale="45" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+
+    <filter id="soft-blur">
+      <feGaussianBlur stdDeviation="2"/>
+    </filter>
+
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="1" result="grain"/>
+      <feColorMatrix type="saturate" values="0" in="grain" result="grainBW"/>
+      <feBlend in="SourceGraphic" in2="grainBW" mode="multiply"/>
+    </filter>
+
+    <linearGradient id="sky-wash" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d4c4ac"/>
+      <stop offset="40%" stop-color="#c9b89e"/>
+      <stop offset="100%" stop-color="#bfae96"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="100%" height="100%" fill="url(#sky-wash)"/>
+
+  <g id="strata-container" filter="url(#turbulence-warp)">
+  </g>
+
+  <rect width="100%" height="100%" fill="none" filter="url(#grain)" opacity="0.12"/>
+</svg>
+
+<div class="title-overlay">tidal memory</div>
+
+<script>
+(function() {
+  const svg = document.getElementById('scene');
+  const container = document.getElementById('strata-container');
+  const NS = 'http://www.w3.org/2000/svg';
+
+  const palette = [
+    '#8b7355', '#a0896d', '#c4a882', '#d4b896',
+    '#9b8b73', '#b5a48a', '#c9b99f', '#7a6b57',
+    '#a89279', '#bca88e', '#d1c1a5', '#e0d2b8',
+    '#6d5f4e', '#917e65', '#c0ab90', '#d8cab2',
+    '#786850', '#a49680', '#b8a890', '#cfbfa8'
+  ];
+
+  const accentPalette = [
+    '#8a6f5e', '#a07860', '#7b8978', '#6e7d72',
+    '#997b6a', '#7d8a7e', '#a88d78', '#6b7a6e'
+  ];
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function seededRandom(seed) {
+    let s = seed;
+    return function() {
+      s = (s * 16807 + 0) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  }
+
+  const rand = seededRandom(42);
+
+  function generateStrata(w, h) {
+    const numLayers = 14;
+    const baseY = h * 0.18;
+    const layerSpacing = (h * 0.75) / numLayers;
+
+    for (let i = 0; i < numLayers; i++) {
+      const y = baseY + i * layerSpacing;
+      const color = (i % 3 === 0)
+        ? accentPalette[Math.floor(rand() * accentPalette.length)]
+        : palette[Math.floor(rand() * palette.length)];
+
+      const path = buildStrataPath(w, h, y, i);
+      const el = document.createElementNS(NS, 'path');
+      el.setAttribute('d', path);
+      el.setAttribute('fill', color);
+      el.setAttribute('opacity', String(lerp(0.3, 0.7, rand())));
+      el.classList.add('layer');
+      el.style.animationDelay = (i * 0.3) + 's';
+
+      container.appendChild(el);
+    }
+
+    addDetailLines(w, h, baseY, numLayers, layerSpacing);
+    addFloatingForms(w, h);
+  }
+
+  function buildStrataPath(w, h, baseY, layerIndex) {
+    const points = [];
+    const segments = 60;
+    const amplitude = lerp(15, 50, rand());
+    const freq1 = lerp(0.002, 0.008, rand());
+    const freq2 = lerp(0.005, 0.015, rand());
+    const phase = rand() * Math.PI * 2;
+    const thickness = lerp(30, 80, rand());
+
+    for (let j = 0; j <= segments; j++) {
+      const t = j / segments;
+      const x = t * w;
+      const y = baseY
+        + Math.sin(x * freq1 + phase) * amplitude
+        + Math.sin(x * freq2 + phase * 1.7) * amplitude * 0.4
+        + Math.cos(x * freq1 * 0.5 + layerIndex) * amplitude * 0.2;
+      points.push({ x, y });
+    }
+
+    let d = `M ${points[0].x} ${points[0].y}`;
+    for (let j = 1; j < points.length; j++) {
+      const prev = points[j - 1];
+      const curr = points[j];
+      const cpx = (prev.x + curr.x) / 2;
+      d += ` Q ${prev.x + (curr.x - prev.x) * 0.5} ${prev.y}, ${curr.x} ${curr.y}`;
+    }
+
+    d += ` L ${w} ${h + 20}`;
+    d += ` L 0 ${h + 20}`;
+    d += ' Z';
+
+    return d;
+  }
+
+  function addDetailLines(w, h, baseY, numLayers, spacing) {
+    for (let i = 0; i < 20; i++) {
+      const y = baseY + rand() * numLayers * spacing;
+      const x1 = rand() * w * 0.3;
+      const x2 = x1 + rand() * w * 0.5 + w * 0.1;
+      const waviness = lerp(3, 12, rand());
+      const freq = lerp(0.01, 0.04, rand());
+
+      let d = `M ${x1} ${y}`;
+      const steps = 30;
+      for (let j = 1; j <= steps; j++) {
+        const t = j / steps;
+        const x = lerp(x1, x2, t);
+        const dy = Math.sin(x * freq + i) * waviness;
+        d += ` L ${x} ${y + dy}`;
+      }
+
+      const line = document.createElementNS(NS, 'path');
+      line.setAttribute('d', d);
+      line.setAttribute('fill', 'none');
+      line.setAttribute('stroke', palette[Math.floor(rand() * palette.length)]);
+      line.setAttribute('stroke-width', String(lerp(0.3, 1.5, rand())));
+      line.setAttribute('opacity', String(lerp(0.15, 0.4, rand())));
+      line.classList.add('layer');
+      line.style.animationDelay = (2 + i * 0.15) + 's';
+
+      container.appendChild(line);
+    }
+  }
+
+  function addFloatingForms(w, h) {
+    for (let i = 0; i < 8; i++) {
+      const cx = rand() * w;
+      const cy = rand() * h;
+      const rx = lerp(20, 80, rand());
+      const ry = lerp(10, 40, rand());
+
+      const ellipse = document.createElementNS(NS, 'ellipse');
+      ellipse.setAttribute('cx', String(cx));
+      ellipse.setAttribute('cy', String(cy));
+      ellipse.setAttribute('rx', String(rx));
+      ellipse.setAttribute('ry', String(ry));
+      ellipse.setAttribute('fill', accentPalette[Math.floor(rand() * accentPalette.length)]);
+      ellipse.setAttribute('opacity', String(lerp(0.03, 0.1, rand())));
+      ellipse.setAttribute('filter', 'url(#soft-blur)');
+      ellipse.classList.add('layer');
+      ellipse.style.animationDelay = (3 + i * 0.4) + 's';
+
+      container.appendChild(ellipse);
+    }
+  }
+
+  // Animate turbulence for slow drift
+  let time = 0;
+  const turb = document.getElementById('turb');
+
+  function animateTurbulence() {
+    time += 0.0003;
+    const bx = 0.003 + Math.sin(time) * 0.001;
+    const by = 0.006 + Math.cos(time * 0.7) * 0.002;
+    turb.setAttribute('baseFrequency', `${bx.toFixed(6)} ${by.toFixed(6)}`);
+    requestAnimationFrame(animateTurbulence);
+  }
+
+  function init() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    container.innerHTML = '';
+    generateStrata(w, h);
+  }
+
+  init();
+  animateTurbulence();
+
+  let resizeTimer;
+  window.addEventListener('resize', function() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(init, 300);
+  });
+})();
+</script>
+</body>
+</html>

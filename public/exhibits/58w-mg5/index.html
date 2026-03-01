@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #1a1710;
+  cursor: crosshair;
+}
+canvas { display: block; position: absolute; top: 0; left: 0; }
+#hint {
+  position: fixed;
+  bottom: 14px;
+  right: 16px;
+  color: rgba(140, 125, 100, 0.35);
+  font: 10px/1.4 'Georgia', 'Times New Roman', serif;
+  pointer-events: none;
+  user-select: none;
+  letter-spacing: 0.05em;
+  transition: opacity 8s;
+}
+#hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="surface"></canvas>
+<canvas id="scratch"></canvas>
+<div id="hint">drag to scrape</div>
+<script>
+(() => {
+'use strict';
+
+const surfaceCanvas = document.getElementById('surface');
+const scratchCanvas = document.getElementById('scratch');
+const surfaceCtx = surfaceCanvas.getContext('2d');
+const scratchCtx = scratchCanvas.getContext('2d');
+
+let W, H;
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  surfaceCanvas.width = W * DPR;
+  surfaceCanvas.height = H * DPR;
+  surfaceCanvas.style.width = W + 'px';
+  surfaceCanvas.style.height = H + 'px';
+  surfaceCtx.scale(DPR, DPR);
+
+  scratchCanvas.width = W * DPR;
+  scratchCanvas.height = H * DPR;
+  scratchCanvas.style.width = W + 'px';
+  scratchCanvas.style.height = H + 'px';
+  scratchCtx.scale(DPR, DPR);
+}
+resize();
+window.addEventListener('resize', () => {
+  resize();
+  initSurface();
+});
+
+// ---- TEXT FRAGMENTS ----
+// Short fragments about memory, inscription, loss, time, layering.
+// These are not trying to be profound. They're shards.
+
+const fragments = [
+  'what was written here before',
+  'the surface remembers',
+  'underneath, always underneath',
+  'you can still read it if you hold it to the light',
+  'scratched out but not gone',
+  'the first draft of everything is lost',
+  'they painted over the fresco',
+  'each layer believes itself the last',
+  'the page was scraped and reused',
+  'vellum holds its ghosts',
+  'illegible now',
+  'someone wrote this in haste',
+  'the ink bled through',
+  'overwritten, overwritten, overwritten',
+  'a monk erased this to write a hymn',
+  'the older text is more interesting',
+  'palimpsestos: scraped again',
+  'nothing is ever fully erased',
+  'the parchment is tired',
+  'this was a letter once',
+  'dear',
+  'I meant to say',
+  'before the fire',
+  'the archive crumbles',
+  'somewhere in here is the original',
+  'layers of correction',
+  'struck through',
+  'sic',
+  'above the line, a different hand',
+  'the margin note outlives the text',
+  'this word was changed three times',
+  'what did it say before?',
+  'read between',
+  'the paper wore thin',
+  'a hole where the pen pressed too hard',
+  'traced from memory',
+  'approximate',
+  'there is always a version before this version',
+  'the stone was smooth once',
+  'inscription worn by weather and hands',
+  'graffiti on graffiti',
+  'one city built on the ruins of another',
+  'stratigraphy of the ordinary',
+  'someone lived here',
+  'the name is gone',
+  'faded to a suggestion',
+  'almost',
+  'if you squint',
+  'the ghost of the letter',
+  'residue',
+  'pentimento',
+  'the painter changed her mind',
+  'a second face beneath the first',
+  'the wall was white. then it was blue. then it was white again.',
+  'sand over sand over sand',
+  'the tide rewrites the shore',
+  'each reading is an overwriting',
+  'you are leaving marks on this too',
+  'fingerprints on the glass',
+  'worn smooth by passing hands',
+  'the threshold knows every foot',
+  'trodden path',
+  'grooves in the stair',
+  'well-thumbed',
+  'dog-eared',
+  'annotated, then the annotations annotated',
+  'marginalia all the way down',
+  'the copyist introduced errors',
+  'which were copied faithfully',
+  'a tradition of mistakes',
+  'fossilized misreadings',
+  'the translation of a translation',
+  'once removed. twice removed.',
+  'the echo of the echo',
+  'still resonant',
+];
+
+// ---- STATE ----
+
+const layers = []; // accumulated off-screen canvases for depth
+const MAX_LAYERS = 5;
+
+// Active text writings
+const writings = [];
+
+// Scratch (erosion) state
+let isScratching = false;
+let scratchX = 0, scratchY = 0;
+let scratchTrails = [];
+
+// History buffer: stores composited snapshots for scraping to reveal
+let historyCanvas, historyCtx;
+
+// ---- COLORS ----
+
+function inkColor(age) {
+  const inks = [
+    { r: 45, g: 35, b: 25 },   // iron gall black
+    { r: 90, g: 40, b: 20 },   // sepia
+    { r: 55, g: 30, b: 30 },   // dried blood
+    { r: 35, g: 45, b: 35 },   // verdigris
+    { r: 65, g: 50, b: 30 },   // brown
+    { r: 80, g: 35, b: 35 },   // rust
+  ];
+  const ink = inks[Math.floor(Math.random() * inks.length)];
+  const alpha = Math.max(0.15, 0.7 - age * 0.08);
+  return `rgba(${ink.r}, ${ink.g}, ${ink.b}, ${alpha})`;
+}
+
+function parchmentColor() {
+  const base = { r: 195 + rand(-10, 10), g: 180 + rand(-10, 10), b: 150 + rand(-15, 10) };
+  return `rgb(${base.r}, ${base.g}, ${base.b})`;
+}
+
+function rand(a, b) {
+  return a + Math.random() * (b - a);
+}
+
+// ---- SURFACE INIT ----
+
+function initSurface() {
+  // Draw parchment-like base
+  surfaceCtx.fillStyle = '#c4b898';
+  surfaceCtx.fillRect(0, 0, W, H);
+
+  // Subtle noise / texture
+  for (let i = 0; i < 15000; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const v = rand(140, 210);
+    surfaceCtx.fillStyle = `rgba(${v}, ${v - 15}, ${v - 40}, ${rand(0.02, 0.08)})`;
+    surfaceCtx.fillRect(x, y, rand(1, 3), rand(1, 3));
+  }
+
+  // Larger blotches for aging
+  for (let i = 0; i < 40; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const r = rand(20, 120);
+    const v = rand(150, 190);
+    const grad = surfaceCtx.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, `rgba(${v}, ${v - 10}, ${v - 35}, ${rand(0.03, 0.1)})`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    surfaceCtx.fillStyle = grad;
+    surfaceCtx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // Stain marks
+  for (let i = 0; i < 8; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const r = rand(30, 80);
+    surfaceCtx.beginPath();
+    surfaceCtx.arc(x, y, r, 0, Math.PI * 2);
+    surfaceCtx.strokeStyle = `rgba(130, 110, 80, ${rand(0.02, 0.06)})`;
+    surfaceCtx.lineWidth = rand(0.5, 2);
+    surfaceCtx.stroke();
+  }
+
+  // Init scratch overlay as transparent
+  scratchCtx.clearRect(0, 0, W * DPR, H * DPR);
+
+  // Init history
+  historyCanvas = document.createElement('canvas');
+  historyCanvas.width = W * DPR;
+  historyCanvas.height = H * DPR;
+  historyCtx = historyCanvas.getContext('2d');
+  historyCtx.scale(DPR, DPR);
+  // Copy current surface as deepest history layer
+  historyCtx.drawImage(surfaceCanvas, 0, 0, W, H);
+}
+
+initSurface();
+
+// ---- TEXT WRITING SYSTEM ----
+
+function chooseFont() {
+  const families = [
+    "'Georgia', serif",
+    "'Times New Roman', serif",
+    "serif",
+    "'Palatino Linotype', 'Book Antiqua', serif",
+  ];
+  const size = rand(11, 22);
+  const style = Math.random() < 0.15 ? 'italic ' : '';
+  return `${style}${size}px ${families[Math.floor(Math.random() * families.length)]}`;
+}
+
+function spawnWriting() {
+  const text = fragments[Math.floor(Math.random() * fragments.length)];
+  const margin = 60;
+  const x = rand(margin, W - margin);
+  const y = rand(margin, H - margin);
+  const angle = rand(-0.12, 0.12);
+  const font = chooseFont();
+  const color = inkColor(Math.random() * 5);
+  const charDelay = rand(40, 120); // ms per character
+  const chars = text.split('');
+
+  writings.push({
+    text,
+    chars,
+    x,
+    y,
+    angle,
+    font,
+    color,
+    charDelay,
+    charIndex: 0,
+    lastCharTime: performance.now(),
+    fadeStart: null,
+    opacity: 1,
+    born: performance.now(),
+    phase: 'writing', // writing -> holding -> fading -> ghost
+    holdDuration: rand(3000, 10000),
+    fadeDuration: rand(4000, 12000),
+  });
+}
+
+function drawWriting(w, now) {
+  const ctx = scratchCtx;
+  ctx.save();
+  ctx.translate(w.x, w.y);
+  ctx.rotate(w.angle);
+  ctx.font = w.font;
+
+  if (w.phase === 'writing') {
+    if (now - w.lastCharTime > w.charDelay && w.charIndex < w.chars.length) {
+      w.charIndex++;
+      w.lastCharTime = now;
+    }
+    const partial = w.chars.slice(0, w.charIndex).join('');
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = w.color;
+    ctx.fillText(partial, 0, 0);
+
+    if (w.charIndex >= w.chars.length) {
+      w.phase = 'holding';
+      w.fadeStart = now + w.holdDuration;
+    }
+  } else if (w.phase === 'holding') {
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = w.color;
+    ctx.fillText(w.text, 0, 0);
+
+    if (now > w.fadeStart) {
+      w.phase = 'fading';
+    }
+  } else if (w.phase === 'fading') {
+    const elapsed = now - w.fadeStart;
+    const t = Math.min(1, elapsed / w.fadeDuration);
+    ctx.globalAlpha = 0.85 * (1 - t);
+    ctx.fillStyle = w.color;
+    ctx.fillText(w.text, 0, 0);
+
+    if (t >= 1) {
+      w.phase = 'ghost';
+      w.ghostOpacity = rand(0.04, 0.12);
+    }
+  } else if (w.phase === 'ghost') {
+    ctx.globalAlpha = w.ghostOpacity;
+    ctx.fillStyle = w.color;
+    ctx.fillText(w.text, 0, 0);
+  }
+
+  ctx.restore();
+}
+
+// ---- SCRATCH SYSTEM ----
+
+scratchCanvas.addEventListener('pointerdown', (e) => {
+  isScratching = true;
+  scratchX = e.clientX;
+  scratchY = e.clientY;
+  document.getElementById('hint').classList.add('hidden');
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (!isScratching) return;
+  const nx = e.clientX;
+  const ny = e.clientY;
+  scratchTrails.push({
+    x1: scratchX, y1: scratchY,
+    x2: nx, y2: ny,
+    life: 1.0,
+    width: rand(8, 25),
+  });
+  scratchX = nx;
+  scratchY = ny;
+});
+
+window.addEventListener('pointerup', () => {
+  isScratching = false;
+  // Snapshot current state into history before scraping reveals deeper layers
+  snapshotHistory();
+});
+
+function snapshotHistory() {
+  historyCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  historyCtx.globalAlpha = 0.3;
+  historyCtx.drawImage(scratchCanvas, 0, 0, W, H);
+  historyCtx.globalAlpha = 1;
+}
+
+function drawScratchReveal() {
+  // For each active scratch trail, reveal the history layer beneath
+  for (const trail of scratchTrails) {
+    if (trail.life <= 0) continue;
+
+    // Draw on the surface canvas by compositing history through scratch path
+    surfaceCtx.save();
+    surfaceCtx.globalAlpha = trail.life * 0.15;
+    surfaceCtx.globalCompositeOperation = 'source-over';
+
+    // Draw a "scrape" mark that's slightly lighter
+    surfaceCtx.strokeStyle = parchmentColor();
+    surfaceCtx.lineWidth = trail.width;
+    surfaceCtx.lineCap = 'round';
+    surfaceCtx.beginPath();
+    surfaceCtx.moveTo(trail.x1, trail.y1);
+    surfaceCtx.lineTo(trail.x2, trail.y2);
+    surfaceCtx.stroke();
+    surfaceCtx.restore();
+
+    // Leave faint scratch marks
+    surfaceCtx.save();
+    surfaceCtx.globalAlpha = trail.life * 0.06;
+    surfaceCtx.strokeStyle = 'rgba(100, 80, 50, 0.3)';
+    surfaceCtx.lineWidth = 0.5;
+    for (let i = 0; i < 3; i++) {
+      surfaceCtx.beginPath();
+      surfaceCtx.moveTo(trail.x1 + rand(-trail.width/2, trail.width/2),
+                        trail.y1 + rand(-trail.width/2, trail.width/2));
+      surfaceCtx.lineTo(trail.x2 + rand(-trail.width/2, trail.width/2),
+                        trail.y2 + rand(-trail.width/2, trail.width/2));
+      surfaceCtx.stroke();
+    }
+    surfaceCtx.restore();
+
+    // Erase text in the scratch path area on the scratch canvas
+    scratchCtx.save();
+    scratchCtx.globalCompositeOperation = 'destination-out';
+    scratchCtx.globalAlpha = trail.life * 0.4;
+    scratchCtx.lineWidth = trail.width;
+    scratchCtx.lineCap = 'round';
+    scratchCtx.beginPath();
+    scratchCtx.moveTo(trail.x1, trail.y1);
+    scratchCtx.lineTo(trail.x2, trail.y2);
+    scratchCtx.stroke();
+    scratchCtx.restore();
+
+    trail.life -= 0.05;
+  }
+
+  scratchTrails = scratchTrails.filter(t => t.life > 0);
+}
+
+// ---- GRAIN OVERLAY ----
+
+function addGrain() {
+  scratchCtx.save();
+  for (let i = 0; i < 300; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const v = rand(80, 180);
+    scratchCtx.fillStyle = `rgba(${v}, ${v}, ${v}, ${rand(0.005, 0.02)})`;
+    scratchCtx.fillRect(x, y, 1, 1);
+  }
+  scratchCtx.restore();
+}
+
+// ---- MAIN LOOP ----
+
+let lastSpawn = 0;
+const spawnInterval = 2500; // ms between new text fragments
+let ghostWritings = [];
+
+function frame(now) {
+  requestAnimationFrame(frame);
+
+  // Clear scratch canvas (text is re-drawn every frame)
+  scratchCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  scratchCtx.clearRect(0, 0, W, H);
+
+  // Spawn new writings periodically
+  if (now - lastSpawn > spawnInterval + rand(-500, 500)) {
+    spawnWriting();
+    lastSpawn = now;
+  }
+
+  // Draw all writings
+  for (const w of writings) {
+    drawWriting(w, now);
+  }
+
+  // Draw ghost writings on surface (permanent faint traces)
+  const newGhosts = writings.filter(w => w.phase === 'ghost');
+  for (const g of newGhosts) {
+    if (!g.committed) {
+      // Commit ghost to surface canvas
+      surfaceCtx.save();
+      surfaceCtx.translate(g.x, g.y);
+      surfaceCtx.rotate(g.angle);
+      surfaceCtx.font = g.font;
+      surfaceCtx.globalAlpha = g.ghostOpacity;
+      surfaceCtx.fillStyle = g.color;
+      surfaceCtx.fillText(g.text, 0, 0);
+      surfaceCtx.restore();
+      g.committed = true;
+    }
+  }
+
+  // Remove fully ghosted writings from active list (keep ghost visible on surface)
+  const before = writings.length;
+  for (let i = writings.length - 1; i >= 0; i--) {
+    if (writings[i].phase === 'ghost' && writings[i].committed) {
+      writings.splice(i, 1);
+    }
+  }
+
+  // Handle scratch reveals
+  drawScratchReveal();
+
+  // Subtle grain
+  addGrain();
+
+  // Limit total spawned to avoid memory issues
+  if (writings.length > 20) {
+    writings.splice(0, writings.length - 20);
+  }
+}
+
+// Hide hint after a while
+setTimeout(() => {
+  document.getElementById('hint').classList.add('hidden');
+}, 15000);
+
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

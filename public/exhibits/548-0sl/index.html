@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Harmonic Field</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Harmonic Field">
+      <div class="hud" role="region" aria-label="Controls">
+        <div class="hud__title">Harmonic Field</div>
+        <div class="hud__row">
+          <button id="audioBtn" class="btn" type="button">Start sound</button>
+          <button id="resetBtn" class="btn btn--ghost" type="button">Reset</button>
+        </div>
+        <div class="hud__row hud__row--small">
+          <div class="hint" id="hint">
+            Move your pointer to shape the field. Click and drag to excite it.
+          </div>
+        </div>
+      </div>
+
+      <svg
+        id="scene"
+        class="scene"
+        viewBox="0 0 1000 700"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#fff7e8" />
+            <stop offset="45%" stop-color="#f6f3ff" />
+            <stop offset="100%" stop-color="#e9fbff" />
+          </linearGradient>
+
+          <radialGradient id="glowGrad" cx="50%" cy="50%" r="60%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9" />
+            <stop offset="55%" stop-color="#ffffff" stop-opacity="0.0" />
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0.0" />
+          </radialGradient>
+
+          <filter id="soften" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="1.8" result="blur" />
+            <feColorMatrix
+              in="blur"
+              type="matrix"
+              values="
+                1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 0.9 0"
+              result="faded"
+            />
+            <feMerge>
+              <feMergeNode in="faded" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        <rect x="0" y="0" width="1000" height="700" fill="url(#bgGrad)"></rect>
+
+        <g id="underlay" opacity="0.9" filter="url(#soften)"></g>
+        <g id="threads" opacity="0.95" filter="url(#soften)"></g>
+
+        <g id="cursor" opacity="0.95">
+          <circle id="cursorHalo" r="64" fill="url(#glowGrad)"></circle>
+          <circle id="cursorDot" r="4.2" fill="#1c1c1c" fill-opacity="0.55"></circle>
+        </g>
+      </svg>
+
+      <div class="footer" aria-hidden="true">
+        Tip: If you cannot hear anything, press "Start sound" again.
+      </div>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

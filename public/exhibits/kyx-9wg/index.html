@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sunlit Lattice</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Sunlit Lattice interactive exhibit">
+      <div id="stage" aria-hidden="true">
+        <canvas id="gl" class="layer" tabindex="-1"></canvas>
+        <svg
+          id="overlay"
+          class="layer"
+          viewBox="0 0 1000 700"
+          preserveAspectRatio="none"
+        >
+          <defs>
+            <filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="2.2" result="blur" />
+              <feColorMatrix
+                in="blur"
+                type="matrix"
+                values="
+                  1 0 0 0 0
+                  0 1 0 0 0
+                  0 0 1 0 0
+                  0 0 0 0.55 0"
+                result="bloom"
+              />
+              <feMerge>
+                <feMergeNode in="bloom" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="rgba(40, 55, 70, 0.85)" />
+              <stop offset="1" stop-color="rgba(40, 55, 70, 0.45)" />
+            </linearGradient>
+          </defs>
+          <g id="net" filter="url(#softGlow)"></g>
+        </svg>
+      </div>
+
+      <section id="ui">
+        <header id="titleBlock">
+          <h1>Sunlit Lattice</h1>
+          <p>
+            A drifting network that listens back. Move your pointer and let the shape
+            settle.
+          </p>
+        </header>
+
+        <div id="controls">
+          <button id="sound" type="button">Sound off</button>
+          <button id="pause" type="button">Pause</button>
+          <button id="reset" type="button">Reseed</button>
+        </div>
+
+        <p id="note" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

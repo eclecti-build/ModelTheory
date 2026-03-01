@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Small World Census</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="top-left">
+          <div class="title">Small World Census</div>
+          <div class="sub">
+            A relation on 4 points. Toggle axioms. See how many worlds survive.
+          </div>
+        </div>
+
+        <div class="top-right">
+          <div class="stat">
+            <div class="k">Worlds</div>
+            <div id="count" class="v mono">0</div>
+          </div>
+          <div class="stat">
+            <div class="k">Time</div>
+            <div id="time" class="v mono">0ms</div>
+          </div>
+          <button id="reroll" class="btn" type="button">Pick one</button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel">
+          <div class="panel-title">Axioms</div>
+          <div class="panel-sub">Any mix is allowed. Zero is a valid answer.</div>
+
+          <div class="checks" role="group" aria-label="Axioms">
+            <label class="check">
+              <input id="reflexive" type="checkbox" />
+              <span>Reflexive</span>
+            </label>
+            <label class="check">
+              <input id="irreflexive" type="checkbox" />
+              <span>Irreflexive</span>
+            </label>
+            <label class="check">
+              <input id="symmetric" type="checkbox" />
+              <span>Symmetric</span>
+            </label>
+            <label class="check">
+              <input id="antisymmetric" type="checkbox" />
+              <span>Antisymmetric</span>
+            </label>
+            <label class="check">
+              <input id="transitive" type="checkbox" />
+              <span>Transitive</span>
+            </label>
+            <label class="check">
+              <input id="total" type="checkbox" />
+              <span>Total (comparability)</span>
+            </label>
+            <label class="check">
+              <input id="functional" type="checkbox" />
+              <span>Functional (one outgoing)</span>
+            </label>
+          </div>
+
+          <div class="row">
+            <label class="check">
+              <input id="auto" type="checkbox" checked />
+              <span>Auto cycle</span>
+            </label>
+            <div class="spacer"></div>
+            <button id="reset" class="btn btn-ghost" type="button">Reset</button>
+          </div>
+
+          <div class="note mono">
+            Tip: try Transitive + Total, then flip Symmetric.
+          </div>
+        </section>
+
+        <section class="panel view">
+          <div class="panel-title">Pinned world</div>
+          <div class="panel-sub">
+            Click any tile below to pin it. This drawing is the same relation.
+          </div>
+
+          <div class="canvas-wrap">
+            <canvas id="world" width="720" height="480" aria-label="Pinned world"></canvas>
+          </div>
+
+          <div class="legend mono" id="legend">
+            No world yet.
+          </div>
+        </section>
+
+        <section class="panel gallery">
+          <div class="panel-title">Tiles</div>
+          <div class="panel-sub">
+            The first 96 surviving worlds, shown as adjacency matrices.
+          </div>
+
+          <div id="tiles" class="tiles" aria-label="World tiles"></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

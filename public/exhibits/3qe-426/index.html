@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axiom Loom</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Axiom Loom">
+      <header class="top">
+        <div class="name">Axiom Loom</div>
+        <div class="hint">
+          Pick axioms. The loom tries to weave a small structure that satisfies them.
+        </div>
+      </header>
+
+      <section class="grid">
+        <aside class="panel" aria-label="Controls">
+          <div class="block">
+            <div class="blockTitle">Universe</div>
+            <label class="row">
+              <span>size</span>
+              <input id="n" type="range" min="2" max="12" value="7" />
+              <span id="nOut" class="mono">7</span>
+            </label>
+            <div class="buttons">
+              <button id="randomize" type="button">Shake</button>
+              <button id="pause" type="button">Pause</button>
+            </div>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Relation R(x,y)</div>
+            <div class="checks" role="group" aria-label="Axioms">
+              <label class="check">
+                <input id="ax_reflexive" type="checkbox" />
+                <span>reflexive</span>
+              </label>
+              <label class="check">
+                <input id="ax_irreflexive" type="checkbox" />
+                <span>irreflexive</span>
+              </label>
+              <label class="check">
+                <input id="ax_symmetric" type="checkbox" />
+                <span>symmetric</span>
+              </label>
+              <label class="check">
+                <input id="ax_antisymmetric" type="checkbox" />
+                <span>antisymmetric</span>
+              </label>
+              <label class="check">
+                <input id="ax_transitive" type="checkbox" />
+                <span>transitive</span>
+              </label>
+              <label class="check">
+                <input id="ax_total" type="checkbox" />
+                <span>total on distinct pairs</span>
+              </label>
+              <label class="check">
+                <input id="ax_functional" type="checkbox" />
+                <span>functional (at most one y per x)</span>
+              </label>
+              <label class="check">
+                <input id="ax_serial" type="checkbox" />
+                <span>serial (at least one y per x)</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Search</div>
+            <label class="row">
+              <span>effort</span>
+              <input id="effort" type="range" min="1" max="10" value="6" />
+              <span id="effortOut" class="mono">6</span>
+            </label>
+            <label class="row">
+              <span>ink</span>
+              <input id="density" type="range" min="0" max="100" value="35" />
+              <span id="densityOut" class="mono">35</span>
+            </label>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Status</div>
+            <div class="stat">
+              <div class="statRow"><span>energy</span><span id="energy" class="mono">0</span></div>
+              <div class="statRow"><span>best</span><span id="best" class="mono">0</span></div>
+              <div class="statRow">
+                <span>satisfies</span><span id="sat" class="mono">yes</span>
+              </div>
+              <div class="statRow">
+                <span>steps</span><span id="steps" class="mono">0</span>
+              </div>
+            </div>
+            <div id="note" class="note" aria-live="polite"></div>
+          </div>
+        </aside>
+
+        <section class="stage" aria-label="Visualization">
+          <canvas id="view"></canvas>
+          <div class="legend">
+            <span class="chip c1"></span><span>matrix</span>
+            <span class="chip c2"></span><span>edges</span>
+            <span class="chip c3"></span><span>violations</span>
+          </div>
+        </section>
+      </section>
+
+      <footer class="foot">
+        <span class="mono">Tip:</span>
+        Try reflexive + transitive + antisymmetric, then raise size and lower ink.
+      </footer>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>
+

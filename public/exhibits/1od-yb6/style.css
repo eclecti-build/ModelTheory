@@ -1,0 +1,242 @@
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #f6f1e8;
+  color: #17212b;
+  font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  min-height: 70vh;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(1200px 800px at 30% 20%, #fff6da 0%, rgba(255, 246, 218, 0) 60%),
+    radial-gradient(1000px 700px at 70% 60%, #e8f2ff 0%, rgba(232, 242, 255, 0) 65%),
+    linear-gradient(135deg, #f7efe4 0%, #f4f7f8 60%, #f7efe9 100%);
+}
+
+#gl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hud {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  pointer-events: none;
+  padding: clamp(14px, 2.2vw, 22px);
+  gap: 10px;
+}
+
+.hud__top,
+.hud__bottom {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.hud__bottom {
+  align-items: flex-end;
+}
+
+.titleBlock {
+  max-width: min(70ch, 70vw);
+}
+
+.title {
+  font-family: Fraunces, ui-serif, Georgia, serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-size: clamp(22px, 3.1vw, 34px);
+  line-height: 1.05;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.subtitle {
+  margin-top: 6px;
+  font-size: clamp(12px, 1.7vw, 14px);
+  line-height: 1.35;
+  color: rgba(23, 33, 43, 0.78);
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid rgba(23, 33, 43, 0.18);
+  background: rgba(255, 255, 255, 0.62);
+  color: rgba(23, 33, 43, 0.92);
+  border-radius: 999px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 10px 30px rgba(28, 44, 58, 0.08);
+  transition:
+    transform 120ms ease,
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(23, 33, 43, 0.28);
+  box-shadow: 0 14px 40px rgba(28, 44, 58, 0.12);
+}
+
+.btn:active {
+  transform: translateY(0px);
+}
+
+.btn:focus-visible {
+  outline: 3px solid rgba(83, 154, 214, 0.35);
+  outline-offset: 2px;
+}
+
+.btn--ghost {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.status {
+  font-size: 12px;
+  color: rgba(23, 33, 43, 0.68);
+  max-width: min(70ch, 65vw);
+  pointer-events: none;
+}
+
+.fineprint {
+  font-size: 12px;
+  color: rgba(23, 33, 43, 0.55);
+  pointer-events: none;
+  text-align: right;
+}
+
+.fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+}
+
+.fallback__panel {
+  width: min(980px, 100%);
+  border-radius: 18px;
+  border: 1px solid rgba(23, 33, 43, 0.14);
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 25px 70px rgba(28, 44, 58, 0.12);
+  overflow: hidden;
+}
+
+.fallback__title {
+  font-family: Fraunces, ui-serif, Georgia, serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-size: 22px;
+  padding: 18px 18px 0 18px;
+}
+
+.fallback__text {
+  padding: 6px 18px 14px 18px;
+  font-size: 13px;
+  color: rgba(23, 33, 43, 0.75);
+}
+
+.fallback__art {
+  aspect-ratio: 16 / 10;
+  width: 100%;
+  background: #f6f1e8;
+}
+
+.fallback__art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.w {
+  stroke-dasharray: 1200 1200;
+  stroke-dashoffset: 0;
+  animation: drift 12s ease-in-out infinite;
+}
+
+.w2 {
+  animation-duration: 15s;
+}
+
+.w3 {
+  animation-duration: 18s;
+}
+
+.orb {
+  filter: blur(0.2px);
+  transform-origin: center;
+  animation: floaty 10s ease-in-out infinite;
+}
+
+.o2 {
+  animation-duration: 13s;
+}
+
+.o3 {
+  animation-duration: 16s;
+}
+
+@keyframes drift {
+  0% {
+    transform: translate3d(-18px, 0px, 0);
+    opacity: 0.6;
+  }
+  50% {
+    transform: translate3d(18px, -8px, 0);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(-18px, 0px, 0);
+    opacity: 0.6;
+  }
+}
+
+@keyframes floaty {
+  0% {
+    transform: translate3d(-10px, 6px, 0) scale(1);
+    opacity: 0.62;
+  }
+  50% {
+    transform: translate3d(14px, -10px, 0) scale(1.02);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translate3d(-10px, 6px, 0) scale(1);
+    opacity: 0.62;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .w,
+  .orb {
+    animation: none;
+  }
+  .btn {
+    transition: none;
+  }
+}

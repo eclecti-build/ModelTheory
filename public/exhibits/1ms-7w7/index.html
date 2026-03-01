@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  color: #8899aa;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px;
+}
+#title-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  opacity: 0.7;
+  transition: opacity 0.5s;
+}
+#title-bar:hover { opacity: 1; }
+#title {
+  font-size: 13px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+#age {
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#age .number {
+  font-size: 18px;
+  color: #aabbcc;
+  display: block;
+  margin-bottom: 2px;
+}
+#bottom-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  opacity: 0.5;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+#seed-info { text-transform: uppercase; }
+#controls {
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+}
+#controls span {
+  margin-left: 12px;
+  opacity: 0.6;
+  transition: opacity 0.3s;
+}
+#controls span:hover { opacity: 1; }
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<div id="overlay">
+  <div id="title-bar">
+    <div id="title">Erosion Clock</div>
+    <div id="age">
+      <span class="number" id="age-display">0 Ma</span>
+      geological age
+    </div>
+  </div>
+  <div id="bottom-bar">
+    <div id="seed-info"></div>
+    <div id="controls">
+      <span id="btn-reset" title="New terrain">regenerate</span>
+      <span id="btn-pause" title="Pause/resume">pause</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// --- Erosion Clock ---
+// Procedural terrain that erodes in real time via hydraulic simulation,
+// rendered as a 3D heightmap with GLSL shaders.
+
+const canvas = document.getElementById('terrain');
+const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+
+if (!gl) {
+  document.body.innerHTML = '<p style="padding:40px;color:#889">WebGL not available.</p>';
+  throw new Error('No WebGL');
+}
+
+// --- Configuration ---
+const GRID = 256;
+const DROPS_PER_FRAME = 800;
+const EROSION_RATE = 0.012;
+const DEPOSITION_RATE = 0.008;
+const EVAPORATION = 0.015;
+const GRAVITY = 4.0;
+const MIN_SLOPE = 0.01;
+const DROP_LIFETIME = 80;
+const RAIN_INERTIA = 0.1;
+
+// --- State ---
+let heightmap = new Float32Array(GRID * GRID);
+let paused = false;
+let age = 0; // in "million years"
+let seed = Math.random() * 99999 | 0;
+let animId;
+
+// --- Pseudo-random ---
+function mulberry32(a) {
+  return function() {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// --- Terrain generation (diamond-square + noise layers) ---
+function generateTerrain(s) {
+  const rng = mulberry32(s);
+  const n = GRID;
+  const h = new Float32Array(n * n);
+
+  // Multi-octave value noise
+  function noise2D(x, y, freq, amp, octaves) {
+    // Simple grid-based noise with interpolation
+    let val = 0;
+    let f = freq;
+    let a = amp;
+    for (let o = 0; o < octaves; o++) {
+      const ix = (x * f) % 9973;
+      const iy = (y * f) % 9973;
+      const x0 = Math.floor(ix);
+      const y0 = Math.floor(iy);
+      const fx = ix - x0;
+      const fy = iy - y0;
+      // Smoothstep
+      const sx = fx * fx * (3 - 2 * fx);
+      const sy = fy * fy * (3 - 2 * fy);
+      // Hash corners
+      const hash = (px, py) => {
+        let h = px * 374761393 + py * 668265263 + s;
+        h = (h ^ (h >> 13)) * 1274126177;
+        return ((h ^ (h >> 16)) >>> 0) / 4294967296;
+      };
+      const v00 = hash(x0, y0);
+      const v10 = hash(x0 + 1, y0);
+      const v01 = hash(x0, y0 + 1);
+      const v11 = hash(x0 + 1, y0 + 1);
+      const top = v00 + sx * (v10 - v00);
+      const bot = v01 + sx * (v11 - v01);
+      val += (top + sy * (bot - top)) * a;
+      f *= 2.0;
+      a *= 0.5;
+    }
+    return val;
+  }
+
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const nx = x / n;
+      const ny = y / n;
+
+      // Base terrain: large features
+      let elevation = noise2D(nx, ny, 3.0, 1.0, 6);
+
+      // Add ridge-like features
+      let ridge = noise2D(nx + 100, ny + 100, 2.5, 1.0, 4);
+      ridge = 1.0 - Math.abs(ridge * 2.0 - 1.0);
+      ridge = ridge * ridge;
+      elevation += ridge * 0.4;
+
+      // Subtle plateaus
+      let plateau = noise2D(nx + 500, ny + 500, 1.5, 1.0, 3);
+      if (plateau > 0.55) {
+        elevation += (plateau - 0.55) * 1.5;
+      }
+
+      // Edge falloff - pushes terrain down near borders so water flows off
+      const ex = Math.min(nx, 1.0 - nx) * 2.0;
+      const ey = Math.min(ny, 1.0 - ny) * 2.0;
+      const edgeFalloff = Math.min(ex, ey);
+      const ef = Math.min(1.0, edgeFalloff * 3.0);
+      elevation *= ef * ef;
+
+      // Random mountain peaks
+      for (let p = 0; p < 4; p++) {
+        const px = rng();
+        const py = rng();
+        const ph = rng() * 0.5 + 0.3;
+        const pr = rng() * 0.15 + 0.05;
+        const dx = nx - px;
+        const dy = ny - py;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < pr) {
+          const t = 1.0 - dist / pr;
+          elevation += t * t * ph;
+        }
+      }
+
+      h[y * n + x] = Math.max(0, elevation);
+    }
+  }
+
+  // Normalize to [0, 1]
+  let minH = Infinity, maxH = -Infinity;
+  for (let i = 0; i < n * n; i++) {
+    if (h[i] < minH) minH = h[i];
+    if (h[i] > maxH) maxH = h[i];
+  }
+  const range = maxH - minH || 1;
+  for (let i = 0; i < n * n; i++) {
+    h[i] = (h[i] - minH) / range;
+  }
+
+  return h;
+}
+
+// --- Hydraulic erosion simulation ---
+function erode(h, drops) {
+  const n = GRID;
+  for (let d = 0; d < drops; d++) {
+    let px = Math.random() * (n - 2) + 1;
+    let py = Math.random() * (n - 2) + 1;
+    let dx = 0, dy = 0;
+    let speed = 1.0;
+    let water = 1.0;
+    let sediment = 0.0;
+
+    for (let step = 0; step < DROP_LIFETIME; step++) {
+      const ix = px | 0;
+      const iy = py | 0;
+      if (ix < 1 || ix >= n - 1 || iy < 1 || iy >= n - 1) break;
+
+      const fx = px - ix;
+      const fy = py - iy;
+
+      // Height at corners of cell
+      const idx = iy * n + ix;
+      const h00 = h[idx];
+      const h10 = h[idx + 1];
+      const h01 = h[idx + n];
+      const h11 = h[idx + n + 1];
+
+      // Bilinear height
+      const currentH = h00 * (1-fx)*(1-fy) + h10 * fx*(1-fy) + h01 * (1-fx)*fy + h11 * fx*fy;
+
+      // Gradient
+      const gx = (h10 - h00) * (1 - fy) + (h11 - h01) * fy;
+      const gy = (h01 - h00) * (1 - fx) + (h11 - h10) * fx;
+
+      // Update direction with inertia
+      dx = dx * RAIN_INERTIA - gx * (1 - RAIN_INERTIA);
+      dy = dy * RAIN_INERTIA - gy * (1 - RAIN_INERTIA);
+
+      const len = Math.sqrt(dx * dx + dy * dy);
+      if (len < 1e-6) {
+        dx = Math.random() * 2 - 1;
+        dy = Math.random() * 2 - 1;
+        const l2 = Math.sqrt(dx * dx + dy * dy);
+        dx /= l2; dy /= l2;
+      } else {
+        dx /= len; dy /= len;
+      }
+
+      // Move
+      const npx = px + dx;
+      const npy = py + dy;
+      const nix = npx | 0;
+      const niy = npy | 0;
+      if (nix < 1 || nix >= n - 1 || niy < 1 || niy >= n - 1) break;
+
+      const nfx = npx - nix;
+      const nfy = npy - niy;
+      const nidx = niy * n + nix;
+      const newH = h[nidx] * (1-nfx)*(1-nfy) + h[nidx+1] * nfx*(1-nfy) + h[nidx+n] * (1-nfx)*nfy + h[nidx+n+1] * nfx*nfy;
+
+      const heightDiff = newH - currentH;
+
+      // Carrying capacity
+      const capacity = Math.max(-heightDiff, MIN_SLOPE) * speed * water * GRAVITY;
+
+      if (sediment > capacity || heightDiff > 0) {
+        // Deposit
+        const deposit = heightDiff > 0
+          ? Math.min(sediment, heightDiff)
+          : (sediment - capacity) * DEPOSITION_RATE;
+        sediment -= deposit;
+
+        // Distribute deposit to corners
+        h[idx]     += deposit * (1-fx) * (1-fy);
+        h[idx+1]   += deposit * fx * (1-fy);
+        h[idx+n]   += deposit * (1-fx) * fy;
+        h[idx+n+1] += deposit * fx * fy;
+      } else {
+        // Erode
+        const erodeAmt = Math.min((capacity - sediment) * EROSION_RATE, -heightDiff);
+        sediment += erodeAmt;
+
+        h[idx]     -= erodeAmt * (1-fx) * (1-fy);
+        h[idx+1]   -= erodeAmt * fx * (1-fy);
+        h[idx+n]   -= erodeAmt * (1-fx) * fy;
+        h[idx+n+1] -= erodeAmt * fx * fy;
+      }
+
+      speed = Math.sqrt(Math.max(0, speed * speed + heightDiff * GRAVITY));
+      water *= (1 - EVAPORATION);
+      px = npx;
+      py = npy;
+
+      if (water < 0.01) break;
+    }
+  }
+}
+
+// --- WebGL Rendering ---
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+function createProgram(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(p));
+    return null;
+  }
+  return p;
+}
+
+const vertSrc = `
+  attribute vec2 aPos;
+  uniform sampler2D uHeightmap;
+  uniform mat4 uMVP;
+  uniform float uHeightScale;
+  uniform float uGridSize;
+  varying vec3 vWorldPos;
+  varying vec3 vNormal;
+  varying float vHeight;
+
+  void main() {
+    vec2 uv = aPos / uGridSize;
+    float h = texture2D(uHeightmap, uv).r;
+    vHeight = h;
+
+    vec3 pos = vec3(aPos.x - uGridSize * 0.5, h * uHeightScale, aPos.y - uGridSize * 0.5);
+    vWorldPos = pos;
+
+    // Compute normal from neighbors
+    float texel = 1.0 / uGridSize;
+    float hL = texture2D(uHeightmap, uv + vec2(-texel, 0.0)).r;
+    float hR = texture2D(uHeightmap, uv + vec2( texel, 0.0)).r;
+    float hD = texture2D(uHeightmap, uv + vec2(0.0, -texel)).r;
+    float hU = texture2D(uHeightmap, uv + vec2(0.0,  texel)).r;
+    vNormal = normalize(vec3(
+      (hL - hR) * uHeightScale,
+      2.0,
+      (hD - hU) * uHeightScale
+    ));
+
+    gl_Position = uMVP * vec4(pos, 1.0);
+  }
+`;
+
+const fragSrc = `
+  precision mediump float;
+  varying vec3 vWorldPos;
+  varying vec3 vNormal;
+  varying float vHeight;
+  uniform float uTime;
+  uniform vec3 uLightDir;
+  uniform float uAge;
+
+  void main() {
+    vec3 norm = normalize(vNormal);
+    float diffuse = max(dot(norm, uLightDir), 0.0);
+    float ambient = 0.15;
+    float light = ambient + diffuse * 0.85;
+
+    // Terrain coloring based on height and slope
+    float slope = 1.0 - norm.y;
+
+    // Deep water / low areas
+    vec3 deepColor = vec3(0.08, 0.12, 0.18);
+    // Valley floor
+    vec3 valleyColor = vec3(0.14, 0.22, 0.16);
+    // Mid terrain
+    vec3 midColor = vec3(0.35, 0.32, 0.25);
+    // High terrain
+    vec3 highColor = vec3(0.55, 0.50, 0.45);
+    // Peak / rock
+    vec3 peakColor = vec3(0.7, 0.68, 0.65);
+    // Cliff
+    vec3 cliffColor = vec3(0.3, 0.28, 0.26);
+
+    vec3 color;
+    float h = vHeight;
+
+    if (h < 0.05) {
+      color = mix(deepColor, valleyColor, h / 0.05);
+    } else if (h < 0.25) {
+      color = mix(valleyColor, midColor, (h - 0.05) / 0.2);
+    } else if (h < 0.6) {
+      color = mix(midColor, highColor, (h - 0.25) / 0.35);
+    } else {
+      color = mix(highColor, peakColor, (h - 0.6) / 0.4);
+    }
+
+    // Cliffs get rock color
+    if (slope > 0.4) {
+      color = mix(color, cliffColor, min((slope - 0.4) / 0.3, 1.0));
+    }
+
+    // Subtle water in very low areas
+    if (h < 0.03) {
+      vec3 waterColor = vec3(0.06, 0.1, 0.2);
+      float waterMix = (0.03 - h) / 0.03;
+      // Subtle shimmer
+      float shimmer = sin(vWorldPos.x * 2.0 + uTime * 0.5) * sin(vWorldPos.z * 2.0 + uTime * 0.3) * 0.03;
+      color = mix(color, waterColor, waterMix * 0.8);
+      color += shimmer * waterMix;
+    }
+
+    // Age tint: terrain gets slightly warmer / more weathered over time
+    float ageFactor = min(uAge / 500.0, 1.0);
+    color = mix(color, color * vec3(1.05, 0.98, 0.92), ageFactor * 0.3);
+
+    color *= light;
+
+    // Subtle fog with distance
+    float dist = length(vWorldPos.xz) / 200.0;
+    vec3 fogColor = vec3(0.06, 0.07, 0.1);
+    color = mix(color, fogColor, min(dist * dist * 0.3, 0.6));
+
+    // Vignette based on screen position (approximate)
+    float vig = 1.0 - dist * 0.4;
+    color *= max(vig, 0.5);
+
+    gl_FragColor = vec4(color, 1.0);
+  }
+`;
+
+const vs = compileShader(gl.VERTEX_SHADER, vertSrc);
+const fs = compileShader(gl.FRAGMENT_SHADER, fragSrc);
+const program = createProgram(vs, fs);
+
+const aPos = gl.getAttribLocation(program, 'aPos');
+const uHeightmap = gl.getUniformLocation(program, 'uHeightmap');
+const uMVP = gl.getUniformLocation(program, 'uMVP');
+const uHeightScale = gl.getUniformLocation(program, 'uHeightScale');
+const uGridSize = gl.getUniformLocation(program, 'uGridSize');
+const uTime = gl.getUniformLocation(program, 'uTime');
+const uLightDir = gl.getUniformLocation(program, 'uLightDir');
+const uAge = gl.getUniformLocation(program, 'uAge');
+
+// Build mesh
+const positions = [];
+const indices = [];
+const n = GRID;
+
+for (let y = 0; y < n; y++) {
+  for (let x = 0; x < n; x++) {
+    positions.push(x, y);
+  }
+}
+
+for (let y = 0; y < n - 1; y++) {
+  for (let x = 0; x < n - 1; x++) {
+    const i = y * n + x;
+    indices.push(i, i + 1, i + n);
+    indices.push(i + 1, i + n + 1, i + n);
+  }
+}
+
+const posBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+
+const idxBuf = gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices), gl.STATIC_DRAW);
+
+// Check for uint32 index support
+const ext = gl.getExtension('OES_element_index_uint');
+if (!ext) {
+  // Fallback: use 16-bit indices with reduced grid
+  console.warn('OES_element_index_uint not available');
+}
+
+// Heightmap texture
+const heightTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, heightTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+function uploadHeightmap(h) {
+  // Pack float heightmap into RGBA
+  const pixels = new Uint8Array(GRID * GRID * 4);
+  for (let i = 0; i < GRID * GRID; i++) {
+    const v = Math.max(0, Math.min(1, h[i]));
+    // Use R channel with higher precision via RG
+    const v16 = (v * 65535) | 0;
+    pixels[i * 4]     = (v16 >> 8) & 0xFF;
+    pixels[i * 4 + 1] = v16 & 0xFF;
+    pixels[i * 4 + 2] = (v * 255) | 0; // Simple R for the shader
+    pixels[i * 4 + 3] = 255;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, heightTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, GRID, GRID, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+}
+
+// Since the shader reads .r (red channel), and we store the simple 8-bit value in R:
+// Let's use a simpler approach - just put the value in all channels for the shader to read .r
+function uploadHeightmapSimple(h) {
+  const pixels = new Uint8Array(GRID * GRID * 4);
+  for (let i = 0; i < GRID * GRID; i++) {
+    const v = Math.max(0, Math.min(1, h[i])) * 255 | 0;
+    pixels[i * 4]     = v;
+    pixels[i * 4 + 1] = v;
+    pixels[i * 4 + 2] = v;
+    pixels[i * 4 + 3] = 255;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, heightTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, GRID, GRID, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+}
+
+// --- Matrix math ---
+function mat4Perspective(fov, aspect, near, far) {
+  const f = 1 / Math.tan(fov / 2);
+  const nf = 1 / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (far + near) * nf, -1,
+    0, 0, 2 * far * near * nf, 0
+  ]);
+}
+
+function mat4LookAt(eye, center, up) {
+  const zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
+  let len = 1 / Math.sqrt(zx*zx + zy*zy + zz*zz);
+  const z = [zx*len, zy*len, zz*len];
+  const xx = up[1]*z[2] - up[2]*z[1], xy = up[2]*z[0] - up[0]*z[2], xz = up[0]*z[1] - up[1]*z[0];
+  len = 1 / Math.sqrt(xx*xx + xy*xy + xz*xz);
+  const x = [xx*len, xy*len, xz*len];
+  const y = [x[1]*z[2]-x[2]*z[1], x[2]*z[0]-x[0]*z[2], x[0]*z[1]-x[1]*z[0]];
+  return new Float32Array([
+    x[0], y[0], z[0], 0,
+    x[1], y[1], z[1], 0,
+    x[2], y[2], z[2], 0,
+    -(x[0]*eye[0]+x[1]*eye[1]+x[2]*eye[2]),
+    -(y[0]*eye[0]+y[1]*eye[1]+y[2]*eye[2]),
+    -(z[0]*eye[0]+z[1]*eye[1]+z[2]*eye[2]),
+    1
+  ]);
+}
+
+function mat4Multiply(a, b) {
+  const r = new Float32Array(16);
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      r[i * 4 + j] = a[0 * 4 + j] * b[i * 4 + 0] + a[1 * 4 + j] * b[i * 4 + 1] +
+                      a[2 * 4 + j] * b[i * 4 + 2] + a[3 * 4 + j] * b[i * 4 + 3];
+    }
+  }
+  return r;
+}
+
+// --- Camera ---
+let cameraAngle = 0;
+let cameraElevation = 0.45;
+let cameraDistance = 200;
+let targetAngle = 0;
+let isDragging = false;
+let lastMouse = [0, 0];
+
+canvas.addEventListener('mousedown', (e) => {
+  isDragging = true;
+  lastMouse = [e.clientX, e.clientY];
+});
+canvas.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  const dx = e.clientX - lastMouse[0];
+  const dy = e.clientY - lastMouse[1];
+  cameraAngle -= dx * 0.005;
+  cameraElevation = Math.max(0.1, Math.min(1.2, cameraElevation + dy * 0.003));
+  lastMouse = [e.clientX, e.clientY];
+});
+canvas.addEventListener('mouseup', () => isDragging = false);
+canvas.addEventListener('mouseleave', () => isDragging = false);
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  cameraDistance = Math.max(80, Math.min(400, cameraDistance + e.deltaY * 0.3));
+}, { passive: false });
+
+// Touch support
+let lastTouch = null;
+canvas.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 1) {
+    lastTouch = [e.touches[0].clientX, e.touches[0].clientY];
+  }
+});
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 1 && lastTouch) {
+    const dx = e.touches[0].clientX - lastTouch[0];
+    const dy = e.touches[0].clientY - lastTouch[1];
+    cameraAngle -= dx * 0.005;
+    cameraElevation = Math.max(0.1, Math.min(1.2, cameraElevation + dy * 0.003));
+    lastTouch = [e.touches[0].clientX, e.touches[0].clientY];
+  }
+}, { passive: false });
+canvas.addEventListener('touchend', () => lastTouch = null);
+
+// --- Controls ---
+const ageDisplay = document.getElementById('age-display');
+const seedInfo = document.getElementById('seed-info');
+const btnReset = document.getElementById('btn-reset');
+const btnPause = document.getElementById('btn-pause');
+
+btnReset.addEventListener('click', () => resetTerrain());
+btnPause.addEventListener('click', () => {
+  paused = !paused;
+  btnPause.textContent = paused ? 'resume' : 'pause';
+});
+
+function resetTerrain() {
+  seed = Math.random() * 99999 | 0;
+  heightmap = generateTerrain(seed);
+  age = 0;
+  seedInfo.textContent = 'seed ' + seed.toString(16).toUpperCase();
+}
+
+// --- Init ---
+resetTerrain();
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = canvas.clientWidth * dpr;
+  canvas.height = canvas.clientHeight * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- Render loop ---
+let lastTime = 0;
+let frameCount = 0;
+
+function render(time) {
+  animId = requestAnimationFrame(render);
+  const dt = Math.min((time - lastTime) / 1000, 0.05);
+  lastTime = time;
+
+  // Erode
+  if (!paused) {
+    erode(heightmap, DROPS_PER_FRAME);
+    age += dt * 8;
+    frameCount++;
+    // Upload every frame for smooth visual
+    if (frameCount % 2 === 0) {
+      uploadHeightmapSimple(heightmap);
+    }
+  }
+
+  // Update age display
+  if (age < 1000) {
+    ageDisplay.textContent = age.toFixed(1) + ' Ma';
+  } else {
+    ageDisplay.textContent = (age / 1000).toFixed(2) + ' Ga';
+  }
+
+  // Slow auto-rotation when not dragging
+  if (!isDragging) {
+    cameraAngle += dt * 0.03;
+  }
+
+  // Camera
+  const cx = Math.sin(cameraAngle) * cameraDistance * Math.cos(cameraElevation);
+  const cy = cameraDistance * Math.sin(cameraElevation);
+  const cz = Math.cos(cameraAngle) * cameraDistance * Math.cos(cameraElevation);
+
+  const aspect = canvas.width / canvas.height;
+  const proj = mat4Perspective(0.7, aspect, 1, 1000);
+  const view = mat4LookAt([cx, cy, cz], [0, -10, 0], [0, 1, 0]);
+  const mvp = mat4Multiply(proj, view);
+
+  // Render
+  gl.clearColor(0.04, 0.045, 0.065, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+
+  gl.useProgram(program);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, heightTex);
+  gl.uniform1i(uHeightmap, 0);
+
+  gl.uniformMatrix4fv(uMVP, false, mvp);
+  gl.uniform1f(uHeightScale, 50.0);
+  gl.uniform1f(uGridSize, GRID);
+  gl.uniform1f(uTime, time * 0.001);
+  gl.uniform1f(uAge, age);
+
+  // Light direction (slightly animated)
+  const lx = Math.sin(time * 0.0001) * 0.3 + 0.5;
+  const ly = 0.8;
+  const lz = Math.cos(time * 0.00015) * 0.3 + 0.5;
+  const ll = Math.sqrt(lx*lx + ly*ly + lz*lz);
+  gl.uniform3f(uLightDir, lx/ll, ly/ll, lz/ll);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+  gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
+}
+
+// First upload
+uploadHeightmapSimple(heightmap);
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

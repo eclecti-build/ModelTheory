@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dissolution</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html {
+  background: #111113;
+  height: 100%;
+}
+body {
+  background: #111113;
+  color: #d4d4d8;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#container {
+  max-width: 640px;
+  width: 100%;
+  position: relative;
+}
+
+#passage {
+  font-size: clamp(16px, 2.4vw, 22px);
+  line-height: 1.85;
+  letter-spacing: 0.01em;
+  user-select: none;
+  cursor: default;
+}
+
+.char {
+  display: inline;
+  transition: color 0.3s ease, opacity 0.15s ease;
+  position: relative;
+}
+
+.char.space {
+  white-space: pre;
+}
+
+.char.eroded-1 { color: #a0a0a8; }
+.char.eroded-2 { color: #78787f; }
+.char.eroded-3 { color: #555560; }
+.char.eroded-4 { color: #3a3a45; }
+.char.eroded-5 { color: #2a2a35; }
+
+.char.restored {
+  color: #e8e8ec;
+  text-shadow: 0 0 8px rgba(200, 200, 255, 0.15);
+}
+
+#status {
+  position: fixed;
+  bottom: 16px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  color: rgba(255,255,255,0.18);
+  pointer-events: none;
+  transition: opacity 0.5s;
+}
+
+#entropy-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  transition: width 0.5s ease;
+  pointer-events: none;
+}
+
+#hint {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  color: rgba(255,255,255,0.2);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 2s ease;
+}
+#hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+
+<div id="container">
+  <div id="passage"></div>
+</div>
+<div id="entropy-bar"></div>
+<div id="status"></div>
+<div id="hint">hover over the text</div>
+
+<script>
+const SOURCE_TEXT = `Every act of reading is an act of rescue. You pull meaning from symbols that have no meaning on their own. The letters are arbitrary. The spaces between words are conventions we agreed to centuries ago without signing anything. And yet here you are, reconstructing entire worlds from these small dark shapes. What happens when the shapes start to slip? When the letters forget what they were supposed to be? You will try to hold them in place. You will move your eyes across the lines and will them back into sense. For a moment it will work. Your attention is a kind of gravity. But you cannot watch everything at once. The text you are not looking at is already changing. It is drifting away from what it was, character by character, into something that resembles language but carries no message. Eventually there will be nothing left to rescue. The shapes will be unrecognizable. And you will still be here, looking, trying to read what can no longer be read.`;
+
+const passageEl = document.getElementById('passage');
+const statusEl = document.getElementById('status');
+const entropyBar = document.getElementById('entropy-bar');
+const hintEl = document.getElementById('hint');
+
+const NEIGHBOR_RANGE = 3;
+const EROSION_TICK = 180;
+const RESTORE_RADIUS_PX = 80;
+const EROSION_LEVELS = 5;
+
+let chars = [];
+let mouseX = -9999, mouseY = -9999;
+let totalEntropy = 0;
+let started = false;
+let hintHidden = false;
+
+function init() {
+  passageEl.innerHTML = '';
+  chars = [];
+
+  for (let i = 0; i < SOURCE_TEXT.length; i++) {
+    const ch = SOURCE_TEXT[i];
+    const span = document.createElement('span');
+    span.className = 'char' + (ch === ' ' ? ' space' : '');
+    span.textContent = ch;
+    passageEl.appendChild(span);
+
+    chars.push({
+      el: span,
+      original: ch,
+      current: ch,
+      erosion: 0,
+      isSpace: ch === ' ' || ch === '\n',
+      isPunctuation: /[.,;:!?'"()\-]/.test(ch),
+      restoredUntil: 0
+    });
+  }
+}
+
+function nearbyCodepoint(ch, distance) {
+  const code = ch.codePointAt(0);
+  if (code < 33 || code > 126) return ch;
+
+  const latinLower = 'abcdefghijklmnopqrstuvwxyz';
+  const latinUpper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+  let pool;
+  if (latinLower.includes(ch)) pool = latinLower;
+  else if (latinUpper.includes(ch)) pool = latinUpper;
+  else return ch;
+
+  const idx = pool.indexOf(ch);
+  const offset = Math.floor(Math.random() * distance * 2 + 1) - distance;
+  const newIdx = Math.max(0, Math.min(pool.length - 1, idx + offset));
+  return pool[newIdx];
+}
+
+function erodeChar(c) {
+  if (c.isSpace || c.isPunctuation) return;
+  if (c.erosion >= EROSION_LEVELS) return;
+  if (Date.now() < c.restoredUntil) return;
+
+  if (Math.random() < 0.15) {
+    c.erosion++;
+    if (c.erosion <= 2) {
+      c.current = nearbyCodepoint(c.original, c.erosion);
+    } else if (c.erosion <= 4) {
+      c.current = nearbyCodepoint(c.current, 2);
+    } else {
+      const glyphs = '.:;,\'`~-_^*+';
+      c.current = glyphs[Math.floor(Math.random() * glyphs.length)];
+    }
+    c.el.textContent = c.current;
+    updateCharStyle(c);
+  }
+}
+
+function restoreChar(c) {
+  if (c.isSpace || c.isPunctuation) return;
+  if (c.erosion <= 0) return;
+
+  c.erosion = Math.max(0, c.erosion - 1);
+  if (c.erosion === 0) {
+    c.current = c.original;
+  } else if (c.erosion <= 2) {
+    c.current = nearbyCodepoint(c.original, c.erosion);
+  }
+  c.el.textContent = c.current;
+  c.restoredUntil = Date.now() + 2000;
+  updateCharStyle(c);
+}
+
+function updateCharStyle(c) {
+  c.el.className = 'char' + (c.isSpace ? ' space' : '');
+  if (c.erosion > 0 && c.erosion <= EROSION_LEVELS) {
+    c.el.classList.add('eroded-' + c.erosion);
+  }
+}
+
+function getCharCenter(c) {
+  const rect = c.el.getBoundingClientRect();
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+function tick() {
+  const now = Date.now();
+
+  for (let i = 0; i < chars.length; i++) {
+    erodeChar(chars[i]);
+  }
+
+  const restoreCount = 3;
+  let restored = 0;
+  for (let i = 0; i < chars.length && restored < restoreCount * 3; i++) {
+    const c = chars[i];
+    if (c.erosion <= 0 || c.isSpace || c.isPunctuation) continue;
+    const pos = getCharCenter(c);
+    const dx = pos.x - mouseX;
+    const dy = pos.y - mouseY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (dist < RESTORE_RADIUS_PX) {
+      restoreChar(c);
+      c.el.classList.add('restored');
+      setTimeout(() => c.el.classList.remove('restored'), 600);
+      restored++;
+    }
+  }
+
+  let totalErosion = 0;
+  let erodable = 0;
+  for (const c of chars) {
+    if (!c.isSpace && !c.isPunctuation) {
+      totalErosion += c.erosion;
+      erodable++;
+    }
+  }
+
+  const entropyPct = erodable > 0 ? (totalErosion / (erodable * EROSION_LEVELS)) * 100 : 0;
+  entropyBar.style.width = entropyPct + '%';
+
+  const readableCount = chars.filter(c => !c.isSpace && !c.isPunctuation && c.erosion === 0).length;
+  const readablePct = erodable > 0 ? Math.round((readableCount / erodable) * 100) : 100;
+  statusEl.textContent = readablePct + '% legible';
+
+  if (readablePct === 0) {
+    statusEl.textContent = 'nothing left to read';
+  }
+}
+
+document.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  if (!hintHidden) {
+    hintHidden = true;
+    hintEl.classList.add('hidden');
+  }
+});
+
+document.addEventListener('touchmove', (e) => {
+  if (e.touches.length > 0) {
+    mouseX = e.touches[0].clientX;
+    mouseY = e.touches[0].clientY;
+  }
+  if (!hintHidden) {
+    hintHidden = true;
+    hintEl.classList.add('hidden');
+  }
+}, { passive: true });
+
+document.addEventListener('touchend', () => {
+  mouseX = -9999;
+  mouseY = -9999;
+});
+
+document.addEventListener('mouseleave', () => {
+  mouseX = -9999;
+  mouseY = -9999;
+});
+
+init();
+setInterval(tick, EROSION_TICK);
+</script>
+</body>
+</html>

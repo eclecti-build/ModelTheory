@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Back and Forth</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="top__title">
+          <div class="kicker">A small game about sameness</div>
+          <h1>Back and Forth</h1>
+        </div>
+        <div class="top__meta" id="status">
+          <div class="pill"><span class="pill__label">Round</span><span class="pill__value" id="round">0</span></div>
+          <div class="pill"><span class="pill__label">Goal</span><span class="pill__value" id="goal">0</span></div>
+          <div class="pill"><span class="pill__label">Result</span><span class="pill__value" id="result">Ready</span></div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="stage">
+          <div class="stage__canvasWrap">
+            <canvas id="canvas" aria-label="Graph game canvas"></canvas>
+            <div class="hint" id="hint" role="status" aria-live="polite"></div>
+          </div>
+          <div class="stage__legend">
+            <div class="legendRow">
+              <div class="swatch swatch--left"></div>
+              <div class="legendText">
+                <div class="legendTitle">Left structure</div>
+                <div class="legendSub">Pick a vertex here, or on the right.</div>
+              </div>
+            </div>
+            <div class="legendRow">
+              <div class="swatch swatch--right"></div>
+              <div class="legendText">
+                <div class="legendTitle">Right structure</div>
+                <div class="legendSub">The response tries to match relations so far.</div>
+              </div>
+            </div>
+            <div class="legendRow">
+              <div class="swatch swatch--map"></div>
+              <div class="legendText">
+                <div class="legendTitle">Partial matching</div>
+                <div class="legendSub">Lines show the current map between chosen vertices.</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="panel">
+          <section class="card">
+            <h2>How it works</h2>
+            <p>
+              Each side is a finite graph. You play Spoiler. After you pick a vertex on either side, Duplicator picks one
+              on the other side. If the picked vertices stop matching edges and non-edges, Spoiler wins.
+            </p>
+            <p class="small">
+              This is a hands-on version of an Ehrenfeucht-Fraisse game. Survive more rounds, and the two graphs look
+              more alike to first-order sentences of bounded depth.
+            </p>
+          </section>
+
+          <section class="card">
+            <h2>Setup</h2>
+            <div class="grid">
+              <label class="field">
+                <span class="field__label">Mode</span>
+                <select id="mode" class="field__input">
+                  <option value="mirror">Mirror (isomorphic)</option>
+                  <option value="near">Near (few flips)</option>
+                  <option value="random">Random (unrelated)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field__label">Vertices</span>
+                <input id="n" class="field__input" type="range" min="8" max="22" step="1" />
+                <span class="field__value" id="nVal">12</span>
+              </label>
+              <label class="field">
+                <span class="field__label">Edge density</span>
+                <input id="p" class="field__input" type="range" min="0.10" max="0.85" step="0.01" />
+                <span class="field__value" id="pVal">0.34</span>
+              </label>
+              <label class="field">
+                <span class="field__label">Rounds</span>
+                <input id="k" class="field__input" type="range" min="3" max="14" step="1" />
+                <span class="field__value" id="kVal">8</span>
+              </label>
+            </div>
+            <div class="row">
+              <button class="btn btn--primary" id="newGame">New game</button>
+              <button class="btn" id="resetMap">Reset matching</button>
+              <button class="btn" id="autoPlay">Auto (one round)</button>
+            </div>
+            <div class="note" id="note"></div>
+          </section>
+
+          <section class="card">
+            <h2>Tips</h2>
+            <ul class="list">
+              <li>Pick vertices with unusual degree first.</li>
+              <li>Try switching sides. Sometimes it matters.</li>
+              <li>In mirror mode, you can still win fast if the matching algorithm blunders. That is part of the point.</li>
+            </ul>
+          </section>
+
+          <footer class="foot">
+            <div class="small">
+              Click a vertex to play. Drag the canvas to pan a little, use the wheel to zoom.
+            </div>
+          </footer>
+        </aside>
+      </main>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

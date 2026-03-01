@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>212-ivy</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <header class="hud" aria-label="Controls">
+        <div class="hud__left">
+          <div class="hud__title">Ivy</div>
+          <div class="hud__hint" id="hint">Click or tap to plant. Drag to guide.</div>
+        </div>
+        <div class="hud__right">
+          <button class="hud__btn" id="soundBtn" type="button" aria-pressed="false" title="Toggle sound">
+            Sound: off
+          </button>
+          <button class="hud__btn" id="clearBtn" type="button" title="Clear and restart">
+            Restart
+          </button>
+        </div>
+      </header>
+
+      <svg
+        id="stage"
+        role="img"
+        aria-label="A growing ivy drawing"
+        preserveAspectRatio="none"
+      >
+        <defs>
+          <linearGradient id="vineStroke" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#2a7a4f" />
+            <stop offset="0.5" stop-color="#1f6b45" />
+            <stop offset="1" stop-color="#164d35" />
+          </linearGradient>
+
+          <filter id="soften" x="-10%" y="-10%" width="120%" height="120%">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="0.25" />
+          </filter>
+
+          <filter id="paper" x="-20%" y="-20%" width="140%" height="140%">
+            <feTurbulence
+              id="paperTurb"
+              type="fractalNoise"
+              baseFrequency="0.9"
+              numOctaves="2"
+              seed="3"
+              stitchTiles="stitch"
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="1.7"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </defs>
+
+        <rect id="bg" x="0" y="0" width="1" height="1" vector-effect="non-scaling-stroke" />
+        <g id="vines" filter="url(#paper)"></g>
+        <g id="leaves" filter="url(#soften)"></g>
+        <g id="spark" aria-hidden="true"></g>
+      </svg>
+
+      <noscript>
+        <div class="noscript">
+          This exhibit needs JavaScript.
+        </div>
+      </noscript>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,111 @@
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  background-color: #e8e2d6;
+}
+
+body {
+  background: linear-gradient(135deg, #e8e2d6 0%, #dfe8e0 35%, #e0dce8 65%, #e8e2d6 100%);
+  min-height: 100vh;
+  overflow: hidden;
+  font-family: Georgia, 'Times New Roman', serif;
+  cursor: crosshair;
+}
+
+#world {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
+
+#surface {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: absolute;
+  bottom: 2.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #8a7e6e;
+  font-size: 0.85rem;
+  letter-spacing: 0.15em;
+  opacity: 0.7;
+  transition: opacity 1.5s ease;
+  pointer-events: none;
+  user-select: none;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+
+.wave-path {
+  fill: none;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: waveAppear 3s ease forwards;
+}
+
+@keyframes waveAppear {
+  to { opacity: 1; }
+}
+
+.pool {
+  opacity: 0;
+  animation: poolFade 4s ease forwards;
+}
+
+@keyframes poolFade {
+  0% { opacity: 0; transform: scale(0.8); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.ripple-ring {
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.foam-dot {
+  pointer-events: none;
+}
+
+.memory-mark {
+  pointer-events: none;
+  opacity: 0;
+  animation: memoryAppear 2s ease forwards;
+}
+
+@keyframes memoryAppear {
+  0% { opacity: 0; }
+  50% { opacity: 0.6; }
+  100% { opacity: 0.35; }
+}
+
+@keyframes gentleDrift {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(3px, -2px); }
+  50% { transform: translate(-1px, 3px); }
+  75% { transform: translate(-3px, -1px); }
+  100% { transform: translate(0, 0); }
+}
+
+@keyframes slowRotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes breathe {
+  0%, 100% { transform: scale(1); opacity: 0.7; }
+  50% { transform: scale(1.05); opacity: 0.85; }
+}

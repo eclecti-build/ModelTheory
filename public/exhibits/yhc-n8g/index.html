@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axiom Garden</title>
+    <meta
+      name="description"
+      content="Grow a small graph of phrases. Drag, connect, and let it settle into a moving balance."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Axiom Garden">
+      <canvas id="c" aria-label="Simulation canvas"></canvas>
+
+      <section class="hud" aria-label="Controls">
+        <div class="hud__top">
+          <div class="title">
+            <div class="title__name">Axiom Garden</div>
+            <div class="title__meta">
+              <span id="seedLabel" class="mono">seed</span>
+              <span class="dot" aria-hidden="true"></span>
+              <button id="btnHelp" class="link" type="button" aria-expanded="false">
+                help
+              </button>
+            </div>
+          </div>
+
+          <div class="composer" aria-label="Phrase composer">
+            <label class="srOnly" for="phraseInput">Phrase</label>
+            <input
+              id="phraseInput"
+              class="composer__input"
+              type="text"
+              inputmode="text"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="48"
+              placeholder="type a phrase, then press Enter"
+            />
+            <div class="composer__row">
+              <button id="btnAdd" class="btn" type="button" title="Add a node">
+                add
+              </button>
+              <button id="btnShuffle" class="btn" type="button" title="New seed">
+                new seed
+              </button>
+              <button id="btnSound" class="btn" type="button" aria-pressed="false">
+                sound off
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud__bottom" aria-label="Status">
+          <div class="pill">
+            <span class="pill__k">mode</span>
+            <span id="modeLabel" class="pill__v mono">grow</span>
+          </div>
+          <div class="pill">
+            <span class="pill__k">nodes</span>
+            <span id="nodeCount" class="pill__v mono">0</span>
+          </div>
+          <div class="pill">
+            <span class="pill__k">edges</span>
+            <span id="edgeCount" class="pill__v mono">0</span>
+          </div>
+          <div class="pill">
+            <span class="pill__k">stored</span>
+            <span id="saveLabel" class="pill__v mono">no</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="help" class="help" aria-label="Help" hidden>
+        <div class="help__card" role="dialog" aria-modal="false" aria-labelledby="helpTitle">
+          <div class="help__head">
+            <div id="helpTitle" class="help__title">How it works</div>
+            <button id="btnCloseHelp" class="link" type="button">close</button>
+          </div>
+
+          <div class="help__body">
+            <p>
+              This is a tiny physics sketch. Nodes repel, edges pull. You can add phrases and
+              connect them into a lattice that never fully settles.
+            </p>
+
+            <ul class="help__list">
+              <li><span class="kbd">click</span> empty space to add a node at the cursor</li>
+              <li><span class="kbd">drag</span> a node to move it</li>
+              <li>
+                <span class="kbd">click</span> a node, then click another to connect them
+              </li>
+              <li><span class="kbd">Enter</span> adds the current phrase</li>
+              <li><span class="kbd">S</span> saves, <span class="kbd">L</span> loads</li>
+              <li><span class="kbd">R</span> new seed, <span class="kbd">?</span> toggles help</li>
+              <li><span class="kbd">Esc</span> cancels selection</li>
+            </ul>
+
+            <p class="help__fine">
+              Tip: keep it small. Around 40 nodes is plenty.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

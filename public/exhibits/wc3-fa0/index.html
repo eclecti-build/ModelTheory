@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Warm Current</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Exhibit">
+      <div id="stage" role="img" aria-label="Animated color field" tabindex="0">
+        <canvas id="gl" aria-hidden="true"></canvas>
+
+        <div id="fallback" hidden>
+          <svg
+            viewBox="0 0 1200 800"
+            preserveAspectRatio="xMidYMid slice"
+            aria-label="Animated gradient fallback"
+          >
+            <defs>
+              <linearGradient id="g0" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#ffb86b" />
+                <stop offset="0.55" stop-color="#8ad7ff" />
+                <stop offset="1" stop-color="#ff7fb0" />
+              </linearGradient>
+              <filter id="soft">
+                <feGaussianBlur stdDeviation="18" />
+              </filter>
+            </defs>
+
+            <rect width="1200" height="800" fill="#f6f2e8" />
+            <g filter="url(#soft)" opacity="0.95">
+              <path id="p1" d="M-200 420 C 220 220, 520 720, 980 420 S 1520 620, 1400 260" fill="none" stroke="url(#g0)" stroke-width="130" stroke-linecap="round" />
+              <path id="p2" d="M-200 520 C 220 320, 520 820, 980 520 S 1520 720, 1400 360" fill="none" stroke="#7fd4a6" stroke-width="56" stroke-linecap="round" opacity="0.55" />
+              <path id="p3" d="M-200 320 C 260 120, 560 620, 1020 320 S 1560 520, 1400 160" fill="none" stroke="#ffd07a" stroke-width="44" stroke-linecap="round" opacity="0.65" />
+            </g>
+          </svg>
+          <div id="fallbackNote">WebGL is unavailable, so you are seeing the fallback.</div>
+        </div>
+      </div>
+
+      <section id="ui" aria-label="Controls">
+        <div id="titleRow">
+          <div id="titleBlock">
+            <div id="title">Warm Current</div>
+            <div id="subtitle">Drag to bend the field. Press sound if you want it.</div>
+          </div>
+          <div id="badge" title="Runs fully in the iframe">local</div>
+        </div>
+
+        <div id="controls">
+          <button id="sound" class="btn" type="button" aria-pressed="false">Sound: off</button>
+          <button id="pause" class="btn" type="button" aria-pressed="false">Pause</button>
+          <button id="newSeed" class="btn" type="button">New seed</button>
+          <button id="reset" class="btn ghost" type="button">Reset</button>
+        </div>
+
+        <div id="sliders" aria-label="Parameters">
+          <label class="slider">
+            <span class="label">Flow</span>
+            <input id="flow" type="range" min="0" max="100" value="62" />
+          </label>
+          <label class="slider">
+            <span class="label">Grain</span>
+            <input id="grain" type="range" min="0" max="100" value="28" />
+          </label>
+          <label class="slider">
+            <span class="label">Bloom</span>
+            <input id="bloom" type="range" min="0" max="100" value="38" />
+          </label>
+        </div>
+
+        <div id="footer">
+          <div class="hint">Tip: tap once to focus, then use arrow keys for tiny nudges.</div>
+          <div class="meta">
+            <span id="status">Starting…</span>
+            <span class="dot">•</span>
+            <span id="seedReadout" title="Seed">seed</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axiom Drift</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Axiom Drift">
+      <header id="top">
+        <div id="titleBlock">
+          <div id="title">Axiom Drift</div>
+          <div id="subtitle">
+            Click tokens to bind them. Drag to move. Press Space to pause.
+          </div>
+        </div>
+
+        <div id="controls" role="group" aria-label="Controls">
+          <button id="btnShuffle" type="button" title="Regenerate the field">
+            Shuffle
+          </button>
+          <button id="btnClear" type="button" title="Clear bindings">
+            Clear
+          </button>
+          <button id="btnSound" type="button" aria-pressed="false" title="Toggle sound">
+            Sound: off
+          </button>
+        </div>
+      </header>
+
+      <section id="stageWrap" aria-label="Interactive field">
+        <svg
+          id="stage"
+          viewBox="-120 -120 240 240"
+          role="img"
+          aria-label="A drifting field of tokens and bindings"
+        >
+          <defs>
+            <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="1.4" result="b" />
+              <feColorMatrix
+                in="b"
+                type="matrix"
+                values="
+                  1 0 0 0 0
+                  0 1 0 0 0
+                  0 0 1 0 0
+                  0 0 0 0.9 0"
+                result="c"
+              />
+              <feMerge>
+                <feMergeNode in="c" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+
+            <linearGradient id="edgeInk" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="rgba(60, 90, 140, 0.18)" />
+              <stop offset="55%" stop-color="rgba(160, 80, 140, 0.18)" />
+              <stop offset="100%" stop-color="rgba(80, 140, 110, 0.18)" />
+            </linearGradient>
+          </defs>
+
+          <g id="edges" filter="url(#softGlow)"></g>
+          <g id="nodes"></g>
+          <g id="labels"></g>
+        </svg>
+
+        <div id="status" aria-live="polite"></div>
+      </section>
+
+      <footer id="bottom">
+        <div class="hint">
+          Tip: bind a few tokens, then shuffle. It keeps your bindings and changes the wind.
+        </div>
+        <noscript>
+          <div class="noscript">
+            This exhibit needs JavaScript enabled.
+          </div>
+        </noscript>
+      </footer>
+    </main>
+
+    <script src="./main.js" type="module"></script>
+  </body>
+</html>

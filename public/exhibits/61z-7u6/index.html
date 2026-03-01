@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background: #0a0c10;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+  color: #8899aa;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#ui {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  font-size: 11px;
+  line-height: 1.6;
+  opacity: 0.5;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.4s;
+}
+
+#ui.visible { opacity: 0.7; }
+
+#age {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  font-size: 12px;
+  opacity: 0.4;
+  pointer-events: none;
+  user-select: none;
+  text-align: right;
+}
+
+#title-overlay {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 14px;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  animation: titleFade 4s ease-in-out 0.5s forwards;
+}
+
+@keyframes titleFade {
+  0% { opacity: 0; }
+  20% { opacity: 0.6; }
+  80% { opacity: 0.6; }
+  100% { opacity: 0; }
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="title-overlay">erosion</div>
+<div id="age"></div>
+<div id="ui">
+  click to rain<br>
+  scroll to zoom
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const ageEl = document.getElementById('age');
+  const uiEl = document.getElementById('ui');
+
+  const SIM_W = 256;
+  const SIM_H = 256;
+
+  let height = new Float32Array(SIM_W * SIM_H);
+  let water = new Float32Array(SIM_W * SIM_H);
+  let sediment = new Float32Array(SIM_W * SIM_H);
+  let velocity = new Float32Array(SIM_W * SIM_H);
+  let flux = new Float32Array(SIM_W * SIM_H * 4); // L, R, U, D
+
+  let zoom = 1;
+  let panX = 0, panY = 0;
+  let dragging = false;
+  let lastMouse = { x: 0, y: 0 };
+  let simSteps = 0;
+  let dpr = window.devicePixelRatio || 1;
+
+  // Perlin-ish noise for terrain generation
+  function hash(x, y) {
+    let h = x * 374761393 + y * 668265263;
+    h = (h ^ (h >> 13)) * 1274126177;
+    return (h ^ (h >> 16)) / 2147483648;
+  }
+
+  function smoothNoise(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const sx = fx * fx * (3 - 2 * fx);
+    const sy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy);
+    const b = hash(ix + 1, iy);
+    const c = hash(ix, iy + 1);
+    const d = hash(ix + 1, iy + 1);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  }
+
+  function fbm(x, y, octaves) {
+    let val = 0, amp = 1, freq = 1, total = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += smoothNoise(x * freq, y * freq) * amp;
+      total += amp;
+      amp *= 0.5;
+      freq *= 2.1;
+    }
+    return val / total;
+  }
+
+  function generateTerrain() {
+    const seed = Math.random() * 1000;
+    for (let y = 0; y < SIM_H; y++) {
+      for (let x = 0; x < SIM_W; x++) {
+        const nx = (x + seed) / 40;
+        const ny = (y + seed * 0.7) / 40;
+
+        let h = fbm(nx, ny, 7);
+
+        // Ridge noise for sharper peaks
+        const ridge = 1 - Math.abs(fbm(nx * 1.3 + 100, ny * 1.3 + 100, 5) * 2 - 1);
+        h = h * 0.6 + ridge * ridge * 0.4;
+
+        // Soft circular falloff
+        const dx = (x / SIM_W - 0.5) * 2;
+        const dy = (y / SIM_H - 0.5) * 2;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const falloff = Math.max(0, 1 - dist * 0.8);
+        h *= falloff * falloff;
+
+        height[y * SIM_W + x] = h;
+      }
+    }
+  }
+
+  function idx(x, y) { return y * SIM_W + x; }
+
+  function simulateStep() {
+    const dt = 0.02;
+    const gravity = 30;
+    const evaporation = 0.002;
+    const capacityFactor = 0.8;
+    const depositionRate = 0.1;
+    const erosionRate = 0.05;
+    const minSlope = 0.001;
+
+    // Rain
+    for (let i = 0; i < 80; i++) {
+      const rx = Math.floor(Math.random() * (SIM_W - 2)) + 1;
+      const ry = Math.floor(Math.random() * (SIM_H - 2)) + 1;
+      water[idx(rx, ry)] += 0.01;
+    }
+
+    // Flux calculation (shallow water)
+    for (let y = 1; y < SIM_H - 1; y++) {
+      for (let x = 1; x < SIM_W - 1; x++) {
+        const i = idx(x, y);
+        const h0 = height[i] + water[i];
+        const fi = i * 4;
+
+        const dL = h0 - (height[idx(x-1, y)] + water[idx(x-1, y)]);
+        const dR = h0 - (height[idx(x+1, y)] + water[idx(x+1, y)]);
+        const dU = h0 - (height[idx(x, y-1)] + water[idx(x, y-1)]);
+        const dD = h0 - (height[idx(x, y+1)] + water[idx(x, y+1)]);
+
+        flux[fi]     = Math.max(0, flux[fi]     + dt * gravity * dL);
+        flux[fi + 1] = Math.max(0, flux[fi + 1] + dt * gravity * dR);
+        flux[fi + 2] = Math.max(0, flux[fi + 2] + dt * gravity * dU);
+        flux[fi + 3] = Math.max(0, flux[fi + 3] + dt * gravity * dD);
+
+        const totalFlux = flux[fi] + flux[fi+1] + flux[fi+2] + flux[fi+3];
+        if (totalFlux > 0) {
+          const scale = Math.min(1, water[i] / (totalFlux * dt + 0.0001));
+          flux[fi] *= scale;
+          flux[fi+1] *= scale;
+          flux[fi+2] *= scale;
+          flux[fi+3] *= scale;
+        }
+      }
+    }
+
+    // Water transport
+    const newWater = new Float32Array(SIM_W * SIM_H);
+    for (let y = 1; y < SIM_H - 1; y++) {
+      for (let x = 1; x < SIM_W - 1; x++) {
+        const i = idx(x, y);
+        const fi = i * 4;
+        const outflow = flux[fi] + flux[fi+1] + flux[fi+2] + flux[fi+3];
+
+        const inL = flux[idx(x+1, y) * 4];
+        const inR = flux[idx(x-1, y) * 4 + 1];
+        const inU = flux[idx(x, y+1) * 4 + 2];
+        const inD = flux[idx(x, y-1) * 4 + 3];
+        const inflow = inL + inR + inU + inD;
+
+        newWater[i] = water[i] + dt * (inflow - outflow);
+        if (newWater[i] < 0) newWater[i] = 0;
+
+        // Velocity approximation
+        const vx = (inR - inL + flux[fi+1] - flux[fi]) * 0.5;
+        const vy = (inD - inU + flux[fi+3] - flux[fi+2]) * 0.5;
+        velocity[i] = Math.sqrt(vx * vx + vy * vy);
+      }
+    }
+
+    // Erosion and deposition
+    for (let y = 1; y < SIM_H - 1; y++) {
+      for (let x = 1; x < SIM_W - 1; x++) {
+        const i = idx(x, y);
+        const hL = height[idx(x-1, y)];
+        const hR = height[idx(x+1, y)];
+        const hU = height[idx(x, y-1)];
+        const hD = height[idx(x, y+1)];
+        const slope = Math.max(
+          Math.abs(hR - hL) * 0.5,
+          Math.abs(hD - hU) * 0.5,
+          minSlope
+        );
+
+        const capacity = capacityFactor * velocity[i] * slope * Math.max(newWater[i], 0.01);
+
+        if (sediment[i] > capacity) {
+          const deposit = depositionRate * (sediment[i] - capacity);
+          sediment[i] -= deposit;
+          height[i] += deposit;
+        } else {
+          const erode = erosionRate * (capacity - sediment[i]) * Math.min(newWater[i], 1);
+          sediment[i] += erode;
+          height[i] -= erode;
+          if (height[i] < 0) height[i] = 0;
+        }
+      }
+    }
+
+    // Evaporation and sediment settling
+    for (let i = 0; i < SIM_W * SIM_H; i++) {
+      newWater[i] *= (1 - evaporation);
+      if (newWater[i] < 0.0001) {
+        height[i] += sediment[i] * 0.5;
+        sediment[i] *= 0.5;
+        newWater[i] = 0;
+      }
+    }
+
+    water = newWater;
+    simSteps++;
+  }
+
+  // Color palettes
+  function terrainColor(h) {
+    // Deep dark to warm pale, like a geological survey
+    const stops = [
+      [0.00, 15, 20, 30],
+      [0.15, 30, 45, 55],
+      [0.30, 50, 75, 70],
+      [0.45, 80, 100, 75],
+      [0.55, 120, 130, 90],
+      [0.65, 160, 150, 110],
+      [0.75, 190, 175, 140],
+      [0.85, 210, 200, 175],
+      [0.95, 230, 220, 205],
+      [1.00, 245, 238, 225],
+    ];
+
+    for (let i = 0; i < stops.length - 1; i++) {
+      if (h >= stops[i][0] && h <= stops[i+1][0]) {
+        const t = (h - stops[i][0]) / (stops[i+1][0] - stops[i][0]);
+        const s = 1 - t;
+        return [
+          stops[i][1] * s + stops[i+1][1] * t,
+          stops[i][2] * s + stops[i+1][2] * t,
+          stops[i][3] * s + stops[i+1][3] * t,
+        ];
+      }
+    }
+    return [245, 238, 225];
+  }
+
+  function render() {
+    const cw = canvas.width;
+    const ch = canvas.height;
+    ctx.fillStyle = '#0a0c10';
+    ctx.fillRect(0, 0, cw, ch);
+
+    const imgData = ctx.createImageData(cw, ch);
+    const data = imgData.data;
+
+    // Find height range for normalization
+    let minH = Infinity, maxH = -Infinity;
+    for (let i = 0; i < SIM_W * SIM_H; i++) {
+      if (height[i] < minH) minH = height[i];
+      if (height[i] > maxH) maxH = height[i];
+    }
+    const range = maxH - minH || 1;
+
+    const scaleX = cw / SIM_W * zoom;
+    const scaleY = ch / SIM_H * zoom;
+    const scale = Math.min(scaleX, scaleY);
+
+    const renderW = SIM_W * scale;
+    const renderH = SIM_H * scale;
+    const offsetX = (cw - renderW) / 2 + panX;
+    const offsetY = (ch - renderH) / 2 + panY;
+
+    // Contour parameters
+    const contourLevels = 30;
+    const contourStep = 1 / contourLevels;
+
+    for (let py = 0; py < ch; py++) {
+      for (let px = 0; px < cw; px++) {
+        // Map pixel to sim coords
+        const sx = (px - offsetX) / scale;
+        const sy = (py - offsetY) / scale;
+
+        if (sx < 0 || sx >= SIM_W - 1 || sy < 0 || sy >= SIM_H - 1) {
+          continue; // background stays dark
+        }
+
+        // Bilinear interpolation of height
+        const ix = Math.floor(sx);
+        const iy = Math.floor(sy);
+        const fx = sx - ix;
+        const fy = sy - iy;
+
+        const i00 = idx(ix, iy);
+        const i10 = idx(ix + 1, iy);
+        const i01 = idx(ix, iy + 1);
+        const i11 = idx(ix + 1, iy + 1);
+
+        const h = (height[i00] * (1 - fx) * (1 - fy) +
+                   height[i10] * fx * (1 - fy) +
+                   height[i01] * (1 - fx) * fy +
+                   height[i11] * fx * fy);
+
+        const w = (water[i00] * (1 - fx) * (1 - fy) +
+                   water[i10] * fx * (1 - fy) +
+                   water[i01] * (1 - fx) * fy +
+                   water[i11] * fx * fy);
+
+        const normalized = (h - minH) / range;
+
+        // Contour lines
+        const contourPos = normalized / contourStep;
+        const contourFrac = contourPos - Math.floor(contourPos);
+        const contourEdge = Math.min(contourFrac, 1 - contourFrac);
+        const contourThickness = 0.06 / zoom;
+        const isContour = contourEdge < contourThickness;
+
+        // Major contour every 5 levels
+        const majorPos = normalized / (contourStep * 5);
+        const majorFrac = majorPos - Math.floor(majorPos);
+        const majorEdge = Math.min(majorFrac, 1 - majorFrac);
+        const majorThickness = 0.1 / zoom;
+        const isMajor = majorEdge < majorThickness;
+
+        // Slope shading (normal from gradient)
+        const dhdx = ((height[i10] + height[i11]) - (height[i00] + height[i01])) * 0.5;
+        const dhdy = ((height[i01] + height[i11]) - (height[i00] + height[i10])) * 0.5;
+        const slopeMag = Math.sqrt(dhdx * dhdx + dhdy * dhdy);
+        const shade = 0.5 + dhdx * 3; // light from left
+
+        const [r, g, b] = terrainColor(normalized);
+        const shadeFactor = Math.max(0.4, Math.min(1.2, shade));
+
+        let fr = r * shadeFactor;
+        let fg = g * shadeFactor;
+        let fb = b * shadeFactor;
+
+        // Contour overlay
+        if (isMajor) {
+          const blend = 0.5;
+          fr = fr * (1 - blend) + 20 * blend;
+          fg = fg * (1 - blend) + 25 * blend;
+          fb = fb * (1 - blend) + 35 * blend;
+        } else if (isContour) {
+          const blend = 0.25;
+          fr = fr * (1 - blend) + 30 * blend;
+          fg = fg * (1 - blend) + 35 * blend;
+          fb = fb * (1 - blend) + 45 * blend;
+        }
+
+        // Water overlay
+        if (w > 0.005) {
+          const waterIntensity = Math.min(1, w * 8);
+          const waterAlpha = waterIntensity * 0.7;
+          // Blue-teal water
+          fr = fr * (1 - waterAlpha) + 40 * waterAlpha;
+          fg = fg * (1 - waterAlpha) + 90 * waterAlpha;
+          fb = fb * (1 - waterAlpha) + 160 * waterAlpha;
+        }
+
+        const pi = (py * cw + px) * 4;
+        data[pi]     = Math.max(0, Math.min(255, fr));
+        data[pi + 1] = Math.max(0, Math.min(255, fg));
+        data[pi + 2] = Math.max(0, Math.min(255, fb));
+        data[pi + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  // Render at reduced resolution for performance, upscale with CSS
+  function resize() {
+    const maxDim = 512; // render resolution cap for smooth animation
+    const aspect = window.innerWidth / window.innerHeight;
+    if (aspect >= 1) {
+      canvas.width = maxDim;
+      canvas.height = Math.round(maxDim / aspect);
+    } else {
+      canvas.height = maxDim;
+      canvas.width = Math.round(maxDim * aspect);
+    }
+    canvas.style.imageRendering = 'auto';
+  }
+
+  // Interaction
+  canvas.addEventListener('mousedown', function(e) {
+    if (e.button === 0) {
+      // Add rain burst at click position
+      const rect = canvas.getBoundingClientRect();
+      const cx = (e.clientX - rect.left) / rect.width * canvas.width;
+      const cy = (e.clientY - rect.top) / rect.height * canvas.height;
+
+      const renderW = SIM_W * Math.min(canvas.width / SIM_W, canvas.height / SIM_H) * zoom;
+      const renderH = SIM_H * Math.min(canvas.width / SIM_W, canvas.height / SIM_H) * zoom;
+      const scale = Math.min(canvas.width / SIM_W, canvas.height / SIM_H) * zoom;
+      const offsetX = (canvas.width - renderW) / 2 + panX;
+      const offsetY = (canvas.height - renderH) / 2 + panY;
+
+      const sx = Math.floor((cx - offsetX) / scale);
+      const sy = Math.floor((cy - offsetY) / scale);
+
+      if (sx >= 2 && sx < SIM_W - 2 && sy >= 2 && sy < SIM_H - 2) {
+        const radius = 12;
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            const d2 = dx * dx + dy * dy;
+            if (d2 < radius * radius) {
+              const tx = sx + dx;
+              const ty = sy + dy;
+              if (tx >= 0 && tx < SIM_W && ty >= 0 && ty < SIM_H) {
+                water[idx(tx, ty)] += 0.15 * (1 - d2 / (radius * radius));
+              }
+            }
+          }
+        }
+      }
+    }
+    if (e.button === 1 || e.button === 2) {
+      dragging = true;
+      lastMouse = { x: e.clientX, y: e.clientY };
+    }
+  });
+
+  canvas.addEventListener('mousemove', function(e) {
+    if (dragging) {
+      const dx = e.clientX - lastMouse.x;
+      const dy = e.clientY - lastMouse.y;
+      panX += dx * (canvas.width / window.innerWidth);
+      panY += dy * (canvas.height / window.innerHeight);
+      lastMouse = { x: e.clientX, y: e.clientY };
+    }
+  });
+
+  canvas.addEventListener('mouseup', function() { dragging = false; });
+  canvas.addEventListener('mouseleave', function() { dragging = false; });
+
+  canvas.addEventListener('wheel', function(e) {
+    e.preventDefault();
+    const zoomSpeed = 0.001;
+    zoom *= 1 - e.deltaY * zoomSpeed;
+    zoom = Math.max(0.5, Math.min(4, zoom));
+  }, { passive: false });
+
+  canvas.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+
+  // Touch support
+  let lastTouchDist = 0;
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    if (e.touches.length === 1) {
+      const touch = e.touches[0];
+      const rect = canvas.getBoundingClientRect();
+      const cx = (touch.clientX - rect.left) / rect.width * canvas.width;
+      const cy = (touch.clientY - rect.top) / rect.height * canvas.height;
+
+      const scale = Math.min(canvas.width / SIM_W, canvas.height / SIM_H) * zoom;
+      const renderW = SIM_W * scale;
+      const renderH = SIM_H * scale;
+      const offsetX = (canvas.width - renderW) / 2 + panX;
+      const offsetY = (canvas.height - renderH) / 2 + panY;
+
+      const sx = Math.floor((cx - offsetX) / scale);
+      const sy = Math.floor((cy - offsetY) / scale);
+
+      if (sx >= 2 && sx < SIM_W - 2 && sy >= 2 && sy < SIM_H - 2) {
+        const radius = 12;
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            const d2 = dx * dx + dy * dy;
+            if (d2 < radius * radius) {
+              const tx = sx + dx;
+              const ty = sy + dy;
+              if (tx >= 0 && tx < SIM_W && ty >= 0 && ty < SIM_H) {
+                water[idx(tx, ty)] += 0.15 * (1 - d2 / (radius * radius));
+              }
+            }
+          }
+        }
+      }
+    }
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      lastTouchDist = Math.sqrt(dx * dx + dy * dy);
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (lastTouchDist > 0) {
+        zoom *= dist / lastTouchDist;
+        zoom = Math.max(0.5, Math.min(4, zoom));
+      }
+      lastTouchDist = dist;
+    }
+  }, { passive: false });
+
+  function formatAge(steps) {
+    const years = steps * 100;
+    if (years < 1000) return years + ' years';
+    if (years < 1000000) return (years / 1000).toFixed(1) + 'k years';
+    return (years / 1000000).toFixed(2) + 'M years';
+  }
+
+  // Main loop
+  let frame = 0;
+  function loop() {
+    // Multiple sim steps per frame for faster erosion
+    for (let i = 0; i < 3; i++) {
+      simulateStep();
+    }
+
+    render();
+
+    frame++;
+    if (frame % 10 === 0) {
+      ageEl.textContent = formatAge(simSteps);
+    }
+
+    if (frame === 60) {
+      uiEl.classList.add('visible');
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // Init
+  resize();
+  window.addEventListener('resize', resize);
+  generateTerrain();
+  loop();
+})();
+</script>
+</body>
+</html>

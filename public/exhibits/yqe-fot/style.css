@@ -1,0 +1,132 @@
+:root {
+    --primary: #00ff41;
+    --secondary: #008f11;
+    --bg: #0a0f0a;
+    --scanline-color: rgba(0, 255, 65, 0.05);
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg);
+    overflow: hidden;
+    font-family: 'Courier New', Courier, monospace;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated; /* Crucial for the retro look */
+}
+
+/* CRT Effects */
+#crt-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(circle, rgba(0, 255, 65, 0.02) 50%, rgba(0, 0, 0, 0.4) 100%);
+    pointer-events: none;
+    z-index: 10;
+}
+
+#scanline {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(
+        to bottom,
+        var(--scanline-color) 50%,
+        rgba(0, 0, 0, 0) 50%
+    );
+    background-size: 100% 4px;
+    pointer-events: none;
+    z-index: 9;
+}
+
+/* UI Layer */
+#ui-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    padding: 20px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: none; /* Let clicks pass through to canvas */
+    z-index: 20;
+    text-shadow: 0 0 5px var(--primary);
+}
+
+header, footer {
+    display: flex;
+    justify-content: space-between;
+    color: var(--primary);
+    font-size: 14px;
+    letter-spacing: 2px;
+}
+
+h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: bold;
+}
+
+.controls {
+    text-align: center;
+    pointer-events: auto; /* Allow clicking start button */
+}
+
+.controls p {
+    color: var(--primary);
+    margin-bottom: 20px;
+    font-size: 12px;
+    opacity: 0.8;
+}
+
+#start-btn {
+    background: transparent;
+    border: 1px solid var(--primary);
+    color: var(--primary);
+    padding: 10px 30px;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 16px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.2s;
+    box-shadow: 0 0 10px rgba(0, 255, 65, 0.2);
+}
+
+#start-btn:hover {
+    background: var(--primary);
+    color: var(--bg);
+    box-shadow: 0 0 20px var(--primary);
+}
+
+.status, .readout {
+    font-weight: bold;
+}
+
+#status-text {
+    animation: blink 1s infinite;
+}
+
+@keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+}
+
+.hidden {
+    display: none !important;
+}

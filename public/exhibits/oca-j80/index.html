@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 170, 160, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  pointer-events: none;
+  transition: opacity 8s ease;
+  user-select: none;
+}
+
+#info.faded {
+  opacity: 0;
+}
+
+#epoch {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  color: rgba(180, 170, 160, 0.25);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  pointer-events: none;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">watch it go</div>
+<div id="epoch"></div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+  const epochEl = document.getElementById('epoch');
+
+  let W, H;
+  let pixels = null;
+  let particles = [];
+  let wind = 0;
+  let windTarget = 0;
+  let epoch = 0;
+  let totalMass = 0;
+  let initialMass = 0;
+  let frameCount = 0;
+  let audioStarted = false;
+  let audioCtx = null;
+
+  // Seeded random for reproducible landscapes
+  let seed = Date.now() % 100000;
+  function rand() {
+    seed = (seed * 16807 + 0) % 2147483647;
+    return (seed - 1) / 2147483646;
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.floor(window.innerWidth * dpr);
+    H = Math.floor(window.innerHeight * dpr);
+    canvas.width = W;
+    canvas.height = H;
+
+    if (!pixels) {
+      generateLandscape();
+    }
+  }
+
+  // Color palette: warm sandstone, cool slate, deep earth
+  const palette = [
+    [180, 155, 130],  // sandstone
+    [160, 140, 115],  // lighter sand
+    [120, 105, 90],   // dark earth
+    [100, 110, 120],  // slate
+    [85, 80, 75],     // deep shadow
+    [200, 180, 155],  // highlight sand
+    [140, 125, 105],  // mid brown
+    [70, 75, 85],     // blue shadow
+  ];
+
+  function lerpColor(a, b, t) {
+    return [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+  }
+
+  function generateLandscape() {
+    pixels = new Uint8ClampedArray(W * H * 4);
+
+    // Generate terrain heightmap using layered noise
+    const heights = new Float32Array(W);
+    const baseHeight = H * 0.35;
+    const amplitude = H * 0.25;
+
+    for (let x = 0; x < W; x++) {
+      let h = 0;
+      // Several octaves of pseudo-noise
+      h += Math.sin(x * 0.002 + rand() * 0.5) * 0.4;
+      h += Math.sin(x * 0.007 + rand() * 2) * 0.25;
+      h += Math.sin(x * 0.02 + rand() * 5) * 0.15;
+      h += Math.sin(x * 0.06 + rand() * 10) * 0.08;
+      h += Math.sin(x * 0.15 + rand() * 20) * 0.04;
+      heights[x] = baseHeight + h * amplitude;
+    }
+
+    // Smooth the heightmap
+    for (let pass = 0; pass < 3; pass++) {
+      for (let x = 1; x < W - 1; x++) {
+        heights[x] = heights[x] * 0.5 + (heights[x - 1] + heights[x + 1]) * 0.25;
+      }
+    }
+
+    // Add some mesa/plateau features
+    const mesaCount = 2 + Math.floor(rand() * 3);
+    for (let m = 0; m < mesaCount; m++) {
+      const cx = rand() * W;
+      const mw = W * (0.05 + rand() * 0.15);
+      const mh = H * (0.03 + rand() * 0.08);
+      for (let x = 0; x < W; x++) {
+        const dx = (x - cx) / mw;
+        const factor = Math.max(0, 1 - dx * dx);
+        heights[x] -= mh * factor * factor;
+      }
+    }
+
+    // Add arch/overhang structures
+    const arches = [];
+    const archCount = 1 + Math.floor(rand() * 2);
+    for (let a = 0; a < archCount; a++) {
+      arches.push({
+        cx: W * (0.2 + rand() * 0.6),
+        cy: 0,
+        rw: W * (0.03 + rand() * 0.06),
+        rh: H * (0.04 + rand() * 0.08),
+        baseOffset: H * (0.02 + rand() * 0.05),
+      });
+    }
+
+    totalMass = 0;
+
+    // Fill pixel data
+    for (let x = 0; x < W; x++) {
+      const terrainTop = Math.floor(H - heights[x]);
+
+      for (let y = 0; y < H; y++) {
+        const idx = (y * W + x) * 4;
+
+        if (y < terrainTop) {
+          // Sky: deep dark with subtle gradient
+          const skyT = y / H;
+          const r = 10 + skyT * 5;
+          const g = 10 + skyT * 5;
+          const b = 15 + skyT * 8;
+          pixels[idx] = r;
+          pixels[idx + 1] = g;
+          pixels[idx + 2] = b;
+          pixels[idx + 3] = 0; // alpha 0 = sky (not erodible)
+        } else {
+          // Terrain
+          const depth = (y - terrainTop) / (H - terrainTop);
+
+          // Choose color based on depth and position
+          let pIdx = Math.floor(depth * 4) % palette.length;
+          let pNext = (pIdx + 1) % palette.length;
+          let t = (depth * 4) % 1;
+
+          // Add some horizontal variation
+          const hVar = Math.sin(x * 0.01 + depth * 3) * 0.5 + 0.5;
+          pIdx = Math.floor((pIdx + hVar * 2)) % palette.length;
+          pNext = (pIdx + 1) % palette.length;
+
+          let color = lerpColor(palette[pIdx], palette[pNext], t);
+
+          // Stratification lines
+          const strata = Math.sin(y * 0.3 + x * 0.005) * 0.5 + 0.5;
+          if (strata > 0.92) {
+            color = lerpColor(color, [60, 55, 50], 0.3);
+          }
+
+          // Surface detail noise
+          const noise = (rand() - 0.5) * 15;
+          color[0] = Math.max(0, Math.min(255, color[0] + noise));
+          color[1] = Math.max(0, Math.min(255, color[1] + noise));
+          color[2] = Math.max(0, Math.min(255, color[2] + noise));
+
+          // Check if inside an arch (carve out)
+          let carved = false;
+          for (const arch of arches) {
+            if (arch.cy === 0) {
+              arch.cy = terrainTop + arch.baseOffset;
+            }
+            const dx = (x - arch.cx) / arch.rw;
+            const dy = (y - arch.cy) / arch.rh;
+            if (dx * dx + dy * dy < 1) {
+              carved = true;
+              break;
+            }
+          }
+
+          if (carved) {
+            pixels[idx] = 10;
+            pixels[idx + 1] = 10;
+            pixels[idx + 2] = 15;
+            pixels[idx + 3] = 0;
+          } else {
+            pixels[idx] = color[0];
+            pixels[idx + 1] = color[1];
+            pixels[idx + 2] = color[2];
+            pixels[idx + 3] = 255; // alpha 255 = solid (erodible)
+            totalMass++;
+          }
+        }
+      }
+    }
+
+    initialMass = totalMass;
+
+    // Add some spires/columns on the surface
+    const spireCount = 3 + Math.floor(rand() * 5);
+    for (let s = 0; s < spireCount; s++) {
+      const sx = Math.floor(W * (0.1 + rand() * 0.8));
+      const baseY = Math.floor(H - heights[Math.min(sx, W - 1)]);
+      const spireH = Math.floor(H * (0.03 + rand() * 0.1));
+      const spireW = Math.floor(W * (0.003 + rand() * 0.008));
+
+      for (let dy = 0; dy < spireH; dy++) {
+        const taper = 1 - (dy / spireH);
+        const currentW = Math.max(1, Math.floor(spireW * taper));
+        const y = baseY - dy;
+        if (y < 0) continue;
+
+        for (let dx = -currentW; dx <= currentW; dx++) {
+          const px = sx + dx;
+          if (px < 0 || px >= W) continue;
+          const idx = (y * W + px) * 4;
+          if (pixels[idx + 3] === 0) {
+            const depth = dy / spireH;
+            const ci = Math.floor(depth * 3) % palette.length;
+            const cn = (ci + 1) % palette.length;
+            const color = lerpColor(palette[ci], palette[cn], (depth * 3) % 1);
+            const noise = (rand() - 0.5) * 10;
+            pixels[idx] = Math.max(0, Math.min(255, color[0] + noise));
+            pixels[idx + 1] = Math.max(0, Math.min(255, color[1] + noise));
+            pixels[idx + 2] = Math.max(0, Math.min(255, color[2] + noise));
+            pixels[idx + 3] = 255;
+            totalMass++;
+          }
+        }
+      }
+    }
+
+    initialMass = totalMass;
+  }
+
+  // Particle class for eroded fragments
+  class Particle {
+    constructor(x, y, r, g, b) {
+      this.x = x;
+      this.y = y;
+      this.vx = (rand() - 0.5) * 1.5;
+      this.vy = -rand() * 2;
+      this.r = r;
+      this.g = g;
+      this.b = b;
+      this.life = 1;
+      this.decay = 0.002 + rand() * 0.008;
+      this.size = 1 + rand() * 2;
+      this.gravity = 0.02 + rand() * 0.03;
+    }
+
+    update() {
+      this.vx += wind * 0.01;
+      this.vy += this.gravity;
+      this.vx *= 0.995;
+      this.x += this.vx;
+      this.y += this.vy;
+      this.life -= this.decay;
+      return this.life > 0 && this.y < H + 10;
+    }
+  }
+
+  function isExposed(x, y) {
+    // A pixel is exposed if at least one neighbor is sky (alpha = 0)
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || nx >= W || ny < 0 || ny >= H) return true;
+        const ni = (ny * W + nx) * 4;
+        if (pixels[ni + 3] === 0) return true;
+      }
+    }
+    return false;
+  }
+
+  function erode() {
+    // Erode exposed surfaces
+    const erosionRate = 8 + Math.floor(epoch * 0.5);
+    const maxErosion = Math.min(erosionRate, Math.floor(W * 0.15));
+
+    for (let i = 0; i < maxErosion; i++) {
+      const x = Math.floor(rand() * W);
+      const y = Math.floor(rand() * H);
+      const idx = (y * W + x) * 4;
+
+      if (pixels[idx + 3] !== 255) continue;
+      if (!isExposed(x, y)) continue;
+
+      // Erode based on position (higher = more wind exposure)
+      const heightFactor = 1 - (y / H);
+      const erosionChance = 0.15 + heightFactor * 0.35;
+
+      // Wind direction affects which side erodes more
+      const windBias = wind > 0 ? 1 : -1;
+      const leftIdx = x > 0 ? ((y * W + x - 1) * 4 + 3) : -1;
+      const rightIdx = x < W - 1 ? ((y * W + x + 1) * 4 + 3) : -1;
+      const windExposure = windBias > 0
+        ? (leftIdx >= 0 && pixels[leftIdx] === 0 ? 0.2 : 0)
+        : (rightIdx >= 0 && pixels[rightIdx] === 0 ? 0.2 : 0);
+
+      if (rand() < erosionChance + windExposure) {
+        // Remove pixel
+        const r = pixels[idx];
+        const g = pixels[idx + 1];
+        const b = pixels[idx + 2];
+
+        pixels[idx] = 10;
+        pixels[idx + 1] = 10;
+        pixels[idx + 2] = 15;
+        pixels[idx + 3] = 0;
+        totalMass--;
+
+        // Spawn particle
+        if (rand() < 0.4) {
+          particles.push(new Particle(x, y, r, g, b));
+        }
+      }
+    }
+
+    // Gravity: unsupported pixels fall
+    if (frameCount % 3 === 0) {
+      for (let x = 0; x < W; x += 2) {
+        for (let y = H - 2; y >= 0; y--) {
+          const idx = (y * W + x) * 4;
+          if (pixels[idx + 3] !== 255) continue;
+
+          const belowIdx = ((y + 1) * W + x) * 4;
+          if (pixels[belowIdx + 3] === 0) {
+            // Check if this pixel has support from sides
+            const leftSupport = x > 0 && pixels[(y * W + x - 1) * 4 + 3] === 255;
+            const rightSupport = x < W - 1 && pixels[(y * W + x + 1) * 4 + 3] === 255;
+
+            if (!leftSupport && !rightSupport) {
+              // Fall
+              pixels[belowIdx] = pixels[idx];
+              pixels[belowIdx + 1] = pixels[idx + 1];
+              pixels[belowIdx + 2] = pixels[idx + 2];
+              pixels[belowIdx + 3] = 255;
+
+              pixels[idx] = 10;
+              pixels[idx + 1] = 10;
+              pixels[idx + 2] = 15;
+              pixels[idx + 3] = 0;
+            } else if (rand() < 0.01) {
+              // Small chance to break away even with some support
+              pixels[belowIdx] = pixels[idx];
+              pixels[belowIdx + 1] = pixels[idx + 1];
+              pixels[belowIdx + 2] = pixels[idx + 2];
+              pixels[belowIdx + 3] = 255;
+
+              pixels[idx] = 10;
+              pixels[idx + 1] = 10;
+              pixels[idx + 2] = 15;
+              pixels[idx + 3] = 0;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function updateWind() {
+    if (frameCount % 120 === 0) {
+      windTarget = (rand() - 0.5) * 2;
+    }
+    wind += (windTarget - wind) * 0.01;
+  }
+
+  function render() {
+    const imageData = new ImageData(W, H);
+    const data = imageData.data;
+
+    // Copy pixel buffer, treating alpha 0 as sky
+    for (let i = 0; i < W * H * 4; i += 4) {
+      if (pixels[i + 3] === 0) {
+        // Sky color
+        const y = Math.floor((i / 4) / W);
+        const skyT = y / H;
+        data[i] = 10 + skyT * 5;
+        data[i + 1] = 10 + skyT * 5;
+        data[i + 2] = 15 + skyT * 8;
+        data[i + 3] = 255;
+      } else {
+        data[i] = pixels[i];
+        data[i + 1] = pixels[i + 1];
+        data[i + 2] = pixels[i + 2];
+        data[i + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    // Draw particles on top
+    for (const p of particles) {
+      ctx.globalAlpha = p.life * 0.7;
+      ctx.fillStyle = `rgb(${p.r},${p.g},${p.b})`;
+      ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function updateEpochDisplay() {
+    const remaining = totalMass / initialMass;
+    const pct = Math.max(0, remaining * 100).toFixed(1);
+    epochEl.textContent = `${pct}% remaining`;
+  }
+
+  // Web Audio: ambient wind drone
+  function initAudio() {
+    if (audioStarted) return;
+    audioStarted = true;
+
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const master = audioCtx.createGain();
+      master.gain.value = 0.06;
+      master.connect(audioCtx.destination);
+
+      // Low rumble
+      const bufferSize = audioCtx.sampleRate * 4;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const channel = buffer.getChannelData(0);
+      // Brown noise (accumulated white noise)
+      let last = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.02 * white) / 1.02;
+        channel[i] = last * 3.5;
+      }
+
+      const source = audioCtx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 200;
+      filter.Q.value = 0.5;
+
+      source.connect(filter);
+      filter.connect(master);
+      source.start();
+
+      // Subtle high whistle
+      const osc = audioCtx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = 1800 + Math.random() * 400;
+      const oscGain = audioCtx.createGain();
+      oscGain.gain.value = 0.008;
+      osc.connect(oscGain);
+      oscGain.connect(master);
+      osc.start();
+
+      // Second harmonic
+      const osc2 = audioCtx.createOscillator();
+      osc2.type = 'sine';
+      osc2.frequency.value = 420 + Math.random() * 80;
+      const osc2Gain = audioCtx.createGain();
+      osc2Gain.gain.value = 0.015;
+      osc2.connect(osc2Gain);
+      osc2Gain.connect(master);
+      osc2.start();
+
+      // Slowly modulate the filter
+      function modulate() {
+        const t = audioCtx.currentTime;
+        filter.frequency.setTargetAtTime(
+          120 + Math.abs(wind) * 150 + Math.sin(t * 0.1) * 40,
+          t,
+          2
+        );
+        oscGain.gain.setTargetAtTime(
+          0.005 + Math.abs(wind) * 0.01,
+          t,
+          1
+        );
+        requestAnimationFrame(modulate);
+      }
+      modulate();
+    } catch(e) {
+      // Audio not available, that's fine
+    }
+  }
+
+  function loop() {
+    frameCount++;
+
+    updateWind();
+    erode();
+
+    // Update particles
+    particles = particles.filter(p => p.update());
+
+    // Cap particles
+    if (particles.length > 2000) {
+      particles = particles.slice(-1500);
+    }
+
+    render();
+
+    // Update epoch counter periodically
+    if (frameCount % 30 === 0) {
+      epoch++;
+      updateEpochDisplay();
+    }
+
+    // Fade out info text after a few seconds
+    if (frameCount === 180) {
+      info.classList.add('faded');
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // Start on interaction (for audio) or immediately (visuals)
+  function start() {
+    resize();
+    loop();
+  }
+
+  document.addEventListener('click', initAudio, { once: false });
+  document.addEventListener('touchstart', initAudio, { once: false });
+  window.addEventListener('resize', () => {
+    // On resize, we don't regenerate - just adjust canvas size
+    // The pixel buffer stays the same to preserve erosion state
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = W;
+    canvas.height = H;
+  });
+
+  start();
+})();
+</script>
+</body>
+</html>

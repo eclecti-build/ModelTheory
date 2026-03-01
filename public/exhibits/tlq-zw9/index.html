@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0c;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#elapsed {
+  position: fixed;
+  bottom: 16px;
+  right: 20px;
+  color: rgba(255, 255, 255, 0.25);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  z-index: 10;
+}
+
+#hint {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  user-select: none;
+  z-index: 10;
+  transition: opacity 2s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="elapsed"></div>
+<div id="hint">move to erode</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const elapsedEl = document.getElementById('elapsed');
+  const hintEl = document.getElementById('hint');
+
+  let W, H;
+  let cols, rows;
+  const CELL = 4;
+
+  // Each cell has: height (0-1), hue, saturation, lightness, eroded flag
+  let grid = [];
+  let erodeBuffer = [];
+
+  let mouseX = -1, mouseY = -1;
+  let mouseActive = false;
+  let startTime = Date.now();
+  let totalEroded = 0;
+  let totalCells = 0;
+  let hintFaded = false;
+  let frameCount = 0;
+
+  // Layered geology: each layer has a color palette
+  const LAYERS = [
+    { depth: 0.0, h: 220, s: 15, l: 75 },   // surface: pale blue-gray stone
+    { depth: 0.15, h: 30, s: 35, l: 60 },    // sandstone
+    { depth: 0.3, h: 15, s: 50, l: 45 },      // red clay
+    { depth: 0.5, h: 270, s: 20, l: 35 },     // deep violet shale
+    { depth: 0.7, h: 200, s: 40, l: 25 },     // dark slate
+    { depth: 0.85, h: 45, s: 60, l: 50 },     // gold vein
+    { depth: 0.95, h: 0, s: 0, l: 8 },        // bedrock: near black
+  ];
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    const oldCols = cols;
+    const oldRows = rows;
+    const oldGrid = grid;
+
+    cols = Math.ceil(W / CELL);
+    rows = Math.ceil(H / CELL);
+    totalCells = cols * rows;
+
+    const newGrid = new Float32Array(cols * rows);
+    erodeBuffer = new Float32Array(cols * rows);
+
+    if (oldGrid.length > 0 && oldCols && oldRows) {
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          if (x < oldCols && y < oldRows) {
+            newGrid[y * cols + x] = oldGrid[y * oldCols + x];
+          } else {
+            newGrid[y * cols + x] = generateHeight(x, y);
+          }
+        }
+      }
+    } else {
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          newGrid[y * cols + x] = generateHeight(x, y);
+        }
+      }
+    }
+    grid = newGrid;
+  }
+
+  // Simplex-like noise via layered sine (cheap but decent looking)
+  function noise2d(x, y) {
+    let v = 0;
+    v += Math.sin(x * 0.023 + y * 0.017) * 0.5;
+    v += Math.sin(x * 0.041 - y * 0.033 + 1.7) * 0.25;
+    v += Math.sin(x * 0.079 + y * 0.061 - 2.3) * 0.125;
+    v += Math.sin(x * 0.15 - y * 0.13 + 4.1) * 0.0625;
+    return v;
+  }
+
+  function generateHeight(x, y) {
+    const nx = noise2d(x, y);
+    const base = 0.5 + nx * 0.5;
+    // Add some variation
+    const detail = Math.sin(x * 0.11 + 0.5) * Math.cos(y * 0.13 + 0.3) * 0.1;
+    return Math.max(0.02, Math.min(1.0, base + detail));
+  }
+
+  function getLayerColor(height) {
+    // Find which two layers we're between
+    for (let i = LAYERS.length - 1; i >= 0; i--) {
+      if (height >= LAYERS[i].depth || i === 0) {
+        const layer = LAYERS[i];
+        const next = LAYERS[Math.min(i + 1, LAYERS.length - 1)];
+        const range = next.depth - layer.depth || 1;
+        const t = Math.max(0, Math.min(1, (height - layer.depth) / range));
+        const h = layer.h + (next.h - layer.h) * t;
+        const s = layer.s + (next.s - layer.s) * t;
+        const l = layer.l + (next.l - layer.l) * t;
+        return { h, s, l };
+      }
+    }
+    return { h: 0, s: 0, l: 8 };
+  }
+
+  function erode() {
+    if (!mouseActive) return;
+
+    const cx = Math.floor(mouseX / CELL);
+    const cy = Math.floor(mouseY / CELL);
+    const radius = 18;
+    const strength = 0.012;
+
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const gx = cx + dx;
+        const gy = cy + dy;
+        if (gx < 0 || gx >= cols || gy < 0 || gy >= rows) continue;
+
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > radius) continue;
+
+        const idx = gy * cols + gx;
+        const falloff = 1 - (dist / radius);
+        const curve = falloff * falloff * (3 - 2 * falloff); // smoothstep
+
+        // Add some randomness for natural look
+        const jitter = 0.7 + Math.random() * 0.6;
+        const amount = strength * curve * jitter;
+
+        const before = grid[idx];
+        grid[idx] = Math.max(0, grid[idx] - amount);
+        if (before > 0 && grid[idx] < before) {
+          totalEroded += (before - grid[idx]);
+        }
+      }
+    }
+  }
+
+  // Natural ambient erosion: slow rain/wind
+  function ambientErode() {
+    if (frameCount % 3 !== 0) return;
+
+    for (let i = 0; i < 80; i++) {
+      const x = Math.floor(Math.random() * cols);
+      const y = Math.floor(Math.random() * rows);
+      const idx = y * cols + x;
+      if (grid[idx] > 0.01) {
+        const amount = 0.0003 + Math.random() * 0.0005;
+        grid[idx] = Math.max(0, grid[idx] - amount);
+        totalEroded += amount;
+      }
+    }
+
+    // Gravity: material flows slightly downward
+    if (frameCount % 9 === 0) {
+      for (let y = rows - 2; y >= 0; y--) {
+        for (let x = 1; x < cols - 1; x++) {
+          const idx = y * cols + x;
+          const below = (y + 1) * cols + x;
+          if (grid[idx] > grid[below] + 0.02) {
+            const flow = (grid[idx] - grid[below]) * 0.01;
+            grid[idx] -= flow;
+            grid[below] += flow * 0.3; // some material is lost
+          }
+        }
+      }
+    }
+  }
+
+  function render() {
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+
+    for (let gy = 0; gy < rows; gy++) {
+      for (let gx = 0; gx < cols; gx++) {
+        const height = grid[gy * cols + gx];
+        const color = getLayerColor(height);
+
+        // Convert HSL to RGB
+        const rgb = hslToRgb(color.h / 360, color.s / 100, color.l / 100);
+
+        // Shade by height for 3D effect
+        const shade = 0.4 + height * 0.6;
+        const r = Math.floor(rgb[0] * shade);
+        const g = Math.floor(rgb[1] * shade);
+        const b = Math.floor(rgb[2] * shade);
+
+        // Fill the cell's pixels
+        const startX = gx * CELL;
+        const startY = gy * CELL;
+        for (let py = startY; py < Math.min(startY + CELL, H); py++) {
+          for (let px = startX; px < Math.min(startX + CELL, W); px++) {
+            const pi = (py * W + px) * 4;
+            data[pi] = r;
+            data[pi + 1] = g;
+            data[pi + 2] = b;
+            data[pi + 3] = 255;
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    // Draw subtle cursor influence zone
+    if (mouseActive && mouseX >= 0) {
+      ctx.beginPath();
+      ctx.arc(mouseX, mouseY, 18 * CELL, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  function hslToRgb(h, s, l) {
+    let r, g, b;
+    if (s === 0) {
+      r = g = b = l;
+    } else {
+      const hue2rgb = (p, q, t) => {
+        if (t < 0) t += 1;
+        if (t > 1) t -= 1;
+        if (t < 1/6) return p + (q - p) * 6 * t;
+        if (t < 1/2) return q;
+        if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+        return p;
+      };
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1/3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1/3);
+    }
+    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+  }
+
+  function updateElapsed() {
+    const sec = Math.floor((Date.now() - startTime) / 1000);
+    const min = Math.floor(sec / 60);
+    const s = sec % 60;
+    const pct = totalCells > 0 ? ((totalEroded / totalCells) * 100).toFixed(1) : '0.0';
+    elapsedEl.textContent = `${min}:${String(s).padStart(2, '0')} elapsed / ${pct}% eroded`;
+  }
+
+  function loop() {
+    frameCount++;
+    erode();
+    ambientErode();
+    render();
+
+    if (frameCount % 15 === 0) {
+      updateElapsed();
+    }
+
+    if (!hintFaded && (mouseActive || frameCount > 180)) {
+      hintEl.style.opacity = '0';
+      hintFaded = true;
+      setTimeout(() => hintEl.remove(), 2000);
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    mouseActive = true;
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    mouseActive = false;
+  });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouseX = touch.clientX;
+    mouseY = touch.clientY;
+    mouseActive = true;
+  }, { passive: false });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouseX = touch.clientX;
+    mouseY = touch.clientY;
+    mouseActive = true;
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => {
+    mouseActive = false;
+  });
+
+  window.addEventListener('resize', resize);
+
+  resize();
+  loop();
+})();
+</script>
+</body>
+</html>

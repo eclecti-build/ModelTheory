@@ -1,0 +1,265 @@
+:root {
+  --bg0: #fff7ea;
+  --bg1: #e9f4ff;
+  --ink: #1e2330;
+  --ink2: rgba(30, 35, 48, 0.72);
+  --panel: rgba(255, 255, 255, 0.72);
+  --panel2: rgba(255, 255, 255, 0.52);
+  --stroke: rgba(30, 35, 48, 0.18);
+  --shadow: 0 18px 48px rgba(30, 35, 48, 0.12);
+  --radius: 18px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+html {
+  background: linear-gradient(135deg, var(--bg0), var(--bg1));
+  color: var(--ink);
+}
+
+body {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial,
+    "Noto Sans", "Liberation Sans", sans-serif;
+  overflow: hidden;
+}
+
+#app {
+  height: 100%;
+}
+
+#stage {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(135deg, var(--bg0), var(--bg1));
+}
+
+canvas#gl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: none;
+}
+
+#fallback svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.blob {
+  transform-origin: 50% 50%;
+}
+
+.b1 {
+  animation: drift1 10s ease-in-out infinite;
+}
+.b2 {
+  animation: drift2 12s ease-in-out infinite;
+}
+.b3 {
+  animation: drift3 14s ease-in-out infinite;
+}
+.b4 {
+  animation: drift4 11s ease-in-out infinite;
+}
+
+@keyframes drift1 {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(60px, 30px) scale(1.07);
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+}
+@keyframes drift2 {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(-70px, 40px) scale(0.98);
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+}
+@keyframes drift3 {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(40px, -55px) scale(1.05);
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+}
+@keyframes drift4 {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(-20px, -35px) scale(1.08);
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+#hud {
+  position: absolute;
+  inset: 16px;
+  pointer-events: none;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 14px;
+}
+
+#title {
+  width: min(520px, 100%);
+  padding: 14px 14px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow);
+}
+
+.kicker {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 11px;
+  color: var(--ink2);
+  margin-bottom: 6px;
+}
+
+#title h1 {
+  font-size: 22px;
+  line-height: 1.15;
+  margin: 0;
+}
+
+#title .sub {
+  margin: 8px 0 0;
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+#controls {
+  pointer-events: auto;
+  align-self: end;
+  justify-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--panel2);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow);
+}
+
+button {
+  appearance: none;
+  border: 1px solid rgba(30, 35, 48, 0.25);
+  background: rgba(255, 255, 255, 0.8);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 120ms ease, background 160ms ease;
+}
+
+button:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.92);
+}
+
+button:active {
+  transform: translateY(0);
+}
+
+button:focus-visible {
+  outline: 3px solid rgba(60, 126, 255, 0.35);
+  outline-offset: 2px;
+}
+
+#status {
+  pointer-events: none;
+  align-self: end;
+  justify-self: end;
+  font-size: 12px;
+  color: rgba(30, 35, 48, 0.55);
+  padding: 10px 12px;
+  border: 1px solid rgba(30, 35, 48, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(10px);
+}
+
+.noscript {
+  position: fixed;
+  inset: auto 16px 16px 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(30, 35, 48, 0.15);
+  box-shadow: var(--shadow);
+  color: rgba(30, 35, 48, 0.8);
+}
+
+@media (max-width: 520px) {
+  #hud {
+    inset: 12px;
+  }
+  #title {
+    padding: 12px 12px 10px;
+  }
+  #title h1 {
+    font-size: 20px;
+  }
+  button {
+    padding: 10px 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blob {
+    animation: none !important;
+  }
+  button {
+    transition: none;
+  }
+}
+
+.fallback-on #fallback {
+  display: block;
+}
+
+.fallback-on canvas#gl {
+  display: none;
+}

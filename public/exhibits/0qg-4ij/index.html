@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Back and forth game">
+      <header class="top">
+        <div class="title">
+          <div class="kicker">Two finite graphs, one small game</div>
+          <h1>Back and Forth</h1>
+          <p class="sub">
+            Pick a vertex on one side. Reply with a vertex on the other side. Try to keep the partial
+            match consistent for <span id="kInline">k</span> rounds.
+          </p>
+        </div>
+
+        <section class="controls" aria-label="Controls">
+          <div class="row">
+            <label class="field">
+              <span class="label">Nodes</span>
+              <input id="n" type="range" min="5" max="44" step="1" value="18" />
+              <span class="value" id="nVal">18</span>
+            </label>
+
+            <label class="field">
+              <span class="label">Density</span>
+              <input id="p" type="range" min="0" max="100" step="1" value="30" />
+              <span class="value" id="pVal">0.30</span>
+            </label>
+
+            <label class="field">
+              <span class="label">Rounds</span>
+              <input id="k" type="range" min="1" max="12" step="1" value="6" />
+              <span class="value" id="kVal">6</span>
+            </label>
+          </div>
+
+          <div class="row buttons">
+            <button id="newGraphs" class="btn primary" type="button">New graphs</button>
+            <button id="resetGame" class="btn" type="button">Reset game</button>
+            <button id="undo" class="btn" type="button">Undo</button>
+            <button id="computerSpoiler" class="btn" type="button">Computer spoiler step</button>
+            <label class="toggle">
+              <input id="hints" type="checkbox" />
+              <span>Hints</span>
+            </label>
+          </div>
+        </section>
+      </header>
+
+      <section class="stage" aria-label="Graphs">
+        <div class="panel">
+          <div class="panelTop">
+            <div class="panelTitle">Left graph</div>
+            <div class="panelMeta" id="metaA"></div>
+          </div>
+          <canvas id="canvasA" class="canvas" aria-label="Left graph canvas"></canvas>
+        </div>
+        <div class="panel">
+          <div class="panelTop">
+            <div class="panelTitle">Right graph</div>
+            <div class="panelMeta" id="metaB"></div>
+          </div>
+          <canvas id="canvasB" class="canvas" aria-label="Right graph canvas"></canvas>
+        </div>
+      </section>
+
+      <footer class="bottom">
+        <div class="status" role="status" aria-live="polite">
+          <div class="statusLine" id="statusLine">Loading.</div>
+          <div class="statusSub" id="statusSub"></div>
+        </div>
+
+        <details class="rules" open>
+          <summary>How it works</summary>
+          <div class="rulesBody">
+            <p>
+              Each round, the spoiler picks a vertex in either graph. Then the duplicator replies in the
+              other graph. The growing pairing must preserve adjacency between all paired vertices.
+            </p>
+            <p>
+              If the pairing breaks, the spoiler wins. If you survive all rounds, the duplicator wins.
+              This is a tiny version of a back and forth game used in logic.
+            </p>
+            <p class="small">
+              Tip: turn on hints after the spoiler picks. It highlights legal replies.
+            </p>
+          </div>
+        </details>
+      </footer>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

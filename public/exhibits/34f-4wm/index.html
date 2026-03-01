@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #0a0c10;
+    font-family: 'Courier New', monospace;
+  }
+  canvas {
+    display: block;
+    width: 100%; height: 100%;
+  }
+  #time-display {
+    position: fixed;
+    bottom: 20px;
+    right: 24px;
+    color: rgba(180, 195, 220, 0.4);
+    font-size: 13px;
+    letter-spacing: 2px;
+    pointer-events: none;
+    z-index: 10;
+    font-variant-numeric: tabular-nums;
+  }
+  #info {
+    position: fixed;
+    top: 16px;
+    left: 20px;
+    color: rgba(180, 195, 220, 0.25);
+    font-size: 11px;
+    pointer-events: none;
+    z-index: 10;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="time-display"></div>
+<div id="info">erosion clock<br>terrain shaped by time</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const timeDisplay = document.getElementById('time-display');
+
+  let W, H;
+  const COLS = 200;
+  const ROWS = 120;
+  let cellW, cellH;
+
+  // Terrain heightmap
+  let terrain = [];
+  let sediment = [];
+  let moisture = [];
+
+  // Particles for visual rain/wind
+  let rainDrops = [];
+  let windParticles = [];
+  let erosionTrails = [];
+
+  // Time state
+  let lastDay = -1;
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cellW = W / COLS;
+    cellH = H / ROWS;
+  }
+
+  // Simplex-like noise (value noise with smoothing)
+  function seededRandom(seed) {
+    let s = seed;
+    return function() {
+      s = (s * 16807 + 0) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  }
+
+  function generateNoise(cols, rows, seed, octaves, persistence) {
+    const rng = seededRandom(seed);
+    const baseGrid = [];
+
+    // Generate base random values at multiple scales
+    const grids = [];
+    for (let o = 0; o < octaves; o++) {
+      const scale = Math.pow(2, o);
+      const gCols = Math.ceil(cols / scale) + 2;
+      const gRows = Math.ceil(rows / scale) + 2;
+      const grid = [];
+      for (let y = 0; y < gRows; y++) {
+        grid[y] = [];
+        for (let x = 0; x < gCols; x++) {
+          grid[y][x] = rng();
+        }
+      }
+      grids.push({ grid, scale });
+    }
+
+    const result = [];
+    for (let y = 0; y < rows; y++) {
+      result[y] = [];
+      for (let x = 0; x < cols; x++) {
+        let val = 0;
+        let amp = 1;
+        let totalAmp = 0;
+        for (let o = 0; o < octaves; o++) {
+          const { grid, scale } = grids[o];
+          const gx = x / scale;
+          const gy = y / scale;
+          const ix = Math.floor(gx);
+          const iy = Math.floor(gy);
+          const fx = gx - ix;
+          const fy = gy - iy;
+          // Smooth interpolation
+          const sx = fx * fx * (3 - 2 * fx);
+          const sy = fy * fy * (3 - 2 * fy);
+
+          const safeGet = (r, c) => {
+            const row = grid[Math.min(r, grid.length - 1)];
+            return row ? (row[Math.min(c, row.length - 1)] || 0) : 0;
+          };
+
+          const v00 = safeGet(iy, ix);
+          const v10 = safeGet(iy, ix + 1);
+          const v01 = safeGet(iy + 1, ix);
+          const v11 = safeGet(iy + 1, ix + 1);
+
+          const top = v00 + sx * (v10 - v00);
+          const bottom = v01 + sx * (v11 - v01);
+          const value = top + sy * (bottom - top);
+
+          val += value * amp;
+          totalAmp += amp;
+          amp *= persistence;
+        }
+        result[y][x] = val / totalAmp;
+      }
+    }
+    return result;
+  }
+
+  function initTerrain(daySeed) {
+    const noise1 = generateNoise(COLS, ROWS, daySeed, 6, 0.55);
+    const noise2 = generateNoise(COLS, ROWS, daySeed + 7919, 4, 0.45);
+
+    terrain = [];
+    sediment = [];
+    moisture = [];
+    for (let y = 0; y < ROWS; y++) {
+      terrain[y] = [];
+      sediment[y] = [];
+      moisture[y] = [];
+      for (let x = 0; x < COLS; x++) {
+        // Combine noise layers with vertical gradient for a horizon feel
+        const vertFactor = y / ROWS;
+        const ridgeLine = Math.abs(noise2[y][x] * 2 - 1);
+        let h = noise1[y][x] * 0.6 + ridgeLine * 0.3;
+        // Push terrain higher at bottom (foreground), create horizon
+        h = h * (0.3 + 0.7 * vertFactor);
+        // Add some mountain peaks in the upper-mid area
+        const peakBand = 1 - Math.abs(vertFactor - 0.35) * 3;
+        if (peakBand > 0) {
+          h += peakBand * noise2[y][x] * 0.3;
+        }
+        terrain[y][x] = Math.max(0, Math.min(1, h));
+        sediment[y][x] = 0;
+        moisture[y][x] = 0;
+      }
+    }
+  }
+
+  function getTimeComponents() {
+    const now = new Date();
+    return {
+      hours: now.getHours(),
+      minutes: now.getMinutes(),
+      seconds: now.getSeconds(),
+      ms: now.getMilliseconds(),
+      dayOfYear: Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000),
+      totalSeconds: now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
+    };
+  }
+
+  function formatTime(t) {
+    const h = String(t.hours).padStart(2, '0');
+    const m = String(t.minutes).padStart(2, '0');
+    const s = String(t.seconds).padStart(2, '0');
+    return h + ':' + m + ':' + s;
+  }
+
+  // Wind direction from hours (full rotation over 24h)
+  function getWindAngle(hours, minutes) {
+    return ((hours * 60 + minutes) / 1440) * Math.PI * 2;
+  }
+
+  // Water intensity from minutes (peaks at :30, low at :00)
+  function getWaterIntensity(minutes, seconds) {
+    const t = (minutes * 60 + seconds) / 3600;
+    return 0.2 + 0.8 * Math.sin(t * Math.PI);
+  }
+
+  // Erode terrain based on time
+  function erodeStep(windAngle, waterIntensity, dt) {
+    const windX = Math.cos(windAngle) * 0.3;
+    const windY = Math.sin(windAngle) * 0.3;
+
+    // Thermal erosion + hydraulic erosion (simplified)
+    for (let i = 0; i < 8; i++) {
+      const x = Math.floor(Math.random() * (COLS - 2)) + 1;
+      const y = Math.floor(Math.random() * (ROWS - 2)) + 1;
+
+      const h = terrain[y][x];
+      let lowestH = h;
+      let lx = x, ly = y;
+
+      // Check neighbors, biased by wind direction
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
+          // Wind bias: material more likely to move downwind
+          const windBias = (dx * windX + dy * windY) * 0.02;
+          const nh = terrain[ny][nx] - windBias;
+          if (nh < lowestH) {
+            lowestH = nh;
+            lx = nx;
+            ly = ny;
+          }
+        }
+      }
+
+      const diff = h - lowestH;
+      if (diff > 0.002) {
+        const transfer = diff * 0.05 * waterIntensity;
+        terrain[y][x] -= transfer;
+        terrain[ly][lx] += transfer * 0.85; // some material lost
+        sediment[ly][lx] += transfer * 0.15;
+        moisture[y][x] = Math.min(1, moisture[y][x] + waterIntensity * 0.1);
+
+        // Occasionally spawn an erosion trail
+        if (Math.random() < 0.05 && diff > 0.01) {
+          erosionTrails.push({
+            x: x * cellW,
+            y: y * cellH,
+            tx: lx * cellW,
+            ty: ly * cellH,
+            life: 1,
+            speed: 0.5 + Math.random() * 0.5
+          });
+        }
+      }
+    }
+
+    // Decay moisture
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        moisture[y][x] *= 0.998;
+        sediment[y][x] *= 0.999;
+      }
+    }
+  }
+
+  // Rain drops (visual, linked to seconds)
+  function updateRain(time, waterIntensity) {
+    // Spawn rate tied to seconds and water intensity
+    const spawnRate = Math.floor(waterIntensity * 3) + 1;
+    for (let i = 0; i < spawnRate; i++) {
+      if (Math.random() < 0.3 * waterIntensity) {
+        rainDrops.push({
+          x: Math.random() * W,
+          y: -10,
+          vx: (Math.random() - 0.5) * 0.5,
+          vy: 2 + Math.random() * 3,
+          length: 8 + Math.random() * 15,
+          life: 1,
+          alpha: 0.1 + Math.random() * 0.15
+        });
+      }
+    }
+
+    for (let i = rainDrops.length - 1; i >= 0; i--) {
+      const d = rainDrops[i];
+      d.x += d.vx;
+      d.y += d.vy;
+      d.life -= 0.005;
+      if (d.y > H + 20 || d.life <= 0) {
+        rainDrops.splice(i, 1);
+      }
+    }
+
+    // Cap
+    if (rainDrops.length > 200) rainDrops.length = 200;
+  }
+
+  // Wind particles
+  function updateWind(windAngle) {
+    const windX = Math.cos(windAngle);
+    const windY = Math.sin(windAngle);
+
+    if (Math.random() < 0.15) {
+      // Spawn from edge based on wind direction
+      let sx, sy;
+      if (Math.abs(windX) > Math.abs(windY)) {
+        sx = windX > 0 ? -10 : W + 10;
+        sy = Math.random() * H;
+      } else {
+        sx = Math.random() * W;
+        sy = windY > 0 ? -10 : H + 10;
+      }
+      windParticles.push({
+        x: sx, y: sy,
+        vx: windX * (1 + Math.random() * 2),
+        vy: windY * (1 + Math.random() * 2),
+        life: 1,
+        size: 1 + Math.random() * 2,
+        alpha: 0.03 + Math.random() * 0.06
+      });
+    }
+
+    for (let i = windParticles.length - 1; i >= 0; i--) {
+      const p = windParticles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      // Subtle sine wobble
+      p.x += Math.sin(p.y * 0.01 + p.life * 5) * 0.3;
+      p.life -= 0.003;
+      if (p.x < -50 || p.x > W + 50 || p.y < -50 || p.y > H + 50 || p.life <= 0) {
+        windParticles.splice(i, 1);
+      }
+    }
+
+    if (windParticles.length > 100) windParticles.length = 100;
+  }
+
+  // Update erosion trails
+  function updateTrails() {
+    for (let i = erosionTrails.length - 1; i >= 0; i--) {
+      const t = erosionTrails[i];
+      t.life -= 0.02 * t.speed;
+      if (t.life <= 0) {
+        erosionTrails.splice(i, 1);
+      }
+    }
+    if (erosionTrails.length > 150) erosionTrails.length = 150;
+  }
+
+  // Color palette
+  function terrainColor(h, moist, sed, row) {
+    // Depth-based atmospheric perspective
+    const depth = 1 - row / ROWS;
+    const atmo = depth * 0.4;
+
+    // Base terrain colors: deep blue-black to warm sand
+    let r, g, b;
+    if (h < 0.2) {
+      // Low: dark water/shadow
+      r = 12 + h * 80;
+      g = 16 + h * 90;
+      b = 30 + h * 110;
+    } else if (h < 0.45) {
+      // Mid-low: dark earth
+      const t = (h - 0.2) / 0.25;
+      r = 28 + t * 45;
+      g = 34 + t * 40;
+      b = 52 + t * 20;
+    } else if (h < 0.65) {
+      // Mid: stone/grey
+      const t = (h - 0.45) / 0.2;
+      r = 73 + t * 50;
+      g = 74 + t * 45;
+      b = 72 + t * 30;
+    } else if (h < 0.82) {
+      // High: light rock
+      const t = (h - 0.65) / 0.17;
+      r = 123 + t * 50;
+      g = 119 + t * 55;
+      b = 102 + t * 50;
+    } else {
+      // Peak: near-white
+      const t = (h - 0.82) / 0.18;
+      r = 173 + t * 60;
+      g = 174 + t * 62;
+      b = 152 + t * 70;
+    }
+
+    // Moisture tint (blue shift)
+    r -= moist * 20;
+    g -= moist * 5;
+    b += moist * 30;
+
+    // Sediment warmth
+    r += sed * 60;
+    g += sed * 30;
+    b -= sed * 15;
+
+    // Atmospheric fog
+    r = r + (140 - r) * atmo;
+    g = g + (150 - g) * atmo;
+    b = b + (175 - b) * atmo;
+
+    return `rgb(${Math.max(0, Math.min(255, r | 0))},${Math.max(0, Math.min(255, g | 0))},${Math.max(0, Math.min(255, b | 0))})`;
+  }
+
+  function drawTerrain() {
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        const h = terrain[y][x];
+        const m = moisture[y][x];
+        const s = sediment[y][x];
+        ctx.fillStyle = terrainColor(h, m, s, y);
+        ctx.fillRect(x * cellW, y * cellH, cellW + 0.5, cellH + 0.5);
+      }
+    }
+  }
+
+  function drawRain() {
+    ctx.lineCap = 'round';
+    for (const d of rainDrops) {
+      ctx.strokeStyle = `rgba(160, 185, 220, ${d.alpha * d.life})`;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x - d.vx * 2, d.y - d.length);
+      ctx.stroke();
+    }
+  }
+
+  function drawWind() {
+    for (const p of windParticles) {
+      ctx.fillStyle = `rgba(180, 200, 230, ${p.alpha * p.life})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawTrails() {
+    for (const t of erosionTrails) {
+      const alpha = t.life * 0.25;
+      ctx.strokeStyle = `rgba(140, 120, 90, ${alpha})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const progress = 1 - t.life;
+      const cx = t.x + (t.tx - t.x) * progress;
+      const cy = t.y + (t.ty - t.y) * progress;
+      ctx.moveTo(t.x, t.y);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+    }
+  }
+
+  // Horizon glow
+  function drawAtmosphere(time) {
+    // Subtle glow near the horizon area (top third)
+    const hourFrac = (time.hours * 3600 + time.minutes * 60 + time.seconds) / 86400;
+
+    // Sky color shifts with time of day
+    let skyR, skyG, skyB;
+    if (hourFrac < 0.25) {
+      // Night to pre-dawn
+      const t = hourFrac / 0.25;
+      skyR = 8 + t * 20;
+      skyG = 10 + t * 15;
+      skyB = 25 + t * 20;
+    } else if (hourFrac < 0.35) {
+      // Dawn
+      const t = (hourFrac - 0.25) / 0.1;
+      skyR = 28 + t * 80;
+      skyG = 25 + t * 40;
+      skyB = 45 + t * 20;
+    } else if (hourFrac < 0.5) {
+      // Morning
+      const t = (hourFrac - 0.35) / 0.15;
+      skyR = 108 - t * 60;
+      skyG = 65 + t * 20;
+      skyB = 65 + t * 40;
+    } else if (hourFrac < 0.7) {
+      // Afternoon
+      const t = (hourFrac - 0.5) / 0.2;
+      skyR = 48 - t * 10;
+      skyG = 85 - t * 30;
+      skyB = 105 - t * 15;
+    } else if (hourFrac < 0.85) {
+      // Evening
+      const t = (hourFrac - 0.7) / 0.15;
+      skyR = 38 + t * 70;
+      skyG = 55 - t * 20;
+      skyB = 90 - t * 40;
+    } else {
+      // Dusk to night
+      const t = (hourFrac - 0.85) / 0.15;
+      skyR = 108 - t * 100;
+      skyG = 35 - t * 25;
+      skyB = 50 - t * 25;
+    }
+
+    const gradient = ctx.createLinearGradient(0, 0, 0, H * 0.4);
+    gradient.addColorStop(0, `rgba(${skyR | 0}, ${skyG | 0}, ${skyB | 0}, 0.3)`);
+    gradient.addColorStop(1, 'rgba(10, 12, 16, 0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, W, H * 0.4);
+  }
+
+  // Second pulse indicator
+  function drawSecondPulse(time) {
+    const pulse = 1 - (time.ms / 1000);
+    const alpha = pulse * 0.08;
+    const radius = 3 + (1 - pulse) * 8;
+
+    ctx.fillStyle = `rgba(180, 200, 230, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(W - 24, H - 40, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  let lastTime = 0;
+
+  function frame(timestamp) {
+    const dt = Math.min(50, timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+
+    const time = getTimeComponents();
+
+    // Check for new day, regenerate terrain
+    if (time.dayOfYear !== lastDay) {
+      lastDay = time.dayOfYear;
+      initTerrain(time.dayOfYear * 31337 + new Date().getFullYear() * 7);
+    }
+
+    const windAngle = getWindAngle(time.hours, time.minutes);
+    const waterIntensity = getWaterIntensity(time.minutes, time.seconds);
+
+    // Simulate
+    erodeStep(windAngle, waterIntensity, dt);
+    updateRain(time, waterIntensity);
+    updateWind(windAngle);
+    updateTrails();
+
+    // Draw
+    drawTerrain();
+    drawAtmosphere(time);
+    drawTrails();
+    drawRain();
+    drawWind();
+    drawSecondPulse(time);
+
+    // Time display
+    timeDisplay.textContent = formatTime(time);
+
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

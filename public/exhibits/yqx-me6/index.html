@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spectral Echoes</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050505;
+            color: #eee;
+            font-family: monospace;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #intro {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            pointer-events: none;
+            transition: opacity 1s;
+        }
+        .instruction {
+            font-size: 1.2rem;
+            margin-bottom: 0.5rem;
+            opacity: 0.8;
+        }
+        .sub {
+            font-size: 0.8rem;
+            opacity: 0.5;
+        }
+    </style>
+</head>
+<body>
+    <div id="intro">
+        <div class="instruction">Click or drag to disturb the silence</div>
+        <div class="sub">Audio required</div>
+    </div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const intro = document.getElementById('intro');
+        
+        let width, height;
+        let audioCtx;
+        let isAudioStarted = false;
+        
+        const ripples = [];
+        const particles = [];
+        
+        // Audio configuration
+        const oscMap = new Map(); // Map touch/mouse ID to oscillator data
+        
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        
+        window.addEventListener('resize', resize);
+        resize();
+
+        function initAudio() {
+            if (isAudioStarted) return;
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+            isAudioStarted = true;
+            intro.style.opacity = 0;
+        }
+
+        function createSound(x, y, id) {
+            if (!isAudioStarted) initAudio();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            const freq = 100 + (1 - y / height) * 800; // Higher pitch at top
+            const pan = (x / width) * 2 - 1; // -1 to 1
+
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            const panner = audioCtx.createStereoPanner();
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            
+            // Add some modulation for texture
+            const lfo = audioCtx.createOscillator();
+            lfo.type = 'triangle';
+            lfo.frequency.value = 5 + Math.random() * 10;
+            const lfoGain = audioCtx.createGain();
+            lfoGain.gain.value = 5;
+            lfo.connect(lfoGain);
+            lfoGain.connect(osc.frequency);
+            lfo.start();
+
+            osc.connect(panner);
+            panner.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            osc.start();
+            gain.gain.setValueAtTime(0, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.2, audioCtx.currentTime + 0.1);
+
+            oscMap.set(id, { osc, gain, panner, lfo, lfoGain });
+        }
+
+        function updateSound(x, y, id) {
+            const sound = oscMap.get(id);
+            if (!sound) return;
+
+            const freq = 100 + (1 - y / height) * 800;
+            const pan = (x / width) * 2 - 1;
+
+            sound.osc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.1);
+            sound.panner.pan.setTargetAtTime(pan, audioCtx.currentTime, 0.1);
+        }
+
+        function stopSound(id) {
+            const sound = oscMap.get(id);
+            if (!sound) return;
+
+            sound.gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.5);
+            setTimeout(() => {
+                sound.osc.stop();
+                sound.lfo.stop();
+                sound.osc.disconnect();
+                sound.lfo.disconnect();
+                sound.lfoGain.disconnect();
+                sound.gain.disconnect();
+                sound.panner.disconnect();
+            }, 600);
+            oscMap.delete(id);
+        }
+
+        // Visuals
+        class Ripple {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 0;
+                this.opacity = 1;
+                this.hue = (x / width) * 360;
+                this.speed = 2 + Math.random() * 2;
+            }
+
+            update() {
+                this.radius += this.speed;
+                this.opacity -= 0.01;
+                return this.opacity > 0;
+            }
+
+            draw(ctx) {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = `hsla(${this.hue}, 70%, 50%, ${this.opacity})`;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+        }
+
+        class Particle {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 4;
+                this.vy = (Math.random() - 0.5) * 4;
+                this.life = 1;
+                this.hue = (x / width) * 360;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= 0.02;
+                return this.life > 0;
+            }
+
+            draw(ctx) {
+                ctx.fillStyle = `hsla(${this.hue}, 100%, 70%, ${this.life})`;
+                ctx.fillRect(this.x, this.y, 2, 2);
+            }
+        }
+
+        function spawnVisuals(x, y) {
+            ripples.push(new Ripple(x, y));
+            for(let i=0; i<3; i++) {
+                particles.push(new Particle(x, y));
+            }
+        }
+
+        // Input handling
+        let isPointerDown = false;
+
+        canvas.addEventListener('mousedown', e => {
+            isPointerDown = true;
+            createSound(e.clientX, e.clientY, 'mouse');
+            spawnVisuals(e.clientX, e.clientY);
+        });
+
+        canvas.addEventListener('mousemove', e => {
+            if (isPointerDown) {
+                updateSound(e.clientX, e.clientY, 'mouse');
+                if (Math.random() > 0.8) spawnVisuals(e.clientX, e.clientY);
+            }
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            isPointerDown = false;
+            stopSound('mouse');
+        });
+        
+        canvas.addEventListener('mouseleave', () => {
+            isPointerDown = false;
+            stopSound('mouse');
+        });
+
+        canvas.addEventListener('touchstart', e => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                createSound(t.clientX, t.clientY, t.identifier);
+                spawnVisuals(t.clientX, t.clientY);
+            }
+        }, {passive: false});
+
+        canvas.addEventListener('touchmove', e => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                updateSound(t.clientX, t.clientY, t.identifier);
+                if (Math.random() > 0.8) spawnVisuals(t.clientX, t.clientY);
+            }
+        }, {passive: false});
+
+        canvas.addEventListener('touchend', e => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                stopSound(e.changedTouches[i].identifier);
+            }
+        }, {passive: false});
+
+        // Loop
+        function loop() {
+            ctx.fillStyle = 'rgba(5, 5, 5, 0.2)';
+            ctx.fillRect(0, 0, width, height);
+
+            for (let i = ripples.length - 1; i >= 0; i--) {
+                const r = ripples[i];
+                if (r.update()) {
+                    r.draw(ctx);
+                } else {
+                    ripples.splice(i, 1);
+                }
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                if (p.update()) {
+                    p.draw(ctx);
+                } else {
+                    particles.splice(i, 1);
+                }
+            }
+
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+    </script>
+</body>
+</html>

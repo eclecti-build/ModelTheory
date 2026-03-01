@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Witness Finder</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Witness Finder</div>
+          <div class="subtitle">A tiny finite structure you can poke.</div>
+        </div>
+        <div class="status" id="status" aria-live="polite">
+          <div class="badge" id="truthBadge">...</div>
+          <div class="explain" id="explain">Generating.</div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel" aria-label="Controls">
+          <div class="group">
+            <label class="label" for="sentence">Sentence</label>
+            <select id="sentence" class="control">
+              <option value="allHaveOut">∀x ∃y R(x,y)</option>
+              <option value="allHaveIn">∀x ∃y R(y,x)</option>
+              <option value="hasSource">∃x ∀y R(x,y)</option>
+              <option value="hasSink">∃x ∀y R(y,x)</option>
+              <option value="symmetric">∀x ∀y (R(x,y) ↔ R(y,x))</option>
+              <option value="irreflexive">∀x ¬R(x,x)</option>
+              <option value="has3cycle">∃x,y,z distinct with R(x,y)R(y,z)R(z,x)</option>
+              <option value="hasIsolated">∃x ∀y ¬R(x,y) ∧ ¬R(y,x)</option>
+            </select>
+          </div>
+
+          <div class="group">
+            <div class="row">
+              <label class="label" for="n">Size</label>
+              <div class="value"><span id="nVal"></span></div>
+            </div>
+            <input id="n" class="slider" type="range" min="2" max="36" step="1" />
+          </div>
+
+          <div class="group">
+            <div class="row">
+              <label class="label" for="p">Density</label>
+              <div class="value"><span id="pVal"></span></div>
+            </div>
+            <input id="p" class="slider" type="range" min="0" max="100" step="1" />
+          </div>
+
+          <div class="group">
+            <label class="label" for="seed">Seed</label>
+            <div class="row seedRow">
+              <input id="seed" class="control seed" inputmode="numeric" autocomplete="off" />
+              <button id="shuffle" class="button" type="button" title="New seed">Shuffle</button>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="row">
+              <label class="label" for="animate">Animate</label>
+              <label class="toggle">
+                <input id="animate" type="checkbox" />
+                <span class="toggleUi" aria-hidden="true"></span>
+              </label>
+            </div>
+            <div class="row">
+              <label class="label" for="sound">Sound</label>
+              <label class="toggle">
+                <input id="sound" type="checkbox" />
+                <span class="toggleUi" aria-hidden="true"></span>
+              </label>
+            </div>
+            <button id="regen" class="button wide" type="button">Regenerate</button>
+          </div>
+
+          <div class="hint" id="hint">
+            Hover a node to see local data. Click to pin it.
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Canvas stage">
+          <canvas id="c" aria-label="Structure canvas"></canvas>
+          <div class="hud" id="hud" aria-hidden="true"></div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="footText">
+          This is a finite directed relation R on {0..n-1}. The sentence is checked on the fly.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

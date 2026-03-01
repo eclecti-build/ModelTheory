@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift Map</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0e14;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  right: 20px;
+  color: rgba(140, 170, 190, 0.35);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">drift map</div>
+<script>
+// Simplex-style 2D noise (open simplex gradient noise)
+// Based on the improved noise algorithm
+const GRAD2 = [
+  [1, 1], [-1, 1], [1, -1], [-1, -1],
+  [1, 0], [-1, 0], [0, 1], [0, -1],
+  [1, 1], [-1, 1], [1, -1], [-1, -1],
+  [1, 0], [-1, 0], [0, 1], [0, -1]
+];
+
+class Noise2D {
+  constructor(seed) {
+    this.perm = new Uint8Array(512);
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    // Fisher-Yates seeded shuffle
+    let s = seed | 0;
+    for (let i = 255; i > 0; i--) {
+      s = (s * 1664525 + 1013904223) & 0xffffffff;
+      const j = ((s >>> 0) % (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) this.perm[i] = p[i & 255];
+  }
+
+  eval(x, y) {
+    const F2 = 0.5 * (Math.sqrt(3) - 1);
+    const G2 = (3 - Math.sqrt(3)) / 6;
+
+    const s = (x + y) * F2;
+    const i = Math.floor(x + s);
+    const j = Math.floor(y + s);
+
+    const t = (i + j) * G2;
+    const X0 = i - t;
+    const Y0 = j - t;
+    const x0 = x - X0;
+    const y0 = y - Y0;
+
+    let i1, j1;
+    if (x0 > y0) { i1 = 1; j1 = 0; }
+    else { i1 = 0; j1 = 1; }
+
+    const x1 = x0 - i1 + G2;
+    const y1 = y0 - j1 + G2;
+    const x2 = x0 - 1.0 + 2.0 * G2;
+    const y2 = y0 - 1.0 + 2.0 * G2;
+
+    const ii = i & 255;
+    const jj = j & 255;
+
+    let n0 = 0, n1 = 0, n2 = 0;
+
+    let t0 = 0.5 - x0 * x0 - y0 * y0;
+    if (t0 >= 0) {
+      t0 *= t0;
+      const gi0 = this.perm[ii + this.perm[jj]] & 15;
+      n0 = t0 * t0 * (GRAD2[gi0][0] * x0 + GRAD2[gi0][1] * y0);
+    }
+
+    let t1 = 0.5 - x1 * x1 - y1 * y1;
+    if (t1 >= 0) {
+      t1 *= t1;
+      const gi1 = this.perm[ii + i1 + this.perm[jj + j1]] & 15;
+      n1 = t1 * t1 * (GRAD2[gi1][0] * x1 + GRAD2[gi1][1] * y1);
+    }
+
+    let t2 = 0.5 - x2 * x2 - y2 * y2;
+    if (t2 >= 0) {
+      t2 *= t2;
+      const gi2 = this.perm[ii + 1 + this.perm[jj + 1]] & 15;
+      n2 = t2 * t2 * (GRAD2[gi2][0] * x2 + GRAD2[gi2][1] * y2);
+    }
+
+    return 70.0 * (n0 + n1 + n2);
+  }
+}
+
+// Multi-octave fractal noise
+function fbm(noise, x, y, octaves, lacunarity, gain) {
+  let value = 0;
+  let amplitude = 1;
+  let frequency = 1;
+  let maxAmp = 0;
+  for (let i = 0; i < octaves; i++) {
+    value += amplitude * noise.eval(x * frequency, y * frequency);
+    maxAmp += amplitude;
+    amplitude *= gain;
+    frequency *= lacunarity;
+  }
+  return value / maxAmp;
+}
+
+// Warped domain noise for organic terrain feel
+function warpedNoise(noise, noise2, x, y, time, scale) {
+  const warpStrength = 0.4;
+  const wx = fbm(noise2, x * scale + time * 0.03, y * scale + 10.5, 3, 2.0, 0.5);
+  const wy = fbm(noise2, x * scale + 5.2, y * scale - time * 0.025 + 3.7, 3, 2.0, 0.5);
+  return fbm(noise, (x * scale + wx * warpStrength), (y * scale + wy * warpStrength) + time * 0.015, 5, 2.0, 0.5);
+}
+
+// ---- Canvas setup ----
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H, imgData, buf;
+const SCALE_FACTOR = 2; // render at half resolution for performance
+
+function resize() {
+  W = Math.ceil(window.innerWidth / SCALE_FACTOR);
+  H = Math.ceil(window.innerHeight / SCALE_FACTOR);
+  canvas.width = W;
+  canvas.height = H;
+  imgData = ctx.createImageData(W, H);
+  buf = new Uint32Array(imgData.data.buffer);
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+// ---- Color palette ----
+// Deep ocean / topographic map palette
+function heightToColor(h) {
+  // h is -1 to 1
+  const t = (h + 1) * 0.5; // 0 to 1
+
+  // Color stops: deep water -> shallow -> shore -> lowland -> highland -> peak
+  const stops = [
+    { t: 0.00, r: 8,   g: 12,  b: 24  },  // abyss
+    { t: 0.20, r: 12,  g: 30,  b: 58  },  // deep water
+    { t: 0.35, r: 18,  g: 55,  b: 82  },  // water
+    { t: 0.42, r: 28,  g: 80,  b: 98  },  // shallows
+    { t: 0.48, r: 42,  g: 100, b: 95  },  // coast
+    { t: 0.52, r: 55,  g: 110, b: 80  },  // lowland
+    { t: 0.60, r: 72,  g: 118, b: 68  },  // plains
+    { t: 0.70, r: 105, g: 128, b: 62  },  // hills
+    { t: 0.80, r: 140, g: 130, b: 75  },  // highland
+    { t: 0.88, r: 165, g: 145, b: 100 },  // mountain
+    { t: 0.95, r: 190, g: 175, b: 155 },  // high peak
+    { t: 1.00, r: 215, g: 210, b: 200 },  // snow
+  ];
+
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (t >= stops[i].t && t <= stops[i + 1].t) {
+      const range = stops[i + 1].t - stops[i].t;
+      const f = (t - stops[i].t) / range;
+      const sf = f * f * (3 - 2 * f); // smoothstep
+      return {
+        r: stops[i].r + (stops[i + 1].r - stops[i].r) * sf,
+        g: stops[i].g + (stops[i + 1].g - stops[i].g) * sf,
+        b: stops[i].b + (stops[i + 1].b - stops[i].b) * sf,
+      };
+    }
+  }
+  const last = stops[stops.length - 1];
+  return { r: last.r, g: last.g, b: last.b };
+}
+
+// ---- Contour line detection ----
+const CONTOUR_LEVELS = 16;
+const CONTOUR_STEP = 2.0 / CONTOUR_LEVELS;
+
+function contourIntensity(h, hRight, hDown) {
+  const level = Math.floor((h + 1) / CONTOUR_STEP);
+  const levelR = Math.floor((hRight + 1) / CONTOUR_STEP);
+  const levelD = Math.floor((hDown + 1) / CONTOUR_STEP);
+
+  if (level !== levelR || level !== levelD) {
+    // Closer to the boundary = stronger line
+    const distToLine = Math.abs(((h + 1) / CONTOUR_STEP) % 1 - 0.5);
+    return Math.max(0, 1.0 - distToLine * 4);
+  }
+  return 0;
+}
+
+// ---- Main state ----
+const noise1 = new Noise2D(42);
+const noise2 = new Noise2D(137);
+const noise3 = new Noise2D(991); // for secondary detail layer
+let time = 0;
+
+// Height field buffer for contour detection
+let heights;
+
+function ensureHeightBuffer() {
+  if (!heights || heights.length !== W * H) {
+    heights = new Float32Array(W * H);
+  }
+}
+
+function render() {
+  ensureHeightBuffer();
+
+  const baseScale = 0.006;
+  const detailScale = 0.018;
+
+  // Pass 1: compute height field
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const px = x * SCALE_FACTOR;
+      const py = y * SCALE_FACTOR;
+
+      const h1 = warpedNoise(noise1, noise2, px, py, time, baseScale);
+      const h2 = fbm(noise3, px * detailScale + time * 0.008, py * detailScale - time * 0.006, 3, 2.0, 0.45) * 0.15;
+
+      heights[y * W + x] = Math.max(-1, Math.min(1, h1 + h2));
+    }
+  }
+
+  // Pass 2: render pixels with contour overlay
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const idx = y * W + x;
+      const h = heights[idx];
+
+      // Get neighbors for contour detection
+      const hRight = (x < W - 1) ? heights[idx + 1] : h;
+      const hDown = (y < H - 1) ? heights[idx + W] : h;
+
+      const col = heightToColor(h);
+      const contour = contourIntensity(h, hRight, hDown);
+
+      // Contour lines are drawn as darker/lighter strokes depending on elevation
+      let r = col.r;
+      let g = col.g;
+      let b = col.b;
+
+      if (contour > 0) {
+        const isHigh = h > 0;
+        if (isHigh) {
+          // Light contour lines on high ground
+          const boost = contour * 35;
+          r = Math.min(255, r + boost);
+          g = Math.min(255, g + boost);
+          b = Math.min(255, b + boost);
+        } else {
+          // Dark contour lines in water
+          const dim = contour * 20;
+          r = Math.max(0, r - dim);
+          g = Math.max(0, g - dim);
+          b = Math.max(0, b - dim);
+        }
+      }
+
+      // Subtle vignette
+      const vx = (x / W - 0.5) * 2;
+      const vy = (y / H - 0.5) * 2;
+      const vignette = 1.0 - (vx * vx + vy * vy) * 0.15;
+
+      r = Math.max(0, Math.min(255, r * vignette)) | 0;
+      g = Math.max(0, Math.min(255, g * vignette)) | 0;
+      b = Math.max(0, Math.min(255, b * vignette)) | 0;
+
+      buf[idx] = (255 << 24) | (b << 16) | (g << 8) | r;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+}
+
+// ---- Coordinate markers (map-like text overlays) ----
+function drawOverlay() {
+  // Scale canvas context to match CSS size
+  ctx.save();
+  ctx.scale(1, 1);
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(100, 140, 160, 0.07)';
+  ctx.lineWidth = 0.5;
+  const gridSpacing = Math.max(40, Math.min(W, H) / 8) | 0;
+  for (let x = gridSpacing; x < W; x += gridSpacing) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = gridSpacing; y < H; y += gridSpacing) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+
+  // Coordinate labels at intersections
+  ctx.font = `${Math.max(5, W / 120) | 0}px monospace`;
+  ctx.fillStyle = 'rgba(120, 155, 175, 0.18)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+
+  const tDrift = time * 0.001;
+  for (let gx = gridSpacing; gx < W - 20; gx += gridSpacing) {
+    for (let gy = gridSpacing; gy < H - 10; gy += gridSpacing) {
+      const lat = ((gy / H * 180 - 90 + tDrift * 0.3) % 180 - 90).toFixed(1);
+      const lon = ((gx / W * 360 - 180 + tDrift * 0.5) % 360 - 180).toFixed(1);
+      ctx.fillText(`${lat}, ${lon}`, gx + 2, gy + 1);
+    }
+  }
+
+  ctx.restore();
+}
+
+// ---- Animation loop ----
+let lastFrameTime = 0;
+
+function loop(timestamp) {
+  const dt = Math.min(timestamp - lastFrameTime, 50);
+  lastFrameTime = timestamp;
+  time += dt * 0.8;
+
+  render();
+  drawOverlay();
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame((t) => {
+  lastFrameTime = t;
+  loop(t);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0e17;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 170, 210, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 3s ease;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#info.faded { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click or drag to pull the tide</div>
+<script>
+(function () {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // --- Color palette cycling ---
+  // Palettes inspired by ocean light at different hours
+  const palettes = [
+    // Deep night: dark blues, silver
+    { bg: [10, 14, 23], colors: [[70, 100, 160], [100, 140, 200], [50, 80, 140], [130, 160, 210]] },
+    // Pre-dawn: indigo, deep teal
+    { bg: [12, 16, 28], colors: [[60, 90, 150], [40, 120, 140], [80, 70, 160], [90, 150, 170]] },
+    // Sunrise: warm peach, coral, gold
+    { bg: [18, 14, 20], colors: [[200, 120, 80], [220, 160, 90], [180, 90, 100], [240, 180, 110]] },
+    // Midday: bright cyan, white, pale blue
+    { bg: [14, 20, 30], colors: [[80, 180, 220], [120, 200, 240], [160, 220, 250], [200, 240, 255]] },
+    // Dusk: purple, magenta, amber
+    { bg: [16, 12, 22], colors: [[160, 80, 140], [200, 100, 120], [180, 120, 60], [140, 60, 160]] },
+  ];
+
+  const PALETTE_DURATION = 25000; // ms per palette
+  let globalTime = 0;
+
+  function lerpColor(a, b, t) {
+    return [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+  }
+
+  function getCurrentPalette(time) {
+    const totalCycle = palettes.length * PALETTE_DURATION;
+    const t = (time % totalCycle) / PALETTE_DURATION;
+    const idx = Math.floor(t);
+    const frac = t - idx;
+    const smooth = frac * frac * (3 - 2 * frac); // smoothstep
+    const a = palettes[idx % palettes.length];
+    const b = palettes[(idx + 1) % palettes.length];
+    return {
+      bg: lerpColor(a.bg, b.bg, smooth),
+      colors: a.colors.map((c, i) => lerpColor(c, b.colors[i], smooth)),
+    };
+  }
+
+  // --- Particle system ---
+  const NUM_PARTICLES = 800;
+  const TRAIL_LENGTH = 18;
+
+  class Particle {
+    constructor() {
+      this.reset(true);
+    }
+
+    reset(initial) {
+      this.x = Math.random() * (W || 800);
+      this.y = Math.random() * (H || 600);
+      this.vx = (Math.random() - 0.5) * 0.8;
+      this.vy = (Math.random() - 0.5) * 0.8;
+      this.size = 1.2 + Math.random() * 2;
+      this.colorIdx = Math.floor(Math.random() * 4);
+      this.phase = Math.random() * Math.PI * 2;
+      this.speed = 0.3 + Math.random() * 0.7;
+      this.trail = [];
+      this.life = initial ? Math.random() : 1;
+      this.maxLife = 0.6 + Math.random() * 0.4;
+    }
+
+    update(dt, time, attractors, pal) {
+      const t = time * 0.001;
+
+      // Tidal flow field: layered sine/cosine waves
+      const flowScale = 0.003;
+      const fx = Math.sin(this.y * flowScale + t * 0.4 + this.phase) * 0.6
+               + Math.cos((this.x + this.y) * flowScale * 0.7 + t * 0.3) * 0.3;
+      const fy = Math.cos(this.x * flowScale + t * 0.35 - this.phase) * 0.6
+               + Math.sin((this.x - this.y) * flowScale * 0.5 + t * 0.25) * 0.3;
+
+      this.vx += fx * this.speed * dt * 0.06;
+      this.vy += fy * this.speed * dt * 0.06;
+
+      // Attractor influence
+      for (let i = 0; i < attractors.length; i++) {
+        const a = attractors[i];
+        const dx = a.x - this.x;
+        const dy = a.y - this.y;
+        const distSq = dx * dx + dy * dy + 100;
+        const dist = Math.sqrt(distSq);
+        const force = a.strength / distSq * 80;
+        this.vx += (dx / dist) * force * dt;
+        this.vy += (dy / dist) * force * dt;
+      }
+
+      // Damping
+      this.vx *= 0.97;
+      this.vy *= 0.97;
+
+      // Speed limit
+      const spd = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      if (spd > 4) {
+        this.vx = (this.vx / spd) * 4;
+        this.vy = (this.vy / spd) * 4;
+      }
+
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+
+      // Store trail
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > TRAIL_LENGTH) {
+        this.trail.shift();
+      }
+
+      // Wrap around edges with margin
+      const margin = 20;
+      if (this.x < -margin) this.x = W + margin;
+      if (this.x > W + margin) this.x = -margin;
+      if (this.y < -margin) this.y = H + margin;
+      if (this.y > H + margin) this.y = -margin;
+
+      // Life decay
+      this.life -= dt * 0.008;
+      if (this.life <= 0) {
+        this.reset(false);
+      }
+    }
+
+    draw(ctx, pal) {
+      const col = pal.colors[this.colorIdx];
+      const alpha = Math.min(this.life / this.maxLife, 1) * 0.7;
+
+      // Draw trail
+      if (this.trail.length > 1) {
+        for (let i = 1; i < this.trail.length; i++) {
+          const t = i / this.trail.length;
+          const prev = this.trail[i - 1];
+          const curr = this.trail[i];
+
+          // Skip trail segments that wrap around screen edges
+          if (Math.abs(curr.x - prev.x) > W * 0.5 || Math.abs(curr.y - prev.y) > H * 0.5) continue;
+
+          const trailAlpha = t * t * alpha * 0.35;
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(curr.x, curr.y);
+          ctx.strokeStyle = 'rgba(' + Math.round(col[0]) + ',' + Math.round(col[1]) + ',' + Math.round(col[2]) + ',' + trailAlpha + ')';
+          ctx.lineWidth = this.size * t * 0.6;
+          ctx.stroke();
+        }
+      }
+
+      // Draw particle head
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size * 0.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(' + Math.round(col[0]) + ',' + Math.round(col[1]) + ',' + Math.round(col[2]) + ',' + alpha + ')';
+      ctx.fill();
+    }
+  }
+
+  const particles = [];
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    particles.push(new Particle());
+  }
+
+  // --- Interaction: attractors ---
+  const attractors = [];
+  let mouseDown = false;
+  let mouseX = 0, mouseY = 0;
+  let interacted = false;
+
+  function addAttractor(x, y, strength) {
+    attractors.push({ x, y, strength, life: 1 });
+  }
+
+  canvas.addEventListener('mousedown', function (e) {
+    mouseDown = true;
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    addAttractor(mouseX, mouseY, 8);
+    if (!interacted) {
+      interacted = true;
+      info.classList.add('faded');
+    }
+  });
+
+  canvas.addEventListener('mousemove', function (e) {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    if (mouseDown) {
+      addAttractor(mouseX, mouseY, 5);
+    }
+  });
+
+  canvas.addEventListener('mouseup', function () {
+    mouseDown = false;
+  });
+
+  canvas.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouseDown = true;
+    mouseX = touch.clientX;
+    mouseY = touch.clientY;
+    addAttractor(mouseX, mouseY, 8);
+    if (!interacted) {
+      interacted = true;
+      info.classList.add('faded');
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouseX = touch.clientX;
+    mouseY = touch.clientY;
+    if (mouseDown) {
+      addAttractor(mouseX, mouseY, 5);
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', function () {
+    mouseDown = false;
+  });
+
+  // --- Main loop ---
+  let lastTime = 0;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+
+    if (!lastTime) lastTime = now;
+    let dt = (now - lastTime) / 16.667; // normalize to ~60fps
+    if (dt > 3) dt = 3; // cap large gaps
+    lastTime = now;
+    globalTime = now;
+
+    const pal = getCurrentPalette(now);
+
+    // Background: semi-transparent fill for motion blur
+    const bg = pal.bg;
+    ctx.fillStyle = 'rgba(' + Math.round(bg[0]) + ',' + Math.round(bg[1]) + ',' + Math.round(bg[2]) + ',0.12)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Update attractors
+    for (let i = attractors.length - 1; i >= 0; i--) {
+      attractors[i].life -= dt * 0.02;
+      attractors[i].strength *= 0.98;
+      if (attractors[i].life <= 0 || attractors[i].strength < 0.1) {
+        attractors.splice(i, 1);
+      }
+    }
+
+    // Update and draw particles
+    for (let i = 0; i < particles.length; i++) {
+      particles[i].update(dt, now, attractors, pal);
+      particles[i].draw(ctx, pal);
+    }
+
+    // Occasional shimmer: brief bright dots
+    if (Math.random() < 0.03 * dt) {
+      const sx = Math.random() * W;
+      const sy = Math.random() * H;
+      const sc = pal.colors[Math.floor(Math.random() * 4)];
+      ctx.beginPath();
+      ctx.arc(sx, sy, 1 + Math.random() * 2, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(' + Math.round(sc[0] + 40) + ',' + Math.round(sc[1] + 40) + ',' + Math.round(sc[2] + 40) + ',0.6)';
+      ctx.fill();
+    }
+  }
+
+  requestAnimationFrame(frame);
+
+  // Fade hint after a few seconds regardless
+  setTimeout(function () {
+    if (!interacted) {
+      info.classList.add('faded');
+    }
+  }, 8000);
+})();
+</script>
+</body>
+</html>

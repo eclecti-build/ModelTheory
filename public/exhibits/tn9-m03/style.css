@@ -1,0 +1,64 @@
+body, html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #fdfaf5; /* Warm off-white */
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    color: #555;
+    cursor: crosshair;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#garden {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none; /* Let clicks pass through to body if needed, but script listens on document */
+}
+
+#instructions {
+    position: absolute;
+    bottom: 40px;
+    width: 100%;
+    text-align: center;
+    pointer-events: none;
+    opacity: 0.6;
+    animation: fade-pulse 4s infinite alternate;
+    font-size: 16px;
+    letter-spacing: 2px;
+    font-weight: 300;
+}
+
+@keyframes fade-pulse {
+    0% { opacity: 0.3; }
+    100% { opacity: 0.8; }
+}
+
+.plant {
+    /* No sway on the whole group, maybe on individual parts or use JS */
+    /* animation: sway 5s ease-in-out infinite alternate; */
+}
+
+.stem {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    /* transition is handled in JS for growth */
+}
+
+.leaf, ellipse, circle {
+    transform-box: fill-box;
+    transform-origin: center;
+    /* transition is handled in JS */
+}
+
+/* 
+   We will animate the sway using CSS on the group if we want, 
+   but since we are positioning with JS, CSS sway might conflict if not careful.
+   Let's keep it simple: static after growth or subtle sway on the wrapper.
+*/

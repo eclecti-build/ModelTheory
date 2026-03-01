@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 160, 200, 0.5);
+  font-size: 12px;
+  letter-spacing: 0.15em;
+  text-transform: lowercase;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  white-space: nowrap;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">touch the surface</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+  let scale = 1;
+  const MAX_DIM = 800;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    scale = Math.max(1, Math.ceil(Math.max(W, H) / MAX_DIM));
+    canvas.width = Math.ceil(W / scale);
+    canvas.height = Math.ceil(H / scale);
+    canvas.style.imageRendering = scale > 1 ? 'pixelated' : 'auto';
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  const waves = [];
+  const scars = [];
+  const MAX_WAVES = 40;
+  const MAX_SCARS = 120;
+
+  let hintDismissed = false;
+  let autoWaveTimer = 0;
+  let lastInteraction = 0;
+  let hasInteracted = false;
+
+  const palette = [
+    [70, 130, 220],
+    [100, 180, 255],
+    [60, 200, 180],
+    [140, 100, 230],
+    [200, 120, 180],
+    [80, 160, 140],
+    [160, 140, 220],
+    [100, 200, 220],
+  ];
+
+  function pickColor() {
+    return palette[Math.floor(Math.random() * palette.length)];
+  }
+
+  function addWave(x, y, isAuto) {
+    if (!hintDismissed && !isAuto) {
+      hintDismissed = true;
+      hint.classList.add('hidden');
+    }
+
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const nx = x / W * cw;
+    const ny = y / H * ch;
+
+    const color = pickColor();
+    const speed = 0.6 + Math.random() * 0.4;
+    const wavelength = 12 + Math.random() * 20;
+
+    waves.push({
+      x: nx,
+      y: ny,
+      radius: 0,
+      speed: speed,
+      wavelength: wavelength,
+      amplitude: 1.0,
+      color: color,
+      born: performance.now(),
+      maxRadius: Math.max(cw, ch) * 0.8,
+    });
+
+    if (waves.length > MAX_WAVES) {
+      waves.shift();
+    }
+
+    scars.push({
+      x: nx,
+      y: ny,
+      color: color,
+      alpha: 0.5,
+      radius: 2 + Math.random() * 3,
+    });
+
+    if (scars.length > MAX_SCARS) {
+      scars.shift();
+    }
+  }
+
+  canvas.addEventListener('pointerdown', function(e) {
+    e.preventDefault();
+    hasInteracted = true;
+    lastInteraction = performance.now();
+    addWave(e.clientX, e.clientY, false);
+  });
+
+  canvas.addEventListener('pointermove', function(e) {
+    if (e.buttons > 0) {
+      e.preventDefault();
+      lastInteraction = performance.now();
+      if (Math.random() < 0.3) {
+        addWave(e.clientX, e.clientY, false);
+      }
+    }
+  });
+
+  document.addEventListener('keydown', function(e) {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      hasInteracted = true;
+      lastInteraction = performance.now();
+      addWave(
+        W * (0.2 + Math.random() * 0.6),
+        H * (0.2 + Math.random() * 0.6),
+        false
+      );
+    }
+  });
+
+  function autoWave(now) {
+    const timeSinceInteraction = now - lastInteraction;
+    let interval;
+    if (!hasInteracted) {
+      interval = 3000;
+    } else if (timeSinceInteraction > 8000) {
+      interval = 4000;
+    } else {
+      return;
+    }
+
+    if (now - autoWaveTimer > interval) {
+      autoWaveTimer = now;
+      addWave(
+        W * (0.15 + Math.random() * 0.7),
+        H * (0.15 + Math.random() * 0.7),
+        true
+      );
+    }
+  }
+
+  const imageDataCache = { w: 0, h: 0, data: null };
+
+  function getImageData(w, h) {
+    if (imageDataCache.w !== w || imageDataCache.h !== h) {
+      imageDataCache.w = w;
+      imageDataCache.h = h;
+      imageDataCache.data = ctx.createImageData(w, h);
+    }
+    return imageDataCache.data;
+  }
+
+  function render(now) {
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const imgData = getImageData(cw, ch);
+    const pixels = imgData.data;
+
+    const bgR = 10, bgG = 10, bgB = 15;
+
+    for (let i = 0, len = pixels.length; i < len; i += 4) {
+      pixels[i]     = bgR;
+      pixels[i + 1] = bgG;
+      pixels[i + 2] = bgB;
+      pixels[i + 3] = 255;
+    }
+
+    // Draw scars (persistent marks)
+    for (let s = 0; s < scars.length; s++) {
+      const scar = scars[s];
+      scar.alpha *= 0.9997;
+      if (scar.alpha < 0.01) {
+        scars.splice(s, 1);
+        s--;
+        continue;
+      }
+
+      const sr = Math.ceil(scar.radius);
+      const sx = Math.round(scar.x);
+      const sy = Math.round(scar.y);
+
+      for (let dy = -sr; dy <= sr; dy++) {
+        const py = sy + dy;
+        if (py < 0 || py >= ch) continue;
+        for (let dx = -sr; dx <= sr; dx++) {
+          const px = sx + dx;
+          if (px < 0 || px >= cw) continue;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist > scar.radius) continue;
+
+          const falloff = 1 - dist / scar.radius;
+          const a = scar.alpha * falloff * 0.3;
+
+          const idx = (py * cw + px) * 4;
+          pixels[idx]     = Math.min(255, pixels[idx]     + scar.color[0] * a);
+          pixels[idx + 1] = Math.min(255, pixels[idx + 1] + scar.color[1] * a);
+          pixels[idx + 2] = Math.min(255, pixels[idx + 2] + scar.color[2] * a);
+        }
+      }
+    }
+
+    // Process waves
+    let activeWaves = [];
+    for (let w = 0; w < waves.length; w++) {
+      const wave = waves[w];
+      const age = (now - wave.born) / 1000;
+      wave.radius += wave.speed;
+      wave.amplitude = Math.max(0, 1.0 - wave.radius / wave.maxRadius);
+
+      if (wave.amplitude <= 0.005) continue;
+      activeWaves.push(wave);
+    }
+
+    // Replace waves array
+    waves.length = 0;
+    for (let i = 0; i < activeWaves.length; i++) {
+      waves.push(activeWaves[i]);
+    }
+
+    if (waves.length === 0) {
+      ctx.putImageData(imgData, 0, 0);
+      return;
+    }
+
+    // Compute wave field and render
+    // Process in scanlines for cache friendliness
+    for (let y = 0; y < ch; y++) {
+      const rowOffset = y * cw * 4;
+      for (let x = 0; x < cw; x++) {
+        let totalR = 0, totalG = 0, totalB = 0;
+        let energy = 0;
+
+        for (let w = 0; w < waves.length; w++) {
+          const wave = waves[w];
+          const dx = x - wave.x;
+          const dy = y - wave.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+
+          const ringDist = Math.abs(dist - wave.radius);
+          const ringWidth = wave.wavelength * 0.5;
+
+          if (ringDist > ringWidth * 3) continue;
+
+          const phase = (dist - wave.radius) / wave.wavelength * Math.PI * 2;
+          const sinVal = Math.sin(phase);
+
+          // Gaussian envelope around the wavefront
+          const envelope = Math.exp(-(ringDist * ringDist) / (2 * ringWidth * ringWidth));
+          const val = sinVal * envelope * wave.amplitude;
+
+          if (val > 0) {
+            totalR += wave.color[0] * val;
+            totalG += wave.color[1] * val;
+            totalB += wave.color[2] * val;
+          } else {
+            // Negative phase: subtle dark tint
+            const negVal = -val * 0.3;
+            totalR -= 5 * negVal;
+            totalG -= 5 * negVal;
+            totalB -= 5 * negVal;
+          }
+
+          energy += Math.abs(val);
+        }
+
+        if (energy > 0.001) {
+          // Where multiple waves overlap, add a slight white highlight
+          const interference = Math.min(1, energy * energy * 0.15);
+          totalR += 200 * interference;
+          totalG += 210 * interference;
+          totalB += 230 * interference;
+
+          const idx = rowOffset + x * 4;
+          pixels[idx]     = Math.max(0, Math.min(255, pixels[idx]     + totalR));
+          pixels[idx + 1] = Math.max(0, Math.min(255, pixels[idx + 1] + totalG));
+          pixels[idx + 2] = Math.max(0, Math.min(255, pixels[idx + 2] + totalB));
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  function loop(now) {
+    autoWave(now);
+    render(now);
+    requestAnimationFrame(loop);
+  }
+
+  // Seed a couple of initial waves after a short delay
+  setTimeout(function() {
+    autoWaveTimer = performance.now();
+    addWave(W * 0.35, H * 0.45, true);
+    setTimeout(function() {
+      addWave(W * 0.65, H * 0.55, true);
+    }, 1200);
+  }, 800);
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+html,
+body {
+  height: 100%;
+}
+
+html {
+  background: var(--bg, #070a10);
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg, #070a10);
+  color: var(--hudText, rgba(255, 255, 255, 0.92));
+  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial,
+    "Apple Color Emoji", "Segoe UI Emoji";
+}
+
+canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hud {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  pointer-events: none;
+  display: grid;
+  gap: 10px;
+}
+
+.hud__top,
+.hud__footer,
+.hud__grid {
+  pointer-events: auto;
+  border: 1px solid var(--hudBorder, rgba(255, 255, 255, 0.12));
+  background: var(--hudBg, rgba(7, 10, 16, 0.62));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-radius: 14px;
+}
+
+.hud__top {
+  padding: 12px 12px 10px;
+}
+
+.hud__title {
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.hud__hint {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--hudSub, rgba(255, 255, 255, 0.75));
+}
+
+.hud__grid {
+  padding: 10px;
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 10px;
+}
+
+.ctl {
+  display: grid;
+  gap: 6px;
+}
+
+.ctl__label {
+  font-size: 11px;
+  color: var(--hudSub, rgba(255, 255, 255, 0.7));
+}
+
+.ctl__input {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--hudText, rgba(255, 255, 255, 0.92)) 7%, transparent);
+  color: var(--hudText, rgba(255, 255, 255, 0.92));
+  border: 1px solid var(--hudBorder, rgba(255, 255, 255, 0.12));
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+  outline: none;
+}
+
+select.ctl__input {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, rgba(255, 255, 255, 0.7) 50%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.7) 50%, transparent 50%);
+  background-image: linear-gradient(
+      45deg,
+      transparent 50%,
+      color-mix(in srgb, var(--hudText, rgba(255, 255, 255, 0.92)) 70%, transparent) 50%
+    ),
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--hudText, rgba(255, 255, 255, 0.92)) 70%, transparent) 50%,
+      transparent 50%
+    );
+  background-position: calc(100% - 18px) calc(50% - 2px),
+    calc(100% - 12px) calc(50% - 2px);
+  background-size: 6px 6px, 6px 6px;
+  background-repeat: no-repeat;
+  padding-right: 30px;
+}
+
+input[type="range"].ctl__input {
+  padding: 8px 10px;
+}
+
+.btn {
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid color-mix(in srgb, var(--hudBorder, rgba(255, 255, 255, 0.14)) 100%, transparent);
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--hudText, rgba(255, 255, 255, 0.92)) 9%, transparent);
+  color: var(--hudText, rgba(255, 255, 255, 0.92));
+  font-size: 13px;
+  transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
+  user-select: none;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+  background: color-mix(in srgb, var(--hudText, rgba(255, 255, 255, 0.92)) 12%, transparent);
+  border-color: rgba(255, 255, 255, 0.2);
+  border-color: color-mix(in srgb, var(--hudBorder, rgba(255, 255, 255, 0.2)) 100%, transparent);
+}
+
+.hud__footer {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--hudSub, rgba(255, 255, 255, 0.68));
+}
+
+@media (min-width: 780px) {
+  .hud {
+    left: 18px;
+    bottom: 18px;
+    right: auto;
+    width: min(520px, calc(100% - 36px));
+  }
+
+  .hud__grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn {
+    transition: none;
+  }
+}
+

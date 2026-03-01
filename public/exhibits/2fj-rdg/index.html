@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Small Worlds, Local Rules</title>
+    <meta
+      name="description"
+      content="A small interactive world where local rules try to fit what you draw."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Exhibit">
+      <canvas id="c" aria-label="Simulation canvas"></canvas>
+
+      <section id="hud" aria-label="Controls">
+        <div class="hud-row">
+          <div class="hud-title">Small Worlds, Local Rules</div>
+          <button id="helpBtn" class="hud-btn" type="button" aria-expanded="false">
+            Help
+          </button>
+        </div>
+
+        <div id="help" class="hud-help" hidden>
+          <p>
+            Drag to draw. The grid updates itself. It tries to keep your marks while
+            staying locally consistent.
+          </p>
+          <p>
+            Use the controls to change the size of the alphabet, the softness of the
+            rules, and the speed. Turn on sound after you interact.
+          </p>
+        </div>
+
+        <div class="hud-grid" role="group" aria-label="Parameters">
+          <label class="hud-field">
+            <span class="hud-label">Alphabet</span>
+            <input id="k" type="range" min="3" max="12" step="1" value="6" />
+            <span id="kOut" class="hud-out" aria-hidden="true"></span>
+          </label>
+
+          <label class="hud-field">
+            <span class="hud-label">Softness</span>
+            <input id="temp" type="range" min="0" max="1" step="0.01" value="0.18" />
+            <span id="tempOut" class="hud-out" aria-hidden="true"></span>
+          </label>
+
+          <label class="hud-field">
+            <span class="hud-label">Speed</span>
+            <input id="speed" type="range" min="0.2" max="3" step="0.05" value="1" />
+            <span id="speedOut" class="hud-out" aria-hidden="true"></span>
+          </label>
+
+          <label class="hud-field hud-inline">
+            <input id="sound" type="checkbox" />
+            <span class="hud-label">Sound</span>
+          </label>
+
+          <div class="hud-actions">
+            <button id="clearBtn" class="hud-btn" type="button">Clear</button>
+            <button id="shuffleBtn" class="hud-btn" type="button">Shuffle</button>
+            <button id="pauseBtn" class="hud-btn" type="button" aria-pressed="false">
+              Pause
+            </button>
+          </div>
+        </div>
+
+        <div class="hud-foot">
+          <span id="stats" class="hud-stats" aria-live="polite"></span>
+        </div>
+      </section>
+    </main>
+
+    <script src="./main.js" type="module"></script>
+  </body>
+</html>

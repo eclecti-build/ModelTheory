@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lichen</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #e8dcc8;
+    font-family: system-ui, sans-serif;
+  }
+
+  body {
+    position: relative;
+    cursor: crosshair;
+  }
+
+  svg {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .hint {
+    position: fixed;
+    bottom: 16px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 12px;
+    color: #a0937e;
+    letter-spacing: 0.05em;
+    pointer-events: none;
+    opacity: 1;
+    transition: opacity 2s ease;
+  }
+  .hint.hidden { opacity: 0; }
+
+  .colony-node {
+    opacity: 0;
+    animation: fadeGrow 1.8s ease-out forwards;
+  }
+
+  @keyframes fadeGrow {
+    0% { opacity: 0; transform: scale(0.3); }
+    40% { opacity: 0.7; }
+    100% { opacity: 1; transform: scale(1); }
+  }
+</style>
+</head>
+<body>
+
+<svg id="canvas" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch" result="noise"/>
+      <feColorMatrix type="saturate" values="0" in="noise" result="grayNoise"/>
+      <feBlend in="SourceGraphic" in2="grayNoise" mode="multiply" result="blended"/>
+      <feComponentTransfer in="blended">
+        <feFuncA type="linear" slope="1"/>
+      </feComponentTransfer>
+    </filter>
+    <filter id="soften">
+      <feGaussianBlur stdDeviation="0.4"/>
+    </filter>
+  </defs>
+  <rect width="100%" height="100%" fill="#e8dcc8"/>
+  <!-- Stone texture layer -->
+  <rect width="100%" height="100%" filter="url(#grain)" opacity="0.08" fill="#c4b8a4"/>
+</svg>
+
+<div class="hint" id="hint">click to seed a colony</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svg = document.getElementById('canvas');
+  const hint = document.getElementById('hint');
+
+  const PALETTES = [
+    // Greens (crustose lichen)
+    ['#7a8c5e', '#8b9e6b', '#6d7f52', '#95a878', '#5e6e42'],
+    // Yellow-greens (foliose)
+    ['#b5b85a', '#a3a64e', '#c7ca6e', '#8e9143', '#d0d37a'],
+    // Gray-blue (fruticose)
+    ['#8a9498', '#7b878c', '#96a0a4', '#6e7a7f', '#a3acb0'],
+    // Orange-rust
+    ['#c49a5e', '#d4a86a', '#b08c52', '#deb878', '#a67e46'],
+    // Pale sage
+    ['#a8b59a', '#97a68a', '#b9c4ab', '#869580', '#c5cebc'],
+  ];
+
+  const colonies = [];
+  let nodeCount = 0;
+  const MAX_NODES = 2000;
+  let clickCount = 0;
+
+  class Colony {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.palette = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+      this.nodes = [];
+      this.frontier = [];
+      this.age = 0;
+      this.growthRate = 0.6 + Math.random() * 0.8;
+      this.branchAngle = Math.PI / (3 + Math.random() * 4);
+      this.segmentLength = 6 + Math.random() * 10;
+      this.thickness = 1.5 + Math.random() * 3;
+      this.style = Math.random();
+      this.group = document.createElementNS(SVG_NS, 'g');
+      this.group.setAttribute('filter', 'url(#soften)');
+      svg.appendChild(this.group);
+
+      this.addNode(x, y, 0, null, this.thickness);
+      for (let i = 0; i < 3 + Math.floor(Math.random() * 4); i++) {
+        const angle = (Math.PI * 2 / (3 + i)) * i + (Math.random() - 0.5) * 0.5;
+        this.frontier.push({ x, y, angle, depth: 0, thickness: this.thickness });
+      }
+    }
+
+    pickColor(depth) {
+      const idx = Math.min(depth, this.palette.length - 1);
+      return this.palette[idx % this.palette.length];
+    }
+
+    addNode(x, y, depth, parent, thickness) {
+      if (nodeCount >= MAX_NODES) return null;
+      nodeCount++;
+
+      const node = { x, y, depth, thickness };
+      this.nodes.push(node);
+
+      if (this.style < 0.35) {
+        this.drawCrustoseNode(x, y, depth, thickness);
+      } else if (this.style < 0.65) {
+        this.drawFolioseNode(x, y, depth, thickness);
+      } else {
+        this.drawFruticoseNode(x, y, depth, thickness, parent);
+      }
+
+      return node;
+    }
+
+    drawCrustoseNode(x, y, depth, thickness) {
+      const color = this.pickColor(depth);
+      const r = thickness * (0.8 + Math.random() * 1.2);
+
+      const circle = document.createElementNS(SVG_NS, 'circle');
+      circle.setAttribute('cx', x);
+      circle.setAttribute('cy', y);
+      circle.setAttribute('r', r);
+      circle.setAttribute('fill', color);
+      circle.setAttribute('opacity', (0.5 + Math.random() * 0.4).toFixed(2));
+      circle.classList.add('colony-node');
+      circle.style.animationDelay = (depth * 0.05) + 's';
+      circle.style.transformOrigin = `${x}px ${y}px`;
+      this.group.appendChild(circle);
+
+      if (Math.random() < 0.4) {
+        const inner = document.createElementNS(SVG_NS, 'circle');
+        inner.setAttribute('cx', x + (Math.random() - 0.5) * r * 0.5);
+        inner.setAttribute('cy', y + (Math.random() - 0.5) * r * 0.5);
+        inner.setAttribute('r', r * (0.3 + Math.random() * 0.3));
+        inner.setAttribute('fill', this.palette[(depth + 2) % this.palette.length]);
+        inner.setAttribute('opacity', (0.3 + Math.random() * 0.3).toFixed(2));
+        inner.classList.add('colony-node');
+        inner.style.animationDelay = (depth * 0.05 + 0.3) + 's';
+        inner.style.transformOrigin = `${x}px ${y}px`;
+        this.group.appendChild(inner);
+      }
+    }
+
+    drawFolioseNode(x, y, depth, thickness) {
+      const color = this.pickColor(depth);
+      const size = thickness * (1 + Math.random() * 1.5);
+
+      const points = [];
+      const lobes = 5 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < lobes; i++) {
+        const a = (Math.PI * 2 / lobes) * i + (Math.random() - 0.5) * 0.3;
+        const dist = size * (0.6 + Math.random() * 0.6);
+        points.push(`${x + Math.cos(a) * dist},${y + Math.sin(a) * dist}`);
+      }
+
+      const polygon = document.createElementNS(SVG_NS, 'polygon');
+      polygon.setAttribute('points', points.join(' '));
+      polygon.setAttribute('fill', color);
+      polygon.setAttribute('opacity', (0.4 + Math.random() * 0.4).toFixed(2));
+      polygon.setAttribute('stroke', this.palette[(depth + 1) % this.palette.length]);
+      polygon.setAttribute('stroke-width', '0.3');
+      polygon.classList.add('colony-node');
+      polygon.style.animationDelay = (depth * 0.06) + 's';
+      polygon.style.transformOrigin = `${x}px ${y}px`;
+      this.group.appendChild(polygon);
+    }
+
+    drawFruticoseNode(x, y, depth, thickness, parent) {
+      const color = this.pickColor(depth);
+
+      if (parent) {
+        const line = document.createElementNS(SVG_NS, 'line');
+        line.setAttribute('x1', parent.x);
+        line.setAttribute('y1', parent.y);
+        line.setAttribute('x2', x);
+        line.setAttribute('y2', y);
+        line.setAttribute('stroke', color);
+        line.setAttribute('stroke-width', thickness.toFixed(1));
+        line.setAttribute('stroke-linecap', 'round');
+        line.setAttribute('opacity', (0.5 + Math.random() * 0.3).toFixed(2));
+        line.classList.add('colony-node');
+        line.style.animationDelay = (depth * 0.04) + 's';
+        line.style.transformOrigin = `${(parent.x + x) / 2}px ${(parent.y + y) / 2}px`;
+        this.group.appendChild(line);
+      }
+
+      if (Math.random() < 0.3 && depth > 2) {
+        const tip = document.createElementNS(SVG_NS, 'circle');
+        tip.setAttribute('cx', x);
+        tip.setAttribute('cy', y);
+        tip.setAttribute('r', thickness * (0.4 + Math.random() * 0.4));
+        tip.setAttribute('fill', this.palette[(depth + 3) % this.palette.length]);
+        tip.setAttribute('opacity', (0.4 + Math.random() * 0.3).toFixed(2));
+        tip.classList.add('colony-node');
+        tip.style.animationDelay = (depth * 0.04 + 0.2) + 's';
+        tip.style.transformOrigin = `${x}px ${y}px`;
+        this.group.appendChild(tip);
+      }
+    }
+
+    grow() {
+      if (this.frontier.length === 0 || nodeCount >= MAX_NODES) return false;
+
+      const newFrontier = [];
+      const growCount = Math.ceil(this.frontier.length * this.growthRate * 0.3);
+
+      for (let i = 0; i < Math.min(growCount, this.frontier.length); i++) {
+        const idx = Math.floor(Math.random() * this.frontier.length);
+        const f = this.frontier.splice(idx, 1)[0];
+
+        const jitter = (Math.random() - 0.5) * this.branchAngle * 0.8;
+        const angle = f.angle + jitter;
+        const len = this.segmentLength * (0.7 + Math.random() * 0.6);
+        const nx = f.x + Math.cos(angle) * len;
+        const ny = f.y + Math.sin(angle) * len;
+        const nt = f.thickness * (0.85 + Math.random() * 0.15);
+
+        if (nx < -20 || nx > window.innerWidth + 20 || ny < -20 || ny > window.innerHeight + 20) continue;
+        if (nt < 0.3) continue;
+
+        const parentNode = { x: f.x, y: f.y };
+        const node = this.addNode(nx, ny, f.depth + 1, parentNode, nt);
+        if (!node) continue;
+
+        newFrontier.push({ x: nx, y: ny, angle, depth: f.depth + 1, thickness: nt });
+
+        if (Math.random() < 0.35 && f.depth < 20) {
+          const branchDir = angle + (Math.random() < 0.5 ? 1 : -1) * this.branchAngle * (1 + Math.random());
+          newFrontier.push({
+            x: nx, y: ny,
+            angle: branchDir,
+            depth: f.depth + 1,
+            thickness: nt * (0.6 + Math.random() * 0.3)
+          });
+        }
+      }
+
+      this.frontier.push(...newFrontier);
+      this.age++;
+      return this.frontier.length > 0;
+    }
+  }
+
+  function seedColony(x, y) {
+    const colony = new Colony(x, y);
+    colonies.push(colony);
+  }
+
+  function autoSeed() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const count = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < count; i++) {
+      const x = w * 0.15 + Math.random() * w * 0.7;
+      const y = h * 0.15 + Math.random() * h * 0.7;
+      setTimeout(() => seedColony(x, y), i * 800);
+    }
+  }
+
+  let growInterval;
+
+  function startGrowth() {
+    if (growInterval) return;
+    growInterval = setInterval(() => {
+      let anyActive = false;
+      for (const colony of colonies) {
+        if (colony.grow()) anyActive = true;
+      }
+      if (!anyActive && colonies.length > 0) {
+        clearInterval(growInterval);
+        growInterval = null;
+      }
+    }, 80);
+  }
+
+  document.addEventListener('click', (e) => {
+    clickCount++;
+    if (clickCount === 1) {
+      hint.classList.add('hidden');
+    }
+    seedColony(e.clientX, e.clientY);
+    startGrowth();
+  });
+
+  // Start with auto-seeded colonies after a brief pause
+  setTimeout(() => {
+    autoSeed();
+    setTimeout(startGrowth, 1200);
+  }, 400);
+
+})();
+</script>
+</body>
+</html>

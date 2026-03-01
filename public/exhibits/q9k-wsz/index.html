@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Isobars</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #f4efe6;
+  font-family: 'Georgia', serif;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #8a7e6b;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  opacity: 0.6;
+  z-index: 10;
+  text-align: center;
+  white-space: nowrap;
+}
+</style>
+</head>
+<body>
+
+<svg id="field" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice"></svg>
+<div id="info">isobars</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const svg = document.getElementById('field');
+  const NS = 'http://www.w3.org/2000/svg';
+
+  const palette = [
+    '#c4603c', '#d4896a', '#b8956a', '#8a7e6b',
+    '#6b8a7e', '#5c7a6e', '#7a6b5c', '#a0785c',
+    '#9c6644', '#7f5539', '#b07d62', '#c9a882',
+    '#6b7f5c', '#8a9c6b', '#5c6b4e'
+  ];
+
+  // Simplex-like noise via permutation table
+  const PERM_SIZE = 256;
+  const perm = new Uint8Array(512);
+  const grad = [
+    [1,1],[-1,1],[1,-1],[-1,-1],
+    [1,0],[-1,0],[0,1],[0,-1]
+  ];
+
+  function initNoise(seed) {
+    const p = new Uint8Array(PERM_SIZE);
+    for (let i = 0; i < PERM_SIZE; i++) p[i] = i;
+    // Fisher-Yates shuffle with seeded random
+    let s = seed;
+    function rng() {
+      s = (s * 1664525 + 1013904223) & 0xFFFFFFFF;
+      return (s >>> 0) / 0xFFFFFFFF;
+    }
+    for (let i = PERM_SIZE - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  }
+
+  function dot2(g, x, y) { return g[0]*x + g[1]*y; }
+
+  function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+  function lerp(a, b, t) { return a + t * (b - a); }
+
+  function noise2D(x, y) {
+    const X = Math.floor(x) & 255;
+    const Y = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = fade(xf);
+    const v = fade(yf);
+    const aa = perm[perm[X] + Y] & 7;
+    const ab = perm[perm[X] + Y + 1] & 7;
+    const ba = perm[perm[X + 1] + Y] & 7;
+    const bb = perm[perm[X + 1] + Y + 1] & 7;
+    return lerp(
+      lerp(dot2(grad[aa], xf, yf), dot2(grad[ba], xf - 1, yf), u),
+      lerp(dot2(grad[ab], xf, yf - 1), dot2(grad[bb], xf - 1, yf - 1), u),
+      v
+    );
+  }
+
+  function fbm(x, y, octaves, lacunarity, gain) {
+    let sum = 0, amp = 1, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+      sum += noise2D(x * freq, y * freq) * amp;
+      max += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return sum / max;
+  }
+
+  initNoise(42);
+
+  // Marching squares for contour extraction
+  function getContours(field, w, h, threshold) {
+    const segments = [];
+    for (let y = 0; y < h - 1; y++) {
+      for (let x = 0; x < w - 1; x++) {
+        const tl = field[y * w + x];
+        const tr = field[y * w + x + 1];
+        const br = field[(y+1) * w + x + 1];
+        const bl = field[(y+1) * w + x];
+
+        const idx =
+          (tl >= threshold ? 8 : 0) |
+          (tr >= threshold ? 4 : 0) |
+          (br >= threshold ? 2 : 0) |
+          (bl >= threshold ? 1 : 0);
+
+        if (idx === 0 || idx === 15) continue;
+
+        const t = (v1, v2) => (threshold - v1) / (v2 - v1);
+
+        const top    = { x: x + t(tl, tr), y: y };
+        const right  = { x: x + 1, y: y + t(tr, br) };
+        const bottom = { x: x + t(bl, br), y: y + 1 };
+        const left   = { x: x, y: y + t(tl, bl) };
+
+        const addSeg = (a, b) => segments.push([a, b]);
+
+        switch(idx) {
+          case 1:  addSeg(left, bottom); break;
+          case 2:  addSeg(bottom, right); break;
+          case 3:  addSeg(left, right); break;
+          case 4:  addSeg(top, right); break;
+          case 5:  addSeg(top, right); addSeg(left, bottom); break;
+          case 6:  addSeg(top, bottom); break;
+          case 7:  addSeg(top, left); break;
+          case 8:  addSeg(top, left); break;
+          case 9:  addSeg(top, bottom); break;
+          case 10: addSeg(top, left); addSeg(bottom, right); break;
+          case 11: addSeg(top, right); break;
+          case 12: addSeg(left, right); break;
+          case 13: addSeg(bottom, right); break;
+          case 14: addSeg(left, bottom); break;
+        }
+      }
+    }
+    return segments;
+  }
+
+  function chainsFromSegments(segments, epsilon) {
+    if (segments.length === 0) return [];
+    const eps = epsilon || 0.01;
+    const used = new Uint8Array(segments.length);
+    const chains = [];
+
+    function near(a, b) {
+      return Math.abs(a.x - b.x) < eps && Math.abs(a.y - b.y) < eps;
+    }
+
+    for (let i = 0; i < segments.length; i++) {
+      if (used[i]) continue;
+      used[i] = 1;
+      const chain = [segments[i][0], segments[i][1]];
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (let j = 0; j < segments.length; j++) {
+          if (used[j]) continue;
+          const s = segments[j];
+          const head = chain[0];
+          const tail = chain[chain.length - 1];
+          if (near(s[0], tail)) {
+            chain.push(s[1]); used[j] = 1; changed = true;
+          } else if (near(s[1], tail)) {
+            chain.push(s[0]); used[j] = 1; changed = true;
+          } else if (near(s[1], head)) {
+            chain.unshift(s[0]); used[j] = 1; changed = true;
+          } else if (near(s[0], head)) {
+            chain.unshift(s[1]); used[j] = 1; changed = true;
+          }
+        }
+      }
+      if (chain.length >= 3) chains.push(chain);
+    }
+    return chains;
+  }
+
+  function smoothPath(points) {
+    if (points.length < 3) {
+      return 'M' + points.map(p => p.x.toFixed(2) + ',' + p.y.toFixed(2)).join('L');
+    }
+    let d = 'M' + points[0].x.toFixed(2) + ',' + points[0].y.toFixed(2);
+    for (let i = 0; i < points.length - 1; i++) {
+      const p0 = points[Math.max(0, i - 1)];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[Math.min(points.length - 1, i + 2)];
+      const cp1x = p1.x + (p2.x - p0.x) / 6;
+      const cp1y = p1.y + (p2.y - p0.y) / 6;
+      const cp2x = p2.x - (p3.x - p1.x) / 6;
+      const cp2y = p2.y - (p3.y - p1.y) / 6;
+      d += 'C' + cp1x.toFixed(2) + ',' + cp1y.toFixed(2) + ',' +
+           cp2x.toFixed(2) + ',' + cp2y.toFixed(2) + ',' +
+           p2.x.toFixed(2) + ',' + p2.y.toFixed(2);
+    }
+    return d;
+  }
+
+  // State
+  let W, H, gridW, gridH, cellSize;
+  const LEVELS = 14;
+  let timeOffset = 0;
+  let animGroup = null;
+  let mouseX = 0.5, mouseY = 0.5;
+  let targetMouseX = 0.5, targetMouseY = 0.5;
+  let paths = [];
+  let frameId = null;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    cellSize = Math.max(6, Math.min(10, Math.floor(Math.min(W, H) / 80)));
+    gridW = Math.ceil(W / cellSize) + 2;
+    gridH = Math.ceil(H / cellSize) + 2;
+  }
+
+  function generateField(t) {
+    const field = new Float32Array(gridW * gridH);
+    const scale = 0.004;
+    const mx = mouseX * gridW;
+    const my = mouseY * gridH;
+    for (let y = 0; y < gridH; y++) {
+      for (let x = 0; x < gridW; x++) {
+        const px = x * scale;
+        const py = y * scale;
+        let v = fbm(px + t * 0.3, py + t * 0.15, 4, 2.0, 0.5);
+        // Mouse influence: gentle warping
+        const dx = x - mx;
+        const dy = y - my;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const influence = Math.exp(-dist * dist / (gridW * 0.15 * gridW * 0.15));
+        v += influence * 0.15 * Math.sin(t * 2 + dist * 0.05);
+        field[y * gridW + x] = v;
+      }
+    }
+    return field;
+  }
+
+  function buildContourPaths(field) {
+    const min = -0.6, max = 0.6;
+    const result = [];
+    for (let i = 0; i < LEVELS; i++) {
+      const threshold = min + (max - min) * (i / (LEVELS - 1));
+      const segs = getContours(field, gridW, gridH, threshold);
+      const chains = chainsFromSegments(segs, 0.01);
+      result.push({ level: i, threshold, chains });
+    }
+    return result;
+  }
+
+  function renderToSVG(contours) {
+    // Remove old paths
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    const defs = document.createElementNS(NS, 'defs');
+
+    // Subtle background gradient
+    const bgGrad = document.createElementNS(NS, 'radialGradient');
+    bgGrad.setAttribute('id', 'bgGrad');
+    bgGrad.setAttribute('cx', '50%');
+    bgGrad.setAttribute('cy', '40%');
+    bgGrad.setAttribute('r', '70%');
+    const s1 = document.createElementNS(NS, 'stop');
+    s1.setAttribute('offset', '0%');
+    s1.setAttribute('stop-color', '#f9f5ed');
+    const s2 = document.createElementNS(NS, 'stop');
+    s2.setAttribute('offset', '100%');
+    s2.setAttribute('stop-color', '#e8dfd0');
+    bgGrad.appendChild(s1);
+    bgGrad.appendChild(s2);
+    defs.appendChild(bgGrad);
+    svg.appendChild(defs);
+
+    const bg = document.createElementNS(NS, 'rect');
+    bg.setAttribute('width', W);
+    bg.setAttribute('height', H);
+    bg.setAttribute('fill', 'url(#bgGrad)');
+    svg.appendChild(bg);
+
+    animGroup = document.createElementNS(NS, 'g');
+    svg.appendChild(animGroup);
+
+    paths = [];
+
+    for (const contour of contours) {
+      const color = palette[contour.level % palette.length];
+      const baseWidth = 0.8 + (contour.level / LEVELS) * 1.2;
+      const opacity = 0.25 + (contour.level / LEVELS) * 0.45;
+
+      for (const chain of contour.chains) {
+        const scaled = chain.map(p => ({
+          x: p.x * cellSize,
+          y: p.y * cellSize
+        }));
+        const d = smoothPath(scaled);
+        const path = document.createElementNS(NS, 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', color);
+        path.setAttribute('stroke-width', baseWidth.toFixed(2));
+        path.setAttribute('stroke-opacity', opacity.toFixed(2));
+        path.setAttribute('stroke-linecap', 'round');
+        path.setAttribute('stroke-linejoin', 'round');
+        animGroup.appendChild(path);
+        paths.push({
+          el: path,
+          level: contour.level,
+          baseWidth,
+          baseOpacity: opacity,
+          color
+        });
+      }
+    }
+
+    // Animate dash offset for a subtle flowing effect
+    for (const p of paths) {
+      const len = p.el.getTotalLength ? p.el.getTotalLength() : 1000;
+      p.totalLen = len;
+      p.el.setAttribute('stroke-dasharray', len.toFixed(1));
+      p.el.setAttribute('stroke-dashoffset', '0');
+    }
+  }
+
+  function animate(timestamp) {
+    timeOffset = timestamp * 0.0001;
+
+    // Smooth mouse follow
+    mouseX += (targetMouseX - mouseX) * 0.03;
+    mouseY += (targetMouseY - mouseY) * 0.03;
+
+    // Subtle breathing via dash offset and opacity
+    for (const p of paths) {
+      const phase = p.level * 0.7 + timeOffset * 3;
+      const breathe = Math.sin(phase) * 0.15;
+      const newOpacity = Math.max(0.1, Math.min(0.9, p.baseOpacity + breathe));
+      p.el.setAttribute('stroke-opacity', newOpacity.toFixed(3));
+
+      const drift = Math.sin(timeOffset * 2 + p.level * 0.5) * p.totalLen * 0.03;
+      p.el.setAttribute('stroke-dashoffset', drift.toFixed(1));
+
+      const widthPulse = p.baseWidth + Math.sin(phase + 1) * 0.3;
+      p.el.setAttribute('stroke-width', widthPulse.toFixed(2));
+    }
+
+    frameId = requestAnimationFrame(animate);
+  }
+
+  let regenerateTimer = null;
+  let lastGenTime = 0;
+
+  function fullRegen() {
+    const field = generateField(timeOffset);
+    const contours = buildContourPaths(field);
+    renderToSVG(contours);
+    lastGenTime = timeOffset;
+  }
+
+  function scheduleRegen() {
+    if (regenerateTimer) clearTimeout(regenerateTimer);
+    regenerateTimer = setTimeout(fullRegen, 2500);
+  }
+
+  // Periodically regenerate the field for slow evolution
+  function checkRegen() {
+    if (timeOffset - lastGenTime > 3.5) {
+      fullRegen();
+    }
+    setTimeout(checkRegen, 3000);
+  }
+
+  document.addEventListener('mousemove', function(e) {
+    targetMouseX = e.clientX / W;
+    targetMouseY = e.clientY / H;
+    scheduleRegen();
+  });
+
+  document.addEventListener('touchmove', function(e) {
+    if (e.touches.length > 0) {
+      targetMouseX = e.touches[0].clientX / W;
+      targetMouseY = e.touches[0].clientY / H;
+      scheduleRegen();
+    }
+  }, { passive: true });
+
+  window.addEventListener('resize', function() {
+    resize();
+    fullRegen();
+  });
+
+  // Boot
+  resize();
+  fullRegen();
+  frameId = requestAnimationFrame(animate);
+  setTimeout(checkRegen, 3000);
+
+})();
+</script>
+</body>
+</html>

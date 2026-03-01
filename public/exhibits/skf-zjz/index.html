@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #1a1612;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+}
+#overlay {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  color: rgba(210, 190, 160, 0.5);
+  font-size: 11px;
+  line-height: 1.6;
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+}
+#age {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  color: rgba(210, 190, 160, 0.4);
+  font-size: 12px;
+  font-family: 'Courier New', monospace;
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+  text-align: right;
+}
+#hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(210, 190, 160, 0.3);
+  font-size: 13px;
+  font-family: 'Courier New', monospace;
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+  transition: opacity 3s ease;
+  text-align: center;
+  line-height: 1.8;
+}
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<div id="overlay">contour interval: 0.05</div>
+<div id="age"></div>
+<div id="hint">click and drag to bring rain<br>the land remembers every drop</div>
+<script>
+(function() {
+  const canvas = document.getElementById('terrain');
+  const ctx = canvas.getContext('2d');
+  const ageEl = document.getElementById('age');
+  const hintEl = document.getElementById('hint');
+
+  let W, H, cols, rows, cellSize;
+  let heightMap, waterMap, sedimentMap;
+  let totalErosionCycles = 0;
+  let hintVisible = true;
+  let audioCtx = null;
+  let masterGain = null;
+  let droneOsc = null;
+  let droneGain = null;
+  let lastSoundTime = 0;
+
+  const CONTOUR_INTERVAL = 0.05;
+  const EROSION_RATE = 0.0006;
+  const DEPOSITION_RATE = 0.0004;
+  const EVAPORATION = 0.008;
+  const RAIN_AMOUNT = 0.12;
+  const RAIN_RADIUS = 10;
+
+  function init() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cellSize = Math.max(2, Math.min(4, Math.floor(Math.min(W, H) / 250)));
+    cols = Math.ceil(W / cellSize);
+    rows = Math.ceil(H / cellSize);
+
+    heightMap = new Float32Array(cols * rows);
+    waterMap = new Float32Array(cols * rows);
+    sedimentMap = new Float32Array(cols * rows);
+
+    generateTerrain();
+  }
+
+  // Seeded PRNG for reproducible terrain across sessions
+  let seed = (Date.now() * 9301 + 49297) % 233280;
+  function rand() {
+    seed = (seed * 9301 + 49297) % 233280;
+    return seed / 233280;
+  }
+
+  function generateTerrain() {
+    const octaves = 6;
+    const persistence = 0.52;
+
+    const grids = [];
+    for (let o = 0; o < octaves; o++) {
+      const freq = Math.pow(2, o);
+      const gw = Math.ceil(cols / (50 / freq)) + 2;
+      const gh = Math.ceil(rows / (50 / freq)) + 2;
+      const g = new Float32Array(gw * gh);
+      for (let i = 0; i < g.length; i++) g[i] = rand();
+      grids.push({ data: g, w: gw, h: gh });
+    }
+
+    function sampleGrid(grid, x, y) {
+      const sx = (x / cols) * (grid.w - 1);
+      const sy = (y / rows) * (grid.h - 1);
+      const ix = Math.floor(sx);
+      const iy = Math.floor(sy);
+      const fx = sx - ix;
+      const fy = sy - iy;
+      const u = fx * fx * (3 - 2 * fx);
+      const v = fy * fy * (3 - 2 * fy);
+      const g = (r, c) => grid.data[Math.min(r, grid.h - 1) * grid.w + Math.min(c, grid.w - 1)];
+      return g(iy, ix) * (1 - u) * (1 - v) +
+             g(iy, ix + 1) * u * (1 - v) +
+             g(iy + 1, ix) * (1 - u) * v +
+             g(iy + 1, ix + 1) * u * v;
+    }
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        let val = 0, amp = 1, total = 0;
+        for (let o = 0; o < octaves; o++) {
+          val += sampleGrid(grids[o], x, y) * amp;
+          total += amp;
+          amp *= persistence;
+        }
+        val /= total;
+
+        // Ridge formation
+        val = 1 - Math.abs(val * 2 - 1);
+        val = val * val;
+
+        // Radial falloff from center
+        const nx = (x / cols) * 2 - 1;
+        const ny = (y / rows) * 2 - 1;
+        const dist = Math.sqrt(nx * nx + ny * ny);
+        const falloff = Math.pow(Math.max(0, 1 - dist * 0.8), 1.8);
+
+        heightMap[y * cols + x] = val * falloff * 0.95 + 0.02;
+      }
+    }
+  }
+
+  function erodeStep() {
+    // Ambient drizzle
+    if (rand() < 0.4) {
+      for (let i = 0; i < 30; i++) {
+        const rx = Math.floor(rand() * (cols - 2)) + 1;
+        const ry = Math.floor(rand() * (rows - 2)) + 1;
+        waterMap[ry * cols + rx] += 0.008;
+      }
+    }
+
+    const size = cols * rows;
+    const newWater = new Float32Array(size);
+    const newSediment = new Float32Array(size);
+    const newHeight = new Float32Array(heightMap);
+
+    for (let y = 1; y < rows - 1; y++) {
+      for (let x = 1; x < cols - 1; x++) {
+        const idx = y * cols + x;
+        const w = waterMap[idx];
+        if (w < 0.0005) continue;
+
+        const totalH = heightMap[idx] + w;
+        let lowestH = totalH;
+        let lx = x, ly = y;
+
+        // Check 8 neighbors
+        const x0 = x - 1, x2 = x + 1;
+        const y0 = y - 1, y2 = y + 1;
+        const neighbors = [
+          y0 * cols + x0, y0 * cols + x, y0 * cols + x2,
+          y  * cols + x0,                 y  * cols + x2,
+          y2 * cols + x0, y2 * cols + x, y2 * cols + x2
+        ];
+        const nCoords = [
+          [x0,y0],[x,y0],[x2,y0],
+          [x0,y],        [x2,y],
+          [x0,y2],[x,y2],[x2,y2]
+        ];
+
+        for (let n = 0; n < 8; n++) {
+          const nh = heightMap[neighbors[n]] + waterMap[neighbors[n]];
+          if (nh < lowestH) {
+            lowestH = nh;
+            lx = nCoords[n][0];
+            ly = nCoords[n][1];
+          }
+        }
+
+        const diff = totalH - lowestH;
+        if (diff > 0.0005) {
+          const flow = Math.min(w, diff * 0.45);
+          const li = ly * cols + lx;
+
+          newWater[idx] += w - flow;
+          newWater[li] += flow;
+
+          const eroded = flow * EROSION_RATE * (1 + diff * 12);
+          newHeight[idx] -= eroded;
+          const totalSed = sedimentMap[idx] + eroded;
+
+          const sedRatio = flow / Math.max(w, 0.0005);
+          const sedFlow = totalSed * sedRatio;
+          newSediment[idx] += totalSed - sedFlow;
+          newSediment[li] += sedFlow;
+        } else {
+          newWater[idx] += w;
+          newSediment[idx] += sedimentMap[idx];
+        }
+      }
+    }
+
+    for (let i = 0; i < size; i++) {
+      newWater[i] = Math.max(0, newWater[i] * (1 - EVAPORATION));
+      if (newWater[i] < 0.001 && newSediment[i] > 0) {
+        const deposit = newSediment[i] * DEPOSITION_RATE * 8;
+        newHeight[i] += deposit;
+        newSediment[i] -= deposit;
+      }
+    }
+
+    heightMap = newHeight;
+    waterMap = newWater;
+    sedimentMap = newSediment;
+    totalErosionCycles++;
+  }
+
+  function addRain(px, py) {
+    const cx = Math.floor(px / cellSize);
+    const cy = Math.floor(py / cellSize);
+
+    for (let dy = -RAIN_RADIUS; dy <= RAIN_RADIUS; dy++) {
+      for (let dx = -RAIN_RADIUS; dx <= RAIN_RADIUS; dx++) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 1 || nx >= cols - 1 || ny < 1 || ny >= rows - 1) continue;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist <= RAIN_RADIUS) {
+          const falloff = 1 - dist / RAIN_RADIUS;
+          waterMap[ny * cols + nx] += RAIN_AMOUNT * falloff * falloff;
+        }
+      }
+    }
+  }
+
+  function initAudio() {
+    if (audioCtx) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    } catch(e) { return; }
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.12;
+    masterGain.connect(audioCtx.destination);
+
+    droneOsc = audioCtx.createOscillator();
+    droneGain = audioCtx.createGain();
+    droneOsc.type = 'sine';
+    droneOsc.frequency.value = 55;
+    droneGain.gain.value = 0;
+    droneOsc.connect(droneGain);
+
+    const droneFilter = audioCtx.createBiquadFilter();
+    droneFilter.type = 'lowpass';
+    droneFilter.frequency.value = 120;
+    droneGain.connect(droneFilter);
+    droneFilter.connect(masterGain);
+
+    droneOsc.start();
+    droneGain.gain.setTargetAtTime(0.4, audioCtx.currentTime, 3.0);
+  }
+
+  function playRainSound(px, py) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+
+    // Throttle sounds to avoid stacking
+    if (now - lastSoundTime < 0.12) return;
+    lastSoundTime = now;
+
+    // Get terrain height at click for pitch mapping
+    const cx = Math.floor(px / cellSize);
+    const cy = Math.floor(py / cellSize);
+    let terrainH = 0.5;
+    if (cx >= 0 && cx < cols && cy >= 0 && cy < rows) {
+      terrainH = heightMap[cy * cols + cx];
+    }
+
+    // Filtered noise burst
+    const dur = 0.25;
+    const bufLen = Math.floor(audioCtx.sampleRate * dur);
+    const buffer = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const t = i / bufLen;
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-t * 10) * 0.2;
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = buffer;
+    const filt = audioCtx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.value = 400 + terrainH * 600;
+    filt.Q.value = 1.5;
+    src.connect(filt);
+    filt.connect(masterGain);
+    src.start(now);
+
+    // Pitched ping: high terrain = high note, low terrain = low note
+    const baseFreq = 65;
+    const pentatonic = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
+    const noteIdx = Math.floor(terrainH * (pentatonic.length - 1));
+    const semitones = pentatonic[Math.min(noteIdx, pentatonic.length - 1)];
+    const freq = baseFreq * Math.pow(2, semitones / 12);
+
+    const osc = audioCtx.createOscillator();
+    const oscGain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = freq;
+    oscGain.gain.setValueAtTime(0.08, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+    osc.connect(oscGain);
+    oscGain.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 2.0);
+  }
+
+  function updateDrone() {
+    if (!audioCtx || !droneOsc) return;
+    let totalH = 0;
+    const sampleCount = 400;
+    const len = heightMap.length;
+    for (let i = 0; i < sampleCount; i++) {
+      totalH += heightMap[Math.floor(Math.random() * len)];
+    }
+    const avgH = totalH / sampleCount;
+    // As terrain erodes lower, drone pitch drops
+    const freq = 40 + avgH * 50;
+    droneOsc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 2.0);
+  }
+
+  const palette = [
+    { h: 0.00, r: 25, g: 35, b: 30 },
+    { h: 0.10, r: 35, g: 55, b: 40 },
+    { h: 0.22, r: 55, g: 80, b: 50 },
+    { h: 0.35, r: 100, g: 115, b: 70 },
+    { h: 0.48, r: 155, g: 140, b: 95 },
+    { h: 0.60, r: 160, g: 125, b: 85 },
+    { h: 0.72, r: 145, g: 110, b: 90 },
+    { h: 0.84, r: 170, g: 160, b: 150 },
+    { h: 1.00, r: 210, g: 205, b: 200 },
+  ];
+
+  function terrainColor(h) {
+    h = Math.max(0, Math.min(1, h));
+    let i = 0;
+    while (i < palette.length - 2 && palette[i + 1].h < h) i++;
+    const c0 = palette[i], c1 = palette[i + 1];
+    const t = (h - c0.h) / (c1.h - c0.h);
+    return {
+      r: c0.r + (c1.r - c0.r) * t,
+      g: c0.g + (c1.g - c0.g) * t,
+      b: c0.b + (c1.b - c0.b) * t,
+    };
+  }
+
+  function render() {
+    const imgData = ctx.createImageData(W, H);
+    const px = imgData.data;
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const idx = y * cols + x;
+        const h = heightMap[idx];
+        const w = waterMap[idx];
+
+        // Contour detection
+        let isContour = false;
+        let isMajor = false;
+        if (x > 0 && x < cols - 1 && y > 0 && y < rows - 1) {
+          const hq = Math.floor(h / CONTOUR_INTERVAL);
+          isMajor = hq % 5 === 0;
+          const n = [
+            heightMap[(y-1)*cols+x], heightMap[(y+1)*cols+x],
+            heightMap[y*cols+(x-1)], heightMap[y*cols+(x+1)]
+          ];
+          for (let i = 0; i < 4; i++) {
+            if (Math.floor(n[i] / CONTOUR_INTERVAL) !== hq) {
+              isContour = true;
+              break;
+            }
+          }
+        }
+
+        const c = terrainColor(h);
+        let r = c.r, g = c.g, b = c.b;
+
+        // Water overlay: blue-green tint proportional to depth
+        if (w > 0.005) {
+          const wt = Math.min(1, w * 4);
+          r = r * (1 - wt * 0.7) + 30 * wt * 0.7;
+          g = g * (1 - wt * 0.5) + 65 * wt * 0.5;
+          b = b * (1 - wt * 0.3) + 130 * wt * 0.3;
+        }
+
+        // Contour lines darken
+        if (isContour) {
+          const f = isMajor ? 0.3 : 0.55;
+          r *= f; g *= f; b *= f;
+        }
+
+        // Hillshade from NW
+        if (x > 0 && x < cols - 1 && y > 0 && y < rows - 1) {
+          const dx = heightMap[y*cols+(x+1)] - heightMap[y*cols+(x-1)];
+          const dy = heightMap[(y+1)*cols+x] - heightMap[(y-1)*cols+x];
+          const shade = Math.max(0.35, Math.min(1.4, 0.5 + dx * 4 - dy * 4));
+          r *= shade; g *= shade; b *= shade;
+        }
+
+        // Clamp
+        r = Math.max(0, Math.min(255, r | 0));
+        g = Math.max(0, Math.min(255, g | 0));
+        b = Math.max(0, Math.min(255, b | 0));
+
+        // Write cell pixels
+        const pyStart = y * cellSize;
+        const pyEnd = Math.min(pyStart + cellSize, H);
+        const pxStart = x * cellSize;
+        const pxEnd = Math.min(pxStart + cellSize, W);
+
+        for (let py = pyStart; py < pyEnd; py++) {
+          const rowOff = py * W;
+          for (let ppx = pxStart; ppx < pxEnd; ppx++) {
+            const pi = (rowOff + ppx) << 2;
+            px[pi] = r;
+            px[pi+1] = g;
+            px[pi+2] = b;
+            px[pi+3] = 255;
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  function formatAge(cycles) {
+    const years = cycles * 800;
+    if (years < 1000) return Math.floor(years) + ' years';
+    if (years < 1000000) return (years / 1000).toFixed(1) + ' thousand years';
+    return (years / 1000000).toFixed(2) + ' million years';
+  }
+
+  let lastRender = 0;
+  const RENDER_INTERVAL = 70;
+  let isPointerDown = false;
+  let pointerX = 0, pointerY = 0;
+
+  function loop(timestamp) {
+    for (let i = 0; i < 4; i++) erodeStep();
+
+    if (isPointerDown) {
+      addRain(pointerX, pointerY);
+      playRainSound(pointerX, pointerY);
+    }
+
+    if (timestamp - lastRender > RENDER_INTERVAL) {
+      render();
+      updateDrone();
+      ageEl.textContent = formatAge(totalErosionCycles);
+      lastRender = timestamp;
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    initAudio();
+    isPointerDown = true;
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+    addRain(e.clientX, e.clientY);
+    playRainSound(e.clientX, e.clientY);
+
+    if (hintVisible) {
+      hintEl.style.opacity = '0';
+      hintVisible = false;
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+  });
+
+  canvas.addEventListener('pointerup', () => { isPointerDown = false; });
+  canvas.addEventListener('pointerleave', () => { isPointerDown = false; });
+  canvas.addEventListener('touchstart', (e) => { e.preventDefault(); }, { passive: false });
+
+  window.addEventListener('resize', () => {
+    const oldCols = cols, oldRows = rows, oldH = heightMap;
+
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cellSize = Math.max(2, Math.min(4, Math.floor(Math.min(W, H) / 250)));
+    cols = Math.ceil(W / cellSize);
+    rows = Math.ceil(H / cellSize);
+
+    const newH = new Float32Array(cols * rows);
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const ox = Math.min(Math.floor(x / cols * oldCols), oldCols - 1);
+        const oy = Math.min(Math.floor(y / rows * oldRows), oldRows - 1);
+        newH[y * cols + x] = oldH[oy * oldCols + ox];
+      }
+    }
+    heightMap = newH;
+    waterMap = new Float32Array(cols * rows);
+    sedimentMap = new Float32Array(cols * rows);
+  });
+
+  init();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

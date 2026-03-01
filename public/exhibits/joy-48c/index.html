@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Joy, made visible</title>
+    <meta name="description" content="A bright field of color that responds to your hand. Turn on sound if you want." />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Joy exhibit">
+      <header class="top">
+        <div class="title">
+          <h1>Joy, made visible</h1>
+          <p>
+            Move your pointer. Leave a little trace. If you want, enable sound and it will chime.
+          </p>
+        </div>
+        <div class="controls" role="group" aria-label="Controls">
+          <button id="soundBtn" class="btn" type="button" aria-pressed="false">
+            Enable sound
+          </button>
+          <button id="clearBtn" class="btn btn-quiet" type="button">
+            Clear
+          </button>
+        </div>
+      </header>
+
+      <section class="stage" aria-label="Interactive field">
+        <svg id="field" class="field" viewBox="0 0 1000 700" preserveAspectRatio="none" role="img" aria-label="A responsive field of color">
+          <defs>
+            <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#fff1d6" />
+              <stop offset="0.42" stop-color="#f6fbff" />
+              <stop offset="1" stop-color="#f3e7ff" />
+            </linearGradient>
+
+            <filter id="goo" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="b" />
+              <feColorMatrix
+                in="b"
+                mode="matrix"
+                values="
+                  1 0 0 0 0
+                  0 1 0 0 0
+                  0 0 1 0 0
+                  0 0 0 18 -7"
+                result="g"
+              />
+              <feComposite in="SourceGraphic" in2="g" operator="atop" />
+            </filter>
+
+            <filter id="shimmer" x="-30%" y="-30%" width="160%" height="160%">
+              <feTurbulence id="turb" type="fractalNoise" baseFrequency="0.012" numOctaves="2" seed="2" result="noise" />
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="18" />
+            </filter>
+
+            <linearGradient id="trail" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#ff5078" stop-opacity="0" />
+              <stop offset="0.2" stop-color="#ff5078" stop-opacity="0.85" />
+              <stop offset="0.55" stop-color="#50aaff" stop-opacity="0.85" />
+              <stop offset="0.85" stop-color="#50ffb1" stop-opacity="0.8" />
+              <stop offset="1" stop-color="#ffd250" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+
+          <rect x="0" y="0" width="1000" height="700" fill="url(#bg)" />
+
+          <g id="blobs" filter="url(#goo)" opacity="0.95"></g>
+          <g id="trails" filter="url(#shimmer)"></g>
+          <g id="sparks" opacity="0.9"></g>
+        </svg>
+
+        <div class="hint" aria-hidden="true">
+          Drag. Tap. Draw.
+        </div>
+      </section>
+
+      <footer class="foot">
+        <p>
+          Tip: Slow movement makes longer ribbons. Fast movement makes brighter sparks.
+        </p>
+      </footer>
+    </main>
+
+    <noscript>
+      <div class="noscript">
+        This piece needs JavaScript enabled.
+      </div>
+    </noscript>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

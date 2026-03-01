@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="titleBlock">
+          <div class="kicker">A small game from model theory</div>
+          <h1>Back and Forth</h1>
+          <p class="sub">
+            You play a short picking game on two finite graphs. The goal is to keep a partial
+            match that respects colors and edges.
+          </p>
+        </div>
+        <div class="controls" role="group" aria-label="Game controls">
+          <label class="field">
+            <span class="label">Nodes</span>
+            <input id="nodes" type="range" min="6" max="22" step="1" value="12" />
+            <span id="nodesVal" class="pill" aria-live="polite">12</span>
+          </label>
+          <label class="field">
+            <span class="label">Rounds</span>
+            <input id="rounds" type="range" min="1" max="10" step="1" value="5" />
+            <span id="roundsVal" class="pill" aria-live="polite">5</span>
+          </label>
+          <label class="toggle">
+            <input id="autoDup" type="checkbox" checked />
+            <span>Auto duplicator</span>
+          </label>
+          <div class="buttons">
+            <button id="newGame" class="btn primary" type="button">New graphs</button>
+            <button id="undo" class="btn" type="button" disabled>Undo</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="stage">
+        <section class="pane" aria-label="Left structure">
+          <div class="paneHead">
+            <div class="paneTitle">Structure A</div>
+            <div class="paneMeta" id="metaA">Ready</div>
+          </div>
+          <canvas id="canvasA"></canvas>
+        </section>
+
+        <section class="mid" aria-label="Status and mapping">
+          <div class="card">
+            <div class="row">
+              <div class="stat">
+                <div class="statLabel">Turn</div>
+                <div id="turn" class="statValue">1</div>
+              </div>
+              <div class="stat">
+                <div class="statLabel">Moves left</div>
+                <div id="left" class="statValue">5</div>
+              </div>
+            </div>
+            <div id="prompt" class="prompt" aria-live="polite">
+              Pick a node in either structure.
+            </div>
+            <div class="legend">
+              <div class="legendItem">
+                <span class="swatch c0" aria-hidden="true"></span>
+                <span>Color 1</span>
+              </div>
+              <div class="legendItem">
+                <span class="swatch c1" aria-hidden="true"></span>
+                <span>Color 2</span>
+              </div>
+              <div class="legendItem">
+                <span class="swatch c2" aria-hidden="true"></span>
+                <span>Color 3</span>
+              </div>
+            </div>
+            <div class="mapping">
+              <div class="mappingTitle">Current matching</div>
+              <ol id="pairs" class="pairs" aria-label="Matched pairs"></ol>
+            </div>
+            <details class="help">
+              <summary>What is the rule?</summary>
+              <div class="helpBody">
+                <p>
+                  Each round, Spoiler picks one node in one structure. Duplicator must answer by
+                  picking a node in the other structure.
+                </p>
+                <p>
+                  The chosen pairs build a partial map. Duplicator loses immediately if the map is
+                  not a partial isomorphism on the picked nodes.
+                </p>
+                <ul>
+                  <li>Matched nodes must have the same color.</li>
+                  <li>
+                    For any two picked nodes, an edge exists between them in A if and only if an
+                    edge exists between their mates in B.
+                  </li>
+                </ul>
+                <p>
+                  If Duplicator survives all rounds, the structures look the same to formulas of
+                  quantifier depth up to the chosen number of rounds.
+                </p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section class="pane" aria-label="Right structure">
+          <div class="paneHead">
+            <div class="paneTitle">Structure B</div>
+            <div class="paneMeta" id="metaB">Ready</div>
+          </div>
+          <canvas id="canvasB"></canvas>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="footLeft">
+          Tip: click or tap nodes. Use Undo if you misclick.
+        </div>
+        <div class="footRight" id="result" aria-live="polite"></div>
+      </footer>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

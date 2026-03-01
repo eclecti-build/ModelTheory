@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Standing Waves</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  background: #000;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: crosshair;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255,255,255,0.35);
+  font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 3s;
+}
+#info.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="info">click to place wave sources. move to shift frequencies. up to 12 sources.</div>
+<script>
+const canvas = document.getElementById('gl');
+const info = document.getElementById('info');
+const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
+
+if (!gl) {
+  document.body.innerHTML = '<p style="color:#fff;padding:2em;font-family:sans-serif;">WebGL not available.</p>';
+  throw new Error('No WebGL');
+}
+
+const MAX_SOURCES = 12;
+let sources = [];
+let mouseX = 0.5, mouseY = 0.5;
+let time = 0;
+let audioCtx = null;
+let oscillators = [];
+let gainNodes = [];
+let masterGain = null;
+let audioStarted = false;
+let infoTimeout;
+
+function initAudio() {
+  if (audioStarted) return;
+  audioStarted = true;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.15;
+  masterGain.connect(audioCtx.destination);
+}
+
+function updateAudio() {
+  if (!audioCtx) return;
+
+  while (oscillators.length < sources.length) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 220;
+    gain.gain.value = 0;
+    osc.connect(gain);
+    gain.connect(masterGain);
+    osc.start();
+    oscillators.push(osc);
+    gainNodes.push(gain);
+  }
+
+  while (oscillators.length > sources.length) {
+    const osc = oscillators.pop();
+    const gain = gainNodes.pop();
+    osc.stop();
+    osc.disconnect();
+    gain.disconnect();
+  }
+
+  const now = audioCtx.currentTime;
+  for (let i = 0; i < sources.length; i++) {
+    const s = sources[i];
+    const dx = s.x - mouseX;
+    const dy = s.y - mouseY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const baseFreq = 110 + s.freq * 220;
+    const modulated = baseFreq * (1 + dist * 0.5);
+    oscillators[i].frequency.setTargetAtTime(modulated, now, 0.05);
+    const vol = Math.max(0, 1 - dist * 2.0) / Math.max(sources.length, 1);
+    gainNodes[i].gain.setTargetAtTime(vol, now, 0.05);
+  }
+}
+
+// Vertex shader
+const vsSource = `
+attribute vec2 aPos;
+void main() {
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+// Fragment shader: computes wave interference per-pixel
+const fsSource = `
+precision highp float;
+uniform vec2 uResolution;
+uniform float uTime;
+uniform vec2 uMouse;
+uniform int uNumSources;
+uniform vec2 uSources[${MAX_SOURCES}];
+uniform float uFreqs[${MAX_SOURCES}];
+uniform float uPhases[${MAX_SOURCES}];
+
+vec3 palette(float t) {
+  // cool-warm palette based on interference amplitude
+  vec3 a = vec3(0.02, 0.01, 0.04);
+  vec3 b = vec3(0.4, 0.3, 0.6);
+  vec3 c = vec3(0.7, 0.5, 0.3);
+  vec3 d = vec3(0.15, 0.6, 0.85);
+
+  float s = t * 0.5 + 0.5; // map [-1,1] to [0,1]
+  // constructive interference: bright cyan/white
+  // destructive interference: deep indigo/black
+  // near zero: warm amber
+  if (t > 0.0) {
+    return mix(a, d, s * s) + b * s * 0.4;
+  } else {
+    return mix(a, c * 0.3, (1.0 - s) * 0.5);
+  }
+}
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / uResolution;
+  vec2 aspect = vec2(uResolution.x / uResolution.y, 1.0);
+  vec2 p = uv * aspect;
+
+  float amplitude = 0.0;
+  float k = 40.0; // wave number (spatial frequency)
+  float omega = 3.0; // temporal frequency
+
+  for (int i = 0; i < ${MAX_SOURCES}; i++) {
+    if (i >= uNumSources) break;
+    vec2 src = uSources[i] * aspect;
+    float r = length(p - src);
+    float freq = uFreqs[i];
+    float phase = uPhases[i];
+    // wave equation: A * sin(kr - wt + phi) / (1 + r*decay)
+    float decay = 3.0;
+    float wave = sin(k * r * freq - omega * uTime + phase) / (1.0 + r * decay);
+    amplitude += wave;
+  }
+
+  // mouse proximity creates a subtle warping
+  vec2 mp = uMouse * aspect;
+  float md = length(p - mp);
+  float mousePulse = 0.15 * sin(k * 0.5 * md - omega * uTime * 1.3) / (1.0 + md * 5.0);
+  amplitude += mousePulse;
+
+  // clamp and normalize
+  float norm = clamp(amplitude, -1.0, 1.0);
+
+  vec3 color = palette(norm);
+
+  // add subtle nodal line glow where amplitude is near zero
+  float edge = 1.0 - smoothstep(0.0, 0.08, abs(norm));
+  color += vec3(0.4, 0.25, 0.1) * edge * 0.5;
+
+  // vignette
+  float vig = 1.0 - 0.4 * length(uv - 0.5);
+  color *= vig;
+
+  gl_FragColor = vec4(color, 1.0);
+}`;
+
+function createShader(type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(shader));
+    gl.deleteShader(shader);
+    return null;
+  }
+  return shader;
+}
+
+const vs = createShader(gl.VERTEX_SHADER, vsSource);
+const fs = createShader(gl.FRAGMENT_SHADER, fsSource);
+const program = gl.createProgram();
+gl.attachShader(program, vs);
+gl.attachShader(program, fs);
+gl.linkProgram(program);
+
+if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+  console.error(gl.getProgramInfoLog(program));
+}
+
+gl.useProgram(program);
+
+// Full-screen quad
+const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(program, 'aPos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+// Uniforms
+const uResolution = gl.getUniformLocation(program, 'uResolution');
+const uTime = gl.getUniformLocation(program, 'uTime');
+const uMouse = gl.getUniformLocation(program, 'uMouse');
+const uNumSources = gl.getUniformLocation(program, 'uNumSources');
+const uSources = [];
+const uFreqs = [];
+const uPhases = [];
+for (let i = 0; i < MAX_SOURCES; i++) {
+  uSources.push(gl.getUniformLocation(program, `uSources[${i}]`));
+  uFreqs.push(gl.getUniformLocation(program, `uFreqs[${i}]`));
+  uPhases.push(gl.getUniformLocation(program, `uPhases[${i}]`));
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  canvas.width = Math.floor(w * dpr);
+  canvas.height = Math.floor(h * dpr);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+
+// Seed with 3 initial sources in a triangle
+function seedSources() {
+  const cx = 0.5, cy = 0.5, r = 0.18;
+  for (let i = 0; i < 3; i++) {
+    const angle = (i / 3) * Math.PI * 2 - Math.PI / 2;
+    sources.push({
+      x: cx + Math.cos(angle) * r,
+      y: cy + Math.sin(angle) * r,
+      freq: 0.8 + Math.random() * 0.4,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+}
+
+canvas.addEventListener('click', (e) => {
+  initAudio();
+  if (sources.length >= MAX_SOURCES) {
+    // replace oldest
+    sources.shift();
+  }
+  const rect = canvas.getBoundingClientRect();
+  sources.push({
+    x: (e.clientX - rect.left) / rect.width,
+    y: 1 - (e.clientY - rect.top) / rect.height,
+    freq: 0.6 + Math.random() * 0.8,
+    phase: Math.random() * Math.PI * 2
+  });
+
+  clearTimeout(infoTimeout);
+  infoTimeout = setTimeout(() => info.classList.add('hidden'), 1000);
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  mouseX = (e.clientX - rect.left) / rect.width;
+  mouseY = 1 - (e.clientY - rect.top) / rect.height;
+});
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const t = e.touches[0];
+  mouseX = (t.clientX - rect.left) / rect.width;
+  mouseY = 1 - (t.clientY - rect.top) / rect.height;
+}, { passive: false });
+
+canvas.addEventListener('touchstart', (e) => {
+  initAudio();
+  const rect = canvas.getBoundingClientRect();
+  const t = e.touches[0];
+  if (sources.length >= MAX_SOURCES) sources.shift();
+  sources.push({
+    x: (t.clientX - rect.left) / rect.width,
+    y: 1 - (t.clientY - rect.top) / rect.height,
+    freq: 0.6 + Math.random() * 0.8,
+    phase: Math.random() * Math.PI * 2
+  });
+});
+
+window.addEventListener('resize', resize);
+
+function render(ts) {
+  time = ts * 0.001;
+
+  gl.uniform2f(uResolution, canvas.width, canvas.height);
+  gl.uniform1f(uTime, time);
+  gl.uniform2f(uMouse, mouseX, mouseY);
+  gl.uniform1i(uNumSources, sources.length);
+
+  for (let i = 0; i < MAX_SOURCES; i++) {
+    if (i < sources.length) {
+      gl.uniform2f(uSources[i], sources[i].x, sources[i].y);
+      gl.uniform1f(uFreqs[i], sources[i].freq);
+      gl.uniform1f(uPhases[i], sources[i].phase);
+    } else {
+      gl.uniform2f(uSources[i], -10, -10);
+      gl.uniform1f(uFreqs[i], 1);
+      gl.uniform1f(uPhases[i], 0);
+    }
+  }
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  updateAudio();
+  requestAnimationFrame(render);
+}
+
+resize();
+seedSources();
+
+infoTimeout = setTimeout(() => info.classList.add('hidden'), 6000);
+
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

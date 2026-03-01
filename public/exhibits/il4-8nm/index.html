@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth Pebbles</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Back-and-Forth Pebbles">
+      <header class="top">
+        <div class="title">
+          <h1>Back-and-Forth Pebbles</h1>
+          <p class="sub">
+            Click a node in either graph. The other side responds. The map tries to stay consistent.
+          </p>
+        </div>
+
+        <section class="panel" aria-label="Controls">
+          <div class="row">
+            <label class="field">
+              <span class="k">Nodes</span>
+              <input id="nodes" type="range" min="6" max="16" step="1" value="10" />
+              <span id="nodesVal" class="v" aria-hidden="true">10</span>
+            </label>
+
+            <label class="field">
+              <span class="k">Rounds</span>
+              <input id="rounds" type="range" min="1" max="10" step="1" value="5" />
+              <span id="roundsVal" class="v" aria-hidden="true">5</span>
+            </label>
+
+            <label class="field">
+              <span class="k">Similarity</span>
+              <input id="sim" type="range" min="0" max="100" step="1" value="70" />
+              <span id="simVal" class="v" aria-hidden="true">70</span>
+            </label>
+          </div>
+
+          <div class="row">
+            <label class="field grow">
+              <span class="k">Seed</span>
+              <input id="seed" type="text" value="il4-8nm" autocomplete="off" spellcheck="false" />
+            </label>
+
+            <button id="new" class="btn">New structures</button>
+            <button id="reset" class="btn ghost">Reset pebbles</button>
+          </div>
+
+          <div class="row statusRow" aria-label="Status">
+            <div class="status">
+              <div class="pill" id="pill">
+                <span class="dot" aria-hidden="true"></span>
+                <span id="statusText">Ready.</span>
+              </div>
+              <div class="mini">
+                <span class="miniK">Remaining</span>
+                <span id="remaining" class="miniV">5</span>
+              </div>
+              <div class="mini">
+                <span class="miniK">Mode</span>
+                <span id="mode" class="miniV">Play</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </header>
+
+      <section class="stage" aria-label="Game canvas">
+        <canvas id="c" role="img" aria-label="Two graphs with pebbles"></canvas>
+        <div class="legend" aria-hidden="true">
+          <div class="lbl left">A</div>
+          <div class="lbl right">B</div>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <details>
+          <summary>What is this?</summary>
+          <div class="text">
+            <p>
+              This is a tiny back-and-forth pebble game on two finite graphs. Each round you place a pebble on a node
+              in either graph. The other side picks a node in the other graph and tries to keep the pebble map
+              consistent with edges and non-edges among pebbled nodes.
+            </p>
+            <p>
+              If a newly placed pair forces a mismatch, the map breaks and the round is marked as a loss.
+              Use the sliders to change size, round count, and how similar the two graphs start out.
+            </p>
+            <p class="hint">
+              Tip: click near a node. You can play in either graph each round.
+            </p>
+          </div>
+        </details>
+      </footer>
+    </main>
+
+    <noscript>
+      <div class="noscript">
+        This exhibit needs JavaScript enabled.
+      </div>
+    </noscript>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

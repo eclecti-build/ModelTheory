@@ -1,0 +1,66 @@
+:root {
+    --bg-color: #fcfcfc;
+    --text-color: #333;
+    --item-size: 80px;
+    --gap: 20px;
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg-color);
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.container {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--item-size), 1fr));
+    grid-template-rows: repeat(auto-fill, minmax(var(--item-size), 1fr));
+    gap: var(--gap);
+    padding: var(--gap);
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    justify-content: center;
+    align-content: center;
+}
+
+.cell {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: rgba(200, 200, 255, 0.3);
+    transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), background-color 0.2s ease;
+    mix-blend-mode: multiply;
+    cursor: pointer;
+    will-change: transform, background-color;
+}
+
+.cell.active {
+    transform: scale(1.5);
+    background: rgba(100, 150, 255, 0.6);
+    filter: url(#glow);
+    z-index: 10;
+}
+
+.instructions {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 255, 255, 0.8);
+    padding: 10px 20px;
+    border-radius: 20px;
+    font-size: 14px;
+    color: var(--text-color);
+    pointer-events: none;
+    transition: opacity 1s ease;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+}
+
+.instructions.hidden {
+    opacity: 0;
+}

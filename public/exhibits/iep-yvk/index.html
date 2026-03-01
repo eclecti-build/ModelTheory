@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #05070a;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 170, 210, 0.5);
+  font-size: 12px;
+  letter-spacing: 0.15em;
+  pointer-events: none;
+  transition: opacity 2s ease;
+  text-transform: lowercase;
+}
+
+#hint.fade { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">touch to remember</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H, dpr;
+  const sources = [];
+  const particles = [];
+  const trailCanvas = document.createElement('canvas');
+  const trailCtx = trailCanvas.getContext('2d');
+  let time = 0;
+  let interacted = false;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    trailCanvas.width = W * dpr;
+    trailCanvas.height = H * dpr;
+    trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Color palette: deep ocean blues, phosphorescent teals, memory-white
+  function waveColor(phase) {
+    const r = 40 + 30 * Math.sin(phase * 0.7);
+    const g = 100 + 70 * Math.sin(phase * 0.5 + 1.2);
+    const b = 180 + 60 * Math.sin(phase * 0.3 + 2.4);
+    return { r: Math.floor(r), g: Math.floor(g), b: Math.floor(b) };
+  }
+
+  class WaveSource {
+    constructor(x, y, born) {
+      this.x = x;
+      this.y = y;
+      this.born = born;
+      this.strength = 1.0;
+      this.speed = 60 + Math.random() * 40;
+      this.decay = 0.012 + Math.random() * 0.008;
+      this.phase = Math.random() * Math.PI * 2;
+      this.freq = 0.015 + Math.random() * 0.01;
+    }
+
+    valueAt(px, py, t) {
+      const dx = px - this.x;
+      const dy = py - this.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const age = t - this.born;
+      const wavefront = age * this.speed;
+      const distFromFront = Math.abs(dist - wavefront);
+
+      if (distFromFront > 120) return 0;
+
+      const envelope = Math.exp(-distFromFront * 0.025) * this.strength;
+      const wave = Math.sin(dist * this.freq - age * 2.5 + this.phase);
+      return envelope * wave;
+    }
+
+    update(dt) {
+      this.strength -= this.decay * dt;
+      if (this.strength < 0) this.strength = 0;
+    }
+
+    alive() {
+      return this.strength > 0.01;
+    }
+  }
+
+  class Particle {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.vx = 0;
+      this.vy = 0;
+      this.life = 0.6 + Math.random() * 0.4;
+      this.maxLife = this.life;
+      this.size = 0.8 + Math.random() * 1.2;
+      this.hueShift = Math.random() * 2;
+    }
+
+    update(dt) {
+      let totalVal = 0;
+      let gradX = 0;
+      let gradY = 0;
+      const eps = 2;
+
+      for (const src of sources) {
+        const val = src.valueAt(this.x, this.y, time);
+        const vRight = src.valueAt(this.x + eps, this.y, time);
+        const vUp = src.valueAt(this.x, this.y + eps, time);
+        totalVal += val;
+        gradX += (vRight - val) / eps;
+        gradY += (vUp - val) / eps;
+      }
+
+      // Curl noise: perpendicular to gradient
+      const curlX = -gradY;
+      const curlY = gradX;
+
+      const force = 80;
+      this.vx += curlX * force * dt;
+      this.vy += curlY * force * dt;
+
+      // Slight drift influenced by wave value
+      this.vx += totalVal * 8 * dt;
+      this.vy += Math.sin(time * 0.3 + this.x * 0.005) * 3 * dt;
+
+      // Damping
+      this.vx *= 0.96;
+      this.vy *= 0.96;
+
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+
+      this.life -= dt * 0.05;
+
+      // Wrap
+      if (this.x < -20) this.x += W + 40;
+      if (this.x > W + 20) this.x -= W + 40;
+      if (this.y < -20) this.y += H + 40;
+      if (this.y > H + 20) this.y -= H + 40;
+
+      if (this.life <= 0) this.reset();
+    }
+
+    draw(ctx) {
+      const alpha = Math.pow(this.life / this.maxLife, 0.5) * 0.6;
+      if (alpha < 0.01) return;
+
+      const phase = time * 0.2 + this.hueShift;
+      const c = waveColor(phase);
+      ctx.fillStyle = `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Seed initial ambient sources
+  function seedAmbient() {
+    for (let i = 0; i < 3; i++) {
+      sources.push(new WaveSource(
+        W * (0.2 + Math.random() * 0.6),
+        H * (0.2 + Math.random() * 0.6),
+        time - Math.random() * 2
+      ));
+    }
+  }
+
+  // Create particles
+  function initParticles() {
+    const count = Math.min(Math.floor(W * H / 800), 3000);
+    particles.length = 0;
+    for (let i = 0; i < count; i++) {
+      particles.push(new Particle());
+    }
+  }
+
+  seedAmbient();
+  initParticles();
+
+  window.addEventListener('resize', () => {
+    initParticles();
+    seedAmbient();
+  });
+
+  function addSource(x, y) {
+    sources.push(new WaveSource(x, y, time));
+    if (!interacted) {
+      interacted = true;
+      hint.classList.add('fade');
+      setTimeout(() => hint.style.display = 'none', 2500);
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    addSource(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.buttons > 0 && Math.random() < 0.3) {
+      addSource(e.clientX, e.clientY);
+    }
+  });
+
+  // Ambient source spawning
+  let nextAmbient = 4 + Math.random() * 6;
+
+  // Draw wave field as a subtle background glow
+  function drawWaveField() {
+    if (sources.length === 0) return;
+
+    const step = 12;
+    for (let x = 0; x < W; x += step) {
+      for (let y = 0; y < H; y += step) {
+        let val = 0;
+        for (const src of sources) {
+          val += src.valueAt(x, y, time);
+        }
+        if (Math.abs(val) < 0.05) continue;
+
+        const intensity = Math.abs(val);
+        const sign = val > 0 ? 1 : -1;
+        const alpha = Math.min(intensity * 0.08, 0.15);
+
+        if (sign > 0) {
+          ctx.fillStyle = `rgba(60, 140, 200, ${alpha})`;
+        } else {
+          ctx.fillStyle = `rgba(20, 60, 100, ${alpha * 0.6})`;
+        }
+        ctx.fillRect(x - step / 2, y - step / 2, step, step);
+      }
+    }
+  }
+
+  // Draw interference rings at sources
+  function drawSourceRings() {
+    for (const src of sources) {
+      if (src.strength < 0.05) continue;
+      const age = time - src.born;
+      const radius = age * src.speed;
+      const alpha = src.strength * 0.15;
+
+      ctx.strokeStyle = `rgba(100, 180, 230, ${alpha})`;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.arc(src.x, src.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (radius > 30) {
+        ctx.strokeStyle = `rgba(80, 150, 200, ${alpha * 0.4})`;
+        ctx.beginPath();
+        ctx.arc(src.x, src.y, radius * 0.7, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  let last = performance.now();
+
+  function frame(now) {
+    const rawDt = (now - last) / 1000;
+    const dt = Math.min(rawDt, 0.05);
+    last = now;
+    time += dt;
+
+    // Fade trail canvas
+    trailCtx.fillStyle = 'rgba(5, 7, 10, 0.04)';
+    trailCtx.fillRect(0, 0, W, H);
+
+    // Draw particles to trail canvas
+    for (const p of particles) {
+      p.update(dt);
+      p.draw(trailCtx);
+    }
+
+    // Update and cull sources
+    for (let i = sources.length - 1; i >= 0; i--) {
+      sources[i].update(dt);
+      if (!sources[i].alive()) {
+        sources.splice(i, 1);
+      }
+    }
+
+    // Ambient source spawning
+    nextAmbient -= dt;
+    if (nextAmbient <= 0) {
+      sources.push(new WaveSource(
+        Math.random() * W,
+        Math.random() * H,
+        time
+      ));
+      nextAmbient = 5 + Math.random() * 8;
+    }
+
+    // Composite
+    ctx.fillStyle = '#05070a';
+    ctx.fillRect(0, 0, W, H);
+
+    drawWaveField();
+    drawSourceRings();
+
+    // Draw trail layer
+    ctx.globalAlpha = 0.92;
+    ctx.drawImage(trailCanvas, 0, 0, W * dpr, H * dpr, 0, 0, W, H);
+    ctx.globalAlpha = 1.0;
+
+    // Draw bright current particles on top
+    for (const p of particles) {
+      const phase = time * 0.15 + p.hueShift;
+      const c = waveColor(phase);
+      const alpha = Math.pow(p.life / p.maxLife, 0.7) * 0.3;
+      if (alpha < 0.02) continue;
+
+      // Glow
+      const glow = p.size * 3;
+      const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glow);
+      grad.addColorStop(0, `rgba(${c.r + 60}, ${c.g + 40}, ${c.b + 20}, ${alpha})`);
+      grad.addColorStop(1, `rgba(${c.r}, ${c.g}, ${c.b}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, glow, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle vignette
+    const vigGrad = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+    vigGrad.addColorStop(0, 'rgba(5, 7, 10, 0)');
+    vigGrad.addColorStop(1, 'rgba(5, 7, 10, 0.5)');
+    ctx.fillStyle = vigGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

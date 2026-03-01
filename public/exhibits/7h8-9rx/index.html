@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #0a0a0f;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W, H, cx, cy, radius;
+  let dpr = window.devicePixelRatio || 1;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx = W / 2;
+    cy = H / 2;
+    radius = Math.min(W, H) * 0.38;
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Particle system for erosion effect
+  const particles = [];
+  const MAX_PARTICLES = 2000;
+
+  class Particle {
+    constructor(x, y, color, life) {
+      this.x = x;
+      this.y = y;
+      this.ox = x; // origin for potential return
+      this.oy = y;
+      this.vx = (Math.random() - 0.5) * 1.2;
+      this.vy = (Math.random() - 0.5) * 1.2;
+      this.color = color;
+      this.alpha = 0.8 + Math.random() * 0.2;
+      this.life = life || 60 + Math.random() * 120;
+      this.maxLife = this.life;
+      this.size = 1 + Math.random() * 1.5;
+      this.phase = Math.random() * Math.PI * 2;
+    }
+
+    update(t) {
+      this.life--;
+      const progress = 1 - this.life / this.maxLife;
+
+      // Gentle drift with subtle sine wave motion
+      this.x += this.vx + Math.sin(t * 0.002 + this.phase) * 0.3;
+      this.y += this.vy + Math.cos(t * 0.0015 + this.phase) * 0.2;
+
+      // Slow down over time
+      this.vx *= 0.995;
+      this.vy *= 0.995;
+
+      // Gravity-like pull toward center (very subtle)
+      const dx = cx - this.x;
+      const dy = cy - this.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > 0) {
+        this.vx += dx / dist * 0.01;
+        this.vy += dy / dist * 0.01;
+      }
+
+      this.alpha = Math.max(0, (1 - progress) * 0.7);
+      return this.life > 0;
+    }
+
+    draw(ctx) {
+      ctx.globalAlpha = this.alpha;
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function emitParticles(x, y, color, count) {
+    for (let i = 0; i < count && particles.length < MAX_PARTICLES; i++) {
+      particles.push(new Particle(x, y, color));
+    }
+  }
+
+  // Offscreen canvas for sampling text/shapes to get pixel positions
+  const sampleCanvas = document.createElement('canvas');
+  const sampleCtx = sampleCanvas.getContext('2d');
+
+  function getTextPixels(text, fontSize, textX, textY) {
+    const sw = Math.ceil(fontSize * text.length * 0.8) + 20;
+    const sh = Math.ceil(fontSize * 1.4) + 20;
+    sampleCanvas.width = sw;
+    sampleCanvas.height = sh;
+    sampleCtx.clearRect(0, 0, sw, sh);
+    sampleCtx.fillStyle = '#ffffff';
+    sampleCtx.font = `bold ${fontSize}px 'Courier New', monospace`;
+    sampleCtx.textAlign = 'center';
+    sampleCtx.textBaseline = 'middle';
+    sampleCtx.fillText(text, sw / 2, sh / 2);
+
+    const imageData = sampleCtx.getImageData(0, 0, sw, sh);
+    const pixels = [];
+    const step = 2;
+    for (let py = 0; py < sh; py += step) {
+      for (let px = 0; px < sw; px += step) {
+        const i = (py * sw + px) * 4;
+        if (imageData.data[i + 3] > 128) {
+          pixels.push({
+            x: textX + (px - sw / 2),
+            y: textY + (py - sh / 2)
+          });
+        }
+      }
+    }
+    return pixels;
+  }
+
+  // Erosion state per element
+  const erosionStates = {};
+  let erosionCycle = 0;
+
+  function getErosionAmount(key, t) {
+    if (!erosionStates[key]) {
+      erosionStates[key] = {
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.0003 + Math.random() * 0.0004,
+        intensity: 0.3 + Math.random() * 0.4
+      };
+    }
+    const s = erosionStates[key];
+    // Pulsing erosion that varies over time
+    const base = Math.sin(t * s.speed + s.phase);
+    // Remap from [-1,1] to [0,1], then apply intensity
+    return Math.max(0, base) * s.intensity;
+  }
+
+  // Draw a digit with erosion
+  function drawErodingText(text, x, y, fontSize, color, erosion, t) {
+    const pixels = getTextPixels(text, fontSize, x, y);
+
+    // Sort into two groups: particles that stay and particles that erode
+    const erodeCount = Math.floor(pixels.length * erosion);
+    const shuffled = pixels.slice().sort(() => Math.random() - 0.5);
+
+    // Draw remaining pixels as the solid text
+    ctx.globalAlpha = 1 - erosion * 0.3;
+    ctx.fillStyle = color;
+    ctx.font = `bold ${fontSize}px 'Courier New', monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
+
+    // Apply erosion mask by drawing dark spots where pixels erode
+    for (let i = 0; i < erodeCount; i++) {
+      const p = shuffled[i];
+      // Emit drift particles
+      if (Math.random() < 0.08) {
+        emitParticles(p.x, p.y, color, 1);
+      }
+      // Punch holes in the text
+      ctx.globalAlpha = 0.6 + erosion * 0.4;
+      ctx.fillStyle = '#0a0a0f';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.5 + Math.random() * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Draw clock markings with erosion
+  function drawClockMarks(t) {
+    for (let i = 0; i < 60; i++) {
+      const angle = (i / 60) * Math.PI * 2 - Math.PI / 2;
+      const isHour = i % 5 === 0;
+      const innerR = isHour ? radius * 0.85 : radius * 0.9;
+      const outerR = radius * 0.95;
+      const erosion = getErosionAmount('mark_' + i, t);
+
+      const x1 = cx + Math.cos(angle) * innerR;
+      const y1 = cy + Math.sin(angle) * innerR;
+      const x2 = cx + Math.cos(angle) * outerR;
+      const y2 = cy + Math.sin(angle) * outerR;
+
+      const alpha = isHour ? (0.7 - erosion * 0.5) : (0.3 - erosion * 0.2);
+      if (alpha <= 0) continue;
+
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.strokeStyle = isHour ? '#c8b8a0' : '#5a5060';
+      ctx.lineWidth = isHour ? 2.5 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Emit particles from eroding marks
+      if (erosion > 0.2 && Math.random() < erosion * 0.05) {
+        const mx = (x1 + x2) / 2;
+        const my = (y1 + y2) / 2;
+        emitParticles(mx, my, isHour ? '#c8b8a0' : '#5a5060', 1);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Draw hour numbers
+  function drawHourNumbers(t) {
+    const fontSize = radius * 0.13;
+    for (let h = 1; h <= 12; h++) {
+      const angle = (h / 12) * Math.PI * 2 - Math.PI / 2;
+      const nr = radius * 0.73;
+      const x = cx + Math.cos(angle) * nr;
+      const y = cy + Math.sin(angle) * nr;
+      const erosion = getErosionAmount('hour_' + h, t);
+
+      drawErodingText(h.toString(), x, y, fontSize, '#d4c4a8', erosion, t);
+    }
+  }
+
+  // Draw clock hands
+  function drawHands(t) {
+    const now = new Date();
+    const sec = now.getSeconds() + now.getMilliseconds() / 1000;
+    const min = now.getMinutes() + sec / 60;
+    const hr = (now.getHours() % 12) + min / 60;
+
+    // Second hand
+    const secAngle = (sec / 60) * Math.PI * 2 - Math.PI / 2;
+    drawHand(secAngle, radius * 0.82, 1, '#e05040', 0.6, t, 'sec');
+
+    // Minute hand
+    const minAngle = (min / 60) * Math.PI * 2 - Math.PI / 2;
+    drawHand(minAngle, radius * 0.7, 2.5, '#c8b8a0', 0.8, t, 'min');
+
+    // Hour hand
+    const hrAngle = (hr / 12) * Math.PI * 2 - Math.PI / 2;
+    drawHand(hrAngle, radius * 0.5, 3.5, '#c8b8a0', 0.9, t, 'hr');
+
+    // Center dot
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = '#e05040';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawHand(angle, length, width, color, alpha, t, key) {
+    const erosion = getErosionAmount('hand_' + key, t) * 0.5;
+    const tipX = cx + Math.cos(angle) * length;
+    const tipY = cy + Math.sin(angle) * length;
+
+    ctx.globalAlpha = alpha * (1 - erosion * 0.3);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+
+    // Particle trail from the hand tip
+    if (Math.random() < 0.15 + erosion * 0.3) {
+      emitParticles(tipX, tipY, color, 1);
+    }
+
+    ctx.globalAlpha = 1;
+  }
+
+  // Draw the outer ring
+  function drawOuterRing(t) {
+    const erosion = getErosionAmount('ring', t);
+
+    // Main ring
+    ctx.globalAlpha = 0.15 - erosion * 0.08;
+    ctx.strokeStyle = '#c8b8a0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Subtle outer glow ring with erosion gaps
+    const segments = 90;
+    for (let i = 0; i < segments; i++) {
+      const segErosion = getErosionAmount('seg_' + i, t);
+      if (segErosion > 0.5) {
+        // Emit particle from gap
+        if (Math.random() < 0.02) {
+          const a = (i / segments) * Math.PI * 2;
+          emitParticles(
+            cx + Math.cos(a) * radius,
+            cy + Math.sin(a) * radius,
+            '#4a4050', 1
+          );
+        }
+        continue;
+      }
+
+      const startAngle = (i / segments) * Math.PI * 2;
+      const endAngle = ((i + 1) / segments) * Math.PI * 2;
+
+      ctx.globalAlpha = (0.08 - segErosion * 0.08);
+      ctx.strokeStyle = '#6a5a70';
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 1.02, startAngle, endAngle);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Draw the digital time readout below center
+  function drawDigitalTime(t) {
+    const now = new Date();
+    const hrs = now.getHours().toString().padStart(2, '0');
+    const mins = now.getMinutes().toString().padStart(2, '0');
+    const secs = now.getSeconds().toString().padStart(2, '0');
+    const timeStr = hrs + ':' + mins + ':' + secs;
+
+    const fontSize = radius * 0.09;
+    const y = cy + radius * 0.35;
+
+    // Each character erodes independently
+    const totalWidth = fontSize * 0.6 * timeStr.length;
+    let xOff = cx - totalWidth / 2 + fontSize * 0.3;
+
+    for (let i = 0; i < timeStr.length; i++) {
+      const ch = timeStr[i];
+      const erosion = ch === ':' ? 0 : getErosionAmount('dig_' + i, t);
+      const color = '#7a6a80';
+      drawErodingText(ch, xOff, y, fontSize, color, erosion, t);
+      xOff += fontSize * 0.6;
+    }
+  }
+
+  // Background ambient particles (dust)
+  const dustParticles = [];
+  for (let i = 0; i < 60; i++) {
+    dustParticles.push({
+      x: Math.random() * 2000,
+      y: Math.random() * 2000,
+      size: 0.5 + Math.random() * 1,
+      speed: 0.1 + Math.random() * 0.3,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.05 + Math.random() * 0.1
+    });
+  }
+
+  function drawDust(t) {
+    for (const d of dustParticles) {
+      d.x += Math.sin(t * 0.0005 + d.phase) * d.speed;
+      d.y += Math.cos(t * 0.0003 + d.phase) * d.speed * 0.7;
+
+      // Wrap around
+      if (d.x < 0) d.x = W;
+      if (d.x > W) d.x = 0;
+      if (d.y < 0) d.y = H;
+      if (d.y > H) d.y = 0;
+
+      ctx.globalAlpha = d.alpha;
+      ctx.fillStyle = '#4a3a50';
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Subtle radial gradient background
+  function drawBackground() {
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 1.8);
+    grad.addColorStop(0, '#12111a');
+    grad.addColorStop(0.5, '#0d0c14');
+    grad.addColorStop(1, '#0a0a0f');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Main loop
+  let startTime = performance.now();
+
+  function frame(timestamp) {
+    const t = timestamp - startTime;
+    erosionCycle = t;
+
+    drawBackground();
+    drawDust(t);
+    drawOuterRing(t);
+    drawClockMarks(t);
+    drawHourNumbers(t);
+    drawHands(t);
+    drawDigitalTime(t);
+
+    // Update and draw erosion particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      if (!particles[i].update(t)) {
+        particles.splice(i, 1);
+      } else {
+        particles[i].draw(ctx);
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

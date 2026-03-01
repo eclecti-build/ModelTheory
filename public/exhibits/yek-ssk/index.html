@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Tidal Memory</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  background: #07070a;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: crosshair;
+  -webkit-tap-highlight-color: transparent;
+}
+canvas { display: block; }
+#hint {
+  position: fixed;
+  bottom: 24px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: rgba(160, 165, 185, 0.3);
+  font: 11px/1.4 'Courier New', monospace;
+  letter-spacing: 0.15em;
+  pointer-events: none;
+  transition: opacity 3s;
+}
+#hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click or tap to send a ripple</div>
+<script>
+(function() {
+'use strict';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+let W, H, dpr;
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  needVoronoiRedraw = true;
+}
+
+// ---- Voronoi cells ----
+const CELL_COUNT = 60;
+let seeds = [];
+let cells = [];
+
+function generateSeeds() {
+  seeds = [];
+  for (let i = 0; i < CELL_COUNT; i++) {
+    seeds.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.12,
+      vy: (Math.random() - 0.5) * 0.12,
+      phase: Math.random() * Math.PI * 2,
+      breathRate: 0.2 + Math.random() * 0.3,
+    });
+  }
+}
+
+function generateCells() {
+  if (seeds.length === 0) generateSeeds();
+  cells = seeds.map((s, i) => ({
+    seed: s,
+    word: fragments[i % fragments.length],
+    revealAmount: 0,
+    hue: 190 + (i * 43) % 140,
+  }));
+}
+
+const fragments = [
+  'remember', 'forget', 'surface', 'depth', 'echo',
+  'dissolve', 'remain', 'trace', 'absence', 'return',
+  'drift', 'settle', 'below', 'within', 'once',
+  'still', 'almost', 'between', 'through', 'quiet',
+  'listen', 'here', 'gone', 'near', 'fading',
+  'found', 'lost', 'held', 'released', 'ripple',
+  'stone', 'water', 'shore', 'tide', 'morning',
+  'glass', 'salt', 'rain', 'breath', 'pause',
+  'wave', 'sand', 'light', 'shadow', 'current',
+  'fold', 'open', 'carry', 'rest', 'wake',
+  'name', 'voice', 'bone', 'dust', 'time',
+  'place', 'hand', 'eye', 'door', 'passage',
+];
+
+// ---- Audio ----
+let audioCtx = null;
+let reverbNode = null;
+const PENTATONIC = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
+
+function initAudio() {
+  if (audioCtx) return;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    createReverb();
+  } catch(e) {
+    audioCtx = null;
+  }
+}
+
+function createReverb() {
+  if (!audioCtx) return;
+  const len = audioCtx.sampleRate * 2;
+  const buf = audioCtx.createBuffer(2, len, audioCtx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5);
+    }
+  }
+  reverbNode = audioCtx.createConvolver();
+  reverbNode.buffer = buf;
+  const reverbGain = audioCtx.createGain();
+  reverbGain.gain.value = 0.3;
+  reverbNode.connect(reverbGain);
+  reverbGain.connect(audioCtx.destination);
+}
+
+function playTone(x, y) {
+  if (!audioCtx) return;
+  const nx = x / W;
+  const ny = y / H;
+
+  const baseFreq = 130.81;
+  const idx = Math.floor(nx * PENTATONIC.length);
+  const semi = PENTATONIC[Math.min(idx, PENTATONIC.length - 1)];
+  const freq = baseFreq * Math.pow(2, semi / 12);
+
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const osc2 = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  const gain2 = audioCtx.createGain();
+  const filter = audioCtx.createBiquadFilter();
+
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, now);
+  osc2.type = 'triangle';
+  osc2.frequency.setValueAtTime(freq * 2.001, now);
+  gain2.gain.setValueAtTime(0.08, now);
+
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(600 + (1 - ny) * 2400, now);
+  filter.Q.setValueAtTime(1.5, now);
+
+  const vol = 0.1 + (1 - ny) * 0.06;
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 2.8);
+
+  osc.connect(filter);
+  osc2.connect(gain2);
+  gain2.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  if (reverbNode) gain.connect(reverbNode);
+
+  osc.start(now);
+  osc2.start(now);
+  osc.stop(now + 3);
+  osc2.stop(now + 3);
+}
+
+// ---- Ripples ----
+const ripples = [];
+
+function addRipple(x, y, silent) {
+  ripples.push({
+    x, y,
+    radius: 0,
+    speed: 100 + Math.random() * 50,
+    birth: performance.now() / 1000,
+    life: 4.5,
+    strength: 1,
+  });
+  if (!silent) playTone(x, y);
+}
+
+// ---- Interaction ----
+let interacted = false;
+let lastInteraction = 0;
+
+function handleInteraction(x, y) {
+  if (!interacted) {
+    interacted = true;
+    hint.classList.add('hidden');
+  }
+  initAudio();
+  addRipple(x, y, false);
+  lastInteraction = performance.now() / 1000;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  handleInteraction(e.clientX, e.clientY);
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (e.buttons > 0 && Math.random() < 0.06) {
+    handleInteraction(e.clientX, e.clientY);
+  }
+});
+
+function maybeAmbientRipple(t) {
+  if (t - lastInteraction > 5 && Math.random() < 0.006) {
+    addRipple(Math.random() * W, Math.random() * H, true);
+  }
+}
+
+// ---- Voronoi edge texture (offscreen, redrawn periodically) ----
+let voronoiCanvas = null;
+let voronoiCtx = null;
+let needVoronoiRedraw = true;
+let voronoiFrameCount = 0;
+
+function ensureVoronoiCanvas() {
+  if (!voronoiCanvas) {
+    voronoiCanvas = document.createElement('canvas');
+    voronoiCtx = voronoiCanvas.getContext('2d');
+  }
+  voronoiCanvas.width = Math.ceil(W / 4);
+  voronoiCanvas.height = Math.ceil(H / 4);
+}
+
+function drawVoronoiTexture(t) {
+  ensureVoronoiCanvas();
+  const vw = voronoiCanvas.width;
+  const vh = voronoiCanvas.height;
+  const scale = 4;
+
+  const imgData = voronoiCtx.createImageData(vw, vh);
+  const data = imgData.data;
+
+  for (let y = 0; y < vh; y++) {
+    for (let x = 0; x < vw; x++) {
+      const px = x * scale;
+      const py = y * scale;
+
+      let d1 = Infinity, d2 = Infinity;
+      for (let i = 0; i < cells.length; i++) {
+        const s = cells[i].seed;
+        const dx = px - s.x, dy = py - s.y;
+        const d = dx * dx + dy * dy;
+        if (d < d1) { d2 = d1; d1 = d; }
+        else if (d < d2) { d2 = d; }
+      }
+
+      d1 = Math.sqrt(d1);
+      d2 = Math.sqrt(d2);
+      const edge = 1 - Math.min(1, (d2 - d1) / 16);
+      if (edge < 0.25) continue;
+
+      const breath = Math.sin(t * 0.4 + px * 0.008 + py * 0.011) * 0.5 + 0.5;
+      const a = edge * (0.3 + breath * 0.7) * 0.14;
+      const idx = (y * vw + x) * 4;
+      data[idx] = 85;
+      data[idx + 1] = 95;
+      data[idx + 2] = 125;
+      data[idx + 3] = Math.round(a * 255);
+    }
+  }
+
+  voronoiCtx.putImageData(imgData, 0, 0);
+}
+
+// ---- Main loop ----
+let prevTime = performance.now() / 1000;
+let frameCount = 0;
+
+function draw() {
+  const now = performance.now() / 1000;
+  const dt = Math.min(now - prevTime, 0.05);
+  prevTime = now;
+  frameCount++;
+
+  ctx.fillStyle = 'rgba(7, 7, 10, 0.22)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Move seeds
+  for (const s of seeds) {
+    s.x += s.vx;
+    s.y += s.vy;
+    if (s.x < 0 || s.x > W) s.vx *= -1;
+    if (s.y < 0 || s.y > H) s.vy *= -1;
+    s.x = Math.max(0, Math.min(W, s.x));
+    s.y = Math.max(0, Math.min(H, s.y));
+  }
+
+  // Update ripples
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const r = ripples[i];
+    r.radius += r.speed * dt;
+    const age = now - r.birth;
+    r.strength = Math.max(0, 1 - age / r.life);
+    if (r.strength <= 0) ripples.splice(i, 1);
+  }
+
+  // Reveal cells near ripple wavefronts
+  for (const cell of cells) {
+    let maxReveal = 0;
+    for (const r of ripples) {
+      const dx = cell.seed.x - r.x, dy = cell.seed.y - r.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const ringDist = Math.abs(dist - r.radius);
+      const ringWidth = 50 + r.radius * 0.12;
+      if (ringDist < ringWidth) {
+        const prox = 1 - ringDist / ringWidth;
+        maxReveal = Math.max(maxReveal, prox * r.strength);
+      }
+    }
+    if (maxReveal > 0.01) {
+      cell.revealAmount = Math.min(1, cell.revealAmount + maxReveal * dt * 2.5);
+    } else {
+      cell.revealAmount = Math.max(0, cell.revealAmount - 0.35 * dt);
+    }
+  }
+
+  // Voronoi edge texture (redraw every ~30 frames for performance)
+  if (frameCount % 30 === 0 || needVoronoiRedraw) {
+    drawVoronoiTexture(now);
+    needVoronoiRedraw = false;
+  }
+  if (voronoiCanvas) {
+    ctx.drawImage(voronoiCanvas, 0, 0, W, H);
+  }
+
+  // Draw faint connecting lines between nearby revealed cells
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i < cells.length; i++) {
+    if (cells[i].revealAmount < 0.3) continue;
+    for (let j = i + 1; j < cells.length; j++) {
+      if (cells[j].revealAmount < 0.3) continue;
+      const a = cells[i].seed, b = cells[j].seed;
+      const dx = a.x - b.x, dy = a.y - b.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > 180) continue;
+      const alpha = Math.min(cells[i].revealAmount, cells[j].revealAmount) * 0.08 * (1 - dist / 180);
+      ctx.strokeStyle = `rgba(140, 155, 190, ${alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+  }
+
+  // Draw revealed words
+  for (const cell of cells) {
+    if (cell.revealAmount < 0.02) continue;
+    const s = cell.seed;
+    const breath = 1 + Math.sin(now * s.breathRate + s.phase) * 0.04;
+    const alpha = cell.revealAmount * 0.85;
+    const size = 10 + cell.revealAmount * 4;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = `${Math.round(size * breath)}px 'Courier New', monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const light = 50 + cell.revealAmount * 25;
+    ctx.fillStyle = `hsl(${cell.hue}, 35%, ${light}%)`;
+
+    // Subtle glow via shadow
+    if (cell.revealAmount > 0.5) {
+      ctx.shadowColor = `hsla(${cell.hue}, 50%, 60%, ${(cell.revealAmount - 0.5) * 0.6})`;
+      ctx.shadowBlur = 12;
+    }
+
+    ctx.fillText(cell.word, s.x, s.y);
+    ctx.restore();
+  }
+
+  // Draw ripple rings
+  for (const r of ripples) {
+    const alpha = r.strength * 0.2;
+    if (alpha < 0.004) continue;
+
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, Math.max(0, r.radius), 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(140, 160, 210, ${alpha})`;
+    ctx.lineWidth = 1 + r.strength * 2.5;
+    ctx.stroke();
+
+    if (r.strength > 0.4) {
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, Math.max(0, r.radius - 3), 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(180, 195, 230, ${alpha * 0.35})`;
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+    }
+
+    // Small bright dot at origin while fresh
+    if (r.strength > 0.7) {
+      const dotAlpha = (r.strength - 0.7) / 0.3 * 0.6;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(220, 225, 240, ${dotAlpha})`;
+      ctx.fill();
+    }
+  }
+
+  maybeAmbientRipple(now);
+  requestAnimationFrame(draw);
+}
+
+resize();
+window.addEventListener('resize', () => {
+  resize();
+  generateCells();
+});
+
+generateSeeds();
+generateCells();
+needVoronoiRedraw = true;
+
+draw();
+})();
+</script>
+</body>
+</html>

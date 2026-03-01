@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background: #08080c;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 160, 140, 0.35);
+  font-size: 10px;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H, dpr;
+  let cx, cy, radius;
+
+  // Circle state: grid of cells
+  let cellSize = 3;
+  let gridW, gridH;
+  let grid = null;       // 0 = empty, 1 = stone
+  let gridColors = null; // packed rgb per cell
+  let totalCells = 0;
+  let eroded = 0;
+
+  // Offscreen canvas for the stone circle (redrawn only on erosion)
+  let stoneCanvas = null;
+  let stoneCtx = null;
+  let stoneDirty = true;
+
+  // Particles (falling grains)
+  const MAX_PARTICLES = 2000;
+  let particles = [];
+
+  // Sediment accumulation at the bottom
+  let sedimentHeights = null;
+  let sedimentParticles = [];
+  const MAX_SEDIMENT = 20000;
+
+  let frame = 0;
+
+  // Time-seeded RNG
+  const now = new Date();
+  let seed = now.getFullYear() * 366 + now.getMonth() * 31 + now.getDate();
+  seed ^= (now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds());
+  seed = (seed * 2654435761) >>> 0;
+
+  function rand() {
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  }
+
+  // Warm sandstone strata
+  const strata = [
+    [205, 190, 168],
+    [185, 168, 145],
+    [195, 175, 152],
+    [215, 200, 180],
+    [175, 155, 132],
+    [200, 182, 160],
+    [190, 170, 148],
+    [210, 195, 175],
+    [180, 160, 138],
+    [220, 205, 185],
+  ];
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = canvas.clientWidth;
+    H = canvas.clientHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    cx = W / 2;
+    cy = H * 0.40;
+    radius = Math.min(W, H) * 0.26;
+
+    buildCircle();
+
+    stoneCanvas = document.createElement('canvas');
+    stoneCanvas.width = W * dpr;
+    stoneCanvas.height = H * dpr;
+    stoneCtx = stoneCanvas.getContext('2d');
+    stoneCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    stoneDirty = true;
+
+    sedimentHeights = new Float32Array(Math.ceil(W / cellSize));
+    sedimentParticles = [];
+    particles = [];
+  }
+
+  function buildCircle() {
+    gridW = Math.ceil(W / cellSize);
+    gridH = Math.ceil(H / cellSize);
+    grid = new Uint8Array(gridW * gridH);
+    gridColors = new Uint32Array(gridW * gridH);
+    totalCells = 0;
+    eroded = 0;
+
+    for (let gy = 0; gy < gridH; gy++) {
+      for (let gx = 0; gx < gridW; gx++) {
+        const px = gx * cellSize + cellSize * 0.5;
+        const py = gy * cellSize + cellSize * 0.5;
+        const dx = px - cx;
+        const dy = py - cy;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        const angle = Math.atan2(dy, dx);
+        const edgeNoise =
+          Math.sin(angle * 5 + seed * 0.01) * 4 +
+          Math.sin(angle * 11 + seed * 0.007) * 2.5 +
+          Math.sin(angle * 23 + seed * 0.003) * 1.5;
+
+        if (dist < radius + edgeNoise) {
+          grid[gy * gridW + gx] = 1;
+          totalCells++;
+
+          // Assign color from strata (horizontal bands with slight wave)
+          const strataY = dy + Math.sin(dx * 0.02 + seed) * 8;
+          const bandIdx = Math.floor((strataY + radius) / (radius * 0.2));
+          const base = strata[((bandIdx % strata.length) + strata.length) % strata.length];
+          const n = Math.sin(gx * 0.5 + gy * 0.3 + seed * 0.1) * 10;
+          const r = Math.max(0, Math.min(255, base[0] + n + (rand() - 0.5) * 12)) | 0;
+          const g = Math.max(0, Math.min(255, base[1] + n + (rand() - 0.5) * 12)) | 0;
+          const b = Math.max(0, Math.min(255, base[2] + n + (rand() - 0.5) * 12)) | 0;
+          gridColors[gy * gridW + gx] = (r << 16) | (g << 8) | b;
+        }
+      }
+    }
+  }
+
+  // Surface cells: cells with at least one empty neighbor
+  function getSurfaceCells() {
+    const result = [];
+    for (let gy = 1; gy < gridH - 1; gy++) {
+      for (let gx = 1; gx < gridW - 1; gx++) {
+        const idx = gy * gridW + gx;
+        if (grid[idx] !== 1) continue;
+        if (
+          grid[idx - 1] === 0 || grid[idx + 1] === 0 ||
+          grid[idx - gridW] === 0 || grid[idx + gridW] === 0 ||
+          grid[idx - gridW - 1] === 0 || grid[idx - gridW + 1] === 0 ||
+          grid[idx + gridW - 1] === 0 || grid[idx + gridW + 1] === 0
+        ) {
+          result.push(idx);
+        }
+      }
+    }
+    return result;
+  }
+
+  // Cached surface
+  let surfaceCache = null;
+  let surfaceCacheFrame = -1;
+
+  function getCachedSurface() {
+    if (surfaceCacheFrame !== frame) {
+      surfaceCache = getSurfaceCells();
+      surfaceCacheFrame = frame;
+    }
+    return surfaceCache;
+  }
+
+  function doErosion(count) {
+    const surface = getCachedSurface();
+    if (surface.length === 0) return;
+
+    // Wind slowly shifts direction
+    const windPhase = frame * 0.00015;
+    const windAngle = Math.sin(windPhase) * 1.2 + Math.PI * -0.5; // mostly from above with drift
+    const wdx = Math.cos(windAngle);
+    const wdy = Math.sin(windAngle);
+
+    // Score a random subset for efficiency
+    const sampleSize = Math.min(surface.length, 600);
+    const sampled = [];
+    for (let i = 0; i < sampleSize; i++) {
+      const si = Math.floor(rand() * surface.length);
+      sampled.push(surface[si]);
+    }
+
+    // Score by wind exposure + randomness
+    const scored = sampled.map(idx => {
+      const gx = idx % gridW;
+      const gy = (idx / gridW) | 0;
+      const px = gx * cellSize + cellSize * 0.5 - cx;
+      const py = gy * cellSize + cellSize * 0.5 - cy;
+      const d = Math.sqrt(px * px + py * py);
+      if (d < 0.5) return { idx, score: rand() };
+
+      const nx = px / d;
+      const ny = py / d;
+      const exposure = nx * wdx + ny * wdy;
+      const topBias = -ny * 0.2; // prefer upper parts
+      return { idx, score: exposure * 0.5 + topBias + rand() * 0.7 };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+
+    const n = Math.min(count, scored.length);
+    for (let i = 0; i < n; i++) {
+      const { idx } = scored[i];
+      if (grid[idx] !== 1) continue;
+      grid[idx] = 0;
+      eroded++;
+      stoneDirty = true;
+
+      const gx = idx % gridW;
+      const gy = (idx / gridW) | 0;
+      const px = gx * cellSize + cellSize * 0.5;
+      const py = gy * cellSize + cellSize * 0.5;
+      const c = gridColors[idx];
+      const r = (c >> 16) & 0xff;
+      const g = (c >> 8) & 0xff;
+      const b = c & 0xff;
+
+      if (particles.length < MAX_PARTICLES) {
+        particles.push({
+          x: px,
+          y: py,
+          vx: (rand() - 0.5) * 0.6 + wdx * 0.4,
+          vy: rand() * 0.3 + 0.2,
+          r, g, b,
+          size: cellSize * (0.7 + rand() * 0.5),
+          active: true,
+        });
+      }
+    }
+  }
+
+  function updateParticles() {
+    const groundY = H - 8;
+    const gravity = 0.035;
+    const drag = 0.997;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      if (!p.active) continue;
+
+      p.vy += gravity;
+      p.vx *= drag;
+      p.vx += (rand() - 0.5) * 0.03;
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Check sediment height
+      const sx = Math.floor(p.x / cellSize);
+      if (sx >= 0 && sx < sedimentHeights.length) {
+        const top = groundY - sedimentHeights[sx];
+        if (p.y >= top) {
+          p.y = top;
+          p.active = false;
+
+          sedimentHeights[sx] += cellSize * 0.35;
+          if (sx > 0) sedimentHeights[sx - 1] += cellSize * 0.12;
+          if (sx < sedimentHeights.length - 1) sedimentHeights[sx + 1] += cellSize * 0.12;
+          if (sx > 1) sedimentHeights[sx - 2] += cellSize * 0.04;
+          if (sx < sedimentHeights.length - 2) sedimentHeights[sx + 2] += cellSize * 0.04;
+
+          if (sedimentParticles.length < MAX_SEDIMENT) {
+            sedimentParticles.push({
+              x: p.x, y: p.y,
+              r: p.r, g: p.g, b: p.b,
+              size: p.size,
+            });
+          }
+
+          particles.splice(i, 1);
+          continue;
+        }
+      }
+
+      if (p.x < -80 || p.x > W + 80 || p.y > H + 80) {
+        particles.splice(i, 1);
+      }
+    }
+  }
+
+  function renderStoneCanvas() {
+    if (!stoneDirty) return;
+    stoneDirty = false;
+
+    stoneCtx.clearRect(0, 0, W, H);
+
+    for (let gy = 0; gy < gridH; gy++) {
+      for (let gx = 0; gx < gridW; gx++) {
+        const idx = gy * gridW + gx;
+        if (grid[idx] !== 1) continue;
+
+        const c = gridColors[idx];
+        const r = (c >> 16) & 0xff;
+        const g = (c >> 8) & 0xff;
+        const b = c & 0xff;
+
+        stoneCtx.fillStyle = `rgb(${r},${g},${b})`;
+        stoneCtx.fillRect(gx * cellSize, gy * cellSize, cellSize, cellSize);
+      }
+    }
+  }
+
+  function draw() {
+    frame++;
+
+    // Background
+    ctx.fillStyle = '#08080c';
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle radial glow behind the stone
+    const glow = ctx.createRadialGradient(cx, cy, radius * 0.3, cx, cy, radius * 1.8);
+    glow.addColorStop(0, 'rgba(180, 160, 140, 0.02)');
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    // Ground line
+    ctx.strokeStyle = 'rgba(180, 160, 140, 0.06)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.1, H - 8);
+    ctx.lineTo(W * 0.9, H - 8);
+    ctx.stroke();
+
+    // Sediment
+    for (let i = 0; i < sedimentParticles.length; i++) {
+      const s = sedimentParticles[i];
+      ctx.fillStyle = `rgb(${s.r},${s.g},${s.b})`;
+      ctx.fillRect(s.x - s.size * 0.5, s.y - s.size * 0.5, s.size, s.size);
+    }
+
+    // Stone circle
+    renderStoneCanvas();
+    ctx.drawImage(stoneCanvas, 0, 0, W * dpr, H * dpr, 0, 0, W, H);
+
+    // Falling particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      if (!p.active) continue;
+      ctx.fillStyle = `rgba(${p.r},${p.g},${p.b},0.8)`;
+      ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+    }
+
+    // Erosion logic
+    if (eroded < totalCells * 0.97) {
+      const rate = Math.min(1 + Math.floor(frame / 200), 6);
+      doErosion(rate);
+    }
+
+    updateParticles();
+
+    // Info label
+    if (frame % 60 === 0) {
+      const pct = totalCells > 0 ? ((eroded / totalCells) * 100).toFixed(1) : '0.0';
+      info.textContent = `${pct}% returned to dust`;
+    }
+
+    requestAnimationFrame(draw);
+  }
+
+  window.addEventListener('resize', () => {
+    resize();
+  });
+
+  resize();
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

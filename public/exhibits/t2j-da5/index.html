@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tuning the Lattice</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="gl" aria-hidden="true"></canvas>
+
+      <svg
+        id="lattice"
+        viewBox="0 0 1000 700"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="A drifting lattice of points that responds to your cursor."
+      >
+        <defs>
+          <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="2.5" result="blur" />
+            <feColorMatrix
+              in="blur"
+              type="matrix"
+              values="
+                1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 0.55 0"
+              result="glow"
+            />
+            <feMerge>
+              <feMergeNode in="glow" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+
+          <linearGradient id="paperWash" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#fff7e8" stop-opacity="0.55" />
+            <stop offset="1" stop-color="#e9f4ff" stop-opacity="0.35" />
+          </linearGradient>
+        </defs>
+
+        <rect x="0" y="0" width="1000" height="700" fill="url(#paperWash)" />
+        <g id="links" filter="url(#softGlow)"></g>
+        <g id="nodes" filter="url(#softGlow)"></g>
+      </svg>
+
+      <section class="hud" aria-label="Controls and help">
+        <div class="hud__title">Tuning the lattice</div>
+        <div class="hud__help">
+          Move your cursor. Drag to stir it. Click to start sound.
+        </div>
+        <div class="hud__row">
+          <button id="soundBtn" class="btn" type="button" aria-pressed="false">
+            Sound: off
+          </button>
+          <button id="pauseBtn" class="btn" type="button" aria-pressed="false">
+            Pause: no
+          </button>
+          <button id="resetBtn" class="btn" type="button">Reset</button>
+        </div>
+        <div id="status" class="hud__status" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

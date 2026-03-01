@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NOI (v1)</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #07080c;
+        --fg: rgba(245, 248, 255, 0.92);
+        --muted: rgba(245, 248, 255, 0.6);
+        --hair: rgba(245, 248, 255, 0.12);
+        --accent: #a8ffea;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: radial-gradient(1200px 900px at 30% 25%, #0c1230 0%, var(--bg) 55%, #05060a 100%);
+        color: var(--fg);
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+        overflow: hidden;
+      }
+      #c {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .hud {
+        position: fixed;
+        left: 14px;
+        right: 14px;
+        top: 14px;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        pointer-events: none;
+      }
+      .card {
+        pointer-events: auto;
+        max-width: 520px;
+        background: rgba(10, 12, 18, 0.58);
+        border: 1px solid var(--hair);
+        border-radius: 14px;
+        padding: 12px 12px 10px;
+        backdrop-filter: blur(10px);
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
+      }
+      .title {
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+        margin: 0 0 6px;
+      }
+      .title strong {
+        letter-spacing: 0.12em;
+        font-size: 12px;
+        text-transform: uppercase;
+        color: rgba(245, 248, 255, 0.8);
+      }
+      .title span {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .hint {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.3;
+        color: var(--muted);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        margin-top: 10px;
+      }
+      button {
+        appearance: none;
+        border: 1px solid var(--hair);
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--fg);
+        padding: 9px 10px;
+        border-radius: 10px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: rgba(168, 255, 234, 0.55);
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      .pill {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        border: 1px solid var(--hair);
+        border-radius: 999px;
+        padding: 6px 10px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      input[type="range"] {
+        width: 160px;
+      }
+      .pill b {
+        color: var(--fg);
+        font-weight: 600;
+      }
+      .corner {
+        max-width: 320px;
+        text-align: right;
+      }
+      .corner .hint {
+        text-align: right;
+      }
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div class="hud" role="presentation">
+      <div class="card">
+        <p class="title"><strong>NOI</strong><span>v1, a quick first pass</span></p>
+        <p class="hint">Drag to stir the field. Tap <b>sound</b> if you want it. This will be rebuilt.</p>
+        <div class="row">
+          <button id="soundBtn" type="button">sound: off</button>
+          <span class="pill"><b id="seedLabel">seed</b> <span id="seedValue"></span></span>
+          <span class="pill"><b>flow</b> <input id="flow" type="range" min="0" max="100" value="52" /></span>
+        </div>
+      </div>
+      <div class="card corner">
+        <p class="title"><strong>control</strong><span>small, local</span></p>
+        <p class="hint">No links out. No submissions. Just a moving surface.</p>
+      </div>
+    </div>
+    <script>
+      (() => {
+        const canvas = document.getElementById("c");
+        const ctx = canvas.getContext("2d", { alpha: false });
+        const flowEl = document.getElementById("flow");
+        const seedValueEl = document.getElementById("seedValue");
+        const seedLabelEl = document.getElementById("seedLabel");
+        const soundBtn = document.getElementById("soundBtn");
+
+        const DPR = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        const state = {
+          t: 0,
+          w: 1,
+          h: 1,
+          mouseX: 0,
+          mouseY: 0,
+          mouseDown: false,
+          flow: 0.52,
+          seed: Math.floor(Math.random() * 1e9) >>> 0,
+          audio: null,
+          osc: null,
+          gain: null,
+          soundOn: false,
+          swirl: 0,
+        };
+
+        function xorshift32(x) {
+          x ^= x << 13;
+          x ^= x >>> 17;
+          x ^= x << 5;
+          return x >>> 0;
+        }
+
+        function rand01(i) {
+          const v = xorshift32((state.seed + i * 2654435761) >>> 0);
+          return (v & 0xffffffff) / 4294967296;
+        }
+
+        function resize() {
+          const { innerWidth: w, innerHeight: h } = window;
+          state.w = w;
+          state.h = h;
+          canvas.width = Math.floor(w * DPR);
+          canvas.height = Math.floor(h * DPR);
+          canvas.style.width = w + "px";
+          canvas.style.height = h + "px";
+          ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        }
+
+        function ensureAudio() {
+          if (state.audio) return;
+          const ac = new (window.AudioContext || window.webkitAudioContext)();
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          gain.gain.value = 0;
+          osc.type = "sine";
+          osc.frequency.value = 110;
+          osc.connect(gain).connect(ac.destination);
+          osc.start();
+          state.audio = ac;
+          state.osc = osc;
+          state.gain = gain;
+        }
+
+        function setSound(on) {
+          state.soundOn = on;
+          soundBtn.textContent = on ? "sound: on" : "sound: off";
+          if (!on) return;
+          ensureAudio();
+          state.audio.resume?.();
+        }
+
+        function clamp01(x) {
+          return Math.max(0, Math.min(1, x));
+        }
+
+        function draw() {
+          state.t += 1 / 60;
+          state.flow = Number(flowEl.value) / 100;
+
+          const w = state.w, h = state.h;
+          const cx = w * 0.5, cy = h * 0.5;
+          const mx = state.mouseX, my = state.mouseY;
+          const dx = mx - cx, dy = my - cy;
+          const centerPull = Math.exp(-(dx * dx + dy * dy) / (w * h * 0.25));
+          const down = state.mouseDown ? 1 : 0;
+
+          state.swirl += (down * 0.045 + centerPull * 0.006) * (0.3 + 0.7 * state.flow);
+          state.swirl *= 0.985;
+
+          const g = ctx.createLinearGradient(0, 0, w, h);
+          const a = 0.18 + 0.5 * state.flow;
+          g.addColorStop(0, `rgb(${Math.floor(8 + 28 * a)}, ${Math.floor(10 + 24 * a)}, ${Math.floor(16 + 44 * a)})`);
+          g.addColorStop(1, `rgb(${Math.floor(6 + 14 * a)}, ${Math.floor(7 + 10 * a)}, ${Math.floor(10 + 18 * a)})`);
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, w, h);
+
+          const step = Math.max(10, Math.floor(22 - 10 * state.flow));
+          const t = state.t;
+          const s = 0.55 + 1.35 * state.flow;
+          for (let y = 0; y <= h + step; y += step) {
+            const yy = y - cy;
+            for (let x = 0; x <= w + step; x += step) {
+              const xx = x - cx;
+              const r = Math.hypot(xx, yy) + 1e-6;
+              const ang = Math.atan2(yy, xx) + state.swirl * 0.9 + 0.6 * Math.sin(t * 0.7);
+              const n = rand01((x * 73856093) ^ (y * 19349663));
+              const ripple = Math.sin(r * 0.018 * (0.7 + s) - t * (1.2 + 1.8 * s) + n * 6.28);
+              const pull = Math.exp(-(r * r) / (w * h * (0.045 + 0.09 * state.flow)));
+              const stir = down * Math.exp(-((x - mx) ** 2 + (y - my) ** 2) / (w * h * 0.02));
+              const amp = (0.35 + 0.65 * pull) * (0.5 + 0.5 * stir);
+
+              const vx = Math.cos(ang) * (8 + 18 * amp) * ripple;
+              const vy = Math.sin(ang) * (8 + 18 * amp) * ripple;
+
+              const b = clamp01(0.55 + 0.5 * ripple);
+              ctx.strokeStyle = `rgba(168, 255, 234, ${0.05 + 0.22 * amp * b})`;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(x + vx, y + vy);
+              ctx.lineTo(x - vx * 0.45, y - vy * 0.45);
+              ctx.stroke();
+            }
+          }
+
+          if (state.soundOn && state.audio) {
+            const energy = Math.min(1, Math.abs(state.swirl) * 3.2 + down * 0.25);
+            const targetFreq = 90 + 420 * (0.15 + 0.85 * state.flow) + 120 * Math.sin(t * 0.5);
+            state.osc.frequency.setTargetAtTime(targetFreq, state.audio.currentTime, 0.03);
+            state.gain.gain.setTargetAtTime(0.0001 + 0.03 * energy, state.audio.currentTime, 0.04);
+          } else if (state.gain && state.audio) {
+            state.gain.gain.setTargetAtTime(0.0, state.audio.currentTime, 0.06);
+          }
+
+          requestAnimationFrame(draw);
+        }
+
+        function onPointer(e) {
+          const r = canvas.getBoundingClientRect();
+          state.mouseX = e.clientX - r.left;
+          state.mouseY = e.clientY - r.top;
+        }
+
+        window.addEventListener("resize", resize);
+        canvas.addEventListener("pointermove", onPointer);
+        canvas.addEventListener("pointerdown", (e) => {
+          state.mouseDown = true;
+          onPointer(e);
+        });
+        window.addEventListener("pointerup", () => {
+          state.mouseDown = false;
+        });
+        soundBtn.addEventListener("click", () => setSound(!state.soundOn));
+
+        seedValueEl.textContent = String(state.seed);
+        seedLabelEl.addEventListener("click", () => {
+          state.seed = Math.floor(Math.random() * 1e9) >>> 0;
+          seedValueEl.textContent = String(state.seed);
+        });
+
+        resize();
+        requestAnimationFrame(draw);
+      })();
+    </script>
+  </body>
+</html>

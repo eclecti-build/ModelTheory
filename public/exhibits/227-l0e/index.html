@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cartography of Nowhere</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background-color: #f0e6d3;
+    font-family: Georgia, 'Times New Roman', serif;
+  }
+
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  #map-container {
+    width: 100%; height: 100%;
+    position: relative;
+    overflow: hidden;
+  }
+
+  svg#map {
+    width: 100%; height: 100%;
+    display: block;
+  }
+
+  /* Parchment texture overlay */
+  #texture-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    mix-blend-mode: multiply;
+    opacity: 0.15;
+    background:
+      radial-gradient(ellipse at 20% 30%, #c4a67a 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 70%, #b89a6a 0%, transparent 40%),
+      radial-gradient(ellipse at 50% 50%, #d4c4a8 0%, transparent 60%);
+  }
+
+  /* Vignette */
+  #vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 40%, rgba(120, 90, 50, 0.3) 100%);
+  }
+
+  /* Compass rose container */
+  #compass {
+    position: absolute;
+    bottom: 24px;
+    right: 24px;
+    width: 80px;
+    height: 80px;
+    opacity: 0.5;
+  }
+
+  /* Title cartouche */
+  #cartouche {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    padding: 12px 20px;
+    border: 2px solid #8b7355;
+    border-radius: 4px;
+    background: rgba(240, 230, 211, 0.85);
+    opacity: 0;
+    animation: fadeInSlow 3s ease-out 1s forwards;
+  }
+
+  #cartouche h1 {
+    font-size: 16px;
+    font-weight: normal;
+    font-style: italic;
+    color: #5a4630;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  #cartouche p {
+    font-size: 10px;
+    color: #8b7355;
+    margin-top: 4px;
+    letter-spacing: 1px;
+  }
+
+  @keyframes fadeInSlow {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Legend */
+  #legend {
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+    padding: 10px 14px;
+    border: 1px solid #a89070;
+    border-radius: 3px;
+    background: rgba(240, 230, 211, 0.8);
+    font-size: 9px;
+    color: #6b5a42;
+    letter-spacing: 0.5px;
+    opacity: 0;
+    animation: fadeInSlow 3s ease-out 2s forwards;
+  }
+
+  #legend .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 3px 0;
+  }
+
+  #legend .legend-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    border: 1px solid #a89070;
+    flex-shrink: 0;
+  }
+
+  /* Audio toggle */
+  #audio-toggle {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    width: 36px;
+    height: 36px;
+    border: 1px solid #a89070;
+    border-radius: 50%;
+    background: rgba(240, 230, 211, 0.8);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    animation: fadeInSlow 2s ease-out 3s forwards;
+    transition: background 0.2s;
+  }
+
+  #audio-toggle:hover {
+    background: rgba(220, 210, 191, 0.9);
+  }
+
+  #audio-toggle svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Crosshatch patterns for SVG fills */
+  .terrain-water { fill: #a8c4d8; }
+  .terrain-land { fill: #ddd2b8; }
+  .terrain-forest { fill: #8aab7a; }
+  .terrain-mountain { fill: #b8a88a; }
+  .terrain-desert { fill: #dbc9a0; }
+
+  .contour-line {
+    fill: none;
+    stroke: #9b8a6e;
+    stroke-width: 0.5;
+    opacity: 0.4;
+  }
+
+  .river {
+    fill: none;
+    stroke: #7a9fb8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .road {
+    fill: none;
+    stroke: #a09078;
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    opacity: 0.6;
+  }
+
+  .coast-line {
+    fill: none;
+    stroke: #7a9fb8;
+    stroke-width: 1.2;
+    opacity: 0.5;
+  }
+
+  .place-label {
+    font-family: Georgia, serif;
+    font-style: italic;
+    fill: #5a4630;
+    opacity: 0.7;
+  }
+
+  .place-dot {
+    fill: #5a4630;
+    opacity: 0.6;
+  }
+
+  /* Animated drift for clouds/atmosphere */
+  @keyframes drift {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(60px); }
+  }
+
+  .atmosphere-layer {
+    animation: drift 120s linear infinite;
+    opacity: 0.04;
+  }
+
+  /* Gentle pulsing for certain elements */
+  @keyframes gentlePulse {
+    0%, 100% { opacity: 0.3; }
+    50% { opacity: 0.5; }
+  }
+
+  .pulse-glow {
+    animation: gentlePulse 8s ease-in-out infinite;
+  }
+</style>
+</head>
+<body>
+
+<div id="map-container">
+  <svg id="map" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <!-- Parchment noise filter -->
+      <filter id="paper-grain">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="4" result="noise" />
+        <feColorMatrix type="saturate" values="0" in="noise" result="grayNoise" />
+        <feBlend in="SourceGraphic" in2="grayNoise" mode="multiply" />
+      </filter>
+
+      <!-- Hatch pattern for mountains -->
+      <pattern id="hatch-mountain" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <line x1="0" y1="0" x2="0" y2="6" stroke="#8b7a5e" stroke-width="0.5" opacity="0.3" />
+      </pattern>
+
+      <!-- Stipple pattern for forests -->
+      <pattern id="stipple-forest" width="8" height="8" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="0.7" fill="#5a7a4a" opacity="0.4" />
+        <circle cx="6" cy="6" r="0.5" fill="#5a7a4a" opacity="0.3" />
+        <circle cx="5" cy="1" r="0.6" fill="#5a7a4a" opacity="0.35" />
+      </pattern>
+
+      <!-- Wave pattern for water -->
+      <pattern id="wave-water" width="20" height="8" patternUnits="userSpaceOnUse">
+        <path d="M0 4 Q5 0 10 4 Q15 8 20 4" fill="none" stroke="#6a8fa8" stroke-width="0.4" opacity="0.3" />
+      </pattern>
+
+      <!-- Desert dots -->
+      <pattern id="dots-desert" width="10" height="10" patternUnits="userSpaceOnUse">
+        <circle cx="3" cy="3" r="0.4" fill="#b8a060" opacity="0.3" />
+        <circle cx="8" cy="7" r="0.3" fill="#b8a060" opacity="0.25" />
+      </pattern>
+
+      <!-- Gradient for water bodies -->
+      <radialGradient id="water-gradient" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#92b4cc" />
+        <stop offset="100%" stop-color="#a8c4d8" />
+      </radialGradient>
+
+      <!-- Soft glow for settlements -->
+      <filter id="soft-glow">
+        <feGaussianBlur stdDeviation="2" result="blur" />
+        <feComposite in="SourceGraphic" in2="blur" operator="over" />
+      </filter>
+    </defs>
+
+    <!-- All map content generated by script -->
+    <g id="terrain-layer"></g>
+    <g id="water-layer"></g>
+    <g id="contour-layer"></g>
+    <g id="river-layer"></g>
+    <g id="road-layer"></g>
+    <g id="coast-layer"></g>
+    <g id="settlement-layer"></g>
+    <g id="label-layer"></g>
+    <g id="atmosphere" class="atmosphere-layer"></g>
+  </svg>
+</div>
+
+<div id="texture-overlay"></div>
+<div id="vignette"></div>
+
+<div id="cartouche">
+  <h1>Cartography of Nowhere</h1>
+  <p>An imaginary survey, continuously redrawn</p>
+</div>
+
+<div id="legend">
+  <div class="legend-item"><div class="legend-swatch" style="background:#a8c4d8"></div>Water</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#8aab7a"></div>Forest</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#b8a88a"></div>Highland</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#dbc9a0"></div>Steppe</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:#ddd2b8"></div>Lowland</div>
+</div>
+
+<div id="compass">
+  <svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg">
+    <g transform="translate(40,40)">
+      <!-- Cardinal lines -->
+      <line x1="0" y1="-32" x2="0" y2="32" stroke="#8b7355" stroke-width="0.5" opacity="0.6" />
+      <line x1="-32" y1="0" x2="32" y2="0" stroke="#8b7355" stroke-width="0.5" opacity="0.6" />
+      <!-- North pointer -->
+      <polygon points="0,-28 -5,-4 0,-8 5,-4" fill="#8b7355" opacity="0.7" />
+      <polygon points="0,28 -5,4 0,8 5,4" fill="none" stroke="#8b7355" stroke-width="0.5" opacity="0.5" />
+      <!-- N label -->
+      <text x="0" y="-33" text-anchor="middle" font-size="8" font-family="Georgia,serif" fill="#5a4630" opacity="0.6">N</text>
+    </g>
+  </svg>
+</div>
+
+<button id="audio-toggle" title="Toggle ambient sound" aria-label="Toggle ambient sound">
+  <svg viewBox="0 0 24 24" fill="none" stroke="#6b5a42" stroke-width="2" stroke-linecap="round">
+    <path d="M11 5L6 9H2v6h4l5 4V5z" />
+    <path id="sound-waves" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+  </svg>
+</button>
+
+<script>
+(function() {
+  'use strict';
+
+  // === Seeded random for reproducibility within a generation ===
+  function mulberry32(a) {
+    return function() {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // === Simplex-like noise (value noise with interpolation) ===
+  function createNoise(seed) {
+    const rng = mulberry32(seed);
+    const perm = new Array(512);
+    const gradP = new Array(512);
+    const p = new Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) {
+      perm[i] = p[i & 255];
+      const g = perm[i] % 8;
+      const angles = [0, Math.PI/4, Math.PI/2, 3*Math.PI/4, Math.PI, 5*Math.PI/4, 3*Math.PI/2, 7*Math.PI/4];
+      gradP[i] = [Math.cos(angles[g]), Math.sin(angles[g])];
+    }
+
+    function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+    function lerp(a, b, t) { return a + t * (b - a); }
+    function dot2(g, x, y) { return g[0] * x + g[1] * y; }
+
+    return function noise2D(x, y) {
+      const X = Math.floor(x) & 255;
+      const Y = Math.floor(y) & 255;
+      const xf = x - Math.floor(x);
+      const yf = y - Math.floor(y);
+      const u = fade(xf);
+      const v = fade(yf);
+      const aa = perm[X] + Y;
+      const ab = perm[X] + Y + 1;
+      const ba = perm[X + 1] + Y;
+      const bb = perm[X + 1] + Y + 1;
+      return lerp(
+        lerp(dot2(gradP[aa], xf, yf), dot2(gradP[ba], xf - 1, yf), u),
+        lerp(dot2(gradP[ab], xf, yf - 1), dot2(gradP[bb], xf - 1, yf - 1), u),
+        v
+      );
+    };
+  }
+
+  function fbm(noise, x, y, octaves, lacunarity, gain) {
+    let val = 0, amp = 1, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += noise(x * freq, y * freq) * amp;
+      max += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return val / max;
+  }
+
+  // === Map generation ===
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.getElementById('map');
+  const terrainLayer = document.getElementById('terrain-layer');
+  const waterLayer = document.getElementById('water-layer');
+  const contourLayer = document.getElementById('contour-layer');
+  const riverLayer = document.getElementById('river-layer');
+  const roadLayer = document.getElementById('road-layer');
+  const coastLayer = document.getElementById('coast-layer');
+  const settlementLayer = document.getElementById('settlement-layer');
+  const labelLayer = document.getElementById('label-layer');
+  const atmosphereEl = document.getElementById('atmosphere');
+
+  // Fictional place name generator
+  const syllables1 = ['Ar','El','Om','Ul','Ir','Ash','Eth','Ys','Kal','Mor','Ven','Thel','Gor','Sol','Nim','Lor','Bal','Dra','Fey','Cyr'];
+  const syllables2 = ['an','en','or','is','al','um','ar','in','oth','iel','ash','on','eth','ur','ak','il','esh','orn','ith','ax'];
+  const suffixes = ['','ia','heim','vale','ford','mere','wick','dale','keep','watch','gate','port','haven','cross','moor','fell','bury','ton','march','stead'];
+
+  function generateSeed() {
+    return Math.floor(Math.random() * 2147483647);
+  }
+
+  let currentSeed = generateSeed();
+  let mapRng;
+
+  function placeName() {
+    const s1 = syllables1[Math.floor(mapRng() * syllables1.length)];
+    const s2 = syllables2[Math.floor(mapRng() * syllables2.length)];
+    const suf = suffixes[Math.floor(mapRng() * suffixes.length)];
+    return s1 + s2 + suf;
+  }
+
+  function clearMap() {
+    [terrainLayer, waterLayer, contourLayer, riverLayer, roadLayer, coastLayer, settlementLayer, labelLayer, atmosphereEl]
+      .forEach(el => { while (el.firstChild) el.removeChild(el.firstChild); });
+  }
+
+  function generateMap() {
+    clearMap();
+    mapRng = mulberry32(currentSeed);
+    const noise = createNoise(currentSeed);
+    const noise2 = createNoise(currentSeed + 12345);
+    const noise3 = createNoise(currentSeed + 67890);
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+
+    const cellSize = 18;
+    const cols = Math.ceil(w / cellSize) + 2;
+    const rows = Math.ceil(h / cellSize) + 2;
+    const scale = 0.004 + mapRng() * 0.002;
+    const waterLevel = -0.05 + mapRng() * 0.15;
+
+    // Sample elevation grid
+    const grid = [];
+    for (let r = 0; r < rows; r++) {
+      grid[r] = [];
+      for (let c = 0; c < cols; c++) {
+        const x = c * cellSize;
+        const y = r * cellSize;
+        let elev = fbm(noise, x * scale, y * scale, 6, 2.0, 0.5);
+        // Add secondary variation
+        elev += fbm(noise2, x * scale * 1.5 + 100, y * scale * 1.5 + 100, 3, 2.0, 0.45) * 0.3;
+        // Edge falloff to create islands/coastlines
+        const cx = (c / cols - 0.5) * 2;
+        const cy = (r / rows - 0.5) * 2;
+        const dist = Math.sqrt(cx * cx + cy * cy);
+        elev -= Math.pow(dist, 2) * 0.5;
+        grid[r][c] = elev;
+      }
+    }
+
+    // Classify terrain and draw cells
+    function terrainType(elev) {
+      if (elev < waterLevel) return 'water';
+      if (elev < waterLevel + 0.08) return 'lowland';
+      if (elev < waterLevel + 0.2) {
+        const moisture = fbm(noise3, elev * 50, elev * 30, 2, 2, 0.5);
+        return moisture > 0 ? 'forest' : 'steppe';
+      }
+      return 'mountain';
+    }
+
+    // Draw terrain cells as small rects for that gridded cartographic look
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const elev = grid[r][c];
+        const type = terrainType(elev);
+        const x = c * cellSize;
+        const y = r * cellSize;
+
+        const rect = document.createElementNS(svgNS, 'rect');
+        rect.setAttribute('x', x);
+        rect.setAttribute('y', y);
+        rect.setAttribute('width', cellSize + 1);
+        rect.setAttribute('height', cellSize + 1);
+
+        switch(type) {
+          case 'water':
+            rect.setAttribute('fill', '#a8c4d8');
+            terrainLayer.appendChild(rect);
+            // Add wave overlay
+            if (mapRng() < 0.3) {
+              const wave = document.createElementNS(svgNS, 'rect');
+              wave.setAttribute('x', x);
+              wave.setAttribute('y', y);
+              wave.setAttribute('width', cellSize + 1);
+              wave.setAttribute('height', cellSize + 1);
+              wave.setAttribute('fill', 'url(#wave-water)');
+              waterLayer.appendChild(wave);
+            }
+            break;
+          case 'lowland':
+            rect.setAttribute('fill', '#ddd2b8');
+            terrainLayer.appendChild(rect);
+            break;
+          case 'forest':
+            rect.setAttribute('fill', '#8aab7a');
+            rect.setAttribute('opacity', '0.85');
+            terrainLayer.appendChild(rect);
+            // Stipple overlay
+            const stip = document.createElementNS(svgNS, 'rect');
+            stip.setAttribute('x', x);
+            stip.setAttribute('y', y);
+            stip.setAttribute('width', cellSize + 1);
+            stip.setAttribute('height', cellSize + 1);
+            stip.setAttribute('fill', 'url(#stipple-forest)');
+            terrainLayer.appendChild(stip);
+            break;
+          case 'steppe':
+            rect.setAttribute('fill', '#dbc9a0');
+            terrainLayer.appendChild(rect);
+            if (mapRng() < 0.2) {
+              const dot = document.createElementNS(svgNS, 'rect');
+              dot.setAttribute('x', x);
+              dot.setAttribute('y', y);
+              dot.setAttribute('width', cellSize + 1);
+              dot.setAttribute('height', cellSize + 1);
+              dot.setAttribute('fill', 'url(#dots-desert)');
+              terrainLayer.appendChild(dot);
+            }
+            break;
+          case 'mountain':
+            rect.setAttribute('fill', '#b8a88a');
+            terrainLayer.appendChild(rect);
+            const hatch = document.createElementNS(svgNS, 'rect');
+            hatch.setAttribute('x', x);
+            hatch.setAttribute('y', y);
+            hatch.setAttribute('width', cellSize + 1);
+            hatch.setAttribute('height', cellSize + 1);
+            hatch.setAttribute('fill', 'url(#hatch-mountain)');
+            terrainLayer.appendChild(hatch);
+            break;
+        }
+      }
+    }
+
+    // Contour lines
+    const contourLevels = [waterLevel, waterLevel + 0.08, waterLevel + 0.15, waterLevel + 0.25, waterLevel + 0.35];
+    contourLevels.forEach(level => {
+      let pathD = '';
+      for (let r = 0; r < rows - 1; r++) {
+        for (let c = 0; c < cols - 1; c++) {
+          const x = c * cellSize;
+          const y = r * cellSize;
+          const tl = grid[r][c] >= level ? 1 : 0;
+          const tr = grid[r][c+1] >= level ? 1 : 0;
+          const br = grid[r+1][c+1] >= level ? 1 : 0;
+          const bl = grid[r+1][c] >= level ? 1 : 0;
+          const config = tl * 8 + tr * 4 + br * 2 + bl;
+
+          if (config === 0 || config === 15) continue;
+
+          function interp(v1, v2) {
+            if (Math.abs(v1 - v2) < 0.001) return 0.5;
+            return (level - v1) / (v2 - v1);
+          }
+
+          const top = interp(grid[r][c], grid[r][c+1]);
+          const right = interp(grid[r][c+1], grid[r+1][c+1]);
+          const bottom = interp(grid[r+1][c], grid[r+1][c+1]);
+          const left = interp(grid[r][c], grid[r+1][c]);
+
+          const pts = {
+            t: [x + top * cellSize, y],
+            r: [x + cellSize, y + right * cellSize],
+            b: [x + bottom * cellSize, y + cellSize],
+            l: [x, y + left * cellSize]
+          };
+
+          function line(a, b) {
+            pathD += `M${a[0].toFixed(1)},${a[1].toFixed(1)}L${b[0].toFixed(1)},${b[1].toFixed(1)}`;
+          }
+
+          switch(config) {
+            case 1: line(pts.b, pts.l); break;
+            case 2: line(pts.r, pts.b); break;
+            case 3: line(pts.r, pts.l); break;
+            case 4: line(pts.t, pts.r); break;
+            case 5: line(pts.t, pts.l); line(pts.r, pts.b); break;
+            case 6: line(pts.t, pts.b); break;
+            case 7: line(pts.t, pts.l); break;
+            case 8: line(pts.l, pts.t); break;
+            case 9: line(pts.b, pts.t); break;
+            case 10: line(pts.l, pts.t); line(pts.b, pts.r); break;
+            case 11: line(pts.r, pts.t); break;
+            case 12: line(pts.l, pts.r); break;
+            case 13: line(pts.b, pts.r); break;
+            case 14: line(pts.l, pts.b); break;
+          }
+        }
+      }
+      if (pathD) {
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute('d', pathD);
+        path.classList.add('contour-line');
+        if (level === waterLevel) {
+          path.classList.add('coast-line');
+          path.classList.remove('contour-line');
+          coastLayer.appendChild(path);
+        } else {
+          contourLayer.appendChild(path);
+        }
+      }
+    });
+
+    // Rivers: trace downhill from highlands
+    const riverCount = 3 + Math.floor(mapRng() * 4);
+    for (let i = 0; i < riverCount; i++) {
+      let rc = Math.floor(mapRng() * (rows - 4)) + 2;
+      let cc = Math.floor(mapRng() * (cols - 4)) + 2;
+      if (grid[rc][cc] < waterLevel + 0.15) continue;
+
+      let points = [];
+      let visited = new Set();
+      let steps = 0;
+      const maxSteps = 200;
+
+      while (steps < maxSteps) {
+        const key = `${rc},${cc}`;
+        if (visited.has(key)) break;
+        visited.add(key);
+
+        const px = cc * cellSize + cellSize / 2;
+        const py = rc * cellSize + cellSize / 2;
+        points.push([px, py]);
+
+        if (grid[rc][cc] < waterLevel) break;
+
+        let minElev = grid[rc][cc];
+        let bestR = rc, bestC = cc;
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const nr = rc + dr, nc = cc + dc;
+            if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+            if (grid[nr][nc] < minElev) {
+              minElev = grid[nr][nc];
+              bestR = nr;
+              bestC = nc;
+            }
+          }
+        }
+        if (bestR === rc && bestC === cc) break;
+        rc = bestR;
+        cc = bestC;
+        steps++;
+      }
+
+      if (points.length > 3) {
+        let d = `M${points[0][0].toFixed(1)},${points[0][1].toFixed(1)}`;
+        for (let j = 1; j < points.length; j++) {
+          if (j < points.length - 1) {
+            const cpx = (points[j][0] + points[j+1 < points.length ? j+1 : j][0]) / 2;
+            const cpy = (points[j][1] + points[j+1 < points.length ? j+1 : j][1]) / 2;
+            d += `Q${points[j][0].toFixed(1)},${points[j][1].toFixed(1)},${cpx.toFixed(1)},${cpy.toFixed(1)}`;
+          } else {
+            d += `L${points[j][0].toFixed(1)},${points[j][1].toFixed(1)}`;
+          }
+        }
+        const riverPath = document.createElementNS(svgNS, 'path');
+        riverPath.setAttribute('d', d);
+        riverPath.classList.add('river');
+        const baseWidth = 0.5 + mapRng() * 1;
+        riverPath.setAttribute('stroke-width', baseWidth.toFixed(1));
+        riverLayer.appendChild(riverPath);
+      }
+    }
+
+    // Roads connecting settlements
+    const settlements = [];
+    const numSettlements = 5 + Math.floor(mapRng() * 6);
+    let attempts = 0;
+    while (settlements.length < numSettlements && attempts < 200) {
+      const sr = Math.floor(mapRng() * rows);
+      const sc = Math.floor(mapRng() * cols);
+      const elev = grid[sr] && grid[sr][sc] !== undefined ? grid[sr][sc] : -1;
+      if (elev > waterLevel + 0.02 && elev < waterLevel + 0.25) {
+        const px = sc * cellSize + cellSize / 2;
+        const py = sr * cellSize + cellSize / 2;
+        // Check minimum distance from other settlements
+        let tooClose = false;
+        for (const s of settlements) {
+          const dx = px - s.x, dy = py - s.y;
+          if (Math.sqrt(dx*dx + dy*dy) < 80) { tooClose = true; break; }
+        }
+        if (!tooClose) {
+          settlements.push({ x: px, y: py, name: placeName(), size: 2 + mapRng() * 3 });
+        }
+      }
+      attempts++;
+    }
+
+    // Draw roads between nearby settlements
+    for (let i = 0; i < settlements.length; i++) {
+      for (let j = i + 1; j < settlements.length; j++) {
+        const dx = settlements[i].x - settlements[j].x;
+        const dy = settlements[i].y - settlements[j].y;
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist < 300 && mapRng() < 0.5) {
+          const midX = (settlements[i].x + settlements[j].x) / 2 + (mapRng() - 0.5) * 40;
+          const midY = (settlements[i].y + settlements[j].y) / 2 + (mapRng() - 0.5) * 40;
+          const d = `M${settlements[i].x.toFixed(1)},${settlements[i].y.toFixed(1)}Q${midX.toFixed(1)},${midY.toFixed(1)},${settlements[j].x.toFixed(1)},${settlements[j].y.toFixed(1)}`;
+          const road = document.createElementNS(svgNS, 'path');
+          road.setAttribute('d', d);
+          road.classList.add('road');
+          roadLayer.appendChild(road);
+        }
+      }
+    }
+
+    // Draw settlements
+    settlements.forEach(s => {
+      const dot = document.createElementNS(svgNS, 'circle');
+      dot.setAttribute('cx', s.x.toFixed(1));
+      dot.setAttribute('cy', s.y.toFixed(1));
+      dot.setAttribute('r', s.size.toFixed(1));
+      dot.classList.add('place-dot');
+      settlementLayer.appendChild(dot);
+
+      // Small glow
+      const glow = document.createElementNS(svgNS, 'circle');
+      glow.setAttribute('cx', s.x.toFixed(1));
+      glow.setAttribute('cy', s.y.toFixed(1));
+      glow.setAttribute('r', (s.size * 3).toFixed(1));
+      glow.setAttribute('fill', '#e8d8b4');
+      glow.setAttribute('opacity', '0.15');
+      glow.classList.add('pulse-glow');
+      glow.setAttribute('filter', 'url(#soft-glow)');
+      settlementLayer.appendChild(glow);
+
+      const label = document.createElementNS(svgNS, 'text');
+      label.setAttribute('x', (s.x + s.size + 4).toFixed(1));
+      label.setAttribute('y', (s.y + 3).toFixed(1));
+      label.classList.add('place-label');
+      const fontSize = 8 + s.size;
+      label.setAttribute('font-size', fontSize.toFixed(0));
+      label.textContent = s.name;
+      labelLayer.appendChild(label);
+    });
+
+    // Atmosphere: subtle moving streaks
+    for (let i = 0; i < 8; i++) {
+      const ax = mapRng() * w;
+      const ay = mapRng() * h;
+      const aw = 100 + mapRng() * 300;
+      const ah = 20 + mapRng() * 60;
+      const ellipse = document.createElementNS(svgNS, 'ellipse');
+      ellipse.setAttribute('cx', ax.toFixed(0));
+      ellipse.setAttribute('cy', ay.toFixed(0));
+      ellipse.setAttribute('rx', aw.toFixed(0));
+      ellipse.setAttribute('ry', ah.toFixed(0));
+      ellipse.setAttribute('fill', '#c4b090');
+      ellipse.setAttribute('opacity', (0.03 + mapRng() * 0.04).toFixed(2));
+      atmosphereEl.appendChild(ellipse);
+    }
+  }
+
+  // === Regeneration: periodically create new map ===
+  let regenerateTimer;
+  function scheduleRegeneration() {
+    clearTimeout(regenerateTimer);
+    regenerateTimer = setTimeout(() => {
+      currentSeed = generateSeed();
+      generateMap();
+      scheduleRegeneration();
+    }, 25000 + Math.random() * 15000);
+  }
+
+  // === Web Audio: ambient wind/drone ===
+  let audioCtx = null;
+  let audioStarted = false;
+  let audioNodes = [];
+
+  function startAudio() {
+    if (audioStarted) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    audioStarted = true;
+
+    const masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.08;
+    masterGain.connect(audioCtx.destination);
+
+    // Filtered noise for wind
+    const bufferSize = audioCtx.sampleRate * 2;
+    const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = noiseBuffer;
+    noise.loop = true;
+
+    const bandpass = audioCtx.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.value = 300;
+    bandpass.Q.value = 0.5;
+
+    const windGain = audioCtx.createGain();
+    windGain.gain.value = 0.4;
+
+    noise.connect(bandpass);
+    bandpass.connect(windGain);
+    windGain.connect(masterGain);
+    noise.start();
+
+    // Slow LFO on filter frequency for variation
+    const lfo = audioCtx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.05;
+    const lfoGain = audioCtx.createGain();
+    lfoGain.gain.value = 150;
+    lfo.connect(lfoGain);
+    lfoGain.connect(bandpass.frequency);
+    lfo.start();
+
+    // Drone notes
+    const droneFreqs = [65.41, 98.0, 130.81]; // C2, G2, C3
+    droneFreqs.forEach(freq => {
+      const osc = audioCtx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const oscGain = audioCtx.createGain();
+      oscGain.gain.value = 0.06;
+      osc.connect(oscGain);
+      oscGain.connect(masterGain);
+      osc.start();
+      audioNodes.push(osc, oscGain);
+    });
+
+    audioNodes.push(noise, bandpass, windGain, masterGain, lfo, lfoGain);
+  }
+
+  function stopAudio() {
+    if (!audioStarted || !audioCtx) return;
+    audioCtx.close();
+    audioCtx = null;
+    audioStarted = false;
+    audioNodes = [];
+  }
+
+  // Audio toggle button
+  const audioBtn = document.getElementById('audio-toggle');
+  const soundWaves = document.getElementById('sound-waves');
+  let audioOn = false;
+
+  audioBtn.addEventListener('click', function() {
+    audioOn = !audioOn;
+    if (audioOn) {
+      startAudio();
+      soundWaves.style.opacity = '1';
+    } else {
+      stopAudio();
+      soundWaves.style.opacity = '0.3';
+    }
+  });
+  soundWaves.style.opacity = '0.3';
+
+  // Click anywhere on map to regenerate
+  document.getElementById('map-container').addEventListener('click', function(e) {
+    if (e.target.closest('#audio-toggle')) return;
+    currentSeed = generateSeed();
+    generateMap();
+    scheduleRegeneration();
+  });
+
+  // Handle resize
+  let resizeTimer;
+  window.addEventListener('resize', function() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function() {
+      generateMap();
+    }, 300);
+  });
+
+  // Initial generation
+  generateMap();
+  scheduleRegeneration();
+})();
+</script>
+</body>
+</html>

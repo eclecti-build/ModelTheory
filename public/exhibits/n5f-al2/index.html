@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cartography of Forgetting</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#overlay {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 170, 200, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  pointer-events: none;
+  transition: opacity 2s;
+  text-align: center;
+  line-height: 1.6;
+}
+
+#overlay.faded { opacity: 0; }
+
+#whisper {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(200, 190, 220, 0);
+  font-size: 14px;
+  letter-spacing: 0.3em;
+  pointer-events: none;
+  transition: color 1.5s ease-out;
+  text-align: center;
+  white-space: nowrap;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="overlay">touch a memory to recall it</div>
+<div id="whisper"></div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const whisperEl = document.getElementById('whisper');
+
+  let W, H, dpr;
+  let mouseX = -9999, mouseY = -9999;
+  let mouseDown = false;
+  let time = 0;
+  let totalRecalls = 0;
+  let lastRecallTime = -Infinity;
+
+  const WHISPERS = [
+    'it was warmer than this',
+    'the color was different then',
+    'someone was laughing',
+    'you almost had it',
+    'not quite like that',
+    'closer, but shifted',
+    'the edges were softer',
+    'this part keeps changing',
+    'was it morning?',
+    'the sound came first',
+    'you added that detail later',
+    'this never happened exactly',
+    'the face is gone now',
+    'it smelled like rain',
+    'you were younger',
+    'the light moved differently',
+    'someone else remembers it wrong too',
+    'each time it drifts',
+  ];
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Memory nodes
+  const NODE_COUNT = 60;
+  const nodes = [];
+  const connections = [];
+  const particles = [];
+
+  // Palette: muted purples, teals, rose, amber
+  const PALETTES = [
+    [180, 140, 220],
+    [120, 180, 200],
+    [200, 130, 160],
+    [200, 180, 120],
+    [140, 200, 170],
+    [170, 150, 200],
+    [220, 160, 140],
+  ];
+
+  function randColor() {
+    return PALETTES[Math.floor(Math.random() * PALETTES.length)];
+  }
+
+  function dist(a, b) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  // Initialize nodes
+  for (let i = 0; i < NODE_COUNT; i++) {
+    const col = randColor();
+    nodes.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      originX: 0,
+      originY: 0,
+      vx: (Math.random() - 0.5) * 0.15,
+      vy: (Math.random() - 0.5) * 0.15,
+      radius: 2 + Math.random() * 3,
+      color: col,
+      originalColor: [...col],
+      alpha: 0.3 + Math.random() * 0.5,
+      pulsePhase: Math.random() * Math.PI * 2,
+      recallStrength: 0,
+      recallCount: 0,
+      drift: 0,
+      glowRadius: 0,
+    });
+  }
+  nodes.forEach(n => { n.originX = n.x; n.originY = n.y; });
+
+  // Build initial connections
+  const CONNECTION_DIST = Math.min(W, H) * 0.22;
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const d = dist(nodes[i], nodes[j]);
+      if (d < CONNECTION_DIST && Math.random() < 0.45) {
+        connections.push({
+          a: i,
+          b: j,
+          strength: 0.3 + Math.random() * 0.5,
+          maxStrength: 0.3 + Math.random() * 0.5,
+          decayRate: 0.00005 + Math.random() * 0.0001,
+          pulseAlpha: 0,
+          pulseDir: 0,
+          pulseProgress: 0,
+        });
+      }
+    }
+  }
+
+  // Particle system for recall effects
+  function spawnParticles(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.3 + Math.random() * 1.5;
+      particles.push({
+        x: x,
+        y: y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 1.0,
+        decay: 0.005 + Math.random() * 0.015,
+        radius: 0.5 + Math.random() * 1.5,
+        color: color,
+      });
+    }
+  }
+
+  function spawnPulse(connIdx, fromNode) {
+    const conn = connections[connIdx];
+    conn.pulseAlpha = 0.8;
+    conn.pulseDir = (conn.a === fromNode) ? 1 : -1;
+    conn.pulseProgress = conn.pulseDir === 1 ? 0 : 1;
+  }
+
+  function recallNode(idx) {
+    const node = nodes[idx];
+    node.recallStrength = 1.0;
+    node.recallCount++;
+    totalRecalls++;
+    lastRecallTime = time;
+
+    // Each recall shifts the node slightly
+    const driftAmount = 1.5 + node.recallCount * 0.5;
+    node.x += (Math.random() - 0.5) * driftAmount;
+    node.y += (Math.random() - 0.5) * driftAmount;
+    node.drift += driftAmount * 0.1;
+
+    // Shift color slightly toward a random palette color
+    const target = randColor();
+    const shiftAmount = 0.06 + node.recallCount * 0.02;
+    node.color = [
+      lerp(node.color[0], target[0], shiftAmount),
+      lerp(node.color[1], target[1], shiftAmount),
+      lerp(node.color[2], target[2], shiftAmount),
+    ];
+
+    spawnParticles(node.x, node.y, node.color, 8 + node.recallCount * 2);
+
+    // Propagate to connected nodes
+    connections.forEach((conn, ci) => {
+      if (conn.a === idx || conn.b === idx) {
+        conn.strength = Math.min(conn.maxStrength + 0.2, 1.0);
+        spawnPulse(ci, idx);
+
+        const otherIdx = conn.a === idx ? conn.b : conn.a;
+        const other = nodes[otherIdx];
+        other.recallStrength = Math.max(other.recallStrength, 0.4);
+        other.x += (Math.random() - 0.5) * 0.8;
+        other.y += (Math.random() - 0.5) * 0.8;
+      }
+    });
+
+    // Show a whisper occasionally
+    if (totalRecalls > 2 && Math.random() < 0.35) {
+      showWhisper();
+    }
+  }
+
+  function showWhisper() {
+    const text = WHISPERS[Math.floor(Math.random() * WHISPERS.length)];
+    whisperEl.textContent = text;
+    whisperEl.style.color = 'rgba(200, 190, 220, 0.5)';
+    setTimeout(() => {
+      whisperEl.style.color = 'rgba(200, 190, 220, 0)';
+    }, 2500);
+  }
+
+  // Interaction
+  function getMouseNode() {
+    let closest = -1;
+    let closestDist = 40;
+    for (let i = 0; i < nodes.length; i++) {
+      const d = dist({ x: mouseX, y: mouseY }, nodes[i]);
+      if (d < closestDist) {
+        closestDist = d;
+        closest = i;
+      }
+    }
+    return closest;
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    mouseX = e.touches[0].clientX;
+    mouseY = e.touches[0].clientY;
+  }, { passive: false });
+
+  canvas.addEventListener('mousedown', () => { mouseDown = true; });
+  canvas.addEventListener('mouseup', () => { mouseDown = false; });
+
+  canvas.addEventListener('click', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    const idx = getMouseNode();
+    if (idx >= 0) {
+      recallNode(idx);
+      if (!overlay.classList.contains('faded')) {
+        overlay.classList.add('faded');
+      }
+    }
+  });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    mouseX = e.touches[0].clientX;
+    mouseY = e.touches[0].clientY;
+    const idx = getMouseNode();
+    if (idx >= 0) {
+      recallNode(idx);
+      if (!overlay.classList.contains('faded')) {
+        overlay.classList.add('faded');
+      }
+    }
+  }, { passive: false });
+
+  // Render
+  function drawNode(node, i) {
+    const pulse = Math.sin(time * 0.8 + node.pulsePhase) * 0.15 + 0.85;
+    const r = node.radius * pulse;
+    const recall = node.recallStrength;
+    const alpha = node.alpha * (0.7 + recall * 0.3);
+
+    // Glow
+    if (recall > 0.05) {
+      const glowR = r + 12 * recall;
+      const grad = ctx.createRadialGradient(node.x, node.y, r, node.x, node.y, glowR);
+      grad.addColorStop(0, `rgba(${node.color[0]}, ${node.color[1]}, ${node.color[2]}, ${0.3 * recall})`);
+      grad.addColorStop(1, `rgba(${node.color[0]}, ${node.color[1]}, ${node.color[2]}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, glowR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Proximity glow from mouse
+    const mouseDist = dist({ x: mouseX, y: mouseY }, node);
+    if (mouseDist < 80) {
+      const proximity = 1 - mouseDist / 80;
+      const glowR = r + 8 * proximity;
+      const grad = ctx.createRadialGradient(node.x, node.y, r, node.x, node.y, glowR);
+      grad.addColorStop(0, `rgba(${node.color[0]}, ${node.color[1]}, ${node.color[2]}, ${0.15 * proximity})`);
+      grad.addColorStop(1, `rgba(${node.color[0]}, ${node.color[1]}, ${node.color[2]}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, glowR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Core dot
+    ctx.fillStyle = `rgba(${node.color[0]}, ${node.color[1]}, ${node.color[2]}, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bright center
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.3 * alpha})`;
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, r * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Drift ring (shows how far from original position)
+    if (node.drift > 0.5) {
+      const driftAlpha = Math.min(node.drift * 0.03, 0.15);
+      ctx.strokeStyle = `rgba(${node.originalColor[0]}, ${node.originalColor[1]}, ${node.originalColor[2]}, ${driftAlpha})`;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.arc(node.originX, node.originY, node.drift * 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawConnection(conn) {
+    const a = nodes[conn.a];
+    const b = nodes[conn.b];
+    if (conn.strength < 0.01) return;
+
+    const baseAlpha = conn.strength * 0.25;
+    ctx.strokeStyle = `rgba(160, 150, 180, ${baseAlpha})`;
+    ctx.lineWidth = conn.strength * 1.2;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+
+    // Pulse traveling along connection
+    if (conn.pulseAlpha > 0.02) {
+      const t = conn.pulseProgress;
+      const px = lerp(a.x, b.x, t);
+      const py = lerp(a.y, b.y, t);
+      const pr = 2 + conn.pulseAlpha * 3;
+
+      const mixColor = [
+        (a.x < b.x ? nodes[conn.a] : nodes[conn.b]).color[0],
+        (a.x < b.x ? nodes[conn.a] : nodes[conn.b]).color[1],
+        (a.x < b.x ? nodes[conn.a] : nodes[conn.b]).color[2],
+      ];
+
+      const grad = ctx.createRadialGradient(px, py, 0, px, py, pr * 3);
+      grad.addColorStop(0, `rgba(${mixColor[0]}, ${mixColor[1]}, ${mixColor[2]}, ${conn.pulseAlpha * 0.6})`);
+      grad.addColorStop(1, `rgba(${mixColor[0]}, ${mixColor[1]}, ${mixColor[2]}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, pr * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawParticle(p) {
+    ctx.fillStyle = `rgba(${p.color[0]}, ${p.color[1]}, ${p.color[2]}, ${p.life * 0.6})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius * p.life, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Background texture: very faint noise
+  function drawBackgroundField() {
+    const elapsed = time * 0.3;
+    const spacing = 60;
+    for (let x = spacing / 2; x < W; x += spacing) {
+      for (let y = spacing / 2; y < H; y += spacing) {
+        const noise = Math.sin(x * 0.01 + elapsed) * Math.cos(y * 0.01 + elapsed * 0.7) * 0.5 + 0.5;
+        const alpha = noise * 0.012;
+        ctx.fillStyle = `rgba(140, 130, 170, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(x, y, 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function update() {
+    time += 0.016;
+
+    // Update nodes
+    nodes.forEach(node => {
+      node.x += node.vx;
+      node.y += node.vy;
+
+      // Soft boundary wrapping
+      const margin = 30;
+      if (node.x < -margin) node.x = W + margin;
+      if (node.x > W + margin) node.x = -margin;
+      if (node.y < -margin) node.y = H + margin;
+      if (node.y > H + margin) node.y = -margin;
+
+      // Very gentle drift
+      node.vx += (Math.random() - 0.5) * 0.003;
+      node.vy += (Math.random() - 0.5) * 0.003;
+      node.vx *= 0.998;
+      node.vy *= 0.998;
+
+      // Decay recall strength
+      node.recallStrength *= 0.97;
+    });
+
+    // Decay connections over time
+    connections.forEach(conn => {
+      conn.strength -= conn.decayRate;
+      if (conn.strength < 0) conn.strength = 0;
+
+      // Pulse animation
+      if (conn.pulseAlpha > 0.01) {
+        conn.pulseProgress += conn.pulseDir * 0.025;
+        conn.pulseAlpha *= 0.96;
+        if (conn.pulseProgress < 0 || conn.pulseProgress > 1) {
+          conn.pulseAlpha = 0;
+        }
+      }
+    });
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.98;
+      p.vy *= 0.98;
+      p.life -= p.decay;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+      }
+    }
+
+    // Occasionally form new weak connections between nearby nodes
+    if (Math.random() < 0.002) {
+      const i = Math.floor(Math.random() * nodes.length);
+      const j = Math.floor(Math.random() * nodes.length);
+      if (i !== j) {
+        const d = dist(nodes[i], nodes[j]);
+        if (d < CONNECTION_DIST * 0.8) {
+          const exists = connections.some(c =>
+            (c.a === i && c.b === j) || (c.a === j && c.b === i)
+          );
+          if (!exists) {
+            connections.push({
+              a: i, b: j,
+              strength: 0.1,
+              maxStrength: 0.2 + Math.random() * 0.3,
+              decayRate: 0.00008 + Math.random() * 0.00012,
+              pulseAlpha: 0,
+              pulseDir: 0,
+              pulseProgress: 0,
+            });
+          }
+        }
+      }
+    }
+
+    // Clean up dead connections
+    for (let i = connections.length - 1; i >= 0; i--) {
+      if (connections[i].strength <= 0 && connections[i].pulseAlpha <= 0.01) {
+        connections.splice(i, 1);
+      }
+    }
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Background
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, W, H);
+
+    drawBackgroundField();
+
+    // Subtle vignette
+    const vignette = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.2, W / 2, H / 2, Math.max(W, H) * 0.7);
+    vignette.addColorStop(0, 'rgba(10, 10, 15, 0)');
+    vignette.addColorStop(1, 'rgba(5, 5, 8, 0.4)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, W, H);
+
+    connections.forEach(drawConnection);
+    nodes.forEach(drawNode);
+    particles.forEach(drawParticle);
+
+    // Show total recall count faintly
+    if (totalRecalls > 0) {
+      const fadeTime = time - lastRecallTime;
+      const countAlpha = Math.max(0.08, 0.25 * Math.exp(-fadeTime * 0.3));
+      ctx.fillStyle = `rgba(160, 150, 180, ${countAlpha})`;
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`${totalRecalls} recall${totalRecalls !== 1 ? 's' : ''}`, W - 16, H - 16);
+    }
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  loop();
+
+  // Fade in hint after a moment
+  setTimeout(() => {
+    overlay.style.opacity = '1';
+  }, 800);
+
+  // Auto-fade hint after 8 seconds if no interaction
+  setTimeout(() => {
+    if (totalRecalls === 0) {
+      overlay.classList.add('faded');
+    }
+  }, 8000);
+})();
+</script>
+</body>
+</html>

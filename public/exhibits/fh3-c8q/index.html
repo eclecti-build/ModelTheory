@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Small Model Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header>
+        <div class="brand">
+          <div class="name">Small Model Lab</div>
+          <div class="sub">Type a sentence. Get a tiny structure.</div>
+        </div>
+        <div class="controls">
+          <label class="row">
+            <span class="k">Max size</span>
+            <input id="maxN" type="number" min="1" max="4" step="1" value="4" />
+          </label>
+          <label class="row">
+            <span class="k">Find</span>
+            <select id="goal">
+              <option value="model" selected>model</option>
+              <option value="countermodel">countermodel</option>
+            </select>
+          </label>
+          <button id="run" class="btn">Search</button>
+          <button id="stop" class="btn ghost" disabled>Stop</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="panel">
+          <div class="block">
+            <div class="label">Language</div>
+            <div class="help">
+              Predicates: <code>E(x,y)</code> (directed edge), <code>P(x)</code>
+              (mark). Variables: single letters like <code>x</code>,
+              <code>y</code>, <code>z</code>. Quantifiers:
+              <code>forall x</code>, <code>exists y</code>. Connectives:
+              <code>~</code> <code>&</code> <code>|</code> <code>-></code>.
+              Use parentheses.
+            </div>
+          </div>
+
+          <div class="block">
+            <div class="label">Sentence</div>
+            <textarea id="src" spellcheck="false"></textarea>
+            <div class="examples">
+              <button class="chip" data-ex="ex0">Example 1</button>
+              <button class="chip" data-ex="ex1">Example 2</button>
+              <button class="chip" data-ex="ex2">Example 3</button>
+            </div>
+          </div>
+
+          <div class="block">
+            <div class="label">Status</div>
+            <div id="status" class="status">Idle.</div>
+          </div>
+
+          <div class="block">
+            <div class="label">Result</div>
+            <div id="result" class="result">No structure yet.</div>
+          </div>
+        </section>
+
+        <section class="viz">
+          <canvas id="canvas" aria-label="Model visualization"></canvas>
+          <div class="legend">
+            <span class="dot p"></span> P holds
+            <span class="dot e"></span> E edge
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

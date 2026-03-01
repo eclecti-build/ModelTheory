@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Cartography</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #f0e6d3;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #legend {
+    position: absolute;
+    bottom: 20px;
+    right: 24px;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    color: #5a4e3e;
+    opacity: 0.7;
+    letter-spacing: 0.5px;
+    text-align: right;
+    line-height: 1.6;
+    pointer-events: none;
+    user-select: none;
+  }
+  #coords {
+    position: absolute;
+    top: 16px;
+    left: 20px;
+    font-family: 'Courier New', monospace;
+    font-size: 10px;
+    color: #7a6e5e;
+    opacity: 0;
+    transition: opacity 0.4s;
+    pointer-events: none;
+    user-select: none;
+  }
+  #coords.visible { opacity: 0.6; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="legend">
+  survey ref: TGC/KEO<br>
+  datum: imaginary
+</div>
+<div id="coords"></div>
+
+<script>
+const canvas = document.getElementById('gl');
+const coordsEl = document.getElementById('coords');
+const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+
+if (!gl) {
+  document.body.innerHTML = '<p style="padding:2em;font-family:monospace;color:#5a4e3e">WebGL not available.</p>';
+}
+
+let mouse = { x: 0.5, y: 0.5 };
+let mouseActive = false;
+let mouseTimeout;
+
+canvas.addEventListener('mousemove', (e) => {
+  const r = canvas.getBoundingClientRect();
+  mouse.x = (e.clientX - r.left) / r.width;
+  mouse.y = 1.0 - (e.clientY - r.top) / r.height;
+  mouseActive = true;
+  coordsEl.classList.add('visible');
+  const lat = (mouse.y * 180 - 90).toFixed(4);
+  const lng = (mouse.x * 360 - 180).toFixed(4);
+  coordsEl.textContent = `${lat >= 0 ? lat + 'N' : (-lat).toFixed(4) + 'S'} ${lng >= 0 ? lng + 'E' : (-lng).toFixed(4) + 'W'}`;
+  clearTimeout(mouseTimeout);
+  mouseTimeout = setTimeout(() => {
+    coordsEl.classList.remove('visible');
+    mouseActive = false;
+  }, 2000);
+});
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  const r = canvas.getBoundingClientRect();
+  mouse.x = (t.clientX - r.left) / r.width;
+  mouse.y = 1.0 - (t.clientY - r.top) / r.height;
+  mouseActive = true;
+}, { passive: false });
+
+const vertSrc = `
+attribute vec2 a_pos;
+void main() {
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+const fragSrc = `
+precision highp float;
+
+uniform float u_time;
+uniform vec2 u_resolution;
+uniform vec2 u_mouse;
+uniform float u_mouseActive;
+
+// Classic 2D simplex noise helpers
+vec3 mod289(vec3 x) { return x - floor(x * (1.0/289.0)) * 289.0; }
+vec2 mod289(vec2 x) { return x - floor(x * (1.0/289.0)) * 289.0; }
+vec3 permute(vec3 x) { return mod289(((x*34.0)+1.0)*x); }
+
+float snoise(vec2 v) {
+  const vec4 C = vec4(0.211324865405187, 0.366025403784439,
+                     -0.577350269189626, 0.024390243902439);
+  vec2 i  = floor(v + dot(v, C.yy));
+  vec2 x0 = v -   i + dot(i, C.xx);
+  vec2 i1;
+  i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+  vec4 x12 = x0.xyxy + C.xxzz;
+  x12.xy -= i1;
+  i = mod289(i);
+  vec3 p = permute(permute(i.y + vec3(0.0, i1.y, 1.0))
+                           + i.x + vec3(0.0, i1.x, 1.0));
+  vec3 m = max(0.5 - vec3(dot(x0,x0), dot(x12.xy,x12.xy), dot(x12.zw,x12.zw)), 0.0);
+  m = m*m;
+  m = m*m;
+  vec3 x = 2.0 * fract(p * C.www) - 1.0;
+  vec3 h = abs(x) - 0.5;
+  vec3 ox = floor(x + 0.5);
+  vec3 a0 = x - ox;
+  m *= 1.79284291400159 - 0.85373472095314 * (a0*a0 + h*h);
+  vec3 g;
+  g.x = a0.x * x0.x + h.x * x0.y;
+  g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+  return 130.0 * dot(m, g);
+}
+
+float fbm(vec2 p) {
+  float val = 0.0;
+  float amp = 0.5;
+  float freq = 1.0;
+  for(int i = 0; i < 6; i++) {
+    val += amp * snoise(p * freq);
+    freq *= 2.07;
+    amp *= 0.48;
+    p += vec2(1.7, 9.2);
+  }
+  return val;
+}
+
+float ridgedNoise(vec2 p) {
+  float val = 0.0;
+  float amp = 0.5;
+  float freq = 1.0;
+  for(int i = 0; i < 5; i++) {
+    float n = snoise(p * freq);
+    n = 1.0 - abs(n);
+    n = n * n;
+    val += amp * n;
+    freq *= 2.1;
+    amp *= 0.45;
+  }
+  return val;
+}
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_resolution;
+  float aspect = u_resolution.x / u_resolution.y;
+  vec2 p = (uv - 0.5) * vec2(aspect, 1.0) * 3.5;
+
+  float t = u_time * 0.06;
+  float tSlow = u_time * 0.02;
+
+  // Mouse influence: warp the field gently
+  vec2 mp = (u_mouse - 0.5) * vec2(aspect, 1.0) * 3.5;
+  float mouseDist = length(p - mp);
+  float mouseWarp = u_mouseActive * 0.4 * exp(-mouseDist * 0.8);
+  vec2 warpOffset = normalize(p - mp + 0.001) * mouseWarp;
+
+  // Domain warping for organic terrain feel
+  vec2 q = vec2(
+    fbm(p + vec2(0.0, 0.0) + vec2(t * 0.7, tSlow)),
+    fbm(p + vec2(5.2, 1.3) + vec2(tSlow, t * 0.5))
+  );
+
+  vec2 r = vec2(
+    fbm(p + 3.8 * q + vec2(1.7, 9.2) + vec2(t * 0.3, 0.0) + warpOffset),
+    fbm(p + 3.8 * q + vec2(8.3, 2.8) + vec2(0.0, t * 0.4) + warpOffset)
+  );
+
+  float elevation = fbm(p + 2.6 * r);
+
+  // Ridged overlay for sharper features
+  float ridged = ridgedNoise(p * 0.6 + q * 0.5 + vec2(tSlow));
+  elevation = mix(elevation, ridged, 0.3);
+
+  // Contour lines
+  float contourScale = 18.0;
+  float contourVal = elevation * contourScale;
+  float contourFrac = fract(contourVal);
+  float contourLine = smoothstep(0.0, 0.06, contourFrac) * smoothstep(0.12, 0.06, contourFrac);
+
+  // Major contour lines (every 5th)
+  float majorContourVal = elevation * contourScale / 5.0;
+  float majorFrac = fract(majorContourVal);
+  float majorLine = smoothstep(0.0, 0.03, majorFrac) * smoothstep(0.06, 0.03, majorFrac);
+
+  // Color palette: warm cartographic tones
+  vec3 parchment = vec3(0.941, 0.902, 0.827);   // #f0e6d3
+  vec3 ochre     = vec3(0.776, 0.627, 0.373);   // #c6a05f
+  vec3 terracotta = vec3(0.722, 0.412, 0.322);  // #b86952
+  vec3 sage      = vec3(0.533, 0.639, 0.494);   // #88a37e
+  vec3 slate     = vec3(0.369, 0.455, 0.541);   // #5e748a
+  vec3 deep      = vec3(0.282, 0.325, 0.412);   // #485369
+  vec3 cream     = vec3(0.961, 0.937, 0.886);   // #f5efe2
+
+  // Map elevation to color
+  float e = elevation * 0.5 + 0.5; // normalize to ~0..1
+  vec3 col;
+  if(e < 0.25) {
+    col = mix(deep, slate, e / 0.25);
+  } else if(e < 0.4) {
+    col = mix(slate, sage, (e - 0.25) / 0.15);
+  } else if(e < 0.55) {
+    col = mix(sage, parchment, (e - 0.4) / 0.15);
+  } else if(e < 0.7) {
+    col = mix(parchment, ochre, (e - 0.55) / 0.15);
+  } else if(e < 0.85) {
+    col = mix(ochre, terracotta, (e - 0.7) / 0.15);
+  } else {
+    col = mix(terracotta, cream, (e - 0.85) / 0.15);
+  }
+
+  // Apply contour lines as darker marks
+  vec3 contourColor = col * 0.55;
+  vec3 majorContourColor = col * 0.35;
+  col = mix(col, contourColor, contourLine * 0.55);
+  col = mix(col, majorContourColor, majorLine * 0.7);
+
+  // Paper texture: subtle noise grain
+  float grain = snoise(gl_FragCoord.xy * 0.8) * 0.025;
+  col += grain;
+
+  // Subtle vignette
+  float vig = 1.0 - 0.3 * length((uv - 0.5) * 1.4);
+  col *= vig;
+
+  // Warm the highlights slightly
+  col = pow(col, vec3(0.97, 0.99, 1.02));
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+function createShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+const vs = createShader(gl.VERTEX_SHADER, vertSrc);
+const fs = createShader(gl.FRAGMENT_SHADER, fragSrc);
+const prog = gl.createProgram();
+gl.attachShader(prog, vs);
+gl.attachShader(prog, fs);
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+  console.error(gl.getProgramInfoLog(prog));
+}
+gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+  -1, -1,  1, -1,  -1, 1,
+  -1,  1,  1, -1,   1, 1
+]), gl.STATIC_DRAW);
+
+const aPos = gl.getAttribLocation(prog, 'a_pos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+const uTime = gl.getUniformLocation(prog, 'u_time');
+const uRes = gl.getUniformLocation(prog, 'u_resolution');
+const uMouse = gl.getUniformLocation(prog, 'u_mouse');
+const uMouseActive = gl.getUniformLocation(prog, 'u_mouseActive');
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = canvas.clientWidth * dpr;
+  canvas.height = canvas.clientHeight * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+let start = performance.now();
+let mouseActivitySmooth = 0;
+
+function frame() {
+  const elapsed = (performance.now() - start) / 1000.0;
+
+  mouseActivitySmooth += ((mouseActive ? 1.0 : 0.0) - mouseActivitySmooth) * 0.05;
+
+  gl.uniform1f(uTime, elapsed);
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+  gl.uniform2f(uMouse, mouse.x, mouse.y);
+  gl.uniform1f(uMouseActive, mouseActivitySmooth);
+
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  requestAnimationFrame(frame);
+}
+
+frame();
+</script>
+</body>
+</html>

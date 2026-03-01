@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dip Field</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="stage" aria-label="Dip Field">
+      <div class="ui">
+        <div class="title">
+          <div class="name">Dip Field</div>
+          <div class="hint">Move your pointer. Press M to mute.</div>
+        </div>
+
+        <button class="sound" type="button" data-sound="off" aria-pressed="false">
+          Sound: off
+        </button>
+      </div>
+
+      <svg
+        class="scene"
+        viewBox="0 0 1000 700"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="An animated field of soft color and drifting shapes."
+      >
+        <defs>
+          <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="10" result="blur" />
+            <feColorMatrix
+              in="blur"
+              type="matrix"
+              values="
+                1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 0.85 0
+              "
+              result="blur2"
+            />
+            <feBlend in="SourceGraphic" in2="blur2" mode="screen" />
+          </filter>
+
+          <filter id="liquid" x="-20%" y="-20%" width="140%" height="140%">
+            <feTurbulence
+              id="turb"
+              type="fractalNoise"
+              baseFrequency="0.006 0.014"
+              numOctaves="2"
+              seed="2"
+              stitchTiles="stitch"
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="18"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+
+          <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#fbf0dc" />
+            <stop offset="0.55" stop-color="#f6fbf6" />
+            <stop offset="1" stop-color="#f0f3ff" />
+          </linearGradient>
+
+          <linearGradient id="leftWash" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#ff9db8" stop-opacity="0.65" />
+            <stop offset="0.55" stop-color="#ffd39b" stop-opacity="0.6" />
+            <stop offset="1" stop-color="#b0f2e6" stop-opacity="0.55" />
+          </linearGradient>
+
+          <linearGradient id="rightWash" x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#a8c7ff" stop-opacity="0.6" />
+            <stop offset="0.55" stop-color="#c9b7ff" stop-opacity="0.55" />
+            <stop offset="1" stop-color="#fff0b3" stop-opacity="0.55" />
+          </linearGradient>
+
+          <radialGradient id="dropA" cx="40%" cy="45%" r="65%">
+            <stop offset="0" stop-color="#ffffff" stop-opacity="0.92" />
+            <stop offset="0.25" stop-color="#ffe8f0" stop-opacity="0.78" />
+            <stop offset="0.65" stop-color="#ffd4a1" stop-opacity="0.3" />
+            <stop offset="1" stop-color="#ffd4a1" stop-opacity="0" />
+          </radialGradient>
+
+          <radialGradient id="dropB" cx="55%" cy="40%" r="65%">
+            <stop offset="0" stop-color="#ffffff" stop-opacity="0.9" />
+            <stop offset="0.25" stop-color="#e7f7ff" stop-opacity="0.72" />
+            <stop offset="0.75" stop-color="#a8c7ff" stop-opacity="0.28" />
+            <stop offset="1" stop-color="#a8c7ff" stop-opacity="0" />
+          </radialGradient>
+        </defs>
+
+        <rect x="0" y="0" width="1000" height="700" fill="url(#bg)" />
+
+        <g filter="url(#liquid)" opacity="0.95">
+          <rect x="0" y="0" width="505" height="700" fill="url(#leftWash)" />
+          <rect x="495" y="0" width="505" height="700" fill="url(#rightWash)" />
+        </g>
+
+        <g id="drops" filter="url(#softGlow)" opacity="0.95"></g>
+
+        <g class="frame">
+          <path
+            d="M24,24 H976 V676 H24 Z"
+            fill="none"
+            stroke="rgba(35, 35, 45, 0.16)"
+            stroke-width="2"
+          />
+          <path
+            d="M38,38 H962 V662 H38 Z"
+            fill="none"
+            stroke="rgba(35, 35, 45, 0.08)"
+            stroke-width="2"
+          />
+        </g>
+      </svg>
+
+      <div class="footer">
+        <div class="meta">Click Sound to start. It stays gentle.</div>
+      </div>
+    </main>
+
+    <noscript>
+      <div class="noscript">
+        This exhibit needs JavaScript for motion and sound.
+      </div>
+    </noscript>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

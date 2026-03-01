@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Brief Coherence</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #08080b;
+  overflow: hidden;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H;
+let particles = [];
+let formedWords = [];
+let time = 0;
+let mouseX = -9999, mouseY = -9999;
+let audioCtx = null;
+let droneGain = null;
+let droneOsc = null;
+
+const VOCABULARY = [
+  'end', 'now', 'far', 'old', 'red', 'low', 'dim', 'fog', 'ash',
+  'here', 'gone', 'dust', 'bone', 'salt', 'rain', 'cold', 'tide',
+  'root', 'leaf', 'skin', 'hand', 'face', 'name', 'home', 'deep',
+  'hold', 'wake', 'stay', 'lost', 'rest', 'wait', 'slow', 'fade',
+  'light', 'stone', 'water', 'drift', 'dream', 'shore', 'sleep',
+  'voice', 'shade', 'glass', 'field', 'quiet', 'edge',
+  'breath', 'forget', 'ground', 'listen', 'silent',
+  'silence', 'thought', 'remember'
+];
+
+const ALPHA = 'abcdefghijklmnopqrstuvwxyz';
+const charWeights = new Float32Array(26);
+(function buildWeights() {
+  const freq = new Float32Array(26);
+  for (const word of VOCABULARY) {
+    for (const ch of word) {
+      freq[ch.charCodeAt(0) - 97]++;
+    }
+  }
+  let total = 0;
+  for (let i = 0; i < 26; i++) total += freq[i];
+  let cumulative = 0;
+  for (let i = 0; i < 26; i++) {
+    cumulative += freq[i] / total;
+    charWeights[i] = cumulative;
+  }
+})();
+
+function weightedChar() {
+  const r = Math.random();
+  for (let i = 0; i < 26; i++) {
+    if (r < charWeights[i]) return ALPHA[i];
+  }
+  return ALPHA[25];
+}
+
+// Smooth noise with interpolation
+const PERM = new Uint8Array(512);
+const GRAD_X = new Float32Array(256);
+const GRAD_Y = new Float32Array(256);
+(function initNoise() {
+  for (let i = 0; i < 256; i++) {
+    PERM[i] = i;
+    const a = Math.random() * Math.PI * 2;
+    GRAD_X[i] = Math.cos(a);
+    GRAD_Y[i] = Math.sin(a);
+  }
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [PERM[i], PERM[j]] = [PERM[j], PERM[i]];
+  }
+  for (let i = 0; i < 256; i++) PERM[i + 256] = PERM[i];
+})();
+
+function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+function lerp(a, b, t) { return a + t * (b - a); }
+
+function perlin(x, y) {
+  const xi = Math.floor(x) & 255, yi = Math.floor(y) & 255;
+  const xf = x - Math.floor(x), yf = y - Math.floor(y);
+  const u = fade(xf), v = fade(yf);
+  const aa = PERM[PERM[xi] + yi], ab = PERM[PERM[xi] + yi + 1];
+  const ba = PERM[PERM[xi + 1] + yi], bb = PERM[PERM[xi + 1] + yi + 1];
+  const g = (idx, fx, fy) => GRAD_X[idx & 255] * fx + GRAD_Y[idx & 255] * fy;
+  return lerp(
+    lerp(g(aa, xf, yf), g(ba, xf - 1, yf), u),
+    lerp(g(ab, xf, yf - 1), g(bb, xf - 1, yf - 1), u),
+    v
+  );
+}
+
+function fbm(x, y, oct) {
+  let v = 0, a = 1, f = 1, m = 0;
+  for (let i = 0; i < oct; i++) {
+    v += perlin(x * f, y * f) * a;
+    m += a; a *= 0.5; f *= 2.0;
+  }
+  return v / m;
+}
+
+function flowField(x, y, t) {
+  const s = 0.0012;
+  const angle = fbm(x * s + t * 0.02, y * s, 4) * Math.PI * 4;
+  const speed = 0.3 + (fbm(x * s * 1.5 + 100, y * s * 1.5 + 100 + t * 0.01, 3) + 1) * 0.35;
+  return { ax: Math.cos(angle) * speed, ay: Math.sin(angle) * speed };
+}
+
+// Audio
+function initAudio() {
+  if (audioCtx) return;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    droneGain = audioCtx.createGain();
+    droneGain.gain.value = 0;
+    droneGain.connect(audioCtx.destination);
+
+    droneOsc = audioCtx.createOscillator();
+    droneOsc.type = 'sine';
+    droneOsc.frequency.value = 110;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 300;
+    filter.Q.value = 2;
+    droneOsc.connect(filter);
+    filter.connect(droneGain);
+    droneOsc.start();
+
+    const lfo = audioCtx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.07;
+    const lfoGain = audioCtx.createGain();
+    lfoGain.gain.value = 8;
+    lfo.connect(lfoGain);
+    lfoGain.connect(droneOsc.frequency);
+    lfo.start();
+  } catch (e) {}
+}
+
+function wordChime(wordLen) {
+  if (!audioCtx) return;
+  try {
+    const t = audioCtx.currentTime;
+    const notes = [220, 261.6, 293.7, 329.6, 392, 440, 523.3];
+    const freq = notes[wordLen % notes.length];
+
+    const osc = audioCtx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = freq;
+
+    const env = audioCtx.createGain();
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(0.06, t + 0.05);
+    env.gain.exponentialRampToValueAtTime(0.001, t + 1.5);
+
+    const reverb = audioCtx.createBiquadFilter();
+    reverb.type = 'lowpass';
+    reverb.frequency.value = 800;
+
+    osc.connect(reverb);
+    reverb.connect(env);
+    env.connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + 2);
+
+    // Subtle drone swell
+    droneGain.gain.linearRampToValueAtTime(0.03, t + 0.3);
+    droneGain.gain.linearRampToValueAtTime(0.005, t + 3);
+  } catch (e) {}
+}
+
+class Glyph {
+  constructor() { this.init(true); }
+
+  init(scatter) {
+    this.x = scatter ? Math.random() * (W || 1200) : -100;
+    this.y = scatter ? Math.random() * (H || 800) : Math.random() * (H || 800);
+    this.char = weightedChar();
+    this.vx = 0;
+    this.vy = 0;
+    this.alpha = 0;
+    this.baseAlpha = 0.12 + Math.random() * 0.28;
+    this.fadeIn = scatter ? Math.random() : 0;
+    this.age = 0;
+    this.lifespan = 500 + Math.random() * 1500;
+    this.fontSize = 10 + Math.random() * 6;
+    this.locked = false;
+    this.lockTimer = 0;
+    this.lockTargetX = 0;
+    this.lockTargetY = 0;
+    this.glow = 0;
+    this.wordId = null;
+    this.phase = Math.random() * Math.PI * 2;
+  }
+
+  update() {
+    this.age++;
+    this.fadeIn = Math.min(1, this.fadeIn + 0.008);
+
+    if (this.locked) {
+      this.lockTimer++;
+      const dur = 200;
+      if (this.lockTimer > dur) {
+        this.locked = false;
+        this.wordId = null;
+        this.glow = 0;
+        this.baseAlpha = 0.08;
+        this.lifespan = this.age + 150 + Math.random() * 250;
+      } else {
+        const p = this.lockTimer / dur;
+        this.glow = p < 0.12 ? p / 0.12
+          : p > 0.65 ? Math.max(0, 1 - (p - 0.65) / 0.35)
+          : 1;
+        this.x += (this.lockTargetX - this.x) * 0.12;
+        this.y += (this.lockTargetY - this.y) * 0.12;
+        this.alpha = (0.4 + 0.6 * this.glow) * this.fadeIn;
+        return;
+      }
+    }
+
+    const { ax, ay } = flowField(this.x, this.y, time);
+    const wobble = Math.sin(time * 0.015 + this.phase) * 0.1;
+    this.vx += (ax + wobble - this.vx) * 0.025;
+    this.vy += (ay + Math.cos(time * 0.012 + this.phase) * 0.08 - this.vy) * 0.025;
+
+    // Mouse scatter
+    const dx = this.x - mouseX, dy = this.y - mouseY;
+    const md = Math.sqrt(dx * dx + dy * dy);
+    if (md < 180 && md > 0.5) {
+      const push = (1 - md / 180) * 2.5;
+      this.vx += (dx / md) * push;
+      this.vy += (dy / md) * push;
+    }
+
+    this.x += this.vx;
+    this.y += this.vy;
+
+    // Wrap with margin
+    if (this.x < -60) this.x += W + 120;
+    if (this.x > W + 60) this.x -= W + 120;
+    if (this.y < -60) this.y += H + 120;
+    if (this.y > H + 60) this.y -= H + 120;
+
+    const dying = this.age > this.lifespan - 80
+      ? Math.max(0, 1 - (this.age - (this.lifespan - 80)) / 80)
+      : 1;
+    this.alpha = this.baseAlpha * this.fadeIn * dying;
+
+    if (this.age > this.lifespan) this.init(false);
+  }
+}
+
+// Spatial index
+const BUCKET = 35;
+let buckets = {};
+
+function bucketKey(x, y) {
+  return (Math.floor(x / BUCKET) * 10000 + Math.floor(y / BUCKET));
+}
+
+function rebucket() {
+  buckets = {};
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    if (p.locked || p.alpha < 0.04) continue;
+    const k = bucketKey(p.x, p.y);
+    if (!buckets[k]) buckets[k] = [];
+    buckets[k].push(i);
+  }
+}
+
+function nearby(x, y, r) {
+  const out = [];
+  const bx = Math.floor(x / BUCKET), by = Math.floor(y / BUCKET);
+  const span = Math.ceil(r / BUCKET);
+  for (let dy = -span; dy <= span; dy++) {
+    for (let dx = -span; dx <= span; dx++) {
+      const k = (bx + dx) * 10000 + (by + dy);
+      const list = buckets[k];
+      if (!list) continue;
+      for (const idx of list) {
+        const p = particles[idx];
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d < r) out.push({ idx, d, p });
+      }
+    }
+  }
+  return out;
+}
+
+function attemptWord() {
+  // Try multiple times per frame for shorter words
+  const attempts = 3;
+  for (let a = 0; a < attempts; a++) {
+    // Bias toward shorter words
+    const pool = Math.random() < 0.6
+      ? VOCABULARY.filter(w => w.length <= 4)
+      : VOCABULARY;
+    const word = pool[Math.floor(Math.random() * pool.length)];
+
+    const si = Math.floor(Math.random() * particles.length);
+    const sp = particles[si];
+    if (sp.locked || sp.alpha < 0.04 || sp.char !== word[0]) continue;
+
+    const spacing = sp.fontSize * 0.72;
+    const reach = spacing * 3.5;
+    const chain = [{ idx: si, p: sp }];
+    const taken = new Set([si]);
+
+    let success = true;
+    for (let ci = 1; ci < word.length; ci++) {
+      const prev = chain[chain.length - 1].p;
+      const need = word[ci];
+      const cands = nearby(prev.x, prev.y, reach);
+      let pick = null, pickD = Infinity;
+      for (const c of cands) {
+        if (taken.has(c.idx) || c.p.char !== need || c.p.locked) continue;
+        if (c.d < pickD) { pick = c; pickD = c.d; }
+      }
+      if (!pick) { success = false; break; }
+      chain.push(pick);
+      taken.add(pick.idx);
+    }
+    if (!success) continue;
+
+    // Lock characters into a word
+    const midX = chain.reduce((s, c) => s + c.p.x, 0) / chain.length;
+    const midY = chain.reduce((s, c) => s + c.p.y, 0) / chain.length;
+    const totalW = word.length * spacing;
+    const originX = midX - totalW / 2;
+    const wid = Math.random().toString(36).slice(2, 9);
+
+    for (let i = 0; i < chain.length; i++) {
+      const g = chain[i].p;
+      g.locked = true;
+      g.lockTimer = 0;
+      g.lockTargetX = originX + i * spacing + spacing * 0.5;
+      g.lockTargetY = midY;
+      g.wordId = wid;
+      g.char = word[i];
+    }
+
+    formedWords.push({
+      text: word, x: midX, y: midY, born: time, wid,
+      spacing
+    });
+
+    wordChime(word.length);
+    return;
+  }
+}
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+
+function init() {
+  resize();
+  const density = Math.floor((W * H) / 1800);
+  const count = Math.min(900, Math.max(200, density));
+  particles = [];
+  for (let i = 0; i < count; i++) particles.push(new Glyph());
+}
+
+function frame() {
+  time++;
+
+  // Trail fade
+  ctx.fillStyle = 'rgba(8, 8, 11, 0.12)';
+  ctx.fillRect(0, 0, W, H);
+
+  rebucket();
+  for (const p of particles) p.update();
+
+  if (time > 60 && Math.random() < 0.08) attemptWord();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Draw glyphs
+  for (const p of particles) {
+    if (p.alpha < 0.008) continue;
+
+    const hue = 210 + perlin(p.x * 0.003, p.y * 0.003 + time * 0.001) * 40;
+
+    if (p.locked && p.glow > 0) {
+      ctx.save();
+      const g = p.glow;
+      ctx.shadowColor = `hsla(${hue + 20}, 55%, 72%, ${g * 0.5})`;
+      ctx.shadowBlur = 8 + g * 14;
+      ctx.font = `${p.fontSize + g * 2.5}px Georgia, 'Times New Roman', serif`;
+      ctx.fillStyle = `hsla(${hue + 20}, 45%, ${50 + g * 35}%, ${p.alpha})`;
+      ctx.fillText(p.char, p.x, p.y);
+      ctx.restore();
+    } else {
+      ctx.font = `${p.fontSize}px Georgia, 'Times New Roman', serif`;
+      ctx.fillStyle = `hsla(${hue}, 15%, 48%, ${p.alpha * 0.65})`;
+      ctx.fillText(p.char, p.x, p.y);
+    }
+  }
+
+  // Word underlines
+  for (let i = formedWords.length - 1; i >= 0; i--) {
+    const w = formedWords[i];
+    const age = time - w.born;
+    if (age > 350) { formedWords.splice(i, 1); continue; }
+
+    let la;
+    if (age < 25) la = (age / 25) * 0.25;
+    else if (age < 220) la = 0.25;
+    else la = 0.25 * (1 - (age - 220) / 130);
+
+    if (la > 0.005) {
+      const hw = w.text.length * w.spacing / 2;
+      ctx.strokeStyle = `rgba(140, 135, 165, ${la})`;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(w.x - hw, w.y + w.spacing * 0.8);
+      ctx.lineTo(w.x + hw, w.y + w.spacing * 0.8);
+      ctx.stroke();
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+function startInteraction() {
+  initAudio();
+}
+
+canvas.addEventListener('mousemove', e => { mouseX = e.clientX; mouseY = e.clientY; });
+canvas.addEventListener('mouseleave', () => { mouseX = mouseY = -9999; });
+canvas.addEventListener('mousedown', startInteraction);
+canvas.addEventListener('touchstart', e => {
+  startInteraction();
+  mouseX = e.touches[0].clientX;
+  mouseY = e.touches[0].clientY;
+}, { passive: true });
+canvas.addEventListener('touchmove', e => {
+  mouseX = e.touches[0].clientX;
+  mouseY = e.touches[0].clientY;
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchend', () => { mouseX = mouseY = -9999; });
+
+window.addEventListener('resize', resize);
+
+init();
+frame();
+</script>
+</body>
+</html>

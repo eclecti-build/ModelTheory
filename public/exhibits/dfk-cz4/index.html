@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase Portrait</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #05050a;
+  font-family: 'Courier New', monospace;
+  color: #8a8a9a;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#ui {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  z-index: 10;
+  user-select: none;
+}
+
+.btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #8a8a9a;
+  padding: 6px 16px;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: all 0.2s;
+  letter-spacing: 0.5px;
+}
+
+.btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #c0c0d0;
+}
+
+.btn.active {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #d0d0e0;
+}
+
+#info {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  z-index: 10;
+  user-select: none;
+}
+
+#info h1 {
+  font-size: 14px;
+  font-weight: 400;
+  color: #606070;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+#info p {
+  font-size: 11px;
+  color: #404050;
+  line-height: 1.5;
+}
+
+#params {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  z-index: 10;
+  text-align: right;
+  font-size: 10px;
+  color: #303040;
+  line-height: 1.7;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="info">
+  <h1>Phase Portrait</h1>
+  <p id="attractor-name">Lorenz attractor</p>
+</div>
+
+<div id="params"></div>
+
+<div id="ui">
+  <button class="btn active" data-attractor="lorenz">Lorenz</button>
+  <button class="btn" data-attractor="rossler">Rossler</button>
+  <button class="btn" data-attractor="thomas">Thomas</button>
+  <button class="btn" data-attractor="aizawa">Aizawa</button>
+  <button class="btn" data-action="clear">Clear</button>
+</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const nameEl = document.getElementById('attractor-name');
+  const paramsEl = document.getElementById('params');
+
+  let W, H;
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const attractors = {
+    lorenz: {
+      name: 'Lorenz attractor',
+      params: { sigma: 10, rho: 28, beta: 8/3 },
+      paramDisplay: '\u03C3 = 10\n\u03C1 = 28\n\u03B2 = 8/3',
+      dt: 0.003,
+      scale: 8,
+      init: () => [0.1, 0, 0],
+      step: (x, y, z, p) => [
+        p.sigma * (y - x),
+        x * (p.rho - z) - y,
+        x * y - p.beta * z
+      ],
+      project: (x, y, z, sc) => [x * sc, -z * sc + H * 0.55],
+      hueBase: 220,
+      hueRange: 80,
+    },
+    rossler: {
+      name: 'Rossler attractor',
+      params: { a: 0.2, b: 0.2, c: 5.7 },
+      paramDisplay: 'a = 0.2\nb = 0.2\nc = 5.7',
+      dt: 0.008,
+      scale: 12,
+      init: () => [1, 1, 1],
+      step: (x, y, z, p) => [
+        -(y + z),
+        x + p.a * y,
+        p.b + z * (x - p.c)
+      ],
+      project: (x, y, z, sc) => [x * sc + W * 0.05, -y * sc],
+      hueBase: 0,
+      hueRange: 60,
+    },
+    thomas: {
+      name: 'Thomas attractor',
+      params: { b: 0.208186 },
+      paramDisplay: 'b = 0.208186',
+      dt: 0.04,
+      scale: 70,
+      init: () => [1.1, 1.1, -0.01],
+      step: (x, y, z, p) => [
+        Math.sin(y) - p.b * x,
+        Math.sin(z) - p.b * y,
+        Math.sin(x) - p.b * z
+      ],
+      project: (x, y, z, sc) => [x * sc, -y * sc],
+      hueBase: 140,
+      hueRange: 90,
+    },
+    aizawa: {
+      name: 'Aizawa attractor',
+      params: { a: 0.95, b: 0.7, c: 0.6, d: 3.5, e: 0.25, f: 0.1 },
+      paramDisplay: 'a = 0.95\nb = 0.7\nc = 0.6\nd = 3.5\ne = 0.25\nf = 0.1',
+      dt: 0.005,
+      scale: 120,
+      init: () => [0.1, 0, 0],
+      step: (x, y, z, p) => [
+        (z - p.b) * x - p.d * y,
+        p.d * x + (z - p.b) * y,
+        p.c + p.a * z - (z * z * z) / 3 - (x * x + y * y) * (1 + p.e * z) + p.f * z * x * x * x
+      ],
+      project: (x, y, z, sc) => [x * sc, -z * sc + H * 0.3],
+      hueBase: 280,
+      hueRange: 70,
+    }
+  };
+
+  let current = 'lorenz';
+  let att = attractors[current];
+  let state = att.init();
+  let trail = [];
+  const MAX_TRAIL = 30000;
+  let stepsPerFrame = 12;
+  let fadeAlpha = 0;
+  let clearing = false;
+
+  function switchAttractor(key) {
+    if (key === current && !clearing) return;
+    clearing = true;
+    current = key;
+    att = attractors[current];
+    nameEl.textContent = att.name;
+    paramsEl.textContent = att.paramDisplay;
+    document.querySelectorAll('.btn[data-attractor]').forEach(b => {
+      b.classList.toggle('active', b.dataset.attractor === key);
+    });
+  }
+
+  function clearAndReset() {
+    trail = [];
+    state = att.init();
+    clearing = false;
+    fadeAlpha = 0;
+    ctx.clearRect(0, 0, W, H);
+  }
+
+  document.getElementById('ui').addEventListener('click', (e) => {
+    const btn = e.target.closest('.btn');
+    if (!btn) return;
+    if (btn.dataset.attractor) {
+      switchAttractor(btn.dataset.attractor);
+    } else if (btn.dataset.action === 'clear') {
+      clearing = true;
+    }
+  });
+
+  // Initialize param display
+  paramsEl.textContent = att.paramDisplay;
+
+  // Mouse interaction: gentle perturbation
+  let mouse = { x: W / 2, y: H / 2, active: false };
+  canvas.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+  });
+  canvas.addEventListener('mouseleave', () => { mouse.active = false; });
+
+  function rk4Step(state, dt, stepFn, params) {
+    const [x, y, z] = state;
+    const k1 = stepFn(x, y, z, params);
+    const k2 = stepFn(
+      x + k1[0] * dt * 0.5,
+      y + k1[1] * dt * 0.5,
+      z + k1[2] * dt * 0.5,
+      params
+    );
+    const k3 = stepFn(
+      x + k2[0] * dt * 0.5,
+      y + k2[1] * dt * 0.5,
+      z + k2[2] * dt * 0.5,
+      params
+    );
+    const k4 = stepFn(
+      x + k3[0] * dt,
+      y + k3[1] * dt,
+      z + k3[2] * dt,
+      params
+    );
+    return [
+      x + (k1[0] + 2*k2[0] + 2*k3[0] + k4[0]) * dt / 6,
+      y + (k1[1] + 2*k2[1] + 2*k3[1] + k4[1]) * dt / 6,
+      z + (k1[2] + 2*k2[2] + 2*k3[2] + k4[2]) * dt / 6
+    ];
+  }
+
+  function getColor(velocity, age, maxAge) {
+    const t = Math.min(velocity * 0.15, 1);
+    const hue = att.hueBase + t * att.hueRange;
+    const sat = 50 + t * 30;
+    const light = 35 + t * 30;
+    const ageFrac = age / maxAge;
+    const alpha = Math.max(0.05, (1 - ageFrac) * 0.7);
+    return `hsla(${hue}, ${sat}%, ${light}%, ${alpha})`;
+  }
+
+  function draw() {
+    // Fade background
+    ctx.fillStyle = 'rgba(5, 5, 10, 0.015)';
+    ctx.fillRect(0, 0, W, H);
+
+    if (clearing) {
+      fadeAlpha += 0.04;
+      ctx.fillStyle = `rgba(5, 5, 10, ${Math.min(fadeAlpha, 1)})`;
+      ctx.fillRect(0, 0, W, H);
+      if (fadeAlpha >= 1) {
+        clearAndReset();
+      }
+      requestAnimationFrame(draw);
+      return;
+    }
+
+    const cx = W / 2;
+    const cy = H / 2;
+
+    for (let i = 0; i < stepsPerFrame; i++) {
+      const prev = [...state];
+      state = rk4Step(state, att.dt, att.step, att.params);
+
+      // Subtle mouse perturbation
+      if (mouse.active) {
+        const proj = att.project(state[0], state[1], state[2], att.scale);
+        const dx = (mouse.x - (cx + proj[0])) * 0.00001;
+        const dy = (mouse.y - (cy + proj[1])) * 0.00001;
+        state[0] += dx;
+        state[1] += dy;
+      }
+
+      // Divergence check
+      const mag = Math.sqrt(state[0]*state[0] + state[1]*state[1] + state[2]*state[2]);
+      if (mag > 1e6 || isNaN(mag)) {
+        state = att.init();
+        trail = [];
+        continue;
+      }
+
+      const vel = Math.sqrt(
+        (state[0]-prev[0])**2 +
+        (state[1]-prev[1])**2 +
+        (state[2]-prev[2])**2
+      ) / att.dt;
+
+      trail.push({
+        x: state[0], y: state[1], z: state[2],
+        vel: vel
+      });
+    }
+
+    // Trim trail
+    while (trail.length > MAX_TRAIL) trail.shift();
+
+    // Draw trail
+    const len = trail.length;
+    if (len < 2) {
+      requestAnimationFrame(draw);
+      return;
+    }
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Draw in segments for color variation
+    const segSize = 8;
+    for (let i = 1; i < len; i += segSize) {
+      const end = Math.min(i + segSize, len);
+      const age = len - i;
+      const midIdx = Math.floor((i + end) / 2);
+      const midPt = trail[midIdx];
+
+      const alpha = Math.max(0.03, (1 - age / len) * 0.85);
+      const t = Math.min(midPt.vel * 0.12, 1);
+      const hue = att.hueBase + t * att.hueRange;
+      const sat = 45 + t * 35;
+      const light = 30 + t * 35;
+
+      ctx.beginPath();
+      const p0 = trail[i - 1];
+      const proj0 = att.project(p0.x, p0.y, p0.z, att.scale);
+      ctx.moveTo(cx + proj0[0], cy + proj0[1]);
+
+      for (let j = i; j < end; j++) {
+        const p = trail[j];
+        const proj = att.project(p.x, p.y, p.z, att.scale);
+        ctx.lineTo(cx + proj[0], cy + proj[1]);
+      }
+
+      const lineW = 0.5 + t * 1.2;
+      ctx.lineWidth = lineW;
+      ctx.strokeStyle = `hsla(${hue}, ${sat}%, ${light}%, ${alpha})`;
+      ctx.stroke();
+    }
+
+    // Draw head glow
+    if (len > 0) {
+      const head = trail[len - 1];
+      const headProj = att.project(head.x, head.y, head.z, att.scale);
+      const hx = cx + headProj[0];
+      const hy = cy + headProj[1];
+      const t = Math.min(head.vel * 0.12, 1);
+      const hue = att.hueBase + t * att.hueRange;
+
+      const grad = ctx.createRadialGradient(hx, hy, 0, hx, hy, 8);
+      grad.addColorStop(0, `hsla(${hue}, 70%, 70%, 0.6)`);
+      grad.addColorStop(1, `hsla(${hue}, 70%, 70%, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    requestAnimationFrame(draw);
+  }
+
+  // Allow a small warmup to skip transient
+  for (let i = 0; i < 500; i++) {
+    state = rk4Step(state, att.dt, att.step, att.params);
+  }
+
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

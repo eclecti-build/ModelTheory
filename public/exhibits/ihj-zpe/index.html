@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Soft Proofs</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" id="app">
+      <header class="hud">
+        <div class="hud__title">
+          <div class="kicker">ihj-zpe</div>
+          <h1>Soft Proofs</h1>
+        </div>
+        <div class="hud__controls">
+          <button class="chip" id="sound" type="button" aria-pressed="false">
+            Sound: off
+          </button>
+          <button class="chip" id="reset" type="button">Reseed</button>
+        </div>
+        <p class="hud__hint" id="hint">
+          Move your pointer to bend the field. Click once if you want sound.
+        </p>
+      </header>
+
+      <section class="stage" aria-label="Generative field">
+        <svg
+          id="stage"
+          viewBox="0 0 1000 700"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="A field of moving ribbons and drifting tokens"
+        >
+          <defs>
+            <linearGradient id="bgWash" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#f7f2e7" />
+              <stop offset="0.55" stop-color="#f3f6f8" />
+              <stop offset="1" stop-color="#f8efe9" />
+            </linearGradient>
+
+            <filter id="soften" x="-15%" y="-15%" width="130%" height="130%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="0.7" result="b" />
+              <feColorMatrix
+                in="b"
+                type="matrix"
+                values="
+                  1 0 0 0 0
+                  0 1 0 0 0
+                  0 0 1 0 0
+                  0 0 0 0.9 0"
+                result="c"
+              />
+              <feMerge>
+                <feMergeNode in="c" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          <rect x="0" y="0" width="1000" height="700" fill="url(#bgWash)"></rect>
+          <g id="ribbons" filter="url(#soften)"></g>
+          <g id="tokens"></g>
+        </svg>
+      </section>
+
+      <footer class="footer">
+        <div class="footer__row">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="status">Ready.</span>
+        </div>
+        <div class="footer__row footer__row--small">
+          This page runs fully offline once loaded.
+        </div>
+      </footer>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EF game on two graphs</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="top__title">
+          <h1>EF game on two graphs</h1>
+          <p class="lede">
+            Click a node to play as Spoiler, then click a node on the other side as Duplicator. The mapping must preserve adjacency between chosen nodes.
+          </p>
+        </div>
+        <div class="top__status" id="status" aria-live="polite"></div>
+      </header>
+
+      <main class="grid">
+        <section class="panel">
+          <h2>Game</h2>
+
+          <div class="row">
+            <label class="label" for="rounds">Rounds</label>
+            <input id="rounds" class="input" type="number" min="1" max="12" value="4" />
+          </div>
+
+          <div class="row">
+            <label class="check">
+              <input id="autoDup" type="checkbox" />
+              <span>Auto Duplicator</span>
+            </label>
+          </div>
+
+          <div class="buttons">
+            <button id="resetGame" class="btn btn--primary" type="button">Reset game</button>
+            <button id="shuffleColors" class="btn" type="button">Shuffle colors</button>
+          </div>
+
+          <div class="hr"></div>
+
+          <h2>Graphs</h2>
+          <p class="note">
+            You can regenerate graphs while keeping the current game state, but it will usually break the mapping. Use “Reset game” if you want a clean run.
+          </p>
+
+          <div class="graphs">
+            <div class="graphCfg">
+              <h3>Left graph</h3>
+              <div class="row">
+                <label class="label" for="typeA">Type</label>
+                <select id="typeA" class="input">
+                  <option value="random">Random</option>
+                  <option value="path">Path</option>
+                  <option value="cycle">Cycle</option>
+                  <option value="complete">Complete</option>
+                  <option value="bipartite">Bipartite</option>
+                </select>
+              </div>
+              <div class="row">
+                <label class="label" for="nA">Nodes</label>
+                <input id="nA" class="input" type="number" min="4" max="40" value="12" />
+              </div>
+              <div class="row">
+                <label class="label" for="pA">Edge prob</label>
+                <input id="pA" class="input" type="number" min="0" max="1" step="0.05" value="0.25" />
+              </div>
+            </div>
+
+            <div class="graphCfg">
+              <h3>Right graph</h3>
+              <div class="row">
+                <label class="label" for="typeB">Type</label>
+                <select id="typeB" class="input">
+                  <option value="random">Random</option>
+                  <option value="path">Path</option>
+                  <option value="cycle">Cycle</option>
+                  <option value="complete">Complete</option>
+                  <option value="bipartite">Bipartite</option>
+                </select>
+              </div>
+              <div class="row">
+                <label class="label" for="nB">Nodes</label>
+                <input id="nB" class="input" type="number" min="4" max="40" value="12" />
+              </div>
+              <div class="row">
+                <label class="label" for="pB">Edge prob</label>
+                <input id="pB" class="input" type="number" min="0" max="1" step="0.05" value="0.25" />
+              </div>
+            </div>
+          </div>
+
+          <div class="buttons">
+            <button id="regen" class="btn btn--primary" type="button">Regenerate graphs</button>
+            <button id="swap" class="btn" type="button">Swap sides</button>
+          </div>
+
+          <div class="hr"></div>
+
+          <h2>Mapping</h2>
+          <div class="mapping" id="mapping"></div>
+
+          <details class="help">
+            <summary>What is this checking?</summary>
+            <div class="help__body">
+              <p>
+                After each round, the chosen pairs define a partial matching between the two graphs. The check is strict but small: for every two picked nodes,
+                the edge relation must agree on both sides. If one side has an edge and the other does not, Duplicator loses immediately.
+              </p>
+              <p class="note">
+                This is a toy interface for an Ehrenfeucht-Fraisse game on graphs. It is not a proof assistant. It is meant to be clicked and felt.
+              </p>
+            </div>
+          </details>
+        </section>
+
+        <section class="stage" aria-label="Two graphs">
+          <div class="canvases">
+            <div class="canvasWrap">
+              <div class="canvasHeader">
+                <div class="canvasTitle">Left</div>
+                <div class="canvasMeta" id="metaA"></div>
+              </div>
+              <canvas id="canvasA" class="canvas" role="img" aria-label="Left graph canvas"></canvas>
+            </div>
+            <div class="canvasWrap">
+              <div class="canvasHeader">
+                <div class="canvasTitle">Right</div>
+                <div class="canvasMeta" id="metaB"></div>
+              </div>
+              <canvas id="canvasB" class="canvas" role="img" aria-label="Right graph canvas"></canvas>
+            </div>
+          </div>
+          <div class="footer">
+            <div class="hint" id="hint"></div>
+            <div class="mini">
+              Tip: Hold Shift while clicking to pick a node on the other side (fast mode).
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <noscript>
+      <div class="noscript">
+        This exhibit needs JavaScript enabled.
+      </div>
+    </noscript>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

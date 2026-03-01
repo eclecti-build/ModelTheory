@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Arrow of Time</title>
+<style>
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  color: #c8c8d0;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+#ui {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#entropy-bar-container {
+  width: 280px;
+  height: 6px;
+  background: rgba(255,255,255,0.06);
+  border-radius: 3px;
+  overflow: hidden;
+  position: relative;
+}
+
+#entropy-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 3px;
+  transition: width 0.3s ease, background 0.3s ease;
+}
+
+#info {
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  opacity: 0.5;
+  text-align: center;
+  line-height: 1.6;
+}
+
+#controls {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.btn {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: #c8c8d0;
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 8px 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.25);
+}
+
+.btn.active {
+  background: rgba(120, 160, 255, 0.15);
+  border-color: rgba(120, 160, 255, 0.4);
+  color: #a0c0ff;
+}
+
+#time-label {
+  font-size: 11px;
+  letter-spacing: 1px;
+  opacity: 0.4;
+}
+
+#intro-overlay {
+  position: fixed;
+  inset: 0;
+  background: #0a0a0f;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  transition: opacity 1.2s ease;
+}
+
+#intro-overlay.fading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#intro-title {
+  font-size: clamp(20px, 4vw, 36px);
+  letter-spacing: 6px;
+  text-transform: uppercase;
+  color: #e0e0e8;
+  margin-bottom: 20px;
+}
+
+#intro-sub {
+  font-size: 13px;
+  letter-spacing: 2px;
+  opacity: 0.4;
+  margin-bottom: 40px;
+}
+
+#start-btn {
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.2);
+  color: #c8c8d0;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  padding: 12px 32px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+#start-btn:hover {
+  background: rgba(255,255,255,0.05);
+  border-color: rgba(255,255,255,0.4);
+}
+</style>
+</head>
+<body>
+
+<div id="intro-overlay">
+  <div id="intro-title">The Arrow of Time</div>
+  <div id="intro-sub">a meditation on entropy</div>
+  <button id="start-btn">Begin</button>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<div id="ui">
+  <div id="entropy-bar-container">
+    <div id="entropy-bar"></div>
+  </div>
+  <div id="info">
+    <span id="time-label">t = 0</span>
+  </div>
+  <div id="controls">
+    <button class="btn" id="btn-reverse">Reverse</button>
+    <button class="btn" id="btn-reset">Reset</button>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  // --- Configuration ---
+  const PARTICLE_COUNT = 600;
+  const HISTORY_LENGTH = 1200;
+  const NOISE_STRENGTH = 0.6;
+  const DAMPING = 0.985;
+  const GRID_PADDING_RATIO = 0.15;
+  const TRAIL_LENGTH = 12;
+
+  // --- State ---
+  let particles = [];
+  let history = [];
+  let historyIndex = -1;
+  let timeDirection = 1; // 1 = forward, -1 = reverse
+  let isReversing = false;
+  let tick = 0;
+  let entropy = 0;
+  let maxEntropy = 1;
+  let started = false;
+  let dpr = window.devicePixelRatio || 1;
+  let W, H;
+  let gridPositions = [];
+  let mouse = { x: -9999, y: -9999, active: false };
+
+  // --- Palette ---
+  // Particles shift from cool blue (ordered) to warm orange/red (chaotic)
+  function colorForEntropy(e, alpha) {
+    const t = Math.min(1, Math.max(0, e));
+    const r = Math.round(60 + t * 195);
+    const g = Math.round(100 + t * 60 - t * t * 100);
+    const b = Math.round(220 - t * 180);
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    computeGrid();
+  }
+
+  function computeGrid() {
+    gridPositions = [];
+    const cols = Math.ceil(Math.sqrt(PARTICLE_COUNT * (W / H)));
+    const rows = Math.ceil(PARTICLE_COUNT / cols);
+    const padX = W * GRID_PADDING_RATIO;
+    const padY = H * GRID_PADDING_RATIO;
+    const areaW = W - padX * 2;
+    const areaH = H - padY * 2;
+    const cellW = areaW / (cols - 1 || 1);
+    const cellH = areaH / (rows - 1 || 1);
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      gridPositions.push({
+        x: padX + col * cellW,
+        y: padY + row * cellH
+      });
+    }
+  }
+
+  function initParticles() {
+    particles = [];
+    history = [];
+    historyIndex = -1;
+    tick = 0;
+    entropy = 0;
+    timeDirection = 1;
+    isReversing = false;
+
+    computeGrid();
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const gp = gridPositions[i] || { x: W / 2, y: H / 2 };
+      particles.push({
+        x: gp.x,
+        y: gp.y,
+        vx: 0,
+        vy: 0,
+        homeX: gp.x,
+        homeY: gp.y,
+        trail: [],
+        size: 1.5 + Math.random() * 1.5
+      });
+    }
+
+    saveSnapshot();
+  }
+
+  // --- History / Snapshot System ---
+  function saveSnapshot() {
+    const snap = new Float32Array(PARTICLE_COUNT * 4);
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = particles[i];
+      const off = i * 4;
+      snap[off] = p.x;
+      snap[off + 1] = p.y;
+      snap[off + 2] = p.vx;
+      snap[off + 3] = p.vy;
+    }
+
+    if (isReversing) {
+      // When reversing, we consume history; don't push new snapshots
+      return;
+    }
+
+    // Trim future if we branched
+    if (historyIndex < history.length - 1) {
+      history.length = historyIndex + 1;
+    }
+
+    history.push(snap);
+    if (history.length > HISTORY_LENGTH) {
+      history.shift();
+    }
+    historyIndex = history.length - 1;
+  }
+
+  function restoreSnapshot(index) {
+    if (index < 0 || index >= history.length) return false;
+    const snap = history[index];
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = particles[i];
+      const off = i * 4;
+      p.x = snap[off];
+      p.y = snap[off + 1];
+      p.vx = snap[off + 2];
+      p.vy = snap[off + 3];
+    }
+    return true;
+  }
+
+  // --- Physics ---
+  function stepForward() {
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = particles[i];
+
+      // Brownian noise
+      p.vx += (Math.random() - 0.5) * NOISE_STRENGTH;
+      p.vy += (Math.random() - 0.5) * NOISE_STRENGTH;
+
+      // Mouse repulsion
+      if (mouse.active) {
+        const dx = p.x - mouse.x;
+        const dy = p.y - mouse.y;
+        const dist2 = dx * dx + dy * dy;
+        const minDist = 120;
+        if (dist2 < minDist * minDist && dist2 > 1) {
+          const dist = Math.sqrt(dist2);
+          const force = (minDist - dist) / minDist * 3;
+          p.vx += (dx / dist) * force;
+          p.vy += (dy / dist) * force;
+        }
+      }
+
+      p.vx *= DAMPING;
+      p.vy *= DAMPING;
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Soft boundary bounce
+      const margin = 10;
+      if (p.x < margin) { p.x = margin; p.vx *= -0.5; }
+      if (p.x > W - margin) { p.x = W - margin; p.vx *= -0.5; }
+      if (p.y < margin) { p.y = margin; p.vy *= -0.5; }
+      if (p.y > H - margin) { p.y = H - margin; p.vy *= -0.5; }
+
+      // Trail
+      p.trail.push({ x: p.x, y: p.y });
+      if (p.trail.length > TRAIL_LENGTH) p.trail.shift();
+    }
+
+    tick++;
+    saveSnapshot();
+  }
+
+  function stepReverse() {
+    if (historyIndex > 0) {
+      historyIndex--;
+      restoreSnapshot(historyIndex);
+      tick--;
+
+      // Update trails during reverse
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const p = particles[i];
+        p.trail.push({ x: p.x, y: p.y });
+        if (p.trail.length > TRAIL_LENGTH) p.trail.shift();
+      }
+    }
+  }
+
+  // --- Entropy Calculation ---
+  function computeEntropy() {
+    // Measure average displacement from grid positions
+    let totalDisp = 0;
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = particles[i];
+      const dx = p.x - p.homeX;
+      const dy = p.y - p.homeY;
+      totalDisp += Math.sqrt(dx * dx + dy * dy);
+    }
+    const avgDisp = totalDisp / PARTICLE_COUNT;
+    const diagHalf = Math.sqrt(W * W + H * H) * 0.3;
+    entropy = Math.min(1, avgDisp / diagHalf);
+    return entropy;
+  }
+
+  // --- Rendering ---
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Background gradient (very subtle)
+    const bgGrad = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.7);
+    bgGrad.addColorStop(0, '#0e0e16');
+    bgGrad.addColorStop(1, '#0a0a0f');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    const e = computeEntropy();
+
+    // Draw ghost grid (fades as entropy increases)
+    const gridAlpha = Math.max(0, 0.08 * (1 - e * 1.5));
+    if (gridAlpha > 0.001) {
+      ctx.fillStyle = `rgba(100, 140, 220, ${gridAlpha})`;
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const gp = gridPositions[i];
+        if (!gp) continue;
+        ctx.beginPath();
+        ctx.arc(gp.x, gp.y, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Draw connecting lines between nearby particles (low entropy only)
+    const lineAlpha = Math.max(0, 0.06 * (1 - e * 2));
+    if (lineAlpha > 0.001) {
+      ctx.strokeStyle = colorForEntropy(e, lineAlpha);
+      ctx.lineWidth = 0.5;
+      const connectDist = 40 + e * 20;
+      for (let i = 0; i < PARTICLE_COUNT; i += 3) {
+        for (let j = i + 1; j < PARTICLE_COUNT; j += 3) {
+          const dx = particles[i].x - particles[j].x;
+          const dy = particles[i].y - particles[j].y;
+          if (Math.abs(dx) < connectDist && Math.abs(dy) < connectDist) {
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < connectDist) {
+              ctx.beginPath();
+              ctx.moveTo(particles[i].x, particles[i].y);
+              ctx.lineTo(particles[j].x, particles[j].y);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+    }
+
+    // Draw particle trails
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = particles[i];
+      const trail = p.trail;
+
+      if (trail.length > 1) {
+        for (let t = 1; t < trail.length; t++) {
+          const tAlpha = (t / trail.length) * 0.25 * (0.4 + e * 0.6);
+          ctx.strokeStyle = colorForEntropy(e, tAlpha);
+          ctx.lineWidth = p.size * 0.5 * (t / trail.length);
+          ctx.beginPath();
+          ctx.moveTo(trail[t - 1].x, trail[t - 1].y);
+          ctx.lineTo(trail[t].x, trail[t].y);
+          ctx.stroke();
+        }
+      }
+
+      // Draw particle
+      const pAlpha = 0.5 + e * 0.4;
+      ctx.fillStyle = colorForEntropy(e, pAlpha);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glow at high entropy
+      if (e > 0.3) {
+        const glowAlpha = (e - 0.3) * 0.15;
+        ctx.fillStyle = colorForEntropy(e, glowAlpha);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Update UI
+    const bar = document.getElementById('entropy-bar');
+    bar.style.width = (e * 100) + '%';
+    bar.style.background = colorForEntropy(e, 0.8);
+
+    const label = document.getElementById('time-label');
+    const arrow = isReversing ? '\u2190' : '\u2192';
+    label.textContent = `t = ${tick}  ${arrow}  entropy: ${(e * 100).toFixed(1)}%`;
+  }
+
+  // --- Main Loop ---
+  let animId;
+  function loop() {
+    if (!started) return;
+
+    if (isReversing) {
+      stepReverse();
+      stepReverse(); // 2x speed on reverse for feel
+    } else {
+      stepForward();
+    }
+
+    draw();
+    animId = requestAnimationFrame(loop);
+  }
+
+  // --- Event Handlers ---
+  function start() {
+    const overlay = document.getElementById('intro-overlay');
+    overlay.classList.add('fading');
+    setTimeout(() => overlay.style.display = 'none', 1300);
+
+    started = true;
+    initParticles();
+    loop();
+  }
+
+  document.getElementById('start-btn').addEventListener('click', start);
+
+  document.getElementById('btn-reverse').addEventListener('click', function() {
+    isReversing = !isReversing;
+    this.classList.toggle('active', isReversing);
+    this.textContent = isReversing ? 'Forward' : 'Reverse';
+  });
+
+  document.getElementById('btn-reset').addEventListener('click', function() {
+    isReversing = false;
+    document.getElementById('btn-reverse').classList.remove('active');
+    document.getElementById('btn-reverse').textContent = 'Reverse';
+    initParticles();
+  });
+
+  canvas.addEventListener('mousemove', function(evt) {
+    mouse.x = evt.clientX;
+    mouse.y = evt.clientY;
+    mouse.active = true;
+  });
+
+  canvas.addEventListener('mouseleave', function() {
+    mouse.active = false;
+  });
+
+  canvas.addEventListener('touchmove', function(evt) {
+    evt.preventDefault();
+    const touch = evt.touches[0];
+    mouse.x = touch.clientX;
+    mouse.y = touch.clientY;
+    mouse.active = true;
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', function() {
+    mouse.active = false;
+  });
+
+  window.addEventListener('resize', function() {
+    resize();
+    if (started) {
+      // Recompute grid positions on resize, keep particles where they are
+      computeGrid();
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const gp = gridPositions[i];
+        if (gp) {
+          particles[i].homeX = gp.x;
+          particles[i].homeY = gp.y;
+        }
+      }
+    }
+  });
+
+  resize();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #05080f;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 170, 210, 0.35);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 3s ease;
+}
+#info.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move to disturb the surface</div>
+<script>
+'use strict';
+
+// ── Simplex-style noise (2D, 3D) ──
+const Noise = (() => {
+  const F2 = 0.5 * (Math.sqrt(3) - 1);
+  const G2 = (3 - Math.sqrt(3)) / 6;
+  const F3 = 1 / 3;
+  const G3 = 1 / 6;
+
+  const grad3 = [
+    [1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],
+    [1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],
+    [0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]
+  ];
+
+  const perm = new Uint8Array(512);
+  const permMod12 = new Uint8Array(512);
+
+  function seed(s) {
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      s = (s * 16807 + 0) % 2147483647;
+      const j = s % (i + 1);
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) {
+      perm[i] = p[i & 255];
+      permMod12[i] = perm[i] % 12;
+    }
+  }
+
+  function dot2(g, x, y) { return g[0]*x + g[1]*y; }
+  function dot3(g, x, y, z) { return g[0]*x + g[1]*y + g[2]*z; }
+
+  function noise2D(xin, yin) {
+    const s = (xin + yin) * F2;
+    const i = Math.floor(xin + s);
+    const j = Math.floor(yin + s);
+    const t = (i + j) * G2;
+    const x0 = xin - (i - t);
+    const y0 = yin - (j - t);
+    const i1 = x0 > y0 ? 1 : 0;
+    const j1 = x0 > y0 ? 0 : 1;
+    const x1 = x0 - i1 + G2;
+    const y1 = y0 - j1 + G2;
+    const x2 = x0 - 1 + 2 * G2;
+    const y2 = y0 - 1 + 2 * G2;
+    const ii = i & 255, jj = j & 255;
+    let n0 = 0, n1 = 0, n2 = 0;
+    let t0 = 0.5 - x0*x0 - y0*y0;
+    if (t0 >= 0) { t0 *= t0; n0 = t0 * t0 * dot2(grad3[permMod12[ii + perm[jj]]], x0, y0); }
+    let t1 = 0.5 - x1*x1 - y1*y1;
+    if (t1 >= 0) { t1 *= t1; n1 = t1 * t1 * dot2(grad3[permMod12[ii + i1 + perm[jj + j1]]], x1, y1); }
+    let t2 = 0.5 - x2*x2 - y2*y2;
+    if (t2 >= 0) { t2 *= t2; n2 = t2 * t2 * dot2(grad3[permMod12[ii + 1 + perm[jj + 1]]], x2, y2); }
+    return 70 * (n0 + n1 + n2);
+  }
+
+  function noise3D(xin, yin, zin) {
+    const s = (xin + yin + zin) * F3;
+    const i = Math.floor(xin + s);
+    const j = Math.floor(yin + s);
+    const k = Math.floor(zin + s);
+    const t = (i + j + k) * G3;
+    const x0 = xin - (i - t);
+    const y0 = yin - (j - t);
+    const z0 = zin - (k - t);
+    let i1, j1, k1, i2, j2, k2;
+    if (x0 >= y0) {
+      if (y0 >= z0) { i1=1;j1=0;k1=0;i2=1;j2=1;k2=0; }
+      else if (x0 >= z0) { i1=1;j1=0;k1=0;i2=1;j2=0;k2=1; }
+      else { i1=0;j1=0;k1=1;i2=1;j2=0;k2=1; }
+    } else {
+      if (y0 < z0) { i1=0;j1=0;k1=1;i2=0;j2=1;k2=1; }
+      else if (x0 < z0) { i1=0;j1=1;k1=0;i2=0;j2=1;k2=1; }
+      else { i1=0;j1=1;k1=0;i2=1;j2=1;k2=0; }
+    }
+    const x1 = x0 - i1 + G3, y1 = y0 - j1 + G3, z1 = z0 - k1 + G3;
+    const x2 = x0 - i2 + 2*G3, y2 = y0 - j2 + 2*G3, z2 = z0 - k2 + 2*G3;
+    const x3 = x0 - 1 + 3*G3, y3 = y0 - 1 + 3*G3, z3 = z0 - 1 + 3*G3;
+    const ii = i & 255, jj = j & 255, kk = k & 255;
+    let n0=0,n1=0,n2=0,n3=0;
+    let tt = 0.6 - x0*x0 - y0*y0 - z0*z0;
+    if (tt >= 0) { tt*=tt; n0 = tt*tt*dot3(grad3[permMod12[ii+perm[jj+perm[kk]]]], x0,y0,z0); }
+    tt = 0.6 - x1*x1 - y1*y1 - z1*z1;
+    if (tt >= 0) { tt*=tt; n1 = tt*tt*dot3(grad3[permMod12[ii+i1+perm[jj+j1+perm[kk+k1]]]], x1,y1,z1); }
+    tt = 0.6 - x2*x2 - y2*y2 - z2*z2;
+    if (tt >= 0) { tt*=tt; n2 = tt*tt*dot3(grad3[permMod12[ii+i2+perm[jj+j2+perm[kk+k2]]]], x2,y2,z2); }
+    tt = 0.6 - x3*x3 - y3*y3 - z3*z3;
+    if (tt >= 0) { tt*=tt; n3 = tt*tt*dot3(grad3[permMod12[ii+1+perm[jj+1+perm[kk+1]]]], x3,y3,z3); }
+    return 32 * (n0 + n1 + n2 + n3);
+  }
+
+  seed(42);
+  return { noise2D, noise3D, seed };
+})();
+
+Noise.seed(Date.now() % 100000);
+
+// ── Canvas setup ──
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, dpr;
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ── Interaction ──
+const mouse = { x: -1000, y: -1000, active: false, vx: 0, vy: 0, px: 0, py: 0 };
+let infoEl = document.getElementById('info');
+let interacted = false;
+
+function onMove(x, y) {
+  if (!interacted) {
+    interacted = true;
+    infoEl.classList.add('hidden');
+  }
+  mouse.vx = x - mouse.px;
+  mouse.vy = y - mouse.py;
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+  mouse.x = x;
+  mouse.y = y;
+  mouse.active = true;
+}
+
+canvas.addEventListener('mousemove', e => onMove(e.clientX, e.clientY));
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  onMove(t.clientX, t.clientY);
+}, { passive: false });
+canvas.addEventListener('mouseleave', () => { mouse.active = false; });
+canvas.addEventListener('touchend', () => { mouse.active = false; });
+
+// ── Disturbance field ──
+const disturbances = [];
+const MAX_DIST = 40;
+
+function addDisturbance(x, y, strength) {
+  disturbances.push({ x, y, strength, life: 1.0, radius: 0 });
+  if (disturbances.length > MAX_DIST) disturbances.shift();
+}
+
+// ── Particles ──
+const PARTICLE_COUNT = 2400;
+const particles = [];
+
+function createParticle(i) {
+  return {
+    x: Math.random() * W,
+    y: Math.random() * H,
+    baseSize: 1.2 + Math.random() * 2.5,
+    phase: Math.random() * Math.PI * 2,
+    speed: 0.3 + Math.random() * 0.7,
+    depth: Math.random(),
+    brightness: 0.3 + Math.random() * 0.7,
+    crystal: 0,
+    dx: 0, dy: 0
+  };
+}
+
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  particles.push(createParticle(i));
+}
+
+// ── Color palette ──
+function hslToRgb(h, s, l) {
+  h /= 360; s /= 100; l /= 100;
+  let r, g, b;
+  if (s === 0) { r = g = b = l; }
+  else {
+    const hue2rgb = (p, q, t) => {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1/6) return p + (q - p) * 6 * t;
+      if (t < 1/2) return q;
+      if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1/3);
+    g = hue2rgb(p, q, h);
+    b = hue2rgb(p, q, h - 1/3);
+  }
+  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+}
+
+function getColor(time, depth, brightness, crystal) {
+  const cycle = time * 0.00004;
+  const baseHue = 210 + Math.sin(cycle) * 30 + depth * 15;
+  const goldShift = Math.max(0, Math.sin(cycle * 0.7 + 1.2)) * 0.4;
+
+  let h = baseHue + goldShift * (-170);
+  let s = 55 + depth * 20 - goldShift * 15;
+  let l = 15 + brightness * 35 + crystal * 30;
+
+  if (crystal > 0.3) {
+    h = h + crystal * 20;
+    s = s - crystal * 20;
+    l = l + crystal * 15;
+  }
+
+  return hslToRgb(((h % 360) + 360) % 360, Math.max(0, Math.min(100, s)), Math.max(0, Math.min(100, l)));
+}
+
+// ── Crystallization structures ──
+const crystalNodes = [];
+const CRYSTAL_COUNT = 12;
+
+for (let i = 0; i < CRYSTAL_COUNT; i++) {
+  crystalNodes.push({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    strength: 0,
+    targetStrength: 0,
+    radius: 60 + Math.random() * 100,
+    life: 0,
+    maxLife: 120 + Math.random() * 240,
+    active: false,
+    phase: Math.random() * Math.PI * 2
+  });
+}
+
+function triggerCrystal(x, y) {
+  for (const cn of crystalNodes) {
+    if (!cn.active) {
+      cn.x = x;
+      cn.y = y;
+      cn.active = true;
+      cn.life = 0;
+      cn.targetStrength = 0.6 + Math.random() * 0.4;
+      cn.maxLife = 90 + Math.random() * 180;
+      cn.phase = Math.random() * Math.PI * 2;
+      return;
+    }
+  }
+}
+
+// ── Connection lines between nearby crystallized particles ──
+function drawConnections(time) {
+  const crystallized = particles.filter(p => p.crystal > 0.2);
+  if (crystallized.length < 2) return;
+
+  const maxDist = 80;
+  ctx.lineWidth = 0.5;
+
+  for (let i = 0; i < crystallized.length; i++) {
+    for (let j = i + 1; j < crystallized.length; j++) {
+      const a = crystallized[i], b = crystallized[j];
+      const dx = a.x - b.x, dy = a.y - b.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < maxDist) {
+        const alpha = (1 - dist / maxDist) * Math.min(a.crystal, b.crystal) * 0.3;
+        const [r, g, bb] = getColor(time, (a.depth + b.depth) * 0.5, 0.9, (a.crystal + b.crystal) * 0.5);
+        ctx.strokeStyle = `rgba(${r},${g},${bb},${alpha})`;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+// ── Main loop ──
+let lastMouseDist = 0;
+let frameCount = 0;
+
+function update(time) {
+  requestAnimationFrame(update);
+  frameCount++;
+
+  ctx.fillStyle = 'rgba(5, 8, 15, 0.12)';
+  ctx.fillRect(0, 0, W, H);
+
+  const noiseScale = 0.002;
+  const timeScale = time * 0.0003;
+
+  // Mouse disturbance
+  if (mouse.active) {
+    const speed = Math.sqrt(mouse.vx * mouse.vx + mouse.vy * mouse.vy);
+    if (speed > 2) {
+      addDisturbance(mouse.x, mouse.y, Math.min(speed * 0.15, 3));
+      if (speed > 8 && Math.random() < 0.3) {
+        triggerCrystal(mouse.x + (Math.random() - 0.5) * 100, mouse.y + (Math.random() - 0.5) * 100);
+      }
+    }
+  }
+
+  // Update disturbances
+  for (let i = disturbances.length - 1; i >= 0; i--) {
+    const d = disturbances[i];
+    d.life -= 0.015;
+    d.radius += 2.5;
+    if (d.life <= 0) { disturbances.splice(i, 1); }
+  }
+
+  // Update crystal nodes
+  for (const cn of crystalNodes) {
+    if (!cn.active) continue;
+    cn.life++;
+    const progress = cn.life / cn.maxLife;
+    if (progress < 0.2) {
+      cn.strength = cn.targetStrength * (progress / 0.2);
+    } else if (progress > 0.6) {
+      cn.strength = cn.targetStrength * (1 - (progress - 0.6) / 0.4);
+    } else {
+      cn.strength = cn.targetStrength;
+    }
+    if (cn.life >= cn.maxLife) {
+      cn.active = false;
+      cn.strength = 0;
+    }
+  }
+
+  // Update and draw particles
+  for (const p of particles) {
+    const nx = Noise.noise3D(p.x * noiseScale, p.y * noiseScale, timeScale + p.depth * 0.5);
+    const ny = Noise.noise3D(p.x * noiseScale + 100, p.y * noiseScale + 100, timeScale + p.depth * 0.5);
+
+    // Tidal motion
+    const tide = Math.sin(time * 0.0005 + p.phase + p.x * 0.003) * 0.5;
+    const swell = Math.sin(time * 0.0002 + p.y * 0.002) * 0.3;
+
+    p.dx = p.dx * 0.92 + (nx * p.speed + tide) * 0.08;
+    p.dy = p.dy * 0.92 + (ny * p.speed + swell) * 0.08;
+
+    // Disturbance forces
+    for (const d of disturbances) {
+      const ddx = p.x - d.x, ddy = p.y - d.y;
+      const dist = Math.sqrt(ddx * ddx + ddy * ddy);
+      const ring = Math.abs(dist - d.radius);
+      if (ring < 40) {
+        const force = d.strength * d.life * (1 - ring / 40) * 0.4;
+        const angle = Math.atan2(ddy, ddx);
+        const tangent = angle + Math.PI * 0.5;
+        p.dx += Math.cos(tangent) * force + Math.cos(angle) * force * 0.3;
+        p.dy += Math.sin(tangent) * force + Math.sin(angle) * force * 0.3;
+      }
+    }
+
+    // Crystal attraction
+    let crystalForce = 0;
+    for (const cn of crystalNodes) {
+      if (!cn.active) continue;
+      const cdx = cn.x - p.x, cdy = cn.y - p.y;
+      const cdist = Math.sqrt(cdx * cdx + cdy * cdy);
+      if (cdist < cn.radius) {
+        const pull = cn.strength * (1 - cdist / cn.radius) * 0.03;
+        const latticeAngle = Math.round(Math.atan2(cdy, cdx) / (Math.PI / 3)) * (Math.PI / 3);
+        p.dx += Math.cos(latticeAngle) * pull * 8;
+        p.dy += Math.sin(latticeAngle) * pull * 8;
+        crystalForce = Math.max(crystalForce, cn.strength * (1 - cdist / cn.radius));
+      }
+    }
+
+    p.crystal = p.crystal * 0.95 + crystalForce * 0.05;
+
+    p.x += p.dx;
+    p.y += p.dy;
+
+    // Wrap around
+    if (p.x < -20) p.x += W + 40;
+    if (p.x > W + 20) p.x -= W + 40;
+    if (p.y < -20) p.y += H + 40;
+    if (p.y > H + 20) p.y -= H + 40;
+
+    // Draw
+    const pulse = 0.7 + 0.3 * Math.sin(time * 0.002 + p.phase);
+    const size = p.baseSize * (1 + p.crystal * 2) * pulse * (0.5 + p.depth * 0.5);
+    const alpha = (p.brightness * 0.6 + p.crystal * 0.4) * pulse * (0.3 + p.depth * 0.7);
+
+    const [r, g, b] = getColor(time, p.depth, p.brightness * pulse, p.crystal);
+
+    if (p.crystal > 0.3) {
+      // Crystallized: sharper, brighter, with glow
+      const glowSize = size * 3;
+      const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowSize);
+      grad.addColorStop(0, `rgba(${r},${g},${b},${alpha * 0.9})`);
+      grad.addColorStop(0.3, `rgba(${r},${g},${b},${alpha * 0.3})`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(p.x - glowSize, p.y - glowSize, glowSize * 2, glowSize * 2);
+
+      // Diamond shape for crystallized particles
+      ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - size);
+      ctx.lineTo(p.x + size * 0.7, p.y);
+      ctx.lineTo(p.x, p.y + size);
+      ctx.lineTo(p.x - size * 0.7, p.y);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Regular: soft circles
+      ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Draw connections
+  drawConnections(time);
+
+  // Occasional spontaneous crystallization
+  if (frameCount % 300 === 0) {
+    triggerCrystal(Math.random() * W, Math.random() * H);
+  }
+}
+
+requestAnimationFrame(update);
+</script>
+</body>
+</html>

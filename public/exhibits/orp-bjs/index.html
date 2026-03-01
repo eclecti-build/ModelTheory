@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>orp-bjs</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            color: #fff;
+            overflow: hidden;
+            cursor: none; /* Hide cursor for immersion */
+        }
+        canvas {
+            display: block;
+        }
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            font-family: monospace;
+            font-size: 10px;
+            color: #444;
+            pointer-events: none;
+            opacity: 0.5;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">orp-bjs // v3.0 // entropy_level: rising</div>
+    <canvas id="canvas"></canvas>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        
+        let width, height;
+        let cols, rows;
+        const charSize = 12; // Smaller for more density
+        
+        // Double buffering
+        let currentGrid = [];
+        let nextGrid = [];
+        
+        // The "alphabet" of entropy
+        const density = " .-:;+=*#%@";
+        const glitchChars = "ØRP-BJS_MØD3L_TH3ØRY_VØID_NULL_ERR";
+        
+        // Simulation params
+        const config = {
+            decay: 0.96,
+            diffusion: 0.15,
+            noise: 0.001
+        };
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            cols = Math.ceil(width / charSize);
+            rows = Math.ceil(height / charSize);
+            
+            // Re-allocate
+            currentGrid = new Float32Array(cols * rows);
+            nextGrid = new Float32Array(cols * rows);
+            
+            // Seed initial noise
+            for(let i = 0; i < currentGrid.length; i++) {
+                if(Math.random() < 0.05) currentGrid[i] = Math.random();
+            }
+        }
+
+        function getIdx(x, y) {
+            // Wrap around edges
+            if (x < 0) x = cols - 1;
+            if (x >= cols) x = 0;
+            if (y < 0) y = rows - 1;
+            if (y >= rows) y = 0;
+            return y * cols + x;
+        }
+
+        function update() {
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const idx = y * cols + x;
+                    const val = currentGrid[idx];
+                    
+                    // Simple blur/diffusion
+                    // Sample NESW neighbors
+                    const n = currentGrid[getIdx(x, y-1)];
+                    const s = currentGrid[getIdx(x, y+1)];
+                    const e = currentGrid[getIdx(x+1, y)];
+                    const w = currentGrid[getIdx(x-1, y)];
+                    
+                    const avg = (n + s + e + w) * 0.25;
+                    
+                    // Reaction-diffusion-like rule
+                    // If neighbors are active, grow. If self is active, decay.
+                    // This creates organic, cloud-like patterns.
+                    
+                    let newVal = val * config.decay + (avg - val) * config.diffusion;
+                    
+                    // Random spontaneous generation
+                    if (Math.random() < config.noise) {
+                        newVal += 0.5;
+                    }
+                    
+                    nextGrid[idx] = Math.max(0, Math.min(1, newVal));
+                }
+            }
+            
+            // Swap
+            let temp = currentGrid;
+            currentGrid = nextGrid;
+            nextGrid = temp;
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, width, height);
+            
+            ctx.font = `${charSize}px monospace`;
+            ctx.textBaseline = 'top';
+            
+            // Performance optimization: verify visible bounds or batch?
+            // Canvas text is slow. We can just draw active cells.
+            
+            const time = Date.now() * 0.001;
+            
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const idx = y * cols + x;
+                    const val = currentGrid[idx];
+                    
+                    if (val > 0.1) {
+                        // Determine character
+                        let char;
+                        if (val > 0.8) {
+                            // High energy = meaningful text
+                            const glitchIdx = (x + y + Math.floor(time * 10)) % glitchChars.length;
+                            char = glitchChars[glitchIdx];
+                        } else {
+                            // Low energy = density gradient
+                            const densityIdx = Math.floor(val * (density.length - 1));
+                            char = density[densityIdx];
+                        }
+                        
+                        // Determine color
+                        // Heatmap: Blue -> Purple -> Red -> White
+                        const hue = 240 - (val * 240); 
+                        // Wait, we want dark to bright.
+                        // Let's do Blue (240) to Cyan (180) to White.
+                        // Or monochrome green/amber.
+                        // Let's go with "Void Purple"
+                        // Low val = dark purple. High val = white/cyan.
+                        
+                        // HSL: 
+                        // Hue: 270 (Purple) -> 180 (Cyan) as val increases
+                        const h = 270 - (val * 90);
+                        const s = 50 + (val * 50);
+                        const l = val * 80 + 10;
+                        
+                        ctx.fillStyle = `hsl(${h}, ${s}%, ${l}%)`;
+                        ctx.fillText(char, x * charSize, y * charSize);
+                    }
+                }
+            }
+        }
+        
+        // Mouse interaction: "The Observer Effect"
+        // Moving mouse creates ripples
+        function interact(x, y) {
+            const mx = Math.floor(x / charSize);
+            const my = Math.floor(y / charSize);
+            const radius = 4;
+            
+            for (let dy = -radius; dy <= radius; dy++) {
+                for (let dx = -radius; dx <= radius; dx++) {
+                    const dist = Math.hypot(dx, dy);
+                    if (dist < radius) {
+                        const idx = getIdx(mx + dx, my + dy);
+                        // Add value
+                        currentGrid[idx] = Math.min(1, currentGrid[idx] + (1.0 - dist/radius));
+                    }
+                }
+            }
+        }
+
+        window.addEventListener('mousemove', e => interact(e.clientX, e.clientY));
+        window.addEventListener('touchmove', e => {
+             e.preventDefault();
+             for(let i=0; i<e.touches.length; i++) {
+                 interact(e.touches[i].clientX, e.touches[i].clientY);
+             }
+        }, {passive: false});
+
+        window.addEventListener('resize', resize);
+        
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+        
+        resize();
+        loop();
+    </script>
+</body>
+</html>

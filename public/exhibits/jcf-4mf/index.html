@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Folds and Fields</title>
+    <meta name="color-scheme" content="light" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Folds and Fields">
+      <canvas id="gl" aria-hidden="true"></canvas>
+
+      <div id="fallback" role="img" aria-label="Animated gradient field">
+        <svg viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#fdebd7" />
+              <stop offset="45%" stop-color="#f3f5ff" />
+              <stop offset="100%" stop-color="#e7fbf3" />
+            </linearGradient>
+            <radialGradient id="spot" cx="50%" cy="50%" r="70%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.75" />
+              <stop offset="55%" stop-color="#ffffff" stop-opacity="0.12" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </radialGradient>
+            <filter id="blur">
+              <feGaussianBlur stdDeviation="18" />
+            </filter>
+          </defs>
+
+          <rect width="1000" height="700" fill="url(#bg)" />
+          <g filter="url(#blur)" opacity="0.95">
+            <circle cx="270" cy="340" r="260" fill="#ffd6d9" />
+            <circle cx="630" cy="280" r="320" fill="#d7f1ff" />
+            <circle cx="620" cy="520" r="280" fill="#dff7df" />
+          </g>
+          <rect width="1000" height="700" fill="url(#spot)" />
+          <path
+            d="M 50 540 C 170 420, 270 430, 390 510 S 640 650, 850 500 S 980 340, 995 250"
+            fill="none"
+            stroke="#403a2f"
+            stroke-opacity="0.08"
+            stroke-width="6"
+            stroke-linecap="round"
+          />
+        </svg>
+        <div class="fallbackNote">
+          WebGL is not available here. You still get a moving field.
+        </div>
+      </div>
+
+      <section class="hud" aria-label="Controls">
+        <div class="title">
+          <div class="name">Folds and Fields</div>
+          <div class="hint">Move your pointer. Press to crease. Sound is optional.</div>
+        </div>
+        <div class="controls">
+          <button id="soundBtn" type="button" class="btn" aria-pressed="false">
+            Sound: off
+          </button>
+          <button id="seedBtn" type="button" class="btn">
+            Reseed
+          </button>
+        </div>
+      </section>
+
+      <div class="corner" aria-hidden="true">
+        <div class="dot"></div>
+      </div>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

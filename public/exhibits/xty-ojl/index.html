@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" id="app">
+      <header class="top">
+        <div class="title">
+          <h1>Back and Forth</h1>
+          <p class="subtitle">
+            Two small graphs. You pick a vertex. The other side answers. The mapping must keep edges and colors.
+          </p>
+        </div>
+
+        <section class="controls" aria-label="Controls">
+          <div class="row">
+            <label class="field">
+              <span>Vertices</span>
+              <input id="n" type="range" min="6" max="18" step="1" value="12" />
+              <output id="nOut" for="n">12</output>
+            </label>
+
+            <label class="field">
+              <span>Edge chance</span>
+              <input id="p" type="range" min="0.10" max="0.65" step="0.01" value="0.28" />
+              <output id="pOut" for="p">0.28</output>
+            </label>
+
+            <label class="field">
+              <span>Colors</span>
+              <input id="k" type="range" min="2" max="6" step="1" value="4" />
+              <output id="kOut" for="k">4</output>
+            </label>
+
+            <label class="field">
+              <span>Rounds</span>
+              <input id="r" type="range" min="1" max="10" step="1" value="6" />
+              <output id="rOut" for="r">6</output>
+            </label>
+          </div>
+
+          <div class="row">
+            <label class="toggle">
+              <input id="clone" type="checkbox" />
+              <span>Clone pair (isomorphic by construction)</span>
+            </label>
+
+            <div class="buttons">
+              <button id="newBtn" type="button">New pair</button>
+              <button id="resetBtn" type="button">Reset game</button>
+              <button id="autoBtn" type="button" class="secondary">Auto step</button>
+            </div>
+          </div>
+        </section>
+      </header>
+
+      <section class="stage" aria-label="Graphs">
+        <div class="legend" aria-hidden="true">
+          <div class="pill left">A</div>
+          <div class="pill right">B</div>
+        </div>
+        <canvas id="canvas" role="img" aria-label="Two graphs for the back and forth game"></canvas>
+      </section>
+
+      <footer class="bottom">
+        <div class="status">
+          <div class="line">
+            <span class="label">Status</span>
+            <span id="statusText" class="value">Click any vertex in A or B to start round 1.</span>
+          </div>
+          <div class="line">
+            <span class="label">Mapping</span>
+            <span id="mapText" class="value">Empty.</span>
+          </div>
+        </div>
+
+        <details class="help">
+          <summary>What is this?</summary>
+          <div class="helpBody">
+            <p>
+              This is a tiny back and forth game. Each round, Spoiler picks a vertex in one graph. Duplicator picks a vertex in
+              the other graph. The chosen pairs must preserve colors and edges between all previously paired vertices.
+            </p>
+            <p>
+              If the mapping breaks, Spoiler wins. If it survives all rounds, Duplicator wins. You are Spoiler. Auto step makes
+              a random Spoiler move, then answers it.
+            </p>
+          </div>
+        </details>
+      </footer>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

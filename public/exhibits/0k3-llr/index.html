@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Finite Worlds Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Finite Worlds Lab">
+      <canvas id="c" class="canvas" aria-label="World canvas"></canvas>
+
+      <section class="panel" aria-label="Controls">
+        <header class="panel__header">
+          <div class="panel__title">Finite Worlds Lab</div>
+          <div class="panel__subtitle">Pick axioms. Search for a small model. Click nodes to toggle edges.</div>
+        </header>
+
+        <div class="grid">
+          <div class="field">
+            <label for="n">Size</label>
+            <input id="n" type="range" min="4" max="16" step="1" value="9" />
+            <div class="hint"><span id="nLabel">9</span> elements</div>
+          </div>
+
+          <div class="field">
+            <label for="p">Noise</label>
+            <input id="p" type="range" min="0" max="100" step="1" value="35" />
+            <div class="hint"><span id="pLabel">35</span>% edges</div>
+          </div>
+        </div>
+
+        <div class="axioms">
+          <label class="check">
+            <input id="axIrreflexive" type="checkbox" checked />
+            <span>No self edges</span>
+          </label>
+          <label class="check">
+            <input id="axSymmetric" type="checkbox" />
+            <span>Symmetric</span>
+          </label>
+          <label class="check">
+            <input id="axTransitive" type="checkbox" />
+            <span>Transitive</span>
+          </label>
+          <label class="check">
+            <input id="axTournament" type="checkbox" />
+            <span>Tournament (exactly one direction)</span>
+          </label>
+        </div>
+
+        <div class="buttons">
+          <button id="randomize" type="button">Randomize</button>
+          <button id="solve" type="button" class="primary">Solve</button>
+          <button id="stop" type="button" disabled>Stop</button>
+        </div>
+
+        <div class="status" aria-live="polite">
+          <div class="status__row">
+            <div class="status__k">Score</div>
+            <div class="status__v" id="score">0</div>
+          </div>
+          <div class="status__row">
+            <div class="status__k">Breakdown</div>
+            <div class="status__v mono" id="breakdown">irreflexive 0, symmetric 0, transitive 0, tournament 0</div>
+          </div>
+          <div class="status__row">
+            <div class="status__k">Tip</div>
+            <div class="status__v" id="tip">Try turning on Transitive and Tournament together.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

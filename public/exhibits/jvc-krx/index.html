@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interference Patterns</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0a0f;
+    font-family: 'Courier New', monospace;
+    color: #aaa;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  #ui {
+    position: fixed;
+    bottom: 16px;
+    left: 16px;
+    font-size: 11px;
+    line-height: 1.6;
+    opacity: 0.5;
+    pointer-events: none;
+    transition: opacity 0.4s;
+    z-index: 10;
+  }
+
+  body:hover #ui { opacity: 0.8; }
+
+  #palette-bar {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    display: flex;
+    gap: 6px;
+    z-index: 10;
+    opacity: 0.4;
+    transition: opacity 0.3s;
+  }
+  #palette-bar:hover { opacity: 0.9; }
+
+  .palette-btn {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.2);
+    cursor: pointer;
+    transition: border-color 0.2s, transform 0.2s;
+  }
+  .palette-btn:hover { transform: scale(1.2); }
+  .palette-btn.active { border-color: rgba(255,255,255,0.8); }
+
+  #controls {
+    position: fixed;
+    bottom: 16px;
+    right: 16px;
+    display: flex;
+    gap: 12px;
+    z-index: 10;
+    opacity: 0.4;
+    transition: opacity 0.3s;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+  }
+  #controls:hover { opacity: 0.9; }
+
+  .ctrl-btn {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.15);
+    color: #aaa;
+    padding: 4px 10px;
+    border-radius: 3px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: inherit;
+    transition: background 0.2s;
+  }
+  .ctrl-btn:hover { background: rgba(255,255,255,0.15); }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div id="ui">
+  click to place sources / drag to move<br>
+  scroll to change frequency
+</div>
+
+<div id="palette-bar"></div>
+
+<div id="controls">
+  <button class="ctrl-btn" id="btn-clear">clear</button>
+  <button class="ctrl-btn" id="btn-pause">pause</button>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  // --- Palette definitions ---
+  const palettes = [
+    { name: 'ocean',   colors: ['#0a0a2e', '#0044aa', '#00bbff', '#aaeeff', '#ffffff'], preview: '#0066cc' },
+    { name: 'ember',   colors: ['#0a0a0f', '#441100', '#cc3300', '#ff8800', '#ffeeaa'], preview: '#cc4400' },
+    { name: 'moss',    colors: ['#050f0a', '#0a3320', '#1a7744', '#44cc66', '#ccffcc'], preview: '#2a8844' },
+    { name: 'violet',  colors: ['#0a0510', '#2a0044', '#7700aa', '#cc44ff', '#ffccff'], preview: '#7722bb' },
+    { name: 'mono',    colors: ['#000000', '#222222', '#666666', '#aaaaaa', '#ffffff'], preview: '#666666' },
+    { name: 'sunset',  colors: ['#0a0008', '#330022', '#aa0044', '#ff6644', '#ffdd88'], preview: '#cc3344' },
+  ];
+
+  let currentPalette = 0;
+
+  // Build palette buttons
+  const paletteBar = document.getElementById('palette-bar');
+  palettes.forEach((p, i) => {
+    const btn = document.createElement('div');
+    btn.className = 'palette-btn' + (i === 0 ? ' active' : '');
+    btn.style.background = p.preview;
+    btn.title = p.name;
+    btn.addEventListener('click', () => {
+      currentPalette = i;
+      document.querySelectorAll('.palette-btn').forEach((b, j) => {
+        b.classList.toggle('active', j === i);
+      });
+      buildLUT();
+    });
+    paletteBar.appendChild(btn);
+  });
+
+  // --- State ---
+  let sources = [];
+  let time = 0;
+  let paused = false;
+  let frequency = 0.08;
+  let speed = 2.5;
+  let damping = 0.003;
+  let dragging = null;
+  let pixelRatio = 1;
+  let W, H;
+  let imageData, pixels;
+  let lut = new Uint8Array(256 * 4);
+
+  function buildLUT() {
+    const pal = palettes[currentPalette].colors.map(hexToRGB);
+    for (let i = 0; i < 256; i++) {
+      const t = i / 255;
+      const seg = t * (pal.length - 1);
+      const idx = Math.min(Math.floor(seg), pal.length - 2);
+      const frac = seg - idx;
+      const a = pal[idx], b = pal[idx + 1];
+      lut[i * 4]     = a[0] + (b[0] - a[0]) * frac;
+      lut[i * 4 + 1] = a[1] + (b[1] - a[1]) * frac;
+      lut[i * 4 + 2] = a[2] + (b[2] - a[2]) * frac;
+      lut[i * 4 + 3] = 255;
+    }
+  }
+
+  function hexToRGB(hex) {
+    const v = parseInt(hex.slice(1), 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+
+  // --- Resize ---
+  function resize() {
+    pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    // Render at reduced resolution for performance
+    const scale = 0.5;
+    W = Math.floor(canvas.clientWidth * pixelRatio * scale);
+    H = Math.floor(canvas.clientHeight * pixelRatio * scale);
+    canvas.width = W;
+    canvas.height = H;
+    imageData = ctx.createImageData(W, H);
+    pixels = imageData.data;
+  }
+
+  // --- Init default sources ---
+  function initSources() {
+    sources = [
+      { x: 0.35, y: 0.45, phase: 0 },
+      { x: 0.65, y: 0.55, phase: 0 },
+    ];
+  }
+
+  // --- Coordinate helpers ---
+  function canvasToNorm(cx, cy) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: cx / rect.width,
+      y: cy / rect.height
+    };
+  }
+
+  function findSource(nx, ny) {
+    const threshold = 0.04;
+    for (let i = sources.length - 1; i >= 0; i--) {
+      const s = sources[i];
+      const dx = s.x - nx, dy = s.y - ny;
+      if (Math.sqrt(dx * dx + dy * dy) < threshold) return i;
+    }
+    return -1;
+  }
+
+  // --- Input ---
+  canvas.addEventListener('pointerdown', (e) => {
+    const { x, y } = canvasToNorm(e.clientX, e.clientY);
+    const idx = findSource(x, y);
+    if (idx >= 0) {
+      dragging = idx;
+    } else {
+      sources.push({ x, y, phase: time * speed * frequency * Math.PI * 2 });
+      dragging = sources.length - 1;
+    }
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (dragging !== null) {
+      const { x, y } = canvasToNorm(e.clientX, e.clientY);
+      sources[dragging].x = x;
+      sources[dragging].y = y;
+    }
+  });
+
+  canvas.addEventListener('pointerup', () => { dragging = null; });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    frequency *= e.deltaY > 0 ? 1.05 : 0.95;
+    frequency = Math.max(0.01, Math.min(0.3, frequency));
+  }, { passive: false });
+
+  document.getElementById('btn-clear').addEventListener('click', () => {
+    sources = [];
+    time = 0;
+    setTimeout(initSources, 50);
+  });
+
+  document.getElementById('btn-pause').addEventListener('click', () => {
+    paused = !paused;
+    document.getElementById('btn-pause').textContent = paused ? 'play' : 'pause';
+  });
+
+  // --- Render ---
+  function render() {
+    if (!paused) time += 1;
+
+    const ns = sources.length;
+    if (ns === 0) {
+      ctx.fillStyle = palettes[currentPalette].colors[0];
+      ctx.fillRect(0, 0, W, H);
+      requestAnimationFrame(render);
+      return;
+    }
+
+    // Precompute source pixel positions and time phase
+    const sxArr = new Float64Array(ns);
+    const syArr = new Float64Array(ns);
+    const spArr = new Float64Array(ns);
+    const tw = time * speed;
+
+    for (let i = 0; i < ns; i++) {
+      sxArr[i] = sources[i].x * W;
+      syArr[i] = sources[i].y * H;
+      spArr[i] = sources[i].phase || 0;
+    }
+
+    const freq = frequency;
+    const damp = damping;
+    const TAU = Math.PI * 2;
+    const aspect = W / H;
+    const maxDim = Math.max(W, H);
+
+    let idx = 0;
+    for (let py = 0; py < H; py++) {
+      for (let px = 0; px < W; px++) {
+        let sum = 0;
+        for (let s = 0; s < ns; s++) {
+          const dx = px - sxArr[s];
+          const dy = py - syArr[s];
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const amplitude = Math.exp(-dist * damp);
+          sum += amplitude * Math.sin(dist * freq * TAU - tw + spArr[s]);
+        }
+
+        // Normalize: with ns sources, sum range is roughly [-ns, ns]
+        const norm = (sum / ns + 1) * 0.5;
+        const clamped = Math.max(0, Math.min(1, norm));
+        const ci = (clamped * 255) | 0;
+
+        pixels[idx]     = lut[ci * 4];
+        pixels[idx + 1] = lut[ci * 4 + 1];
+        pixels[idx + 2] = lut[ci * 4 + 2];
+        pixels[idx + 3] = 255;
+        idx += 4;
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    // Draw source indicators
+    ctx.imageSmoothingEnabled = true;
+    for (let i = 0; i < ns; i++) {
+      const sx = sxArr[i], sy = syArr[i];
+      const pulse = 3 + Math.sin(time * 0.1) * 1.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, pulse, 0, TAU);
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(sx, sy, pulse + 2, 0, TAU);
+      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  // --- Boot ---
+  buildLUT();
+  resize();
+  initSources();
+  window.addEventListener('resize', resize);
+  requestAnimationFrame(render);
+
+})();
+</script>
+</body>
+</html>

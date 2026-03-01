@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tiny FO Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="top__title">
+          <div class="kicker">i92-vrh</div>
+          <h1>Tiny FO Lab</h1>
+          <p class="subtitle">
+            Edit a small structure. Ask a first-order question. See what is true.
+          </p>
+        </div>
+        <div class="top__actions">
+          <button class="btn" id="btnHelp" type="button" aria-haspopup="dialog">
+            Help
+          </button>
+          <button class="btn btn--ghost" id="btnReset" type="button">
+            Reset
+          </button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel panel--viz" aria-label="Structure editor">
+          <div class="vizHeader">
+            <div class="vizHeader__left">
+              <div class="pill">
+                Domain size
+                <span class="pill__value" id="domainSizeLabel">6</span>
+              </div>
+              <input
+                id="domainSize"
+                type="range"
+                min="2"
+                max="9"
+                value="6"
+                step="1"
+                aria-label="Domain size"
+              />
+            </div>
+            <div class="vizHeader__right">
+              <div class="seg" role="group" aria-label="Edit mode">
+                <button class="seg__btn is-on" id="modeA" type="button" data-mode="A">
+                  A
+                </button>
+                <button class="seg__btn" id="modeB" type="button" data-mode="B">
+                  B
+                </button>
+                <button class="seg__btn" id="modeR" type="button" data-mode="R">
+                  R
+                </button>
+              </div>
+              <button class="btn btn--ghost" id="btnRandom" type="button">
+                Randomize
+              </button>
+            </div>
+          </div>
+
+          <div class="canvasWrap">
+            <canvas id="canvas" aria-label="Structure canvas"></canvas>
+            <div class="hud" id="hud">
+              <div class="hud__row">
+                <span class="dot dot--a"></span>
+                <span>A(x)</span>
+              </div>
+              <div class="hud__row">
+                <span class="dot dot--b"></span>
+                <span>B(x)</span>
+              </div>
+              <div class="hud__row">
+                <span class="dot dot--r"></span>
+                <span>R(x,y)</span>
+              </div>
+              <div class="hud__hint" id="hudHint"></div>
+            </div>
+          </div>
+
+          <div class="mini">
+            <div class="mini__group">
+              <label class="label" for="predDensity">Predicate density</label>
+              <input
+                id="predDensity"
+                type="range"
+                min="0"
+                max="100"
+                value="35"
+                step="1"
+              />
+            </div>
+            <div class="mini__group">
+              <label class="label" for="edgeDensity">Edge density</label>
+              <input id="edgeDensity" type="range" min="0" max="100" value="25" step="1" />
+            </div>
+            <div class="mini__group mini__group--row">
+              <button class="btn btn--ghost" id="btnClearR" type="button">Clear R</button>
+              <button class="btn btn--ghost" id="btnClearAB" type="button">Clear A,B</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel panel--logic" aria-label="Formula checker">
+          <div class="logicHeader">
+            <div>
+              <h2>Formula</h2>
+              <p class="muted">
+                Predicates: <code>A(x)</code>, <code>B(x)</code>, <code>R(x,y)</code>, equality.
+                Quantifiers: <code>forall x.</code> and <code>exists x.</code>
+              </p>
+            </div>
+            <div class="logicHeader__right">
+              <button class="btn" id="btnCheck" type="button">Check</button>
+            </div>
+          </div>
+
+          <div class="inputWrap">
+            <textarea
+              id="formula"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              placeholder="Example: forall x. exists y. R(x,y) and A(y)"
+            ></textarea>
+          </div>
+
+          <div class="examples">
+            <div class="examples__title">Examples</div>
+            <div class="examples__grid">
+              <button class="chip" type="button" data-example="exists x. A(x)">
+                ∃x A(x)
+              </button>
+              <button class="chip" type="button" data-example="forall x. (A(x) -> exists y. (R(x,y) and B(y)))">
+                ∀x(A(x) → ∃y(R(x,y) ∧ B(y)))
+              </button>
+              <button class="chip" type="button" data-example="forall x. exists y. R(x,y)">
+                ∀x∃y R(x,y)
+              </button>
+              <button class="chip" type="button" data-example="exists x. exists y. (x != y and R(x,y) and R(y,x))">
+                2-cycle
+              </button>
+              <button class="chip" type="button" data-example="forall x. forall y. (R(x,y) -> (A(x) or B(y)))">
+                edge constraint
+              </button>
+              <button class="chip" type="button" data-example="forall x. (A(x) <-> not B(x))">
+                A is complement of B
+              </button>
+            </div>
+          </div>
+
+          <div class="assign" id="assign">
+            <div class="assign__title">Free variables</div>
+            <div class="assign__row" id="assignRow"></div>
+          </div>
+
+          <div class="result" id="result" aria-live="polite"></div>
+          <pre class="errors" id="errors" aria-live="polite"></pre>
+        </section>
+      </main>
+
+      <div class="modal" id="help" role="dialog" aria-modal="true" aria-hidden="true">
+        <div class="modal__card">
+          <div class="modal__head">
+            <div>
+              <div class="kicker">How to use</div>
+              <h2>Build a structure, then ask it questions</h2>
+            </div>
+            <button class="btn btn--ghost" id="btnCloseHelp" type="button">Close</button>
+          </div>
+
+          <div class="modal__body">
+            <div class="helpGrid">
+              <div class="helpBlock">
+                <h3>Edit</h3>
+                <ul>
+                  <li><strong>A</strong> mode: click a node to toggle <code>A(x)</code>.</li>
+                  <li><strong>B</strong> mode: click a node to toggle <code>B(x)</code>.</li>
+                  <li><strong>R</strong> mode: click a source node, then a target node, to toggle <code>R(x,y)</code>.</li>
+                </ul>
+              </div>
+
+              <div class="helpBlock">
+                <h3>Write formulas</h3>
+                <ul>
+                  <li>Keywords: <code>forall</code>, <code>exists</code>, <code>and</code>, <code>or</code>, <code>not</code>.</li>
+                  <li>Also works: <code>-></code>, <code><-></code>, <code>=</code>, <code>!=</code>.</li>
+                  <li>Variables: <code>x</code>, <code>y</code>, <code>z</code>.</li>
+                  <li>Use parentheses when in doubt.</li>
+                </ul>
+              </div>
+
+              <div class="helpBlock">
+                <h3>What you see</h3>
+                <ul>
+                  <li>The checker evaluates your formula on the current structure.</li>
+                  <li>If there are free variables, you can pick their values.</li>
+                  <li>The tool can also search for a satisfying assignment, or a counterexample.</li>
+                </ul>
+              </div>
+            </div>
+
+            <p class="muted">
+              Everything runs locally in this page. No network calls.
+            </p>
+          </div>
+        </div>
+        <div class="modal__backdrop" id="helpBackdrop"></div>
+      </div>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

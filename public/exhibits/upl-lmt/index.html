@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Upper Limit</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 180, 200, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  text-align: center;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+
+#limit-line {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#value-display {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  color: rgba(180, 180, 200, 0.0);
+  font-size: 12px;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  transition: color 2s ease;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="limit-line"></div>
+<div id="value-display"></div>
+<div id="info">click anywhere to release</div>
+
+<script>
+'use strict';
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const info = document.getElementById('info');
+const valueDisplay = document.getElementById('value-display');
+
+let W, H;
+let limitY; // the upper limit line, in pixels from top
+let streams = [];
+let particles = [];
+let time = 0;
+let hasInteracted = false;
+let dustMotes = [];
+
+const LIMIT_FRACTION = 0.08; // limit sits at 8% from top
+const PALETTE = [
+  [120, 160, 255],  // cool blue
+  [180, 130, 255],  // soft violet
+  [100, 220, 200],  // teal
+  [255, 160, 120],  // warm amber
+  [200, 200, 230],  // pale silver
+];
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  limitY = H * LIMIT_FRACTION;
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+// --- Stream: a column of rising particles that slow as they approach the limit ---
+
+class Stream {
+  constructor(x, color) {
+    this.x = x;
+    this.baseX = x;
+    this.color = color || PALETTE[Math.floor(Math.random() * PALETTE.length)];
+    this.particles = [];
+    this.age = 0;
+    this.emitRate = 0.3 + Math.random() * 0.4;
+    this.drift = (Math.random() - 0.5) * 0.3;
+    this.width = 1.5 + Math.random() * 1.5;
+    this.alive = true;
+    this.maxAge = 600 + Math.random() * 800;
+    this.phase = Math.random() * Math.PI * 2;
+  }
+
+  update() {
+    this.age++;
+    if (this.age > this.maxAge) {
+      this.alive = false;
+    }
+
+    // Emit new particles
+    let fade = this.age > this.maxAge - 120
+      ? 1 - (this.age - (this.maxAge - 120)) / 120
+      : Math.min(1, this.age / 60);
+
+    if (Math.random() < this.emitRate * fade) {
+      this.particles.push({
+        x: this.baseX + (Math.random() - 0.5) * 6,
+        y: H + 2,
+        vy: -(1.5 + Math.random() * 1.5),
+        vx: this.drift + (Math.random() - 0.5) * 0.2,
+        alpha: 0.5 + Math.random() * 0.5,
+        size: this.width * (0.6 + Math.random() * 0.8),
+        trail: [],
+        maxTrail: 20 + Math.floor(Math.random() * 30),
+        born: time,
+      });
+    }
+
+    // Update particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+
+      // Distance from limit (as fraction of total travel distance)
+      const distToLimit = p.y - limitY;
+      const totalDist = H - limitY;
+      const fraction = Math.max(0.001, distToLimit / totalDist);
+
+      // Asymptotic slowdown: velocity scales with distance to limit
+      const speedFactor = Math.pow(fraction, 0.7);
+      p.vy = -(1.0 + Math.random() * 0.3) * speedFactor;
+
+      // Slight horizontal wander increases near the limit
+      const wanderScale = 1 - fraction;
+      p.vx += (Math.random() - 0.5) * 0.15 * (1 + wanderScale * 3);
+      p.vx *= 0.97;
+
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Store trail
+      p.trail.push({ x: p.x, y: p.y });
+      if (p.trail.length > p.maxTrail) p.trail.shift();
+
+      // Fade out near the limit
+      const proximityFade = Math.pow(fraction, 0.3);
+      p.alpha = proximityFade * fade * 0.8;
+
+      // Remove if too faded or off screen
+      if (p.alpha < 0.005 || p.y < limitY + 1 || p.x < -50 || p.x > W + 50) {
+        this.particles.splice(i, 1);
+      }
+    }
+
+    if (!this.alive && this.particles.length === 0) return false;
+    return true;
+  }
+
+  draw() {
+    for (const p of this.particles) {
+      if (p.trail.length < 2) continue;
+
+      const [r, g, b] = this.color;
+
+      // Draw trail
+      ctx.beginPath();
+      ctx.moveTo(p.trail[0].x, p.trail[0].y);
+      for (let i = 1; i < p.trail.length; i++) {
+        ctx.lineTo(p.trail[i].x, p.trail[i].y);
+      }
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${p.alpha * 0.3})`;
+      ctx.lineWidth = p.size * 0.5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Draw head
+      const last = p.trail[p.trail.length - 1];
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, p.size, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${p.alpha * 0.9})`;
+      ctx.fill();
+
+      // Glow
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, p.size * 3, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${p.alpha * 0.08})`;
+      ctx.fill();
+    }
+  }
+}
+
+// --- Dust motes: ambient background particles ---
+
+function initDust() {
+  dustMotes = [];
+  for (let i = 0; i < 60; i++) {
+    dustMotes.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      size: 0.3 + Math.random() * 0.8,
+      alpha: 0.05 + Math.random() * 0.1,
+      vx: (Math.random() - 0.5) * 0.1,
+      vy: -(0.02 + Math.random() * 0.08),
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+}
+
+function updateDust() {
+  for (const d of dustMotes) {
+    d.x += d.vx + Math.sin(time * 0.005 + d.phase) * 0.05;
+    d.y += d.vy;
+    if (d.y < -5) { d.y = H + 5; d.x = Math.random() * W; }
+    if (d.x < -5) d.x = W + 5;
+    if (d.x > W + 5) d.x = -5;
+  }
+}
+
+function drawDust() {
+  for (const d of dustMotes) {
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(180, 180, 200, ${d.alpha})`;
+    ctx.fill();
+  }
+}
+
+// --- Limit line: a subtle gradient at the top ---
+
+function drawLimit() {
+  const pulse = 0.3 + 0.1 * Math.sin(time * 0.008);
+
+  // Gradient approaching the limit
+  const grad = ctx.createLinearGradient(0, limitY - 2, 0, limitY + 40);
+  grad.addColorStop(0, `rgba(140, 160, 255, ${pulse * 0.15})`);
+  grad.addColorStop(0.3, `rgba(140, 160, 255, ${pulse * 0.04})`);
+  grad.addColorStop(1, 'rgba(140, 160, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, limitY - 2, W, 42);
+
+  // Thin line
+  ctx.beginPath();
+  ctx.moveTo(0, limitY);
+  ctx.lineTo(W, limitY);
+  ctx.strokeStyle = `rgba(140, 160, 255, ${pulse * 0.2})`;
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+}
+
+// --- Accumulation bands: ghostly horizontal lines where particles pile up ---
+
+function drawAccumulationBands() {
+  const bandCount = 8;
+  for (let i = 0; i < bandCount; i++) {
+    const frac = Math.pow((i + 1) / (bandCount + 1), 2.5);
+    const y = limitY + frac * (H * 0.3);
+    const alpha = 0.015 * (1 - frac);
+    const wobble = Math.sin(time * 0.003 + i * 1.7) * 0.5;
+
+    ctx.beginPath();
+    ctx.moveTo(0, y + wobble);
+    ctx.lineTo(W, y + wobble);
+    ctx.strokeStyle = `rgba(140, 160, 255, ${alpha})`;
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+  }
+}
+
+// --- Spawn logic ---
+
+function spawnStream(x) {
+  const color = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+  streams.push(new Stream(x, color));
+}
+
+function spawnBurst(x, y) {
+  const color = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+  const count = 5 + Math.floor(Math.random() * 8);
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
+    const speed = 0.5 + Math.random() * 1.5;
+    particles.push({
+      x: x,
+      y: y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 1.5,
+      color: color,
+      alpha: 0.7 + Math.random() * 0.3,
+      size: 1 + Math.random() * 1.5,
+      life: 80 + Math.random() * 120,
+      maxLife: 80 + Math.random() * 120,
+      trail: [{ x, y }],
+    });
+  }
+}
+
+// --- Loose particles (from bursts) ---
+
+function updateParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life--;
+
+    const distToLimit = p.y - limitY;
+    const totalDist = H - limitY;
+    const fraction = Math.max(0.001, distToLimit / totalDist);
+    const slowdown = Math.pow(fraction, 0.5);
+
+    p.vy *= 0.99;
+    p.vy -= 0.02 * slowdown;
+    p.vx *= 0.995;
+
+    p.x += p.vx;
+    p.y += p.vy;
+
+    p.trail.push({ x: p.x, y: p.y });
+    if (p.trail.length > 15) p.trail.shift();
+
+    const lifeFrac = p.life / p.maxLife;
+    p.alpha = lifeFrac * Math.pow(fraction, 0.4) * 0.6;
+
+    if (p.life <= 0 || p.alpha < 0.005 || p.y < limitY + 1) {
+      particles.splice(i, 1);
+    }
+  }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    if (p.trail.length < 2) continue;
+    const [r, g, b] = p.color;
+
+    ctx.beginPath();
+    ctx.moveTo(p.trail[0].x, p.trail[0].y);
+    for (let i = 1; i < p.trail.length; i++) {
+      ctx.lineTo(p.trail[i].x, p.trail[i].y);
+    }
+    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${p.alpha * 0.25})`;
+    ctx.lineWidth = p.size * 0.4;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    const last = p.trail[p.trail.length - 1];
+    ctx.beginPath();
+    ctx.arc(last.x, last.y, p.size * 0.8, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${p.alpha})`;
+    ctx.fill();
+  }
+}
+
+// --- Y-value display: shows asymptotic approach ---
+
+function updateValueDisplay() {
+  let closestY = H;
+  for (const s of streams) {
+    for (const p of s.particles) {
+      if (p.y < closestY) closestY = p.y;
+    }
+  }
+  for (const p of particles) {
+    if (p.y < closestY) closestY = p.y;
+  }
+
+  if (closestY < H - 10) {
+    const normalized = (closestY - limitY) / (H - limitY);
+    const val = Math.max(0, Math.min(1, 1 - normalized));
+    const display = val.toFixed(6);
+    valueDisplay.textContent = 'y \u2192 ' + display;
+    const intensity = Math.min(0.5, val * 0.8);
+    valueDisplay.style.color = `rgba(180, 180, 200, ${intensity})`;
+  }
+}
+
+// --- Input handling ---
+
+function handleInput(x, y) {
+  if (!hasInteracted) {
+    hasInteracted = true;
+    info.classList.add('hidden');
+  }
+  spawnStream(x);
+  if (y < H * 0.7) {
+    spawnBurst(x, y);
+  }
+}
+
+canvas.addEventListener('click', (e) => {
+  handleInput(e.clientX, e.clientY);
+});
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  for (const touch of e.touches) {
+    handleInput(touch.clientX, touch.clientY);
+  }
+}, { passive: false });
+
+let isPointerDown = false;
+canvas.addEventListener('pointerdown', () => { isPointerDown = true; });
+canvas.addEventListener('pointerup', () => { isPointerDown = false; });
+canvas.addEventListener('pointermove', (e) => {
+  if (isPointerDown && Math.random() < 0.15) {
+    spawnStream(e.clientX);
+  }
+});
+
+// --- Auto-spawn a few streams to start ---
+
+function autoSeed() {
+  const count = 3 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < count; i++) {
+    setTimeout(() => {
+      spawnStream(W * 0.15 + Math.random() * W * 0.7);
+    }, i * 800 + Math.random() * 400);
+  }
+}
+
+// --- Main loop ---
+
+function frame() {
+  time++;
+  ctx.clearRect(0, 0, W, H);
+
+  // Background: very subtle radial gradient
+  const bgGrad = ctx.createRadialGradient(W / 2, H * 0.3, 0, W / 2, H * 0.3, Math.max(W, H));
+  bgGrad.addColorStop(0, '#0d0d18');
+  bgGrad.addColorStop(1, '#0a0a0f');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  drawAccumulationBands();
+  drawLimit();
+  drawDust();
+  updateDust();
+
+  // Update and draw streams
+  for (let i = streams.length - 1; i >= 0; i--) {
+    const alive = streams[i].update();
+    streams[i].draw();
+    if (!alive) streams.splice(i, 1);
+  }
+
+  updateParticles();
+  drawParticles();
+  updateValueDisplay();
+
+  // Periodic auto-spawn if nothing is happening
+  if (streams.length === 0 && particles.length === 0 && time > 60) {
+    if (Math.random() < 0.005) {
+      spawnStream(W * 0.1 + Math.random() * W * 0.8);
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+initDust();
+autoSeed();
+frame();
+</script>
+
+</body>
+</html>

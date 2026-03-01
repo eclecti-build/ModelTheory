@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Forgetting Field</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #0a0a0f;
+  font-family: Georgia, 'Times New Roman', serif;
+  color: #8888aa;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+#caption {
+  position: absolute;
+  bottom: 24px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  opacity: 0;
+  transition: opacity 2.5s ease;
+  pointer-events: none;
+  z-index: 10;
+  text-shadow: 0 0 20px rgba(10, 10, 15, 0.9);
+}
+
+#caption.visible {
+  opacity: 0.55;
+}
+</style>
+</head>
+<body>
+<canvas id="field"></canvas>
+<div id="caption"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('field');
+  const ctx = canvas.getContext('2d');
+  const captionEl = document.getElementById('caption');
+
+  let W, H;
+  const PARTICLE_COUNT = 600;
+  const particles = [];
+
+  const captions = [
+    'almost remembered',
+    'it was here a moment ago',
+    'the shape of something familiar',
+    'dissolving',
+    'trying again',
+    'not quite',
+    'close enough to hurt',
+    'gone before it arrived',
+    'the outline of a thought',
+    'what was it',
+    'fading',
+    'a pattern that wanted to exist',
+    'briefly, a circle',
+    'scattered',
+    'reaching',
+    'the residue of intention',
+    'half-formed',
+    'already forgetting',
+    'something like a star',
+    'or maybe nothing at all'
+  ];
+
+  // Memory shapes: target formations the particles try to hold
+  const shapes = [];
+
+  function generateCircle(cx, cy, r, count) {
+    const points = [];
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      points.push({ x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r });
+    }
+    return points;
+  }
+
+  function generateSpiral(cx, cy, maxR, count, turns) {
+    const points = [];
+    for (let i = 0; i < count; i++) {
+      const t = i / count;
+      const angle = t * Math.PI * 2 * turns;
+      const r = t * maxR;
+      points.push({ x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r });
+    }
+    return points;
+  }
+
+  function generateGrid(cx, cy, size, cols, rows) {
+    const points = [];
+    const total = cols * rows;
+    const cellW = size / cols;
+    const cellH = size / rows;
+    const startX = cx - size / 2;
+    const startY = cy - size / 2;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        points.push({
+          x: startX + c * cellW + cellW / 2,
+          y: startY + r * cellH + cellH / 2
+        });
+      }
+    }
+    return points;
+  }
+
+  function generateTriangle(cx, cy, r, count) {
+    const points = [];
+    const vertices = [];
+    for (let i = 0; i < 3; i++) {
+      const angle = (i / 3) * Math.PI * 2 - Math.PI / 2;
+      vertices.push({ x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r });
+    }
+    for (let i = 0; i < count; i++) {
+      const edge = Math.floor(i / (count / 3));
+      const t = (i % (count / 3)) / (count / 3);
+      const v1 = vertices[edge % 3];
+      const v2 = vertices[(edge + 1) % 3];
+      points.push({
+        x: v1.x + (v2.x - v1.x) * t,
+        y: v1.y + (v2.y - v1.y) * t
+      });
+    }
+    return points;
+  }
+
+  function generateWave(cx, cy, width, amplitude, count, freq) {
+    const points = [];
+    const startX = cx - width / 2;
+    for (let i = 0; i < count; i++) {
+      const t = i / count;
+      points.push({
+        x: startX + t * width,
+        y: cy + Math.sin(t * Math.PI * 2 * freq) * amplitude
+      });
+    }
+    return points;
+  }
+
+  function generateStar(cx, cy, outerR, innerR, pointCount, particleCount) {
+    const points = [];
+    const totalVertices = pointCount * 2;
+    const perimeterPoints = [];
+    for (let i = 0; i < totalVertices; i++) {
+      const angle = (i / totalVertices) * Math.PI * 2 - Math.PI / 2;
+      const r = i % 2 === 0 ? outerR : innerR;
+      perimeterPoints.push({ x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r });
+    }
+    for (let i = 0; i < particleCount; i++) {
+      const t = i / particleCount;
+      const totalLen = totalVertices;
+      const pos = t * totalLen;
+      const segIdx = Math.floor(pos) % totalVertices;
+      const segT = pos - Math.floor(pos);
+      const p1 = perimeterPoints[segIdx];
+      const p2 = perimeterPoints[(segIdx + 1) % totalVertices];
+      points.push({
+        x: p1.x + (p2.x - p1.x) * segT,
+        y: p1.y + (p2.y - p1.y) * segT
+      });
+    }
+    return points;
+  }
+
+  function generateInfinity(cx, cy, r, count) {
+    const points = [];
+    for (let i = 0; i < count; i++) {
+      const t = (i / count) * Math.PI * 2;
+      const scale = 1 / (1 + Math.sin(t) * Math.sin(t) * 0.5);
+      points.push({
+        x: cx + Math.cos(t) * r * scale,
+        y: cy + Math.sin(t) * Math.cos(t) * r * 0.6 * scale
+      });
+    }
+    return points;
+  }
+
+  function generateScatter(cx, cy, radius, count) {
+    const points = [];
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const r = Math.random() * radius;
+      points.push({
+        x: cx + Math.cos(angle) * r,
+        y: cy + Math.sin(angle) * r
+      });
+    }
+    return points;
+  }
+
+  function rebuildShapes() {
+    const cx = W / 2;
+    const cy = H / 2;
+    const baseR = Math.min(W, H) * 0.28;
+
+    shapes.length = 0;
+    shapes.push(() => generateCircle(cx, cy, baseR, PARTICLE_COUNT));
+    shapes.push(() => generateSpiral(cx, cy, baseR, PARTICLE_COUNT, 3));
+    shapes.push(() => generateGrid(cx, cy, baseR * 1.6, 24, 25));
+    shapes.push(() => generateTriangle(cx, cy, baseR, PARTICLE_COUNT));
+    shapes.push(() => generateWave(cx, cy, W * 0.7, baseR * 0.5, PARTICLE_COUNT, 3));
+    shapes.push(() => generateStar(cx, cy, baseR, baseR * 0.4, 5, PARTICLE_COUNT));
+    shapes.push(() => generateInfinity(cx, cy, baseR * 1.2, PARTICLE_COUNT));
+    shapes.push(() => generateScatter(cx, cy, baseR * 1.4, PARTICLE_COUNT));
+  }
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rebuildShapes();
+  }
+
+  // Particle state
+  const STATE_WANDERING = 0;
+  const STATE_CONVERGING = 1;
+  const STATE_HOLDING = 2;
+  const STATE_DISPERSING = 3;
+
+  let globalState = STATE_WANDERING;
+  let stateTimer = 0;
+  let currentShapeIdx = -1;
+  let targetPoints = null;
+  let holdDuration = 0;
+  let convergenceStrength = 0;
+  let lastCaption = -1;
+
+  const WANDER_DURATION = 3000;
+  const CONVERGE_DURATION = 4000;
+  const HOLD_DURATION_MIN = 2000;
+  const HOLD_DURATION_MAX = 5000;
+  const DISPERSE_DURATION = 2500;
+
+  function pickNextShape() {
+    let idx;
+    do {
+      idx = Math.floor(Math.random() * shapes.length);
+    } while (idx === currentShapeIdx && shapes.length > 1);
+    currentShapeIdx = idx;
+    targetPoints = shapes[idx]();
+
+    // If fewer target points than particles, cycle
+    while (targetPoints.length < PARTICLE_COUNT) {
+      targetPoints.push(targetPoints[targetPoints.length % targetPoints.length]);
+    }
+
+    // Assign targets to nearest particles (greedy)
+    const assigned = new Array(PARTICLE_COUNT).fill(false);
+    const targetAssignment = new Array(PARTICLE_COUNT);
+
+    // Simple assignment: shuffle and assign
+    const indices = Array.from({ length: PARTICLE_COUNT }, (_, i) => i);
+    // Sort particles by distance to their indexed target for a decent match
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      targetAssignment[i] = i < targetPoints.length ? i : i % targetPoints.length;
+    }
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const ti = targetAssignment[i];
+      particles[i].targetX = targetPoints[ti].x;
+      particles[i].targetY = targetPoints[ti].y;
+    }
+  }
+
+  function showCaption() {
+    let idx;
+    do {
+      idx = Math.floor(Math.random() * captions.length);
+    } while (idx === lastCaption && captions.length > 1);
+    lastCaption = idx;
+    captionEl.textContent = captions[idx];
+    captionEl.classList.add('visible');
+    setTimeout(() => {
+      captionEl.classList.remove('visible');
+    }, 3500);
+  }
+
+  class Particle {
+    constructor() {
+      this.x = Math.random() * (W || 800);
+      this.y = Math.random() * (H || 600);
+      this.vx = (Math.random() - 0.5) * 0.8;
+      this.vy = (Math.random() - 0.5) * 0.8;
+      this.targetX = this.x;
+      this.targetY = this.y;
+      this.baseAlpha = 0.2 + Math.random() * 0.4;
+      this.alpha = this.baseAlpha;
+      this.radius = 1.0 + Math.random() * 1.2;
+      this.wanderAngle = Math.random() * Math.PI * 2;
+      this.wanderSpeed = 0.3 + Math.random() * 0.5;
+      // Color: blue-violet spectrum
+      const hue = 220 + Math.random() * 60;
+      const sat = 40 + Math.random() * 30;
+      const lit = 55 + Math.random() * 25;
+      this.color = `hsl(${hue}, ${sat}%, ${lit}%)`;
+    }
+
+    update(dt, state, strength) {
+      const dtSec = dt / 1000;
+
+      // Brownian wander
+      this.wanderAngle += (Math.random() - 0.5) * 2.0 * dtSec;
+      const wx = Math.cos(this.wanderAngle) * this.wanderSpeed;
+      const wy = Math.sin(this.wanderAngle) * this.wanderSpeed;
+
+      if (state === STATE_CONVERGING || state === STATE_HOLDING) {
+        // Pull toward target
+        const dx = this.targetX - this.x;
+        const dy = this.targetY - this.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const pullStrength = state === STATE_HOLDING ? 0.03 : 0.015 * strength;
+        this.vx += dx * pullStrength * dtSec * 60;
+        this.vy += dy * pullStrength * dtSec * 60;
+
+        // When holding, reduce wander
+        const wanderFactor = state === STATE_HOLDING ? 0.15 : (1 - strength * 0.6);
+        this.vx += wx * wanderFactor * dtSec * 60;
+        this.vy += wy * wanderFactor * dtSec * 60;
+
+        // Brighten as they converge
+        const closeness = Math.max(0, 1 - dist / 200);
+        this.alpha = this.baseAlpha + closeness * 0.5 * strength;
+      } else if (state === STATE_DISPERSING) {
+        // Push away from target
+        const dx = this.x - this.targetX;
+        const dy = this.y - this.targetY;
+        const dist = Math.sqrt(dx * dx + dy * dy) + 0.01;
+        const pushStrength = 0.5 * strength;
+        this.vx += (dx / dist) * pushStrength * dtSec * 60;
+        this.vy += (dy / dist) * pushStrength * dtSec * 60;
+        this.vx += wx * dtSec * 60;
+        this.vy += wy * dtSec * 60;
+        this.alpha = this.baseAlpha * (0.5 + strength * 0.5);
+      } else {
+        // Wandering
+        this.vx += wx * dtSec * 60;
+        this.vy += wy * dtSec * 60;
+        this.alpha += (this.baseAlpha - this.alpha) * 0.02 * dtSec * 60;
+      }
+
+      // Damping
+      this.vx *= 0.96;
+      this.vy *= 0.96;
+
+      this.x += this.vx * dtSec * 60;
+      this.y += this.vy * dtSec * 60;
+
+      // Soft boundary wrapping
+      const margin = 50;
+      if (this.x < -margin) this.x = W + margin;
+      if (this.x > W + margin) this.x = -margin;
+      if (this.y < -margin) this.y = H + margin;
+      if (this.y > H + margin) this.y = -margin;
+    }
+
+    draw(ctx) {
+      ctx.globalAlpha = Math.min(1, Math.max(0.05, this.alpha));
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function init() {
+    resize();
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      particles.push(new Particle());
+    }
+    globalState = STATE_WANDERING;
+    stateTimer = WANDER_DURATION * 0.5;
+  }
+
+  function transitionState(dt) {
+    stateTimer -= dt;
+    if (stateTimer <= 0) {
+      switch (globalState) {
+        case STATE_WANDERING:
+          globalState = STATE_CONVERGING;
+          stateTimer = CONVERGE_DURATION;
+          convergenceStrength = 0;
+          pickNextShape();
+          break;
+        case STATE_CONVERGING:
+          globalState = STATE_HOLDING;
+          holdDuration = HOLD_DURATION_MIN + Math.random() * (HOLD_DURATION_MAX - HOLD_DURATION_MIN);
+          stateTimer = holdDuration;
+          showCaption();
+          break;
+        case STATE_HOLDING:
+          globalState = STATE_DISPERSING;
+          stateTimer = DISPERSE_DURATION;
+          break;
+        case STATE_DISPERSING:
+          globalState = STATE_WANDERING;
+          stateTimer = WANDER_DURATION + Math.random() * 2000;
+          break;
+      }
+    }
+
+    // Compute state-specific strength (0..1 ramp)
+    if (globalState === STATE_CONVERGING) {
+      convergenceStrength = 1 - stateTimer / CONVERGE_DURATION;
+    } else if (globalState === STATE_DISPERSING) {
+      convergenceStrength = stateTimer / DISPERSE_DURATION;
+    } else if (globalState === STATE_HOLDING) {
+      convergenceStrength = 1;
+    } else {
+      convergenceStrength = 0;
+    }
+  }
+
+  // Faint connection lines between nearby particles during convergence/hold
+  function drawConnections(ctx) {
+    if (globalState !== STATE_CONVERGING && globalState !== STATE_HOLDING) return;
+    const maxDist = 35;
+    const lineAlpha = convergenceStrength * 0.12;
+    if (lineAlpha < 0.01) return;
+
+    ctx.strokeStyle = `rgba(140, 140, 200, ${lineAlpha})`;
+    ctx.lineWidth = 0.4;
+
+    // Only check a subset for performance
+    const step = 3;
+    for (let i = 0; i < PARTICLE_COUNT; i += step) {
+      for (let j = i + step; j < PARTICLE_COUNT; j += step) {
+        const dx = particles[i].x - particles[j].x;
+        const dy = particles[i].y - particles[j].y;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < maxDist * maxDist) {
+          ctx.beginPath();
+          ctx.moveTo(particles[i].x, particles[i].y);
+          ctx.lineTo(particles[j].x, particles[j].y);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // Subtle glow at the centroid of converging particles
+  function drawGlow(ctx) {
+    if (convergenceStrength < 0.1) return;
+    let cx = 0, cy = 0;
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      cx += particles[i].x;
+      cy += particles[i].y;
+    }
+    cx /= PARTICLE_COUNT;
+    cy /= PARTICLE_COUNT;
+
+    const radius = Math.min(W, H) * 0.25;
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+    const glowAlpha = convergenceStrength * 0.06;
+    grad.addColorStop(0, `rgba(120, 130, 220, ${glowAlpha})`);
+    grad.addColorStop(1, 'rgba(120, 130, 220, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  let lastTime = 0;
+
+  function animate(time) {
+    if (!lastTime) lastTime = time;
+    let dt = time - lastTime;
+    lastTime = time;
+    if (dt > 100) dt = 16;
+
+    transitionState(dt);
+
+    // Fade trail
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(10, 10, 15, 0.25)';
+    ctx.fillRect(0, 0, W, H);
+
+    drawGlow(ctx);
+    drawConnections(ctx);
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      particles[i].update(dt, globalState, convergenceStrength);
+      particles[i].draw(ctx);
+    }
+
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(animate);
+  }
+
+  window.addEventListener('resize', () => {
+    resize();
+    // Redistribute targets if currently converging/holding
+    if (globalState === STATE_CONVERGING || globalState === STATE_HOLDING) {
+      pickNextShape();
+    }
+  });
+
+  init();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

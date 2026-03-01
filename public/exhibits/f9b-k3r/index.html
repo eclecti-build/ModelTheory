@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0c;
+  font-family: 'Courier New', monospace;
+  color: #8a8a9a;
+  cursor: crosshair;
+}
+
+#terrain-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+#overlay {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  font-size: 11px;
+  line-height: 1.6;
+  opacity: 0.5;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.8s;
+}
+
+#overlay.faded { opacity: 0.2; }
+
+#controls {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  font-size: 11px;
+  opacity: 0.4;
+  pointer-events: none;
+  user-select: none;
+  text-align: right;
+}
+
+#title-bar {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  opacity: 0.6;
+  pointer-events: none;
+  user-select: none;
+}
+
+#title-bar span {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  margin-top: 4px;
+  opacity: 0.5;
+}
+</style>
+</head>
+<body>
+
+<canvas id="terrain-canvas"></canvas>
+
+<div id="title-bar">
+  Erosion
+  <span>hydraulic simulation</span>
+</div>
+
+<div id="controls">
+  click to rain<br>
+  hold for storm<br>
+  scroll to reshape
+</div>
+
+<div id="overlay">
+  <span id="stat-drops">drops: 0</span><br>
+  <span id="stat-eroded">sediment moved: 0</span><br>
+  <span id="stat-cycles">cycles: 0</span>
+</div>
+
+<script>
+const canvas = document.getElementById('terrain-canvas');
+const ctx = canvas.getContext('2d');
+
+const SIM_W = 512;
+const SIM_H = 512;
+
+let heightMap = new Float32Array(SIM_W * SIM_H);
+let waterMap = new Float32Array(SIM_W * SIM_H);
+let sedimentMap = new Float32Array(SIM_W * SIM_H);
+let velocityX = new Float32Array(SIM_W * SIM_H);
+let velocityY = new Float32Array(SIM_W * SIM_H);
+
+let totalDrops = 0;
+let totalSediment = 0;
+let cycles = 0;
+
+let mouseDown = false;
+let mouseX = 0;
+let mouseY = 0;
+
+const statDrops = document.getElementById('stat-drops');
+const statEroded = document.getElementById('stat-eroded');
+const statCycles = document.getElementById('stat-cycles');
+const overlay = document.getElementById('overlay');
+
+// --- Noise ---
+
+function permutation() {
+  const p = [];
+  for (let i = 0; i < 256; i++) p[i] = i;
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [p[i], p[j]] = [p[j], p[i]];
+  }
+  return p;
+}
+
+const perm = permutation();
+const pp = new Uint8Array(512);
+for (let i = 0; i < 512; i++) pp[i] = perm[i & 255];
+
+const grad3 = [
+  [1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],
+  [1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],
+  [0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]
+];
+
+function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+function lerp(a, b, t) { return a + t * (b - a); }
+
+function dot3(g, x, y) { return g[0] * x + g[1] * y; }
+
+function perlin2(x, y) {
+  const X = Math.floor(x) & 255;
+  const Y = Math.floor(y) & 255;
+  const xf = x - Math.floor(x);
+  const yf = y - Math.floor(y);
+  const u = fade(xf);
+  const v = fade(yf);
+
+  const aa = pp[pp[X] + Y] % 12;
+  const ab = pp[pp[X] + Y + 1] % 12;
+  const ba = pp[pp[X + 1] + Y] % 12;
+  const bb = pp[pp[X + 1] + Y + 1] % 12;
+
+  const x1 = lerp(dot3(grad3[aa], xf, yf), dot3(grad3[ba], xf - 1, yf), u);
+  const x2 = lerp(dot3(grad3[ab], xf, yf - 1), dot3(grad3[bb], xf - 1, yf - 1), u);
+
+  return lerp(x1, x2, v);
+}
+
+function fbm(x, y, octaves, lacunarity, gain) {
+  let sum = 0;
+  let amp = 1;
+  let freq = 1;
+  let maxAmp = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += perlin2(x * freq, y * freq) * amp;
+    maxAmp += amp;
+    amp *= gain;
+    freq *= lacunarity;
+  }
+  return sum / maxAmp;
+}
+
+// --- Generate terrain ---
+
+function generateTerrain() {
+  const ox = Math.random() * 1000;
+  const oy = Math.random() * 1000;
+
+  for (let y = 0; y < SIM_H; y++) {
+    for (let x = 0; x < SIM_W; x++) {
+      const nx = x / SIM_W;
+      const ny = y / SIM_H;
+
+      let h = fbm(ox + nx * 4, oy + ny * 4, 8, 2.0, 0.5);
+      h = (h + 1) * 0.5;
+
+      // Ridge noise layer
+      let ridge = fbm(ox + 100 + nx * 3, oy + 100 + ny * 3, 5, 2.2, 0.55);
+      ridge = 1.0 - Math.abs(ridge);
+      ridge = ridge * ridge;
+
+      h = h * 0.6 + ridge * 0.4;
+
+      // Falloff from edges to create a basin
+      const dx = (nx - 0.5) * 2;
+      const dy = (ny - 0.5) * 2;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const falloff = 1.0 - Math.min(1.0, dist * 0.7);
+      h *= falloff * falloff;
+
+      // Terrace effect
+      const terraceSteps = 12;
+      h = Math.floor(h * terraceSteps + 0.5) / terraceSteps * 0.3 + h * 0.7;
+
+      heightMap[y * SIM_W + x] = Math.max(0, Math.min(1, h));
+    }
+  }
+}
+
+// --- Hydraulic erosion (particle-based) ---
+
+function erodeDroplet(startX, startY) {
+  let x = startX;
+  let y = startY;
+  let dirX = 0;
+  let dirY = 0;
+  let speed = 1;
+  let water = 1;
+  let sediment = 0;
+
+  const inertia = 0.05;
+  const capacity = 4.0;
+  const deposition = 0.03;
+  const erosion = 0.3;
+  const evaporation = 0.02;
+  const gravity = 4.0;
+  const minSlope = 0.01;
+  const maxSteps = 80;
+
+  for (let step = 0; step < maxSteps; step++) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+
+    if (ix < 1 || ix >= SIM_W - 2 || iy < 1 || iy >= SIM_H - 2) break;
+
+    const idx = iy * SIM_W + ix;
+
+    // Bilinear interpolation offsets
+    const fx = x - ix;
+    const fy = y - iy;
+
+    // Height at surrounding points
+    const h00 = heightMap[idx];
+    const h10 = heightMap[idx + 1];
+    const h01 = heightMap[idx + SIM_W];
+    const h11 = heightMap[idx + SIM_W + 1];
+
+    // Gradient
+    const gx = (h10 - h00) * (1 - fy) + (h11 - h01) * fy;
+    const gy = (h01 - h00) * (1 - fx) + (h11 - h10) * fx;
+
+    // Interpolated height
+    const hInterp = h00 * (1 - fx) * (1 - fy) + h10 * fx * (1 - fy) + h01 * (1 - fx) * fy + h11 * fx * fy;
+
+    // Update direction with inertia
+    dirX = dirX * inertia - gx * (1 - inertia);
+    dirY = dirY * inertia - gy * (1 - inertia);
+
+    // Normalize
+    const len = Math.sqrt(dirX * dirX + dirY * dirY);
+    if (len < 0.0001) {
+      dirX = Math.random() * 2 - 1;
+      dirY = Math.random() * 2 - 1;
+      const l2 = Math.sqrt(dirX * dirX + dirY * dirY);
+      dirX /= l2;
+      dirY /= l2;
+    } else {
+      dirX /= len;
+      dirY /= len;
+    }
+
+    const newX = x + dirX;
+    const newY = y + dirY;
+
+    const nix = Math.floor(newX);
+    const niy = Math.floor(newY);
+    if (nix < 0 || nix >= SIM_W - 1 || niy < 0 || niy >= SIM_H - 1) break;
+
+    const nidx = niy * SIM_W + nix;
+    const nfx = newX - nix;
+    const nfy = newY - niy;
+    const newH = heightMap[nidx] * (1 - nfx) * (1 - nfy) +
+                 heightMap[nidx + 1] * nfx * (1 - nfy) +
+                 heightMap[nidx + SIM_W] * (1 - nfx) * nfy +
+                 heightMap[nidx + SIM_W + 1] * nfx * nfy;
+
+    const deltaH = newH - hInterp;
+
+    const c = Math.max(-deltaH, minSlope) * speed * water * capacity;
+
+    if (sediment > c || deltaH > 0) {
+      // Deposit
+      const depositAmt = deltaH > 0
+        ? Math.min(deltaH, sediment)
+        : (sediment - c) * deposition;
+
+      sediment -= depositAmt;
+      heightMap[idx] += depositAmt * (1 - fx) * (1 - fy);
+      heightMap[idx + 1] += depositAmt * fx * (1 - fy);
+      heightMap[idx + SIM_W] += depositAmt * (1 - fx) * fy;
+      heightMap[idx + SIM_W + 1] += depositAmt * fx * fy;
+    } else {
+      // Erode
+      const erodeAmt = Math.min((c - sediment) * erosion, -deltaH);
+
+      sediment += erodeAmt;
+      totalSediment += erodeAmt;
+
+      heightMap[idx] -= erodeAmt * (1 - fx) * (1 - fy);
+      heightMap[idx + 1] -= erodeAmt * fx * (1 - fy);
+      heightMap[idx + SIM_W] -= erodeAmt * (1 - fx) * fy;
+      heightMap[idx + SIM_W + 1] -= erodeAmt * fx * fy;
+    }
+
+    speed = Math.sqrt(Math.max(0, speed * speed + deltaH * gravity));
+    water *= (1 - evaporation);
+
+    x = newX;
+    y = newY;
+
+    if (water < 0.01) break;
+  }
+
+  totalDrops++;
+}
+
+// --- Rendering ---
+
+const imgData = new ImageData(SIM_W, SIM_H);
+const pixels = imgData.data;
+
+function colorFromHeight(h, slope, wetness) {
+  // Deep palette: dark ocean blues through earth tones to snow
+  let r, g, b;
+
+  if (h < 0.05) {
+    // Deep water
+    r = 12; g = 18; b = 32;
+  } else if (h < 0.12) {
+    // Shallow water
+    const t = (h - 0.05) / 0.07;
+    r = lerp(12, 28, t);
+    g = lerp(18, 38, t);
+    b = lerp(32, 52, t);
+  } else if (h < 0.2) {
+    // Lowland / dark earth
+    const t = (h - 0.12) / 0.08;
+    r = lerp(28, 48, t);
+    g = lerp(38, 52, t);
+    b = lerp(52, 42, t);
+  } else if (h < 0.35) {
+    // Grassland
+    const t = (h - 0.2) / 0.15;
+    r = lerp(48, 62, t);
+    g = lerp(52, 72, t);
+    b = lerp(42, 38, t);
+  } else if (h < 0.5) {
+    // Dry highland
+    const t = (h - 0.35) / 0.15;
+    r = lerp(62, 88, t);
+    g = lerp(72, 78, t);
+    b = lerp(38, 48, t);
+  } else if (h < 0.65) {
+    // Rock
+    const t = (h - 0.5) / 0.15;
+    r = lerp(88, 105, t);
+    g = lerp(78, 95, t);
+    b = lerp(48, 72, t);
+  } else if (h < 0.8) {
+    // High rock
+    const t = (h - 0.65) / 0.15;
+    r = lerp(105, 140, t);
+    g = lerp(95, 130, t);
+    b = lerp(72, 110, t);
+  } else {
+    // Peak / snow
+    const t = (h - 0.8) / 0.2;
+    r = lerp(140, 195, t);
+    g = lerp(130, 190, t);
+    b = lerp(110, 185, t);
+  }
+
+  // Slope darkening (cliff faces)
+  const slopeFactor = Math.min(1, slope * 8);
+  const darkness = 1 - slopeFactor * 0.4;
+  r *= darkness;
+  g *= darkness;
+  b *= darkness;
+
+  // Subtle blue tint where water has been
+  if (wetness > 0) {
+    const w = Math.min(1, wetness * 3);
+    r = lerp(r, r * 0.7, w);
+    g = lerp(g, g * 0.8, w);
+    b = lerp(b, b * 1.2, w);
+  }
+
+  return [Math.floor(r), Math.floor(g), Math.floor(b)];
+}
+
+// Track water flow for visualization
+let flowAccumulator = new Float32Array(SIM_W * SIM_H);
+
+function renderTerrain() {
+  // Decay flow accumulator
+  for (let i = 0; i < flowAccumulator.length; i++) {
+    flowAccumulator[i] *= 0.97;
+  }
+
+  const lightDir = { x: -0.6, y: -0.8, z: 0.5 };
+  const lLen = Math.sqrt(lightDir.x * lightDir.x + lightDir.y * lightDir.y + lightDir.z * lightDir.z);
+  lightDir.x /= lLen; lightDir.y /= lLen; lightDir.z /= lLen;
+
+  for (let y = 1; y < SIM_H - 1; y++) {
+    for (let x = 1; x < SIM_W - 1; x++) {
+      const idx = y * SIM_W + x;
+      const h = heightMap[idx];
+
+      // Sobel-ish normal estimation
+      const hL = heightMap[idx - 1];
+      const hR = heightMap[idx + 1];
+      const hU = heightMap[idx - SIM_W];
+      const hD = heightMap[idx + SIM_W];
+
+      const nx = (hL - hR) * 2;
+      const ny = (hU - hD) * 2;
+      const nz = 0.04; // controls normal intensity
+      const nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+
+      const dot = (nx / nLen) * lightDir.x + (ny / nLen) * lightDir.y + (nz / nLen) * lightDir.z;
+      const lighting = Math.max(0.15, Math.min(1.0, dot * 0.5 + 0.5));
+
+      const slope = Math.sqrt((hR - hL) * (hR - hL) + (hD - hU) * (hD - hU));
+      const wetness = flowAccumulator[idx];
+
+      let [r, g, b] = colorFromHeight(h, slope, wetness);
+
+      r = Math.floor(r * lighting);
+      g = Math.floor(g * lighting);
+      b = Math.floor(b * lighting);
+
+      // Ambient occlusion approximation
+      const avgNeighbor = (hL + hR + hU + hD) * 0.25;
+      const ao = Math.max(0.6, 1.0 - Math.max(0, avgNeighbor - h) * 5);
+      r = Math.floor(r * ao);
+      g = Math.floor(g * ao);
+      b = Math.floor(b * ao);
+
+      const pi = idx * 4;
+      pixels[pi] = Math.min(255, Math.max(0, r));
+      pixels[pi + 1] = Math.min(255, Math.max(0, g));
+      pixels[pi + 2] = Math.min(255, Math.max(0, b));
+      pixels[pi + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+}
+
+// --- Resize ---
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = SIM_W;
+  canvas.height = SIM_H;
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
+  canvas.style.objectFit = 'contain';
+}
+
+// --- Interaction ---
+
+function getSimCoords(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = SIM_W / rect.width;
+  const scaleY = SIM_H / rect.height;
+  return {
+    x: (clientX - rect.left) * scaleX,
+    y: (clientY - rect.top) * scaleY
+  };
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  mouseDown = true;
+  const c = getSimCoords(e.clientX, e.clientY);
+  mouseX = c.x;
+  mouseY = c.y;
+  overlay.classList.add('faded');
+});
+
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+
+canvas.addEventListener('mousemove', (e) => {
+  const c = getSimCoords(e.clientX, e.clientY);
+  mouseX = c.x;
+  mouseY = c.y;
+});
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const c = getSimCoords(e.clientX, e.clientY);
+  const radius = 30;
+  const strength = e.deltaY > 0 ? -0.008 : 0.008;
+
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const px = Math.floor(c.x + dx);
+      const py = Math.floor(c.y + dy);
+      if (px < 0 || px >= SIM_W || py < 0 || py >= SIM_H) continue;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > radius) continue;
+      const falloff = 1 - dist / radius;
+      const gauss = falloff * falloff;
+      heightMap[py * SIM_W + px] = Math.max(0, Math.min(1,
+        heightMap[py * SIM_W + px] + strength * gauss
+      ));
+    }
+  }
+}, { passive: false });
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  mouseDown = true;
+  const t = e.touches[0];
+  const c = getSimCoords(t.clientX, t.clientY);
+  mouseX = c.x;
+  mouseY = c.y;
+  overlay.classList.add('faded');
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  const c = getSimCoords(t.clientX, t.clientY);
+  mouseX = c.x;
+  mouseY = c.y;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+// --- Main loop ---
+
+const DROPS_PER_FRAME = 200;
+const RAIN_DROPS_PER_FRAME = 80;
+
+function spawnRainAt(cx, cy, count) {
+  const radius = 40;
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const r = Math.random() * radius;
+    const sx = cx + Math.cos(angle) * r;
+    const sy = cy + Math.sin(angle) * r;
+    if (sx >= 1 && sx < SIM_W - 2 && sy >= 1 && sy < SIM_H - 2) {
+      erodeDroplet(sx, sy);
+      const idx = Math.floor(sy) * SIM_W + Math.floor(sx);
+      flowAccumulator[idx] = Math.min(1, flowAccumulator[idx] + 0.3);
+    }
+  }
+}
+
+function update() {
+  // Background erosion (ambient rain)
+  for (let i = 0; i < DROPS_PER_FRAME; i++) {
+    const x = 1 + Math.random() * (SIM_W - 3);
+    const y = 1 + Math.random() * (SIM_H - 3);
+    erodeDroplet(x, y);
+  }
+
+  // Mouse/touch rain
+  if (mouseDown) {
+    spawnRainAt(mouseX, mouseY, RAIN_DROPS_PER_FRAME);
+  }
+
+  cycles++;
+}
+
+function updateStats() {
+  statDrops.textContent = 'drops: ' + totalDrops.toLocaleString();
+  statEroded.textContent = 'sediment moved: ' + totalSediment.toFixed(2);
+  statCycles.textContent = 'cycles: ' + cycles.toLocaleString();
+}
+
+let lastStatUpdate = 0;
+
+function frame(time) {
+  update();
+  renderTerrain();
+
+  if (time - lastStatUpdate > 250) {
+    updateStats();
+    lastStatUpdate = time;
+  }
+
+  requestAnimationFrame(frame);
+}
+
+// --- Init ---
+
+resize();
+window.addEventListener('resize', resize);
+generateTerrain();
+renderTerrain();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

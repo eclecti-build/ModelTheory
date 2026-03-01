@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  cursor: crosshair;
+  font-family: system-ui, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 170, 160, 0.4);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  transition: opacity 1.5s;
+  white-space: nowrap;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">touch to erode</div>
+<script>
+'use strict';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const info = document.getElementById('info');
+
+let W, H;
+let cols, rows;
+const CELL = 8;
+let grid = [];
+let particles = [];
+const MAX_PARTICLES = 12000;
+let pointer = { x: -1000, y: -1000, down: false, radius: 60 };
+let time = 0;
+let interacted = false;
+
+// Simplex-style noise (fast 2D value noise with smoothing)
+const PERM = new Uint8Array(512);
+(function initPerm() {
+  const p = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) p[i] = i;
+  for (let i = 255; i > 0; i--) {
+    const j = (Math.random() * (i + 1)) | 0;
+    const t = p[i]; p[i] = p[j]; p[j] = t;
+  }
+  for (let i = 0; i < 512; i++) PERM[i] = p[i & 255];
+})();
+
+function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+function lerp(a, b, t) { return a + t * (b - a); }
+
+function grad(hash, x, y) {
+  const h = hash & 3;
+  const u = h < 2 ? x : y;
+  const v = h < 2 ? y : x;
+  return ((h & 1) ? -u : u) + ((h & 2) ? -v : v);
+}
+
+function noise2d(x, y) {
+  const xi = Math.floor(x) & 255;
+  const yi = Math.floor(y) & 255;
+  const xf = x - Math.floor(x);
+  const yf = y - Math.floor(y);
+  const u = fade(xf);
+  const v = fade(yf);
+  const aa = PERM[PERM[xi] + yi];
+  const ab = PERM[PERM[xi] + yi + 1];
+  const ba = PERM[PERM[xi + 1] + yi];
+  const bb = PERM[PERM[xi + 1] + yi + 1];
+  return lerp(
+    lerp(grad(aa, xf, yf), grad(ba, xf - 1, yf), u),
+    lerp(grad(ab, xf, yf - 1), grad(bb, xf - 1, yf - 1), u),
+    v
+  );
+}
+
+function fbm(x, y, octaves) {
+  let val = 0, amp = 1, freq = 1, max = 0;
+  for (let i = 0; i < octaves; i++) {
+    val += noise2d(x * freq, y * freq) * amp;
+    max += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return val / max;
+}
+
+// Color palette for blocks (warm earth tones shifting to cool)
+function blockColor(health, col, row) {
+  const n = fbm(col * 0.08, row * 0.08, 3);
+  const hue = 20 + n * 30; // 20-50: warm amber to brown
+  const sat = 15 + health * 25;
+  const lit = 12 + health * 22 + n * 8;
+  return `hsl(${hue}, ${sat}%, ${lit}%)`;
+}
+
+function particleColor(originCol, originRow) {
+  const n = fbm(originCol * 0.08, originRow * 0.08, 3);
+  const hue = 20 + n * 30 + Math.random() * 10;
+  const sat = 20 + Math.random() * 20;
+  const lit = 30 + Math.random() * 25;
+  return `hsl(${hue}, ${sat}%, ${lit}%)`;
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const newCols = Math.ceil(W / CELL);
+  const newRows = Math.ceil(H / CELL);
+
+  if (newCols !== cols || newRows !== rows) {
+    cols = newCols;
+    rows = newRows;
+    initGrid();
+  }
+}
+
+function initGrid() {
+  grid = [];
+  for (let r = 0; r < rows; r++) {
+    grid[r] = [];
+    for (let c = 0; c < cols; c++) {
+      const n = fbm(c * 0.04 + 100, r * 0.04 + 100, 4);
+      // Create varied terrain: some areas dense, some sparse
+      const density = (n + 1) * 0.5; // 0..1
+      if (density > 0.32) {
+        grid[r][c] = {
+          health: Math.min(1, density * 1.2),
+          maxHealth: Math.min(1, density * 1.2),
+          eroding: false,
+          erosionRate: 0
+        };
+      } else {
+        grid[r][c] = null;
+      }
+    }
+  }
+}
+
+function spawnParticle(x, y, col, row) {
+  if (particles.length >= MAX_PARTICLES) return;
+  const angle = Math.random() * Math.PI * 2;
+  const speed = 0.3 + Math.random() * 0.8;
+  particles.push({
+    x: x,
+    y: y,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed - 0.5,
+    life: 1,
+    decay: 0.001 + Math.random() * 0.003,
+    size: 1 + Math.random() * 2,
+    color: particleColor(col, row),
+    settled: false,
+    settleY: H + 10
+  });
+}
+
+function erodeAt(px, py, radius, strength) {
+  const cMin = Math.max(0, Math.floor((px - radius) / CELL));
+  const cMax = Math.min(cols - 1, Math.ceil((px + radius) / CELL));
+  const rMin = Math.max(0, Math.floor((py - radius) / CELL));
+  const rMax = Math.min(rows - 1, Math.ceil((py + radius) / CELL));
+
+  for (let r = rMin; r <= rMax; r++) {
+    for (let c = cMin; c <= cMax; c++) {
+      const cell = grid[r][c];
+      if (!cell || cell.health <= 0) continue;
+      const cx = c * CELL + CELL / 2;
+      const cy = r * CELL + CELL / 2;
+      const dx = cx - px;
+      const dy = cy - py;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < radius) {
+        const falloff = 1 - (dist / radius);
+        const amount = falloff * falloff * strength;
+        cell.health -= amount;
+        cell.eroding = true;
+        cell.erosionRate = Math.max(cell.erosionRate, amount);
+        if (cell.health <= 0) {
+          cell.health = 0;
+          // Spawn particles for destroyed cell
+          const count = 2 + (Math.random() * 3) | 0;
+          for (let i = 0; i < count; i++) {
+            spawnParticle(cx, cy, c, r);
+          }
+        } else if (Math.random() < amount * 2) {
+          spawnParticle(cx + (Math.random() - 0.5) * CELL, cy + (Math.random() - 0.5) * CELL, c, r);
+        }
+      }
+    }
+  }
+}
+
+function naturalErosion() {
+  // Wind-like erosion driven by noise field
+  const windT = time * 0.0003;
+  const windX = fbm(windT, 0, 2) * 2;
+  const windY = fbm(0, windT + 50, 2);
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cell = grid[r][c];
+      if (!cell || cell.health <= 0) continue;
+
+      // Check exposure (cells with empty neighbors erode faster)
+      let exposure = 0;
+      if (r > 0 && (!grid[r-1][c] || grid[r-1][c].health <= 0)) exposure++;
+      if (r < rows-1 && (!grid[r+1][c] || grid[r+1][c].health <= 0)) exposure++;
+      if (c > 0 && (!grid[r][c-1] || grid[r][c-1].health <= 0)) exposure++;
+      if (c < cols-1 && (!grid[r][c+1] || grid[r][c+1].health <= 0)) exposure++;
+
+      if (exposure === 0) continue;
+
+      const n = fbm(c * 0.02 + windX, r * 0.02 + windY + time * 0.0001, 3);
+      const rate = 0.00008 * exposure * (0.5 + (n + 1) * 0.5);
+
+      cell.health -= rate;
+      if (cell.health <= 0) {
+        cell.health = 0;
+        if (Math.random() < 0.4) {
+          spawnParticle(c * CELL + CELL / 2, r * CELL + CELL / 2, c, r);
+        }
+      }
+    }
+  }
+}
+
+function regrowth() {
+  // Slow regrowth: empty cells adjacent to healthy cells can regenerate
+  if (Math.random() > 0.02) return; // Only occasionally
+
+  const r = (Math.random() * rows) | 0;
+  const c = (Math.random() * cols) | 0;
+  if (grid[r][c] && grid[r][c].health > 0) return;
+
+  // Check for healthy neighbors
+  let hasNeighbor = false;
+  if (r > 0 && grid[r-1][c] && grid[r-1][c].health > 0.5) hasNeighbor = true;
+  if (r < rows-1 && grid[r+1][c] && grid[r+1][c].health > 0.5) hasNeighbor = true;
+  if (c > 0 && grid[r][c-1] && grid[r][c-1].health > 0.5) hasNeighbor = true;
+  if (c < cols-1 && grid[r][c+1] && grid[r][c+1].health > 0.5) hasNeighbor = true;
+
+  if (hasNeighbor && Math.random() < 0.3) {
+    const n = fbm(c * 0.04 + time * 0.0001, r * 0.04, 3);
+    grid[r][c] = {
+      health: 0.05,
+      maxHealth: 0.3 + (n + 1) * 0.35,
+      eroding: false,
+      erosionRate: 0
+    };
+  }
+}
+
+function updateParticles() {
+  const gravity = 0.012;
+  const windN = fbm(time * 0.0002, 50, 2);
+  const windForce = windN * 0.03;
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+
+    if (!p.settled) {
+      p.vy += gravity;
+      p.vx += windForce;
+      p.vx *= 0.995;
+      p.vy *= 0.995;
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Settle on ground or on blocks
+      const gc = (p.x / CELL) | 0;
+      const gr = (p.y / CELL) | 0;
+      if (gr >= 0 && gr < rows && gc >= 0 && gc < cols) {
+        if (p.y >= H - 2) {
+          p.settled = true;
+          p.y = H - 1 - Math.random() * 2;
+          p.decay = 0.002 + Math.random() * 0.002;
+        } else if (gr + 1 < rows && grid[gr + 1] && grid[gr + 1][gc] && grid[gr + 1][gc].health > 0.3) {
+          if (p.vy > 0 && Math.random() < 0.1) {
+            p.settled = true;
+            p.decay = 0.003 + Math.random() * 0.003;
+          }
+        }
+      }
+
+      // Remove if off-screen
+      if (p.x < -50 || p.x > W + 50 || p.y > H + 50) {
+        particles.splice(i, 1);
+        continue;
+      }
+    }
+
+    p.life -= p.decay;
+    if (p.life <= 0) {
+      particles.splice(i, 1);
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Draw background gradient
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, '#0a0a0f');
+  bgGrad.addColorStop(1, '#0f0e12');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw grid blocks
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cell = grid[r][c];
+      if (!cell || cell.health <= 0) continue;
+
+      const h = cell.health;
+      ctx.fillStyle = blockColor(h, c, r);
+      ctx.globalAlpha = 0.3 + h * 0.7;
+
+      const shrink = (1 - h) * CELL * 0.3;
+      ctx.fillRect(
+        c * CELL + shrink * 0.5,
+        r * CELL + shrink * 0.5,
+        CELL - shrink,
+        CELL - shrink
+      );
+
+      // Erosion glow
+      if (cell.eroding && cell.erosionRate > 0.001) {
+        ctx.fillStyle = `rgba(255, 200, 140, ${cell.erosionRate * 0.5})`;
+        ctx.fillRect(c * CELL, r * CELL, CELL, CELL);
+        cell.erosionRate *= 0.9;
+        if (cell.erosionRate < 0.001) cell.eroding = false;
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // Draw particles
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    ctx.globalAlpha = p.life * 0.8;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+
+  // Draw pointer influence area (subtle)
+  if (pointer.down) {
+    const grad = ctx.createRadialGradient(pointer.x, pointer.y, 0, pointer.x, pointer.y, pointer.radius);
+    grad.addColorStop(0, 'rgba(255, 180, 100, 0.06)');
+    grad.addColorStop(0.7, 'rgba(255, 150, 80, 0.02)');
+    grad.addColorStop(1, 'rgba(255, 150, 80, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(pointer.x - pointer.radius, pointer.y - pointer.radius, pointer.radius * 2, pointer.radius * 2);
+  }
+}
+
+function tick() {
+  time++;
+
+  // Natural erosion
+  if (time % 3 === 0) naturalErosion();
+
+  // Regrowth
+  for (let i = 0; i < 5; i++) regrowth();
+
+  // Pointer erosion
+  if (pointer.down) {
+    erodeAt(pointer.x, pointer.y, pointer.radius, 0.04);
+  }
+
+  updateParticles();
+  draw();
+  requestAnimationFrame(tick);
+}
+
+// Input handlers
+function onPointerDown(e) {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = (e.clientX || e.touches[0].clientX) - rect.left;
+  pointer.y = (e.clientY || e.touches[0].clientY) - rect.top;
+  pointer.down = true;
+  if (!interacted) {
+    interacted = true;
+    info.style.opacity = '0';
+  }
+}
+
+function onPointerMove(e) {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = (e.clientX || (e.touches && e.touches[0].clientX)) - rect.left;
+  pointer.y = (e.clientY || (e.touches && e.touches[0].clientY)) - rect.top;
+}
+
+function onPointerUp(e) {
+  pointer.down = false;
+}
+
+canvas.addEventListener('mousedown', onPointerDown);
+canvas.addEventListener('mousemove', onPointerMove);
+canvas.addEventListener('mouseup', onPointerUp);
+canvas.addEventListener('mouseleave', onPointerUp);
+canvas.addEventListener('touchstart', onPointerDown, { passive: false });
+canvas.addEventListener('touchmove', onPointerMove, { passive: false });
+canvas.addEventListener('touchend', onPointerUp);
+
+window.addEventListener('resize', resize);
+
+resize();
+tick();
+</script>
+</body>
+</html>

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Typography</title>
+<link rel="stylesheet" href="./style.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,300;0,8..60,400;1,8..60,300&display=swap" rel="stylesheet">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="filters" aria-hidden="true">
+  <defs>
+    <filter id="tidal-warp" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence id="turbulence" type="fractalNoise" baseFrequency="0.015 0.025" numOctaves="3" seed="4" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="18" xChannelSelector="R" yChannelSelector="G" result="displaced"/>
+      <feGaussianBlur in="displaced" stdDeviation="0.4" result="softened"/>
+    </filter>
+    <filter id="ripple" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence id="ripple-turb" type="turbulence" baseFrequency="0.03 0.06" numOctaves="2" seed="12" result="rippleNoise"/>
+      <feDisplacementMap in="SourceGraphic" in2="rippleNoise" scale="8" xChannelSelector="R" yChannelSelector="B" result="rippled"/>
+    </filter>
+    <filter id="deep-warp" x="-25%" y="-25%" width="150%" height="150%">
+      <feTurbulence id="deep-turb" type="fractalNoise" baseFrequency="0.008 0.012" numOctaves="4" seed="7" result="deepNoise"/>
+      <feDisplacementMap in="SourceGraphic" in2="deepNoise" scale="30" xChannelSelector="G" yChannelSelector="R" result="deepDisplaced"/>
+      <feGaussianBlur in="deepDisplaced" stdDeviation="0.8"/>
+    </filter>
+    <linearGradient id="shallowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2e6b7a"/>
+      <stop offset="50%" stop-color="#1a5c6b"/>
+      <stop offset="100%" stop-color="#3a7d8a"/>
+    </linearGradient>
+    <linearGradient id="warmGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8b5e3c"/>
+      <stop offset="50%" stop-color="#a07050"/>
+      <stop offset="100%" stop-color="#6b4e38"/>
+    </linearGradient>
+    <linearGradient id="foamGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#c8d8d4"/>
+      <stop offset="100%" stop-color="#a3bfb8"/>
+    </linearGradient>
+  </defs>
+</svg>
+
+<div class="ocean">
+  <div class="tide-layer tide-layer--back">
+    <div class="word-group word-group--drift" data-speed="0.3" filter-id="deep-warp">
+      <span class="glyph glyph--large">water</span>
+      <span class="glyph glyph--small">remembers</span>
+      <span class="glyph glyph--medium">every</span>
+    </div>
+    <div class="word-group word-group--sway" data-speed="0.2" filter-id="tidal-warp">
+      <span class="glyph glyph--small">shape</span>
+      <span class="glyph glyph--large">it</span>
+      <span class="glyph glyph--medium">has</span>
+    </div>
+  </div>
+
+  <div class="tide-layer tide-layer--mid">
+    <div class="word-group word-group--drift" data-speed="0.5" filter-id="tidal-warp">
+      <span class="glyph glyph--xlarge">held</span>
+    </div>
+    <div class="word-group word-group--sway" data-speed="0.4" filter-id="ripple">
+      <span class="glyph glyph--medium">the</span>
+      <span class="glyph glyph--large">stones</span>
+      <span class="glyph glyph--small">know</span>
+    </div>
+  </div>
+
+  <div class="tide-layer tide-layer--front">
+    <div class="word-group word-group--drift" data-speed="0.7" filter-id="deep-warp">
+      <span class="glyph glyph--medium">this</span>
+      <span class="glyph glyph--small">patience</span>
+    </div>
+    <div class="word-group word-group--sway" data-speed="0.6" filter-id="tidal-warp">
+      <span class="glyph glyph--large">too</span>
+    </div>
+  </div>
+
+  <div class="foam-line"></div>
+  <div class="foam-line foam-line--second"></div>
+
+  <div class="shore">
+    <div class="shore-text">
+      <span class="shore-glyph">sand</span>
+      <span class="shore-glyph shore-glyph--faint">dissolves</span>
+      <span class="shore-glyph">into</span>
+      <span class="shore-glyph shore-glyph--faint">sentence</span>
+    </div>
+  </div>
+</div>
+
+<div class="depth-indicator" aria-hidden="true">
+  <div class="depth-indicator__line"></div>
+</div>
+
+<script src="./tidal.js"></script>
+</body>
+</html>

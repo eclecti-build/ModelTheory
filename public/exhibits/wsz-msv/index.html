@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Back-and-Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="top">
+        <div class="title">
+          <h1>Back-and-Forth</h1>
+          <p class="lede">
+            Two small graphs. A tiny game about when structures look the same from
+            close up.
+          </p>
+        </div>
+        <div class="controls" role="group" aria-label="Graph controls">
+          <label class="field">
+            <span class="label">Seed</span>
+            <input id="seed" type="text" inputmode="text" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span class="label">Rounds</span>
+            <input id="rounds" type="number" min="1" max="12" step="1" />
+          </label>
+          <label class="field">
+            <span class="label">Nodes</span>
+            <input id="nodes" type="number" min="6" max="22" step="1" />
+          </label>
+          <label class="field">
+            <span class="label">Edge%</span>
+            <input id="density" type="number" min="5" max="80" step="1" />
+          </label>
+          <button id="regen" class="btn">Regenerate</button>
+          <button id="reset" class="btn btn-ghost">Reset game</button>
+          <button id="undo" class="btn btn-ghost" title="Undo last completed round">
+            Undo
+          </button>
+          <label class="toggle">
+            <input id="autoDup" type="checkbox" />
+            <span>Auto Duplicator</span>
+          </label>
+        </div>
+      </header>
+
+      <section class="panel" aria-label="Game">
+        <div class="hud">
+          <div class="status">
+            <div class="kicker">How to play</div>
+            <div class="text">
+              Click a node on either side (Spoiler). Then pick a reply on the other
+              side (Duplicator). If the pairing ever breaks adjacency or color, the
+              game ends.
+            </div>
+          </div>
+          <div class="status">
+            <div class="kicker">State</div>
+            <div id="stateText" class="text">Loading…</div>
+          </div>
+          <div class="status">
+            <div class="kicker">Partial matching</div>
+            <div id="mapText" class="mono">∅</div>
+          </div>
+        </div>
+
+        <div class="canvasWrap">
+          <canvas id="canvas" aria-label="Two graphs for the game"></canvas>
+          <div class="canvasHint" aria-hidden="true">
+            Left and right are separate structures.
+          </div>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <p>
+          This is a toy version of an Ehrenfeucht-Fraisse game on finite colored graphs.
+          It does not prove isomorphism. It just shows how far a partial matching can go.
+        </p>
+      </footer>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

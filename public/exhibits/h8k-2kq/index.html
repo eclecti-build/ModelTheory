@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Color Field Listener</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="stage" aria-label="Interactive color field">
+      <canvas id="gl" class="gl" aria-hidden="true"></canvas>
+
+      <section class="hud" aria-label="Controls">
+        <div class="hud__top">
+          <div class="hud__title">
+            <div class="hud__name">Color Field Listener</div>
+            <div class="hud__hint">Move your pointer. Press and hold to bend the flow.</div>
+          </div>
+          <div class="hud__controls">
+            <button id="paletteBtn" class="btn" type="button">New palette</button>
+            <button id="soundBtn" class="btn" type="button" aria-pressed="false" hidden>
+              Sound off
+            </button>
+          </div>
+        </div>
+
+        <div class="hud__bottom">
+          <div id="status" class="status" role="status" aria-live="polite"></div>
+          <div class="hud__foot">
+            WebGL required. If it fails, you will see a static fallback.
+          </div>
+        </div>
+      </section>
+
+      <section id="fallback" class="fallback" hidden aria-label="Fallback image">
+        <div class="fallback__card">
+          <div class="fallback__title">Static fallback</div>
+          <div class="fallback__body">
+            Your browser did not start WebGL here. You can still read this page, but the
+            live field is unavailable.
+          </div>
+          <svg
+            class="fallback__svg"
+            viewBox="0 0 800 480"
+            xmlns="http://www.w3.org/2000/svg"
+            role="img"
+            aria-label="A soft gradient with contour lines"
+          >
+            <defs>
+              <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#ffd2a7" />
+                <stop offset="0.45" stop-color="#b7ecff" />
+                <stop offset="1" stop-color="#d5c8ff" />
+              </linearGradient>
+              <filter id="n">
+                <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" />
+                <feColorMatrix type="saturate" values="0.15" />
+                <feComponentTransfer>
+                  <feFuncA type="table" tableValues="0 0.18" />
+                </feComponentTransfer>
+              </filter>
+            </defs>
+            <rect x="0" y="0" width="800" height="480" fill="url(#g)" />
+            <rect x="0" y="0" width="800" height="480" filter="url(#n)" />
+            <g fill="none" stroke="#2b2b2b" stroke-opacity="0.16">
+              <path d="M40 350 C160 260, 280 420, 400 330 S640 240, 760 330" />
+              <path d="M20 220 C170 130, 260 240, 420 210 S660 150, 780 230" />
+              <path d="M60 120 C200 60, 320 170, 450 140 S630 90, 740 140" />
+              <path d="M80 420 C220 380, 350 470, 520 400 S670 330, 760 410" />
+            </g>
+          </svg>
+        </div>
+      </section>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

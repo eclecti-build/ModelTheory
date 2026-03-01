@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Small Model Finder</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Small Model Finder</div>
+          <div class="subtitle">Pick a few rules. Search for a tiny structure that fits them.</div>
+        </div>
+        <div class="topActions">
+          <button id="btnRandom" class="btn">Randomize</button>
+          <button id="btnSearch" class="btn btnPrimary">Find one</button>
+          <button id="btnStop" class="btn btnDanger" disabled>Stop</button>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="panel">
+          <div class="group">
+            <div class="groupTitle">Universe</div>
+
+            <label class="row">
+              <span class="label">Size</span>
+              <input id="size" type="range" min="2" max="8" step="1" value="5" />
+              <span id="sizeVal" class="value">5</span>
+            </label>
+
+            <label class="row">
+              <span class="label">Seed</span>
+              <input id="seed" class="text" inputmode="numeric" autocomplete="off" spellcheck="false" />
+              <button id="btnNewSeed" class="btnSmall" title="New seed">New</button>
+            </label>
+
+            <div class="hint">
+              Drag nodes. Click a node to pin it. Pinned nodes stay put.
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="groupTitle">Rules</div>
+            <div id="axioms" class="axioms" role="group" aria-label="Rules"></div>
+            <div class="hint">
+              The signature is fixed: a unary predicate P, a binary relation R, and a function f.
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="groupTitle">Score</div>
+            <div class="scoreRow">
+              <div class="scoreBox">
+                <div class="scoreLabel">Satisfied</div>
+                <div id="scoreSat" class="scoreVal">0</div>
+              </div>
+              <div class="scoreBox">
+                <div class="scoreLabel">Total</div>
+                <div id="scoreTot" class="scoreVal">0</div>
+              </div>
+            </div>
+            <div id="status" class="status" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <section class="stage">
+          <canvas id="canvas"></canvas>
+          <div class="legend" aria-hidden="true">
+            <div class="legItem"><span class="sw swP"></span> P(x) true</div>
+            <div class="legItem"><span class="sw swR"></span> R edge</div>
+            <div class="legItem"><span class="sw swF"></span> f arrow</div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="footLeft">
+          Everything is finite. Satisfaction is checked by brute force.
+        </div>
+        <div class="footRight">
+          <button id="btnCopy" class="btnSmall">Copy setup</button>
+          <span id="copyMsg" class="copyMsg" aria-live="polite"></span>
+        </div>
+      </footer>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

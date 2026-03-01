@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Isobar</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #1a1917;
+  overflow: hidden;
+  cursor: crosshair;
+  user-select: none;
+}
+canvas { display: block; }
+#main { width: 100%; height: 100%; image-rendering: auto; }
+#hint {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(160, 150, 130, 0.45);
+  font: 11px/1 'Courier New', monospace;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  transition: opacity 3s;
+}
+</style>
+</head>
+<body>
+<canvas id="main"></canvas>
+<div id="hint">click and drag to inject pressure</div>
+<script>
+(() => {
+const mainCanvas = document.getElementById('main');
+const mainCtx = mainCanvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+const fieldCanvas = document.createElement('canvas');
+const fieldCtx = fieldCanvas.getContext('2d');
+
+let W, H, cols, rows;
+const CELL = 6;
+let pressure, velocity_x, velocity_y, temp;
+let mouseDown = false;
+let mouseX = -1, mouseY = -1;
+let prevMouseX = -1, prevMouseY = -1;
+let audioStarted = false;
+let audioCtx, oscillators, gainNodes, masterGain;
+let time = 0;
+let hintVisible = true;
+
+function idx(r, c) { return r * cols + c; }
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  mainCanvas.width = W;
+  mainCanvas.height = H;
+  mainCanvas.style.width = W + 'px';
+  mainCanvas.style.height = H + 'px';
+
+  const oldCols = cols, oldRows = rows;
+  const oldP = pressure, oldVx = velocity_x, oldVy = velocity_y;
+
+  cols = Math.ceil(W / CELL) + 2;
+  rows = Math.ceil(H / CELL) + 2;
+  const size = rows * cols;
+
+  fieldCanvas.width = cols;
+  fieldCanvas.height = rows;
+
+  pressure = new Float32Array(size);
+  velocity_x = new Float32Array(size);
+  velocity_y = new Float32Array(size);
+  temp = new Float32Array(size);
+
+  if (oldP) {
+    const cr = Math.min(rows, oldRows);
+    const cc = Math.min(cols, oldCols);
+    for (let r = 0; r < cr; r++) {
+      for (let c = 0; c < cc; c++) {
+        const ni = r * cols + c;
+        const oi = r * oldCols + c;
+        pressure[ni] = oldP[oi];
+        velocity_x[ni] = oldVx[oi];
+        velocity_y[ni] = oldVy[oi];
+      }
+    }
+  } else {
+    seedInitial();
+  }
+}
+
+function seedInitial() {
+  for (let i = 0; i < 6; i++) {
+    const cr = Math.floor(Math.random() * rows * 0.6 + rows * 0.2);
+    const cc = Math.floor(Math.random() * cols * 0.6 + cols * 0.2);
+    const sign = Math.random() > 0.5 ? 1 : -1;
+    const strength = (Math.random() * 0.5 + 0.3) * sign;
+    const radius = Math.floor(Math.random() * 15 + 8);
+    for (let dr = -radius; dr <= radius; dr++) {
+      for (let dc = -radius; dc <= radius; dc++) {
+        const r = cr + dr, c = cc + dc;
+        if (r < 1 || r >= rows - 1 || c < 1 || c >= cols - 1) continue;
+        const d = Math.sqrt(dr * dr + dc * dc);
+        if (d < radius) {
+          const f = 1 - d / radius;
+          pressure[idx(r, c)] += strength * f * f;
+        }
+      }
+    }
+  }
+}
+
+function initAudio() {
+  if (audioStarted) return;
+  audioStarted = true;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.07;
+    masterGain.connect(audioCtx.destination);
+
+    const baseFreqs = [55, 82.5, 110, 165, 220];
+    oscillators = [];
+    gainNodes = [];
+
+    for (let i = 0; i < baseFreqs.length; i++) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = i < 2 ? 'sine' : 'triangle';
+      osc.frequency.value = baseFreqs[i];
+      gain.gain.value = 0;
+      osc.connect(gain);
+      gain.connect(masterGain);
+      osc.start();
+      oscillators.push(osc);
+      gainNodes.push(gain);
+    }
+  } catch (e) {
+    audioStarted = false;
+  }
+}
+
+function simulateStep() {
+  const damping = 0.997;
+  const spd = 0.35;
+
+  for (let r = 1; r < rows - 1; r++) {
+    for (let c = 1; c < cols - 1; c++) {
+      const i = idx(r, c);
+      const gx = (pressure[idx(r, c + 1)] - pressure[idx(r, c - 1)]) * 0.5;
+      const gy = (pressure[idx(r + 1, c)] - pressure[idx(r - 1, c)]) * 0.5;
+      velocity_x[i] -= gx * spd;
+      velocity_y[i] -= gy * spd;
+      velocity_x[i] *= damping;
+      velocity_y[i] *= damping;
+    }
+  }
+
+  temp.fill(0);
+  for (let r = 1; r < rows - 1; r++) {
+    for (let c = 1; c < cols - 1; c++) {
+      const i = idx(r, c);
+      const div = (velocity_x[idx(r, c + 1)] - velocity_x[idx(r, c - 1)]
+                  + velocity_y[idx(r + 1, c)] - velocity_y[idx(r - 1, c)]) * 0.5;
+      temp[i] = pressure[i] - div * spd;
+    }
+  }
+
+  for (let r = 1; r < rows - 1; r++) {
+    for (let c = 1; c < cols - 1; c++) {
+      const i = idx(r, c);
+      const avg = (temp[idx(r-1,c)] + temp[idx(r+1,c)] +
+                   temp[idx(r,c-1)] + temp[idx(r,c+1)]) * 0.25;
+      pressure[i] = temp[i] * 0.5 + avg * 0.5;
+      pressure[i] *= 0.9997;
+    }
+  }
+}
+
+function injectPressure(px, py, dx, dy) {
+  const gc = Math.floor(px / CELL) + 1;
+  const gr = Math.floor(py / CELL) + 1;
+  const radius = 10;
+  const pStr = 0.12;
+  const vStr = 0.25;
+
+  for (let dr = -radius; dr <= radius; dr++) {
+    for (let dc = -radius; dc <= radius; dc++) {
+      const r = gr + dr, c = gc + dc;
+      if (r < 1 || r >= rows - 1 || c < 1 || c >= cols - 1) continue;
+      const d = Math.sqrt(dr * dr + dc * dc);
+      if (d < radius) {
+        const f = (1 - d / radius);
+        const ff = f * f;
+        const i = idx(r, c);
+        pressure[i] += pStr * ff;
+        velocity_x[i] += dx * vStr * ff;
+        velocity_y[i] += dy * vStr * ff;
+      }
+    }
+  }
+}
+
+function updateAudio() {
+  if (!audioStarted || !gainNodes) return;
+
+  let maxAbs = 0, totalP = 0, totalN = 0;
+  let sumVx = 0, sumVy = 0, cnt = 0;
+  const step = 3;
+
+  for (let r = 1; r < rows - 1; r += step) {
+    for (let c = 1; c < cols - 1; c += step) {
+      const i = idx(r, c);
+      const p = pressure[i];
+      if (p > 0) totalP += p; else totalN -= p;
+      const a = Math.abs(p);
+      if (a > maxAbs) maxAbs = a;
+      sumVx += velocity_x[i];
+      sumVy += velocity_y[i];
+      cnt++;
+    }
+  }
+
+  if (cnt > 0) { sumVx /= cnt; sumVy /= cnt; }
+
+  const activity = Math.min(maxAbs * 2.5, 1);
+  const asym = cnt > 0 ? (totalP - totalN) / (totalP + totalN + 0.001) : 0;
+  const wind = Math.sqrt(sumVx * sumVx + sumVy * sumVy);
+
+  const t = audioCtx.currentTime;
+  const baseFreqs = [55, 82.5, 110, 165, 220];
+
+  for (let i = 0; i < oscillators.length; i++) {
+    const detune = asym * 25 + wind * 15;
+    oscillators[i].frequency.setTargetAtTime(baseFreqs[i] + detune, t, 0.2);
+
+    let vol;
+    if (i === 0) vol = activity * 0.5;
+    else if (i === 1) vol = activity * 0.35;
+    else if (i === 2) vol = activity * 0.25 * (0.5 + asym * 0.5);
+    else if (i === 3) vol = Math.max(0, activity - 0.3) * 0.2;
+    else vol = Math.max(0, activity - 0.5) * 0.12;
+
+    gainNodes[i].gain.setTargetAtTime(Math.min(vol, 0.6), t, 0.2);
+  }
+}
+
+const PAL = [
+  [35, 33, 30],
+  [52, 50, 42],
+  [75, 70, 56],
+  [105, 97, 76],
+  [140, 130, 102],
+  [170, 160, 130],
+  [195, 185, 158],
+  [215, 207, 182],
+  [230, 222, 200],
+  [215, 195, 160],
+  [185, 155, 115],
+  [145, 115, 85],
+  [100, 80, 62],
+  [60, 50, 40],
+];
+
+function pToColor(p) {
+  const n = Math.tanh(p * 2.5) * 0.5 + 0.5;
+  const fi = n * (PAL.length - 1);
+  const lo = Math.floor(fi);
+  const hi = Math.min(lo + 1, PAL.length - 1);
+  const t = fi - lo;
+  const a = PAL[lo], b = PAL[hi];
+  return [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t
+  ];
+}
+
+function renderField() {
+  const imgData = fieldCtx.createImageData(cols, rows);
+  const d = imgData.data;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = idx(r, c);
+      const p = pressure[i];
+      const [cr, cg, cb] = pToColor(p);
+
+      const contourVal = p * 12;
+      const frac = contourVal - Math.floor(contourVal);
+      const edge = Math.abs(frac - 0.5);
+      const isContour = edge < 0.08;
+
+      let fr, fg, fb;
+      if (isContour) {
+        const blend = 1 - edge / 0.08;
+        const dark = 0.35 + 0.65 * (1 - blend * 0.7);
+        fr = cr * dark;
+        fg = cg * dark;
+        fb = cb * dark;
+      } else {
+        fr = cr; fg = cg; fb = cb;
+      }
+
+      const off = (r * cols + c) * 4;
+      d[off] = fr | 0;
+      d[off + 1] = fg | 0;
+      d[off + 2] = fb | 0;
+      d[off + 3] = 255;
+    }
+  }
+
+  fieldCtx.putImageData(imgData, 0, 0);
+}
+
+function drawVelocityField() {
+  const spacing = 45;
+
+  mainCtx.save();
+  mainCtx.strokeStyle = 'rgba(210, 200, 178, 0.12)';
+  mainCtx.lineWidth = 0.7;
+
+  for (let py = spacing / 2; py < H; py += spacing) {
+    for (let px = spacing / 2; px < W; px += spacing) {
+      const c = Math.floor(px / CELL) + 1;
+      const r = Math.floor(py / CELL) + 1;
+      if (r < 1 || r >= rows - 1 || c < 1 || c >= cols - 1) continue;
+
+      const i = idx(r, c);
+      const vx = velocity_x[i];
+      const vy = velocity_y[i];
+      const mag = Math.sqrt(vx * vx + vy * vy);
+      if (mag < 0.002) continue;
+
+      const scale = Math.min(mag * 60, 18);
+      const nx = vx / mag, ny = vy / mag;
+      const ex = px + nx * scale, ey = py + ny * scale;
+
+      mainCtx.beginPath();
+      mainCtx.moveTo(px, py);
+      mainCtx.lineTo(ex, ey);
+      mainCtx.stroke();
+
+      const hl = scale * 0.28;
+      const angle = Math.atan2(ny, nx);
+      mainCtx.beginPath();
+      mainCtx.moveTo(ex, ey);
+      mainCtx.lineTo(ex - hl * Math.cos(angle - 0.45), ey - hl * Math.sin(angle - 0.45));
+      mainCtx.moveTo(ex, ey);
+      mainCtx.lineTo(ex - hl * Math.cos(angle + 0.45), ey - hl * Math.sin(angle + 0.45));
+      mainCtx.stroke();
+    }
+  }
+
+  mainCtx.restore();
+}
+
+function drawPressureCenters() {
+  let maxP = -Infinity, minP = Infinity;
+  let maxR = 0, maxC = 0, minR = 0, minC = 0;
+
+  const step = 3;
+  for (let r = step; r < rows - step; r += step) {
+    for (let c = step; c < cols - step; c += step) {
+      const p = pressure[idx(r, c)];
+      if (p > maxP) { maxP = p; maxR = r; maxC = c; }
+      if (p < minP) { minP = p; minR = r; minC = c; }
+    }
+  }
+
+  mainCtx.save();
+  mainCtx.font = '10px "Courier New", monospace';
+  mainCtx.textAlign = 'center';
+  mainCtx.textBaseline = 'middle';
+
+  if (maxP > 0.05) {
+    const x = (maxC - 1) * CELL;
+    const y = (maxR - 1) * CELL;
+    mainCtx.fillStyle = `rgba(255, 220, 180, ${Math.min(maxP * 2, 0.5)})`;
+    mainCtx.fillText('H', x, y);
+  }
+  if (minP < -0.05) {
+    const x = (minC - 1) * CELL;
+    const y = (minR - 1) * CELL;
+    mainCtx.fillStyle = `rgba(180, 200, 220, ${Math.min(-minP * 2, 0.5)})`;
+    mainCtx.fillText('L', x, y);
+  }
+
+  mainCtx.restore();
+}
+
+function draw() {
+  renderField();
+
+  mainCtx.imageSmoothingEnabled = true;
+  mainCtx.imageSmoothingQuality = 'high';
+  mainCtx.drawImage(fieldCanvas, 0, 0, cols, rows, 0, 0, W, H);
+
+  drawVelocityField();
+  drawPressureCenters();
+}
+
+function loop() {
+  simulateStep();
+  simulateStep();
+
+  if (mouseDown && mouseX >= 0) {
+    const dx = mouseX - prevMouseX;
+    const dy = mouseY - prevMouseY;
+    injectPressure(mouseX, mouseY, dx * 0.08, dy * 0.08);
+  }
+
+  if (Math.random() < 0.004) {
+    const rx = Math.random() * W;
+    const ry = Math.random() * H;
+    const gc = Math.floor(rx / CELL) + 1;
+    const gr = Math.floor(ry / CELL) + 1;
+    const sign = Math.random() > 0.5 ? 1 : -1;
+    const rad = Math.floor(Math.random() * 10 + 5);
+    const str = (Math.random() * 0.08 + 0.03) * sign;
+    for (let dr = -rad; dr <= rad; dr++) {
+      for (let dc = -rad; dc <= rad; dc++) {
+        const r = gr + dr, c = gc + dc;
+        if (r < 1 || r >= rows - 1 || c < 1 || c >= cols - 1) continue;
+        const d = Math.sqrt(dr * dr + dc * dc);
+        if (d < rad) {
+          const f = 1 - d / rad;
+          pressure[idx(r, c)] += str * f * f;
+        }
+      }
+    }
+  }
+
+  draw();
+  updateAudio();
+  time++;
+  requestAnimationFrame(loop);
+}
+
+mainCanvas.addEventListener('mousedown', (e) => {
+  mouseDown = true;
+  mouseX = e.clientX; mouseY = e.clientY;
+  prevMouseX = mouseX; prevMouseY = mouseY;
+  initAudio();
+  if (hintVisible) { hintVisible = false; hint.style.opacity = '0'; }
+});
+mainCanvas.addEventListener('mousemove', (e) => {
+  prevMouseX = mouseX; prevMouseY = mouseY;
+  mouseX = e.clientX; mouseY = e.clientY;
+});
+mainCanvas.addEventListener('mouseup', () => { mouseDown = false; });
+mainCanvas.addEventListener('mouseleave', () => { mouseDown = false; });
+
+mainCanvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  mouseDown = true;
+  const t = e.touches[0];
+  mouseX = t.clientX; mouseY = t.clientY;
+  prevMouseX = mouseX; prevMouseY = mouseY;
+  initAudio();
+  if (hintVisible) { hintVisible = false; hint.style.opacity = '0'; }
+}, { passive: false });
+mainCanvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  prevMouseX = mouseX; prevMouseY = mouseY;
+  mouseX = t.clientX; mouseY = t.clientY;
+}, { passive: false });
+mainCanvas.addEventListener('touchend', () => { mouseDown = false; });
+
+window.addEventListener('resize', resize);
+resize();
+loop();
+})();
+</script>
+</body>
+</html>

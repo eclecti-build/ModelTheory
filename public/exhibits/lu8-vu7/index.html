@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quantifier Weather</title>
+    <meta
+      name="description"
+      content="A small world of particles steered by quantifiers. Type a sequence and watch it reshape motion, light, and sound."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <canvas id="c" aria-label="Animated field" role="img"></canvas>
+
+      <section class="panel" aria-label="Controls">
+        <header class="panel__header">
+          <div class="panel__title">Quantifier Weather</div>
+          <button id="btnPause" class="btn" type="button" aria-pressed="false" title="Pause (Space)">
+            Pause
+          </button>
+        </header>
+
+        <div class="panel__body">
+          <label class="field">
+            <span class="field__label">Sequence</span>
+            <input
+              id="seq"
+              class="input"
+              inputmode="text"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="64"
+              value="∀∃∀¬∃"
+            />
+            <span class="field__hint">Allowed: ∀ ∃ ¬ and spaces. Example: ∀∃∀</span>
+          </label>
+
+          <div class="grid2">
+            <label class="field">
+              <span class="field__label">Particles</span>
+              <input id="count" class="range" type="range" min="120" max="1800" step="20" value="720" />
+              <span class="field__value" id="countVal">720</span>
+            </label>
+
+            <label class="field">
+              <span class="field__label">Anchors</span>
+              <input id="anchors" class="range" type="range" min="2" max="18" step="1" value="7" />
+              <span class="field__value" id="anchorsVal">7</span>
+            </label>
+
+            <label class="field">
+              <span class="field__label">Wind</span>
+              <input id="wind" class="range" type="range" min="0" max="100" step="1" value="42" />
+              <span class="field__value" id="windVal">42</span>
+            </label>
+
+            <label class="field">
+              <span class="field__label">Trails</span>
+              <input id="trails" class="range" type="range" min="0" max="100" step="1" value="78" />
+              <span class="field__value" id="trailsVal">78</span>
+            </label>
+          </div>
+
+          <div class="row">
+            <button id="btnReseed" class="btn btn--ghost" type="button" title="Reseed (R)">
+              Reseed
+            </button>
+            <button id="btnAudio" class="btn btn--ghost" type="button" aria-pressed="false" title="Audio (A)">
+              Audio off
+            </button>
+            <button id="btnHelp" class="btn btn--ghost" type="button" aria-expanded="false">
+              Help
+            </button>
+          </div>
+
+          <div id="help" class="help" hidden>
+            <p>
+              Think of anchors as possible witnesses. The sequence is a set of rules applied each frame.
+              <span class="kbd">∀</span> pulls toward the shared center, <span class="kbd">∃</span> pulls toward a nearby anchor,
+              and <span class="kbd">¬</span> flips pull into push for the next rule.
+            </p>
+            <ul>
+              <li><span class="kbd">Space</span> pause</li>
+              <li><span class="kbd">R</span> reseed</li>
+              <li><span class="kbd">A</span> toggle audio</li>
+              <li>Drag on the canvas to stir the field</li>
+            </ul>
+            <p class="muted">Tip: Try long runs like <span class="kbd">∀ ∀ ∀</span> or alternating <span class="kbd">∃ ¬ ∃ ¬ ∃</span>.</p>
+          </div>
+
+          <footer class="panel__footer">
+            <div class="muted">Starts silent. Audio needs a click.</div>
+          </footer>
+        </div>
+      </section>
+
+      <div id="fallback" class="fallback" hidden>
+        <div class="fallback__card">
+          <div class="fallback__title">This exhibit needs Canvas.</div>
+          <div class="fallback__body">Your browser seems to have it disabled.</div>
+        </div>
+      </div>
+    </main>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

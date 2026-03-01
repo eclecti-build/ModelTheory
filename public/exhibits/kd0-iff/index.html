@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The k-Round Mirror Game</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="kicker">kd0-iff</div>
+          <h1>The k-Round Mirror Game</h1>
+          <p class="sub">
+            Two finite worlds. You point at one thing. A mirror answers in the other world. Try to break the illusion in
+            <span id="kInline">6</span> rounds.
+          </p>
+        </div>
+
+        <div class="panel">
+          <div class="row">
+            <label class="label" for="n">Size</label>
+            <input id="n" type="range" min="6" max="18" step="1" value="12" />
+            <div class="readout"><span id="nOut">12</span></div>
+          </div>
+          <div class="row">
+            <label class="label" for="p">Density</label>
+            <input id="p" type="range" min="0" max="100" step="1" value="30" />
+            <div class="readout"><span id="pOut">0.30</span></div>
+          </div>
+          <div class="row">
+            <label class="label" for="k">Rounds</label>
+            <input id="k" type="range" min="1" max="12" step="1" value="6" />
+            <div class="readout"><span id="kOut">6</span></div>
+          </div>
+
+          <div class="row rowButtons">
+            <button id="newBtn" class="btn primary" type="button">New worlds</button>
+            <button id="resetBtn" class="btn" type="button">Reset game</button>
+          </div>
+
+          <div class="row">
+            <label class="toggle">
+              <input id="autoDup" type="checkbox" checked />
+              <span>Auto mirror</span>
+            </label>
+            <label class="toggle">
+              <input id="showEdges" type="checkbox" checked />
+              <span>Show edges</span>
+            </label>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="arena">
+          <div class="world">
+            <div class="worldHead">
+              <h2>Left world</h2>
+              <div class="hint">Click a node to make a move.</div>
+            </div>
+            <canvas id="left" width="520" height="520" aria-label="Left world canvas"></canvas>
+          </div>
+
+          <div class="world">
+            <div class="worldHead">
+              <h2>Right world</h2>
+              <div class="hint">The mirror responds here.</div>
+            </div>
+            <canvas id="right" width="520" height="520" aria-label="Right world canvas"></canvas>
+          </div>
+        </section>
+
+        <aside class="sidebar">
+          <div class="card">
+            <div class="cardHead">
+              <h3>Status</h3>
+              <div id="badge" class="badge">Round 1</div>
+            </div>
+            <div id="status" class="status">
+              Pick a node in either world. The mirror tries to keep the mapping consistent.
+            </div>
+            <div class="mini">
+              <div class="miniRow">
+                <div class="miniLabel">Mapping</div>
+                <div class="miniValue"><span id="mapCount">0</span> pairs</div>
+              </div>
+              <div class="miniRow">
+                <div class="miniLabel">Check</div>
+                <div class="miniValue" id="checkOut">ok so far</div>
+              </div>
+            </div>
+            <div class="actions">
+              <button id="undoBtn" class="btn small" type="button">Undo last pair</button>
+              <button id="swapBtn" class="btn small" type="button">Swap colors</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>What is happening</h3>
+            <p class="text">
+              This is a small version of an Ehrenfeucht-Fraisse game on graphs. Each round, the Spoiler points at a node
+              in one graph. The Duplicator answers by picking a node in the other graph.
+            </p>
+            <p class="text">
+              After every pair, we test whether the chosen pairs form a partial isomorphism: every picked edge must line
+              up with an edge, and every picked non-edge must line up with a non-edge.
+            </p>
+            <p class="text">
+              If you force a mismatch, you win as Spoiler. If the mirror survives <span id="kInline2">6</span> rounds,
+              the mirror wins.
+            </p>
+          </div>
+
+          <div class="card">
+            <h3>Tips</h3>
+            <ul class="list">
+              <li>Try a sparse graph, then hunt for isolated points and short paths.</li>
+              <li>Try a dense graph, then hunt for cliques and near-cliques.</li>
+              <li>If auto mirror is off, you can play both roles and learn the constraint.</li>
+            </ul>
+          </div>
+        </aside>
+      </main>
+
+      <footer class="foot">
+        <div class="footLeft">All local code, no network required.</div>
+        <div class="footRight">Click nodes. Reset often. Stay curious.</div>
+      </footer>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

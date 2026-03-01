@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Derivation</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #07060b;
+  overflow: hidden;
+}
+canvas#gl {
+  display: block;
+  width: 100%; height: 100%;
+  position: absolute;
+  top: 0; left: 0;
+}
+canvas#text {
+  display: none;
+}
+#label {
+  position: absolute;
+  bottom: 18px;
+  right: 22px;
+  font: 11px/1.4 'SF Mono', 'Consolas', 'Courier New', monospace;
+  color: rgba(140, 130, 170, 0.35);
+  pointer-events: none;
+  text-align: right;
+}
+#phase-label {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  font: 12px/1.4 'SF Mono', 'Consolas', 'Courier New', monospace;
+  color: rgba(140, 130, 170, 0.0);
+  pointer-events: none;
+  transition: color 1.5s;
+  letter-spacing: 0.04em;
+}
+</style>
+</head>
+<body>
+
+<canvas id="text"></canvas>
+<canvas id="gl"></canvas>
+<div id="phase-label"></div>
+<div id="label">derivation</div>
+
+<script>
+// ── Glyph Atlas ──
+// Render grammar symbols onto a texture atlas
+const SYMBOLS = '(){}[]<>→∀∃∈∉⊂⊃∪∩∧∨¬⊢⊨⊤⊥≡≠≤≥∞αβγδεζηθλμξπσφψω+−×÷=≈∝∂∫∑∏√∅abcdefghijklmnopqrstuvwxyz0123456789:.,/|ΓΔℝ';
+const COLS = 16;
+const CELL = 32;
+const ROWS = Math.ceil(SYMBOLS.length / COLS);
+
+const textCanvas = document.getElementById('text');
+const tctx = textCanvas.getContext('2d');
+textCanvas.width = COLS * CELL;
+textCanvas.height = ROWS * CELL;
+tctx.fillStyle = '#000';
+tctx.fillRect(0, 0, textCanvas.width, textCanvas.height);
+tctx.font = '20px "SF Mono", "Consolas", "Courier New", monospace';
+tctx.textAlign = 'center';
+tctx.textBaseline = 'middle';
+tctx.fillStyle = '#fff';
+
+for (let i = 0; i < SYMBOLS.length; i++) {
+  const col = i % COLS;
+  const row = Math.floor(i / COLS);
+  tctx.fillText(SYMBOLS[i], col * CELL + CELL / 2, row * CELL + CELL / 2);
+}
+
+// ── Grammar derivation sequences ──
+// These are valid-looking formal expressions that particles can form
+const EXPRESSIONS = [
+  '∀x ∈ A : φ(x) → ψ(x)',
+  '∃y (P(y) ∧ Q(y))',
+  '⊢ α → (β → α)',
+  'λx. λy. x y',
+  '∑(n=0..∞) a(n)',
+  '{x ∈ ℝ : x ≤ 1}',
+  'A ∪ B = B ∪ A',
+  '¬(P ∧ Q) ≡ ¬P ∨ ¬Q',
+  '∂f/∂x = lim(Δx→0)',
+  'P(A|B) = P(B|A)P(A)',
+  '∫ f(x) dx',
+  'Γ ⊨ φ → Γ ⊢ φ',
+  'α ∧ (β ∨ γ)',
+  '⊤ → (P → ⊤)',
+  '∀ε > 0 ∃δ > 0',
+  '{∅, {∅}, {∅, {∅}}}',
+  'f: A → B, g: B → C',
+  'π = ∑(k=0..∞)',
+  '(P → Q) → (¬Q → ¬P)',
+  'sup{f(x) : x ∈ S}',
+];
+
+// ── WebGL Setup ──
+const glCanvas = document.getElementById('gl');
+const gl = glCanvas.getContext('webgl', { alpha: false, antialias: false });
+let W, H, dpr;
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  glCanvas.width = W * dpr;
+  glCanvas.height = H * dpr;
+  gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ── Particle System ──
+const NUM_PARTICLES = 2400;
+
+const particleData = {
+  x: new Float32Array(NUM_PARTICLES),
+  y: new Float32Array(NUM_PARTICLES),
+  targetX: new Float32Array(NUM_PARTICLES),
+  targetY: new Float32Array(NUM_PARTICLES),
+  vx: new Float32Array(NUM_PARTICLES),
+  vy: new Float32Array(NUM_PARTICLES),
+  symbol: new Float32Array(NUM_PARTICLES),
+  targetSymbol: new Float32Array(NUM_PARTICLES),
+  size: new Float32Array(NUM_PARTICLES),
+  brightness: new Float32Array(NUM_PARTICLES),
+  phase: new Float32Array(NUM_PARTICLES),
+  ordered: new Float32Array(NUM_PARTICLES),
+};
+
+function randomSymbolIndex() {
+  return Math.floor(Math.random() * SYMBOLS.length);
+}
+
+for (let i = 0; i < NUM_PARTICLES; i++) {
+  particleData.x[i] = (Math.random() - 0.5) * 2;
+  particleData.y[i] = (Math.random() - 0.5) * 2;
+  particleData.targetX[i] = particleData.x[i];
+  particleData.targetY[i] = particleData.y[i];
+  particleData.vx[i] = (Math.random() - 0.5) * 0.001;
+  particleData.vy[i] = (Math.random() - 0.5) * 0.001;
+  particleData.symbol[i] = randomSymbolIndex();
+  particleData.targetSymbol[i] = particleData.symbol[i];
+  particleData.size[i] = 0.6 + Math.random() * 0.6;
+  particleData.brightness[i] = 0.15 + Math.random() * 0.25;
+  particleData.phase[i] = Math.random() * Math.PI * 2;
+  particleData.ordered[i] = 0;
+}
+
+// ── Expression Layout ──
+function layoutExpression(expr, centerY) {
+  const chars = [];
+  const spacing = 0.038;
+  const totalWidth = expr.length * spacing;
+  const startX = -totalWidth / 2;
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+    if (ch === ' ') continue;
+    let idx = SYMBOLS.indexOf(ch);
+    if (idx === -1) idx = randomSymbolIndex();
+    chars.push({
+      symbol: idx,
+      x: startX + i * spacing,
+      y: centerY
+    });
+  }
+  return chars;
+}
+
+// ── Derivation State Machine ──
+let globalOrder = 0;
+let targetOrder = 0;
+let currentPhase = 'chaos';
+let phaseTimer = 0;
+let assignedParticles = new Set();
+
+function pickExpressions() {
+  const count = 3 + Math.floor(Math.random() * 4);
+  const shuffled = [...EXPRESSIONS].sort(() => Math.random() - 0.5);
+  const vertSpacing = 0.12;
+  const startY = -(count - 1) * vertSpacing / 2;
+  
+  let particleIdx = 0;
+  assignedParticles.clear();
+  
+  for (let e = 0; e < count && e < shuffled.length; e++) {
+    const chars = layoutExpression(shuffled[e], startY + e * vertSpacing);
+    for (const ch of chars) {
+      if (particleIdx >= NUM_PARTICLES) break;
+      particleData.targetX[particleIdx] = ch.x;
+      particleData.targetY[particleIdx] = ch.y;
+      particleData.targetSymbol[particleIdx] = ch.symbol;
+      assignedParticles.add(particleIdx);
+      particleIdx++;
+    }
+  }
+  
+  for (let i = particleIdx; i < NUM_PARTICLES; i++) {
+    particleData.targetX[i] = (Math.random() - 0.5) * 1.8;
+    particleData.targetY[i] = (Math.random() - 0.5) * 1.2;
+    particleData.targetSymbol[i] = randomSymbolIndex();
+  }
+}
+
+function scatterAll() {
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    particleData.targetX[i] = (Math.random() - 0.5) * 2;
+    particleData.targetY[i] = (Math.random() - 0.5) * 1.5;
+    particleData.targetSymbol[i] = randomSymbolIndex();
+  }
+  assignedParticles.clear();
+}
+
+// ── Shaders ──
+const vsSource = `
+  attribute vec2 aPos;
+  attribute float aSymbol;
+  attribute float aSize;
+  attribute float aBright;
+  attribute float aOrdered;
+  
+  uniform vec2 uResolution;
+  uniform float uTime;
+  uniform float uGlobalOrder;
+  
+  varying vec2 vUV;
+  varying float vBright;
+  varying float vOrdered;
+  
+  void main() {
+    float aspect = uResolution.x / uResolution.y;
+    vec2 pos = aPos;
+    pos.x /= aspect;
+    
+    float symbolF = aSymbol;
+    float col = mod(symbolF, 16.0);
+    float row = floor(symbolF / 16.0);
+    vUV = vec2(col / 16.0, row / ${ROWS.toFixed(1)});
+    
+    float pulse = sin(uTime * 1.5 + aPos.x * 3.0 + aPos.y * 5.0) * 0.15 + 1.0;
+    float sz = aSize * 0.028 * pulse;
+    
+    // Ordered particles get slightly brighter
+    float orderBoost = aOrdered * 0.4;
+    vBright = aBright + orderBoost;
+    vOrdered = aOrdered;
+    
+    gl_Position = vec4(pos, 0.0, 1.0);
+    gl_PointSize = sz * uResolution.y;
+  }
+`;
+
+const fsSource = `
+  precision mediump float;
+  
+  uniform sampler2D uAtlas;
+  uniform float uTime;
+  uniform float uGlobalOrder;
+  
+  varying vec2 vUV;
+  varying float vBright;
+  varying float vOrdered;
+  
+  void main() {
+    vec2 uv = vUV + gl_PointCoord / vec2(16.0, ${ROWS.toFixed(1)});
+    float alpha = texture2D(uAtlas, uv).r;
+    
+    if (alpha < 0.1) discard;
+    
+    // Color: disordered = cool scattered hues, ordered = warm coherent
+    float hue = mix(
+      0.55 + sin(vUV.x * 40.0 + uTime) * 0.15,
+      0.08 + vUV.x * 0.04,
+      vOrdered
+    );
+    
+    // HSL to RGB (approximate)
+    float h = hue * 6.0;
+    float sat = mix(0.3, 0.6, vOrdered);
+    float lit = vBright * mix(0.5, 0.8, vOrdered);
+    
+    float c = (1.0 - abs(2.0 * lit - 1.0)) * sat;
+    float x = c * (1.0 - abs(mod(h, 2.0) - 1.0));
+    float m = lit - c / 2.0;
+    
+    vec3 rgb;
+    if (h < 1.0) rgb = vec3(c, x, 0.0);
+    else if (h < 2.0) rgb = vec3(x, c, 0.0);
+    else if (h < 3.0) rgb = vec3(0.0, c, x);
+    else if (h < 4.0) rgb = vec3(0.0, x, c);
+    else if (h < 5.0) rgb = vec3(x, 0.0, c);
+    else rgb = vec3(c, 0.0, x);
+    rgb += m;
+    
+    // Glow falloff from center of point
+    float dist = length(gl_PointCoord - 0.5) * 2.0;
+    float glow = smoothstep(1.0, 0.3, dist);
+    
+    gl_FragColor = vec4(rgb * alpha * glow, alpha * glow * vBright);
+  }
+`;
+
+function compileShader(src, type) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+
+const vs = compileShader(vsSource, gl.VERTEX_SHADER);
+const fs = compileShader(fsSource, gl.FRAGMENT_SHADER);
+const prog = gl.createProgram();
+gl.attachShader(prog, vs);
+gl.attachShader(prog, fs);
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const aPos = gl.getAttribLocation(prog, 'aPos');
+const aSymbol = gl.getAttribLocation(prog, 'aSymbol');
+const aSize = gl.getAttribLocation(prog, 'aSize');
+const aBright = gl.getAttribLocation(prog, 'aBright');
+const aOrdered = gl.getAttribLocation(prog, 'aOrdered');
+const uRes = gl.getUniformLocation(prog, 'uResolution');
+const uTime = gl.getUniformLocation(prog, 'uTime');
+const uGlobalOrder = gl.getUniformLocation(prog, 'uGlobalOrder');
+
+const posBuf = gl.createBuffer();
+const symBuf = gl.createBuffer();
+const sizeBuf = gl.createBuffer();
+const brightBuf = gl.createBuffer();
+const orderedBuf = gl.createBuffer();
+
+// Texture atlas
+const tex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, textCanvas);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+
+// ── Web Audio: Generative Tones ──
+let audioCtx = null;
+let audioStarted = false;
+const oscillators = [];
+const gains = [];
+const TONE_COUNT = 5;
+const BASE_FREQ = 110;
+const HARMONY_RATIOS = [1, 1.5, 2, 2.5, 3]; // Harmonious
+const DISSONANCE_RATIOS = [1, 1.059, 1.414, 1.682, 1.888]; // Dissonant
+
+function initAudio() {
+  if (audioStarted) return;
+  audioStarted = true;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  
+  const master = audioCtx.createGain();
+  master.gain.value = 0.06;
+  master.connect(audioCtx.destination);
+  
+  for (let i = 0; i < TONE_COUNT; i++) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = BASE_FREQ * DISSONANCE_RATIOS[i];
+    gain.gain.value = 0.02;
+    osc.connect(gain);
+    gain.connect(master);
+    osc.start();
+    oscillators.push(osc);
+    gains.push(gain);
+  }
+}
+
+function updateAudio(order) {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  for (let i = 0; i < TONE_COUNT; i++) {
+    const harmFreq = BASE_FREQ * HARMONY_RATIOS[i];
+    const dissFreq = BASE_FREQ * DISSONANCE_RATIOS[i];
+    const freq = dissFreq + (harmFreq - dissFreq) * order;
+    oscillators[i].frequency.exponentialRampToValueAtTime(Math.max(freq, 20), now + 0.5);
+    
+    const vol = 0.01 + order * 0.04 * (1 - i * 0.15);
+    gains[i].gain.linearRampToValueAtTime(Math.max(vol, 0.001), now + 0.5);
+  }
+}
+
+document.addEventListener('click', initAudio, { once: true });
+document.addEventListener('touchstart', initAudio, { once: true });
+document.addEventListener('keydown', initAudio, { once: true });
+
+// ── Mouse interaction ──
+let mouseX = 0, mouseY = 0;
+let mouseActive = false;
+
+function onMouseMove(e) {
+  mouseActive = true;
+  const rect = glCanvas.getBoundingClientRect();
+  mouseX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  mouseY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+  const aspect = W / H;
+  mouseX *= aspect;
+}
+
+function onTouchMove(e) {
+  if (e.touches.length > 0) {
+    mouseActive = true;
+    const rect = glCanvas.getBoundingClientRect();
+    mouseX = ((e.touches[0].clientX - rect.left) / rect.width) * 2 - 1;
+    mouseY = -(((e.touches[0].clientY - rect.top) / rect.height) * 2 - 1);
+    const aspect = W / H;
+    mouseX *= aspect;
+  }
+}
+
+glCanvas.addEventListener('mousemove', onMouseMove);
+glCanvas.addEventListener('touchmove', onTouchMove, { passive: true });
+glCanvas.addEventListener('mouseleave', () => { mouseActive = false; });
+
+glCanvas.addEventListener('click', () => {
+  if (!mouseActive) return;
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    const mdx = particleData.x[i] - mouseX;
+    const mdy = particleData.y[i] - mouseY;
+    const mDist = Math.sqrt(mdx * mdx + mdy * mdy);
+    if (mDist < 0.3 && mDist > 0.001) {
+      const force = 0.008 / mDist;
+      particleData.vx[i] += (mdx / mDist) * force;
+      particleData.vy[i] += (mdy / mDist) * force;
+    }
+  }
+});
+
+// ── Phase labels ──
+const phaseLabels = {
+  chaos: '',
+  gathering: 'gathering...',
+  structured: 'structure',
+  dissolving: 'dissolving...',
+};
+
+const phaseLabelEl = document.getElementById('phase-label');
+
+// ── Update Loop ──
+let time = 0;
+let lastFrame = performance.now();
+
+function update() {
+  const now = performance.now();
+  const dt = Math.min((now - lastFrame) / 1000, 0.05);
+  lastFrame = now;
+  time += dt;
+  phaseTimer += dt;
+
+  // Phase state machine
+  switch (currentPhase) {
+    case 'chaos':
+      targetOrder = 0;
+      if (phaseTimer > 4 + Math.random() * 3) {
+        currentPhase = 'gathering';
+        phaseTimer = 0;
+        pickExpressions();
+      }
+      break;
+    case 'gathering':
+      targetOrder = Math.min(1, phaseTimer / 3);
+      if (phaseTimer > 3.5) {
+        currentPhase = 'structured';
+        phaseTimer = 0;
+      }
+      break;
+    case 'structured':
+      targetOrder = 1;
+      if (phaseTimer > 3 + Math.random() * 2) {
+        currentPhase = 'dissolving';
+        phaseTimer = 0;
+        scatterAll();
+      }
+      break;
+    case 'dissolving':
+      targetOrder = Math.max(0, 1 - phaseTimer / 2.5);
+      if (phaseTimer > 3) {
+        currentPhase = 'chaos';
+        phaseTimer = 0;
+      }
+      break;
+  }
+
+  globalOrder += (targetOrder - globalOrder) * 0.03;
+
+  // Update phase label
+  const labelText = phaseLabels[currentPhase] || '';
+  if (phaseLabelEl.textContent !== labelText) {
+    phaseLabelEl.textContent = labelText;
+  }
+  phaseLabelEl.style.color = `rgba(140, 130, 170, ${globalOrder * 0.4})`;
+
+  updateAudio(globalOrder);
+
+  // Physics
+  const posArr = new Float32Array(NUM_PARTICLES * 2);
+  const symArr = new Float32Array(NUM_PARTICLES);
+  
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    const isAssigned = assignedParticles.has(i);
+    const pullStrength = isAssigned ? 0.02 + globalOrder * 0.06 : 0.005;
+    
+    const dx = particleData.targetX[i] - particleData.x[i];
+    const dy = particleData.targetY[i] - particleData.y[i];
+    
+    particleData.vx[i] += dx * pullStrength;
+    particleData.vy[i] += dy * pullStrength;
+    
+    // Mouse repulsion
+    if (mouseActive) {
+      const mdx = particleData.x[i] - mouseX;
+      const mdy = particleData.y[i] - mouseY;
+      const mDist = Math.sqrt(mdx * mdx + mdy * mdy);
+      if (mDist < 0.15 && mDist > 0.001) {
+        const force = 0.0004 / (mDist * mDist);
+        particleData.vx[i] += (mdx / mDist) * force;
+        particleData.vy[i] += (mdy / mDist) * force;
+      }
+    }
+
+    // Brownian noise, more during chaos
+    const noise = (1 - globalOrder) * 0.0008;
+    particleData.vx[i] += (Math.random() - 0.5) * noise;
+    particleData.vy[i] += (Math.random() - 0.5) * noise;
+    
+    // Damping
+    particleData.vx[i] *= 0.92;
+    particleData.vy[i] *= 0.92;
+    
+    particleData.x[i] += particleData.vx[i];
+    particleData.y[i] += particleData.vy[i];
+    
+    // Symbol interpolation: snap to target when close enough
+    if (isAssigned && globalOrder > 0.5) {
+      particleData.symbol[i] = particleData.targetSymbol[i];
+    } else if (!isAssigned && Math.random() < 0.003) {
+      particleData.symbol[i] = randomSymbolIndex();
+    }
+    
+    // Ordered state
+    const orderedTarget = isAssigned ? globalOrder : 0;
+    particleData.ordered[i] += (orderedTarget - particleData.ordered[i]) * 0.05;
+    
+    // Brightness oscillation
+    const baseBright = 0.15 + Math.sin(time * 0.8 + particleData.phase[i]) * 0.08;
+    particleData.brightness[i] = baseBright + particleData.ordered[i] * 0.3;
+    
+    posArr[i * 2] = particleData.x[i];
+    posArr[i * 2 + 1] = particleData.y[i];
+    symArr[i] = particleData.symbol[i];
+  }
+
+  // ── Render ──
+  gl.clearColor(0.027, 0.024, 0.043, 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  
+  gl.useProgram(prog);
+  gl.uniform2f(uRes, W, H);
+  gl.uniform1f(uTime, time);
+  gl.uniform1f(uGlobalOrder, globalOrder);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, symBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, symArr, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(aSymbol);
+  gl.vertexAttribPointer(aSymbol, 1, gl.FLOAT, false, 0, 0);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, sizeBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, particleData.size, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(aSize);
+  gl.vertexAttribPointer(aSize, 1, gl.FLOAT, false, 0, 0);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, brightBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, particleData.brightness, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(aBright);
+  gl.vertexAttribPointer(aBright, 1, gl.FLOAT, false, 0, 0);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, orderedBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, particleData.ordered, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(aOrdered);
+  gl.vertexAttribPointer(aOrdered, 1, gl.FLOAT, false, 0, 0);
+
+  gl.drawArrays(gl.POINTS, 0, NUM_PARTICLES);
+
+  requestAnimationFrame(update);
+}
+
+requestAnimationFrame(update);
+</script>
+</body>
+</html>

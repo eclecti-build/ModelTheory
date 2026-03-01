@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #040812;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(120, 180, 200, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 4s ease;
+  white-space: nowrap;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click or touch to disturb the surface</div>
+
+<script>
+'use strict';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const info = document.getElementById('info');
+
+let W, H;
+let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+resize();
+window.addEventListener('resize', resize);
+
+// Particle system
+const PARTICLE_COUNT = 2400;
+const particles = [];
+const trails = [];
+const MAX_TRAIL_LENGTH = 40;
+
+// Orbital attractors that create tidal patterns
+const attractors = [];
+const ATTRACTOR_COUNT = 3;
+
+// User-placed temporary wells
+const wells = [];
+
+// Time
+let t = 0;
+let frameCount = 0;
+
+// Color palette: deep ocean
+function hslStr(h, s, l, a) {
+  return 'hsla(' + h + ',' + s + '%,' + l + '%,' + a + ')';
+}
+
+function lerpColor(t) {
+  // Cycle through deep ocean tones
+  const hue = 195 + Math.sin(t * 0.0003) * 25;
+  return hue;
+}
+
+// Initialize attractors in orbital paths
+for (let i = 0; i < ATTRACTOR_COUNT; i++) {
+  const angle = (i / ATTRACTOR_COUNT) * Math.PI * 2;
+  const speed = 0.0002 + Math.random() * 0.0003;
+  const radiusX = 0.2 + Math.random() * 0.15;
+  const radiusY = 0.15 + Math.random() * 0.12;
+  const phase = Math.random() * Math.PI * 2;
+  const mass = 800 + Math.random() * 600;
+
+  attractors.push({
+    angle, speed, radiusX, radiusY, phase, mass,
+    x: 0, y: 0
+  });
+}
+
+// Initialize particles
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  const px = Math.random() * W;
+  const py = Math.random() * H;
+  particles.push({
+    x: px,
+    y: py,
+    vx: (Math.random() - 0.5) * 0.3,
+    vy: (Math.random() - 0.5) * 0.3,
+    size: 0.8 + Math.random() * 1.2,
+    hueOffset: Math.random() * 30 - 15,
+    alpha: 0.3 + Math.random() * 0.4,
+    trail: []
+  });
+}
+
+// Update attractor positions (orbital motion)
+function updateAttractors() {
+  for (let i = 0; i < attractors.length; i++) {
+    const a = attractors[i];
+    a.angle += a.speed;
+    a.x = W * 0.5 + Math.cos(a.angle + a.phase) * W * a.radiusX;
+    a.y = H * 0.5 + Math.sin(a.angle * 1.3 + a.phase) * H * a.radiusY;
+  }
+}
+
+// Gravitational force from an attractor on a particle
+function gravForce(px, py, ax, ay, mass) {
+  const dx = ax - px;
+  const dy = ay - py;
+  const distSq = dx * dx + dy * dy;
+  const dist = Math.sqrt(distSq);
+  const minDist = 60;
+
+  if (dist < minDist) {
+    const f = mass / (minDist * minDist);
+    return { fx: (dx / minDist) * f, fy: (dy / minDist) * f };
+  }
+
+  const f = mass / distSq;
+  return { fx: (dx / dist) * f, fy: (dy / dist) * f };
+}
+
+// Update particles
+function updateParticles() {
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+
+    let totalFx = 0;
+    let totalFy = 0;
+
+    // Orbital attractors
+    for (let j = 0; j < attractors.length; j++) {
+      const a = attractors[j];
+      const g = gravForce(p.x, p.y, a.x, a.y, a.mass);
+      totalFx += g.fx;
+      totalFy += g.fy;
+    }
+
+    // User wells (temporary)
+    for (let j = wells.length - 1; j >= 0; j--) {
+      const w = wells[j];
+      const g = gravForce(p.x, p.y, w.x, w.y, w.mass);
+      totalFx += g.fx;
+      totalFy += g.fy;
+    }
+
+    // Subtle tidal oscillation (large-scale wave)
+    const tidalX = Math.sin(t * 0.0005 + p.y * 0.003) * 0.015;
+    const tidalY = Math.cos(t * 0.0004 + p.x * 0.002) * 0.01;
+    totalFx += tidalX;
+    totalFy += tidalY;
+
+    // Apply forces with damping
+    p.vx += totalFx * 0.008;
+    p.vy += totalFy * 0.008;
+    p.vx *= 0.985;
+    p.vy *= 0.985;
+
+    p.x += p.vx;
+    p.y += p.vy;
+
+    // Wrap around edges with a soft buffer
+    const buf = 20;
+    if (p.x < -buf) p.x += W + buf * 2;
+    if (p.x > W + buf) p.x -= W + buf * 2;
+    if (p.y < -buf) p.y += H + buf * 2;
+    if (p.y > H + buf) p.y -= H + buf * 2;
+
+    // Store trail
+    p.trail.push({ x: p.x, y: p.y });
+    if (p.trail.length > MAX_TRAIL_LENGTH) {
+      p.trail.shift();
+    }
+  }
+}
+
+// Update wells (decay over time)
+function updateWells() {
+  for (let i = wells.length - 1; i >= 0; i--) {
+    wells[i].life -= 1;
+    wells[i].mass *= 0.995;
+    if (wells[i].life <= 0) {
+      wells.splice(i, 1);
+    }
+  }
+}
+
+// Render
+function render() {
+  // Fade the canvas to build up sediment trails
+  ctx.fillStyle = 'rgba(4, 8, 18, 0.06)';
+  ctx.fillRect(0, 0, W, H);
+
+  const baseHue = lerpColor(t);
+
+  // Draw particle trails
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    const trail = p.trail;
+
+    if (trail.length < 2) continue;
+
+    const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    const speedFactor = Math.min(speed / 3, 1);
+
+    // Phosphorescent shimmer for fast particles
+    const hue = baseHue + p.hueOffset + speedFactor * 40;
+    const sat = 50 + speedFactor * 30;
+    const light = 30 + speedFactor * 35;
+    const alpha = p.alpha * (0.3 + speedFactor * 0.7);
+
+    ctx.beginPath();
+    ctx.moveTo(trail[0].x, trail[0].y);
+
+    // Draw last few trail segments
+    const drawCount = Math.min(trail.length, 8);
+    const startIdx = trail.length - drawCount;
+    for (let j = startIdx + 1; j < trail.length; j++) {
+      ctx.lineTo(trail[j].x, trail[j].y);
+    }
+
+    ctx.strokeStyle = hslStr(hue, sat, light, alpha * 0.5);
+    ctx.lineWidth = p.size * 0.6;
+    ctx.stroke();
+
+    // Draw particle head
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * (0.5 + speedFactor * 0.5), 0, Math.PI * 2);
+    ctx.fillStyle = hslStr(hue, sat, light + 15, alpha);
+    ctx.fill();
+  }
+
+  // Draw attractor glow (subtle)
+  for (let i = 0; i < attractors.length; i++) {
+    const a = attractors[i];
+    const grad = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, 80);
+    grad.addColorStop(0, hslStr(baseHue + 10, 60, 40, 0.04));
+    grad.addColorStop(1, 'transparent');
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, 80, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+
+  // Draw well glow
+  for (let i = 0; i < wells.length; i++) {
+    const w = wells[i];
+    const lifeRatio = w.life / w.maxLife;
+    const r = 40 + (1 - lifeRatio) * 60;
+    const grad = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, r);
+    grad.addColorStop(0, hslStr(baseHue + 30, 70, 50, 0.08 * lifeRatio));
+    grad.addColorStop(1, 'transparent');
+    ctx.beginPath();
+    ctx.arc(w.x, w.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+}
+
+// Interaction
+function addWell(x, y) {
+  const life = 300 + Math.random() * 200;
+  wells.push({
+    x: x,
+    y: y,
+    mass: 1200 + Math.random() * 800,
+    life: life,
+    maxLife: life
+  });
+}
+
+let isPointerDown = false;
+let pointerInterval = null;
+let lastPointerX = 0;
+let lastPointerY = 0;
+
+canvas.addEventListener('pointerdown', function(e) {
+  e.preventDefault();
+  isPointerDown = true;
+  lastPointerX = e.clientX;
+  lastPointerY = e.clientY;
+  addWell(e.clientX, e.clientY);
+
+  if (info && !info.classList.contains('hidden')) {
+    info.classList.add('hidden');
+  }
+});
+
+canvas.addEventListener('pointermove', function(e) {
+  if (!isPointerDown) return;
+  e.preventDefault();
+  lastPointerX = e.clientX;
+  lastPointerY = e.clientY;
+
+  // Add wells along the drag path (throttled by distance)
+  if (wells.length === 0 || Math.hypot(e.clientX - wells[wells.length - 1].x, e.clientY - wells[wells.length - 1].y) > 50) {
+    addWell(e.clientX, e.clientY);
+  }
+});
+
+canvas.addEventListener('pointerup', function() {
+  isPointerDown = false;
+});
+
+canvas.addEventListener('pointerleave', function() {
+  isPointerDown = false;
+});
+
+// Touch support
+canvas.addEventListener('touchstart', function(e) { e.preventDefault(); }, { passive: false });
+
+// Hide info after first interaction or after 8 seconds
+setTimeout(function() {
+  if (info) info.classList.add('hidden');
+}, 8000);
+
+// Animation loop
+function animate() {
+  t++;
+  frameCount++;
+
+  updateAttractors();
+  updateParticles();
+  updateWells();
+  render();
+
+  requestAnimationFrame(animate);
+}
+
+// Clear to initial state
+ctx.fillStyle = '#040812';
+ctx.fillRect(0, 0, W, H);
+
+animate();
+</script>
+</body>
+</html>

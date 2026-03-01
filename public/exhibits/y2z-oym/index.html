@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Structure Garden</title>
+    <meta
+      name="description"
+      content="Build a tiny finite structure and watch simple first-order sentences flip between true and false."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Structure Garden</div>
+          <div class="subtitle">Click, connect, and see which sentences hold.</div>
+        </div>
+        <div class="topActions">
+          <button id="btnReset" class="btn ghost" type="button" title="Reset everything">
+            Reset
+          </button>
+          <button id="btnHelp" class="btn" type="button" aria-expanded="false" aria-controls="helpPanel">
+            Help
+          </button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="stage" aria-label="Canvas stage">
+          <div class="stageBar">
+            <div class="cluster">
+              <button id="btnAdd" class="btn" type="button">Add node</button>
+              <button id="btnRandom" class="btn ghost" type="button">Random edges</button>
+              <button id="btnClearEdges" class="btn ghost" type="button">Clear edges</button>
+            </div>
+            <div class="cluster">
+              <label class="toggle">
+                <input id="toggleDirected" type="checkbox" />
+                <span>Directed</span>
+              </label>
+              <label class="toggle">
+                <input id="toggleSound" type="checkbox" />
+                <span>Sound</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="canvasWrap">
+            <canvas id="canvas" role="img" aria-label="Finite structure editor"></canvas>
+            <div class="hud" aria-hidden="true">
+              <div class="hudLine"><span class="kbd">Click</span> empty space to add</div>
+              <div class="hudLine"><span class="kbd">Drag</span> to move</div>
+              <div class="hudLine"><span class="kbd">Shift</span> then click nodes to toggle edge</div>
+              <div class="hudLine"><span class="kbd">Alt</span> click node for a loop</div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="panel" aria-label="Theory panel">
+          <div class="panelSection">
+            <div class="panelTitle">Theory</div>
+            <div class="row">
+              <label class="field">
+                <span class="fieldLabel">Preset</span>
+                <select id="preset">
+                  <option value="none">None</option>
+                  <option value="equivalence">Equivalence relation</option>
+                  <option value="partialOrder">Partial order</option>
+                  <option value="strictOrder">Strict order</option>
+                  <option value="function">Total function</option>
+                  <option value="graph">Simple undirected graph</option>
+                </select>
+              </label>
+              <button id="btnStep" class="btn" type="button" title="Make one small change">
+                Nudge
+              </button>
+            </div>
+            <div id="theoryStatus" class="status" aria-live="polite"></div>
+          </div>
+
+          <div class="panelSection">
+            <div class="panelTitle">Sentences</div>
+            <div id="sentences" class="sentences" aria-live="polite"></div>
+          </div>
+
+          <div class="panelSection">
+            <div class="panelTitle">Notes</div>
+            <div class="notes">
+              <p>
+                You are editing a finite set A and a single binary relation R ⊆ A×A.
+              </p>
+              <p>
+                A sentence is checked by brute force over the current nodes. Small structures are the point.
+              </p>
+              <p class="muted">
+                Nothing is sent anywhere. State saves to local storage.
+              </p>
+            </div>
+          </div>
+        </aside>
+      </main>
+
+      <section id="helpPanel" class="help" hidden>
+        <div class="helpInner">
+          <div class="helpTitle">How to use it</div>
+          <ul class="helpList">
+            <li><span class="kbd">Click</span> empty space to add a node.</li>
+            <li><span class="kbd">Drag</span> a node to move it.</li>
+            <li>
+              Hold <span class="kbd">Shift</span>, click a source node, then click a target node to toggle an edge.
+            </li>
+            <li>Hold <span class="kbd">Alt</span> and click a node to toggle a loop R(x,x).</li>
+            <li>
+              Pick a preset and watch which sentences are true. Use <span class="kbd">Nudge</span> for one small repair.
+            </li>
+          </ul>
+          <button id="btnCloseHelp" class="btn" type="button">Close</button>
+        </div>
+      </section>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

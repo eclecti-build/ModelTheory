@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: system-ui, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  cursor: crosshair;
+}
+#hint {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255,255,255,0.35);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  transition: opacity 1.8s ease;
+}
+#hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">move your pointer across the surface</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W;
+    canvas.height = H;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Fluid simulation grid
+  const CELL = 8;
+  let cols, rows;
+  let velX, velY, pressure, density;
+  // Memory layer: accumulates color traces
+  let memoryR, memoryG, memoryB, memoryA;
+
+  function initGrid() {
+    cols = Math.ceil(W / CELL) + 2;
+    rows = Math.ceil(H / CELL) + 2;
+    const n = cols * rows;
+    velX = new Float32Array(n);
+    velY = new Float32Array(n);
+    pressure = new Float32Array(n);
+    density = new Float32Array(n);
+    memoryR = new Float32Array(n);
+    memoryG = new Float32Array(n);
+    memoryB = new Float32Array(n);
+    memoryA = new Float32Array(n);
+  }
+  initGrid();
+  window.addEventListener('resize', initGrid);
+
+  function idx(x, y) { return y * cols + x; }
+
+  // Pointer state
+  let pointerDown = false;
+  let pointerX = -100, pointerY = -100;
+  let prevPointerX = -100, prevPointerY = -100;
+  let pointerVX = 0, pointerVY = 0;
+  let hasInteracted = false;
+  let interactionTime = 0;
+
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX || (e.touches && e.touches[0] ? e.touches[0].clientX : pointerX)) - rect.left;
+    const y = (e.clientY || (e.touches && e.touches[0] ? e.touches[0].clientY : pointerY)) - rect.top;
+    prevPointerX = pointerX;
+    prevPointerY = pointerY;
+    pointerX = x;
+    pointerY = y;
+    pointerVX = pointerX - prevPointerX;
+    pointerVY = pointerY - prevPointerY;
+    if (!hasInteracted) {
+      hasInteracted = true;
+      hint.classList.add('hidden');
+    }
+  }
+
+  canvas.addEventListener('mousemove', onPointerMove);
+  canvas.addEventListener('touchmove', function(e) { e.preventDefault(); onPointerMove(e); }, { passive: false });
+  canvas.addEventListener('mousedown', function() { pointerDown = true; });
+  canvas.addEventListener('mouseup', function() { pointerDown = false; });
+  canvas.addEventListener('touchstart', function(e) { e.preventDefault(); pointerDown = true; onPointerMove(e); }, { passive: false });
+  canvas.addEventListener('touchend', function() { pointerDown = false; });
+
+  // Color palette cycling
+  function hslToRgb(h, s, l) {
+    h = h % 360;
+    s /= 100; l /= 100;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+    const m = l - c / 2;
+    let r, g, b;
+    if (h < 60)      { r = c; g = x; b = 0; }
+    else if (h < 120) { r = x; g = c; b = 0; }
+    else if (h < 180) { r = 0; g = c; b = x; }
+    else if (h < 240) { r = 0; g = x; b = c; }
+    else if (h < 300) { r = x; g = 0; b = c; }
+    else              { r = c; g = 0; b = x; }
+    return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+  }
+
+  let globalHue = 200;
+  let elapsed = 0;
+
+  // Inject velocity and density from pointer
+  function addPointerForce() {
+    if (pointerX < 0 || pointerY < 0) return;
+    const speed = Math.sqrt(pointerVX * pointerVX + pointerVY * pointerVY);
+    if (speed < 0.5 && !pointerDown) return;
+
+    const radius = pointerDown ? 5 : 3;
+    const strength = pointerDown ? 0.6 : 0.3;
+    const cx = Math.floor(pointerX / CELL);
+    const cy = Math.floor(pointerY / CELL);
+
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const gx = cx + dx;
+        const gy = cy + dy;
+        if (gx < 1 || gx >= cols - 1 || gy < 1 || gy >= rows - 1) continue;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > radius) continue;
+        const falloff = 1 - dist / radius;
+        const i = idx(gx, gy);
+        velX[i] += pointerVX * strength * falloff;
+        velY[i] += pointerVY * strength * falloff;
+        density[i] = Math.min(density[i] + falloff * 0.8, 3.0);
+      }
+    }
+  }
+
+  // Simple pressure projection (Jacobi iteration)
+  function solvePressure() {
+    const tempP = new Float32Array(cols * rows);
+    for (let iter = 0; iter < 4; iter++) {
+      for (let y = 1; y < rows - 1; y++) {
+        for (let x = 1; x < cols - 1; x++) {
+          const i = idx(x, y);
+          const div = velX[idx(x + 1, y)] - velX[idx(x - 1, y)]
+                    + velY[idx(x, y + 1)] - velY[idx(x, y - 1)];
+          tempP[i] = (pressure[idx(x - 1, y)] + pressure[idx(x + 1, y)]
+                    + pressure[idx(x, y - 1)] + pressure[idx(x, y + 1)] - div) * 0.25;
+        }
+      }
+      pressure.set(tempP);
+    }
+    // Subtract pressure gradient from velocity
+    for (let y = 1; y < rows - 1; y++) {
+      for (let x = 1; x < cols - 1; x++) {
+        const i = idx(x, y);
+        velX[i] -= (pressure[idx(x + 1, y)] - pressure[idx(x - 1, y)]) * 0.5;
+        velY[i] -= (pressure[idx(x, y + 1)] - pressure[idx(x, y - 1)]) * 0.5;
+      }
+    }
+  }
+
+  // Advect velocity (semi-Lagrangian)
+  function advect(field, dt) {
+    const next = new Float32Array(cols * rows);
+    for (let y = 1; y < rows - 1; y++) {
+      for (let x = 1; x < cols - 1; x++) {
+        const i = idx(x, y);
+        let srcX = x - velX[i] * dt;
+        let srcY = y - velY[i] * dt;
+        srcX = Math.max(1, Math.min(cols - 2, srcX));
+        srcY = Math.max(1, Math.min(rows - 2, srcY));
+        const x0 = Math.floor(srcX), x1 = x0 + 1;
+        const y0 = Math.floor(srcY), y1 = y0 + 1;
+        const sx = srcX - x0, sy = srcY - y0;
+        next[i] = (1 - sx) * (1 - sy) * field[idx(x0, y0)]
+                + sx * (1 - sy) * field[idx(x1, y0)]
+                + (1 - sx) * sy * field[idx(x0, y1)]
+                + sx * sy * field[idx(x1, y1)];
+      }
+    }
+    return next;
+  }
+
+  function diffuse(field, rate) {
+    for (let y = 1; y < rows - 1; y++) {
+      for (let x = 1; x < cols - 1; x++) {
+        const i = idx(x, y);
+        field[i] += rate * (
+          field[idx(x - 1, y)] + field[idx(x + 1, y)]
+          + field[idx(x, y - 1)] + field[idx(x, y + 1)]
+          - 4 * field[i]
+        );
+      }
+    }
+  }
+
+  function stepFluid(dt) {
+    addPointerForce();
+
+    // Diffuse velocity
+    diffuse(velX, 0.0002);
+    diffuse(velY, 0.0002);
+
+    solvePressure();
+
+    velX = advect(velX, dt);
+    velY = advect(velY, dt);
+    density = advect(density, dt);
+
+    // Damping
+    for (let i = 0; i < velX.length; i++) {
+      velX[i] *= 0.995;
+      velY[i] *= 0.995;
+      density[i] *= 0.992;
+    }
+  }
+
+  // Deposit color into memory layer based on current density
+  function depositMemory() {
+    const hue = globalHue;
+    const [cr, cg, cb] = hslToRgb(hue, 65, 55);
+    const [cr2, cg2, cb2] = hslToRgb(hue + 40, 50, 40);
+
+    for (let y = 1; y < rows - 1; y++) {
+      for (let x = 1; x < cols - 1; x++) {
+        const i = idx(x, y);
+        const d = density[i];
+        if (d > 0.02) {
+          const speed = Math.sqrt(velX[i] * velX[i] + velY[i] * velY[i]);
+          const t = Math.min(speed * 0.3, 1);
+          const r = cr * (1 - t) + cr2 * t;
+          const g = cg * (1 - t) + cg2 * t;
+          const b = cb * (1 - t) + cb2 * t;
+          const deposit = Math.min(d * 0.04, 0.15);
+          memoryR[i] = memoryR[i] * (1 - deposit) + r * deposit;
+          memoryG[i] = memoryG[i] * (1 - deposit) + g * deposit;
+          memoryB[i] = memoryB[i] * (1 - deposit) + b * deposit;
+          memoryA[i] = Math.min(memoryA[i] + deposit * 0.5, 1.0);
+        }
+      }
+    }
+
+    // Very slow fade of memory
+    for (let i = 0; i < memoryA.length; i++) {
+      memoryA[i] *= 0.9997;
+    }
+  }
+
+  // Render
+  function render() {
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw memory + active density as colored cells
+    for (let y = 0; y < rows - 1 && y * CELL < H; y++) {
+      for (let x = 0; x < cols - 1 && x * CELL < W; x++) {
+        const i = idx(x, y);
+        const a = memoryA[i];
+        const d = density[i];
+        if (a < 0.005 && d < 0.01) continue;
+
+        const glowFactor = Math.min(d * 0.6, 1);
+
+        const baseR = memoryR[i];
+        const baseG = memoryG[i];
+        const baseB = memoryB[i];
+
+        const r = baseR + (255 - baseR) * glowFactor * 0.5;
+        const g = baseG + (255 - baseG) * glowFactor * 0.4;
+        const b = baseB + (255 - baseB) * glowFactor * 0.3;
+        const alpha = Math.min(a + glowFactor * 0.7, 1.0);
+
+        ctx.fillStyle = `rgba(${r|0},${g|0},${b|0},${alpha.toFixed(3)})`;
+        ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+      }
+    }
+
+    // Subtle velocity lines for active areas
+    ctx.lineWidth = 0.5;
+    for (let y = 2; y < rows - 2; y += 2) {
+      for (let x = 2; x < cols - 2; x += 2) {
+        const i = idx(x, y);
+        const speed = Math.sqrt(velX[i] * velX[i] + velY[i] * velY[i]);
+        if (speed < 0.3) continue;
+        const px = x * CELL;
+        const py = y * CELL;
+        const len = Math.min(speed * 2, CELL * 2);
+        const nx = velX[i] / speed;
+        const ny = velY[i] / speed;
+        const lineAlpha = Math.min(speed * 0.08, 0.3);
+        ctx.strokeStyle = `rgba(255,255,255,${lineAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + nx * len, py + ny * len);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Add ambient drift
+  let windAngle = 0;
+  function addAmbientForce() {
+    windAngle += 0.001;
+    const wx = Math.cos(windAngle) * 0.02;
+    const wy = Math.sin(windAngle * 0.7) * 0.015;
+    for (let y = 1; y < rows - 1; y += 3) {
+      for (let x = 1; x < cols - 1; x += 3) {
+        const i = idx(x, y);
+        velX[i] += wx;
+        velY[i] += wy;
+      }
+    }
+  }
+
+  // Autonomous drops that fall periodically
+  let nextDropTime = 3000;
+  function autonomousDrop(time) {
+    if (time < nextDropTime) return;
+    nextDropTime = time + 2000 + Math.random() * 5000;
+
+    const cx = 3 + Math.floor(Math.random() * (cols - 6));
+    const cy = 3 + Math.floor(Math.random() * (rows - 6));
+    const radius = 2 + Math.floor(Math.random() * 3);
+    const angle = Math.random() * Math.PI * 2;
+    const power = 0.5 + Math.random() * 1.5;
+
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const gx = cx + dx;
+        const gy = cy + dy;
+        if (gx < 1 || gx >= cols - 1 || gy < 1 || gy >= rows - 1) continue;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > radius) continue;
+        const falloff = 1 - dist / radius;
+        const i = idx(gx, gy);
+        velX[i] += Math.cos(angle) * power * falloff;
+        velY[i] += Math.sin(angle) * power * falloff;
+        density[i] = Math.min(density[i] + falloff * 0.5, 2.0);
+      }
+    }
+  }
+
+  let lastTime = 0;
+  function loop(time) {
+    const dt = Math.min((time - lastTime) / 16, 3);
+    lastTime = time;
+    elapsed = time;
+
+    globalHue = 200 + time * 0.005;
+
+    if (hasInteracted) {
+      interactionTime += dt;
+    }
+
+    addAmbientForce();
+    autonomousDrop(time);
+    stepFluid(dt);
+    depositMemory();
+    render();
+
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

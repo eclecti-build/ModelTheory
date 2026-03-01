@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth on Two Graphs</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Back-and-Forth</div>
+          <div class="subtitle">A small Ehrenfeucht–Fraïssé game on two random graphs.</div>
+        </div>
+
+        <div class="controls" role="group" aria-label="Game controls">
+          <div class="control">
+            <label for="nodes">Nodes</label>
+            <select id="nodes">
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8" selected>8</option>
+              <option value="9">9</option>
+              <option value="10">10</option>
+              <option value="11">11</option>
+              <option value="12">12</option>
+              <option value="13">13</option>
+              <option value="14">14</option>
+            </select>
+          </div>
+
+          <div class="control">
+            <label for="rounds">Rounds</label>
+            <select id="rounds">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4" selected>4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8">8</option>
+            </select>
+          </div>
+
+          <div class="control wide">
+            <div class="row">
+              <label for="density">Edge density</label>
+              <output id="densityOut" for="density">0.35</output>
+            </div>
+            <input id="density" type="range" min="0.05" max="0.85" step="0.01" value="0.35" />
+          </div>
+
+          <div class="buttons">
+            <button id="newGraphs" type="button">New graphs</button>
+            <button id="resetMap" type="button">Reset mapping</button>
+            <button id="undo" type="button" disabled>Undo</button>
+            <button id="autoSpoiler" type="button">Spoiler move</button>
+            <button id="autoDup" type="button" disabled>Auto respond</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="board" aria-label="Two graphs">
+          <div class="pane">
+            <div class="paneTop">
+              <div class="paneTitle">Graph A</div>
+              <div class="paneMeta" id="metaA"></div>
+            </div>
+            <div class="canvasWrap">
+              <canvas id="canvasA" aria-label="Graph A canvas"></canvas>
+            </div>
+          </div>
+
+          <div class="pane">
+            <div class="paneTop">
+              <div class="paneTitle">Graph B</div>
+              <div class="paneMeta" id="metaB"></div>
+            </div>
+            <div class="canvasWrap">
+              <canvas id="canvasB" aria-label="Graph B canvas"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <aside class="side">
+          <section class="card">
+            <div class="cardTitle">How to play</div>
+            <div class="cardBody">
+              <p>
+                Click a node in either graph. That is Spoiler’s move. Then click a node in the other
+                graph to respond as Duplicator.
+              </p>
+              <p>
+                After each pair, the mapping must still look like an isomorphism on the picked nodes.
+                If it breaks, Spoiler wins. If you survive all rounds, Duplicator wins.
+              </p>
+              <p class="hint" id="hintLine"></p>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="cardTitle">Status</div>
+            <div class="cardBody">
+              <div class="statusGrid">
+                <div class="k">Round</div>
+                <div class="v" id="roundLine">0 / 4</div>
+                <div class="k">Turn</div>
+                <div class="v" id="turnLine">Pick a Spoiler node</div>
+                <div class="k">Mapping</div>
+                <div class="v" id="mapLine">∅</div>
+              </div>
+              <div class="log" id="log" aria-label="Event log"></div>
+            </div>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="footer">
+        <div class="tiny">
+          Tip: “Spoiler move” picks a hard node. “Auto respond” chooses a legal reply when one exists.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

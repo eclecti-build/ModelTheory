@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Soft Systems</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <header class="hud" aria-live="polite">
+        <div class="hud__title">Soft Systems</div>
+        <div class="hud__row">
+          <button id="btnPause" type="button" class="hud__btn" aria-pressed="false">Pause</button>
+          <button id="btnReseed" type="button" class="hud__btn">Reseed</button>
+          <button id="btnHelp" type="button" class="hud__btn" aria-expanded="false">Help</button>
+        </div>
+      </header>
+
+      <section id="help" class="help" hidden>
+        <p>
+          Move your pointer to bend the field. Scroll to change scale. Click to pin a point. Press space to reseed.
+        </p>
+        <p class="help__fine">
+          If your device cannot run WebGL, you will see a fallback.
+        </p>
+      </section>
+
+      <div id="stage" class="stage" role="img" aria-label="A responsive, interactive color field.">
+        <canvas id="gl" class="stage__canvas" aria-hidden="true"></canvas>
+
+        <div id="fallback" class="fallback" hidden>
+          <div class="fallback__card">
+            <h1 class="fallback__title">Soft Systems</h1>
+            <p class="fallback__copy">
+              This piece uses WebGL. Your browser or device does not support it right now.
+            </p>
+            <svg class="fallback__svg" viewBox="0 0 800 500" role="img" aria-label="A static pastel contour map.">
+              <defs>
+                <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#ff9aa7" stop-opacity="0.85" />
+                  <stop offset="45%" stop-color="#7dd3fc" stop-opacity="0.8" />
+                  <stop offset="100%" stop-color="#fce7a8" stop-opacity="0.9" />
+                </linearGradient>
+                <filter id="blur" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="6" />
+                </filter>
+              </defs>
+              <rect x="0" y="0" width="800" height="500" fill="#f6f1e7" />
+              <g opacity="0.95" filter="url(#blur)">
+                <path
+                  d="M -50 340 C 120 240, 220 420, 370 330 S 600 220, 880 310 L 880 560 L -50 560 Z"
+                  fill="url(#g1)"
+                />
+                <path
+                  d="M -30 220 C 150 160, 310 250, 430 200 S 640 120, 860 190 L 860 0 L -30 0 Z"
+                  fill="#b5ead7"
+                  opacity="0.55"
+                />
+                <path
+                  d="M 90 510 C 210 390, 260 410, 380 370 S 630 300, 740 420"
+                  fill="none"
+                  stroke="#6b7280"
+                  stroke-width="10"
+                  stroke-linecap="round"
+                  opacity="0.25"
+                />
+                <path
+                  d="M 40 80 C 160 40, 310 110, 430 80 S 620 10, 780 60"
+                  fill="none"
+                  stroke="#6b7280"
+                  stroke-width="10"
+                  stroke-linecap="round"
+                  opacity="0.22"
+                />
+              </g>
+              <g opacity="0.45">
+                <path d="M 0 300 C 140 250, 250 380, 420 310 S 650 240, 800 290" fill="none" stroke="#111827" stroke-width="2" />
+                <path d="M 0 330 C 150 280, 260 410, 430 340 S 660 260, 800 320" fill="none" stroke="#111827" stroke-width="2" />
+                <path d="M 0 360 C 160 310, 270 440, 440 370 S 670 290, 800 350" fill="none" stroke="#111827" stroke-width="2" />
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

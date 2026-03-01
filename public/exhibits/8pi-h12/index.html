@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase Space</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  color: #8888aa;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  font-size: 11px;
+  line-height: 1.6;
+  opacity: 0.5;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.4s;
+}
+
+#info.faded { opacity: 0.15; }
+
+#params {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  font-size: 11px;
+  line-height: 1.6;
+  text-align: right;
+  opacity: 0.4;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">
+  click + drag to perturb the field<br>
+  scroll to zoom
+</div>
+<div id="params"></div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+  const paramsEl = document.getElementById('params');
+
+  let W, H, cx, cy;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    cx = W / 2;
+    cy = H / 2;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Clifford attractor parameters
+  let a = -1.7;
+  let b = 1.3;
+  let c = -0.1;
+  let d = -1.2;
+
+  // Target parameters for smooth interpolation
+  let ta = a, tb = b, tc = c, td = d;
+
+  const NUM_PARTICLES = 12000;
+  const TRAIL_LENGTH = 8;
+
+  let zoom = 1;
+  let targetZoom = 1;
+  const SCALE_BASE = 90;
+
+  class Particle {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.x = (Math.random() - 0.5) * 4;
+      this.y = (Math.random() - 0.5) * 4;
+      this.trail = [];
+      this.age = 0;
+      this.maxAge = 200 + Math.random() * 600;
+      this.hueOffset = Math.random() * 60 - 30;
+    }
+
+    step() {
+      const nx = Math.sin(a * this.y) + c * Math.cos(a * this.x);
+      const ny = Math.sin(b * this.x) + d * Math.cos(b * this.y);
+
+      const dx = nx - this.x;
+      const dy = ny - this.y;
+      const speed = Math.sqrt(dx * dx + dy * dy);
+
+      this.trail.push({ x: this.x, y: this.y, speed });
+      if (this.trail.length > TRAIL_LENGTH) {
+        this.trail.shift();
+      }
+
+      this.x = nx;
+      this.y = ny;
+      this.age++;
+
+      if (this.age > this.maxAge || !isFinite(this.x) || !isFinite(this.y)) {
+        this.reset();
+      }
+    }
+  }
+
+  const particles = [];
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    particles.push(new Particle());
+  }
+
+  // Mouse interaction
+  let mouseDown = false;
+  let mouseX = 0, mouseY = 0;
+  let prevMouseX = 0, prevMouseY = 0;
+  let interacting = false;
+  let interactionTimer = 0;
+
+  canvas.addEventListener('mousedown', (e) => {
+    mouseDown = true;
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    prevMouseX = mouseX;
+    prevMouseY = mouseY;
+    interacting = true;
+    interactionTimer = 0;
+    info.classList.add('faded');
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    if (!mouseDown) return;
+    prevMouseX = mouseX;
+    prevMouseY = mouseY;
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+
+    const dx = (mouseX - prevMouseX) / W;
+    const dy = (mouseY - prevMouseY) / H;
+
+    ta += dx * 2.0;
+    tb += dy * 2.0;
+    tc += dx * 1.5;
+    td -= dy * 1.5;
+
+    ta = clamp(ta, -3, 3);
+    tb = clamp(tb, -3, 3);
+    tc = clamp(tc, -3, 3);
+    td = clamp(td, -3, 3);
+  });
+
+  canvas.addEventListener('mouseup', () => {
+    mouseDown = false;
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? 0.9 : 1.1;
+    targetZoom = clamp(targetZoom * delta, 0.3, 8);
+  }, { passive: false });
+
+  // Touch support
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouseDown = true;
+    mouseX = t.clientX;
+    mouseY = t.clientY;
+    prevMouseX = mouseX;
+    prevMouseY = mouseY;
+    interacting = true;
+    interactionTimer = 0;
+    info.classList.add('faded');
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (!mouseDown) return;
+    const t = e.touches[0];
+    prevMouseX = mouseX;
+    prevMouseY = mouseY;
+    mouseX = t.clientX;
+    mouseY = t.clientY;
+
+    const dx = (mouseX - prevMouseX) / W;
+    const dy = (mouseY - prevMouseY) / H;
+
+    ta += dx * 2.0;
+    tb += dy * 2.0;
+    tc += dx * 1.5;
+    td -= dy * 1.5;
+
+    ta = clamp(ta, -3, 3);
+    tb = clamp(tb, -3, 3);
+    tc = clamp(tc, -3, 3);
+    td = clamp(td, -3, 3);
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function speedToColor(speed, hueOffset, alpha) {
+    const baseHue = 220 + speed * 140 + hueOffset;
+    const sat = 50 + speed * 40;
+    const light = 35 + speed * 45;
+    return `hsla(${baseHue % 360}, ${sat}%, ${light}%, ${alpha})`;
+  }
+
+  let frameCount = 0;
+
+  function draw() {
+    // Smooth parameter interpolation
+    const lerpRate = 0.02;
+    a = lerp(a, ta, lerpRate);
+    b = lerp(b, tb, lerpRate);
+    c = lerp(c, tc, lerpRate);
+    d = lerp(d, td, lerpRate);
+
+    zoom = lerp(zoom, targetZoom, 0.05);
+
+    const scale = SCALE_BASE * zoom;
+
+    // Fade the background
+    ctx.fillStyle = 'rgba(10, 10, 15, 0.12)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Step and draw particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.step();
+
+      if (p.trail.length < 2) continue;
+
+      const ageFade = Math.min(1, p.age / 30) * Math.min(1, (p.maxAge - p.age) / 60);
+
+      for (let j = 1; j < p.trail.length; j++) {
+        const prev = p.trail[j - 1];
+        const curr = p.trail[j];
+        const trailFade = j / p.trail.length;
+        const alpha = ageFade * trailFade * 0.45;
+
+        const sx = cx + curr.x * scale;
+        const sy = cy + curr.y * scale;
+        const px = cx + prev.x * scale;
+        const py = cy + prev.y * scale;
+
+        if (sx < -50 || sx > W + 50 || sy < -50 || sy > H + 50) continue;
+
+        const speed = clamp(curr.speed, 0, 2) / 2;
+
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(sx, sy);
+        ctx.strokeStyle = speedToColor(speed, p.hueOffset, alpha);
+        ctx.lineWidth = 0.6 + speed * 1.2;
+        ctx.stroke();
+      }
+    }
+
+    // Subtle glow at attractor center
+    if (frameCount % 3 === 0) {
+      const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, 120 * zoom);
+      gradient.addColorStop(0, 'rgba(80, 100, 200, 0.004)');
+      gradient.addColorStop(1, 'rgba(80, 100, 200, 0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(cx - 150, cy - 150, 300, 300);
+    }
+
+    // Update parameter display
+    if (frameCount % 10 === 0) {
+      paramsEl.innerHTML =
+        `a ${a.toFixed(3)}<br>` +
+        `b ${b.toFixed(3)}<br>` +
+        `c ${c.toFixed(3)}<br>` +
+        `d ${d.toFixed(3)}`;
+    }
+
+    // Auto-hide info text
+    if (interacting) {
+      interactionTimer++;
+      if (interactionTimer > 120) {
+        interacting = false;
+      }
+    }
+
+    frameCount++;
+    requestAnimationFrame(draw);
+  }
+
+  // Initial clear
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W * dpr, H * dpr);
+
+  // Stagger particle initialization so it doesn't all appear at once
+  for (let i = 0; i < particles.length; i++) {
+    particles[i].age = -Math.floor(Math.random() * 60);
+  }
+
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

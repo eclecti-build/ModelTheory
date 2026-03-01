@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0e;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 170, 155, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 3s ease;
+  font-family: 'Georgia', serif;
+}
+
+#info.faded { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move to inscribe</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H, dpr;
+  let mx = 0.5, my = 0.5;
+  let mouseActive = false;
+  let lastMoveTime = 0;
+  let frameCount = 0;
+  let timeOffset = Math.random() * 10000;
+
+  const fragments = [
+    'remember', 'dissolve', 'remain', 'trace', 'under', 'once',
+    'written', 'erased', 'still', 'before', 'after', 'beneath',
+    'surface', 'depth', 'echo', 'faint', 'was', 'will be',
+    'here', 'gone', 'almost', 'never quite', 'if only',
+    'again', 'lost', 'found', 'half', 'shadow', 'light',
+    'through', 'between', 'within', 'among', 'over',
+    'silence', 'voice', 'murmur', 'whisper', 'hush',
+    'layer', 'fold', 'crease', 'margin', 'edge',
+    'ink', 'dust', 'ash', 'salt', 'bone',
+    'time', 'tide', 'drift', 'silt', 'sediment',
+    'palimpsest', 'overwrite', 'pentimento', 'residue',
+    'the page turns itself', 'nothing is fully gone',
+    'what was written here', 'underneath, another',
+    'older than the ink', 'the hand that moved',
+  ];
+
+  const greekFragments = [
+    'γραφή', 'πάλιν', 'ψάω', 'λόγος', 'ἀρχή',
+    'χρόνος', 'μνήμη', 'ὕλη', 'σκιά', 'φῶς',
+  ];
+
+  const allText = fragments.concat(greekFragments);
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    mx = (e.clientX - rect.left) / rect.width;
+    my = (e.clientY - rect.top) / rect.height;
+    mouseActive = true;
+    lastMoveTime = performance.now();
+
+    if (!info.classList.contains('faded')) {
+      info.classList.add('faded');
+    }
+  }
+
+  function onTouchMove(e) {
+    e.preventDefault();
+    const t = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    mx = (t.clientX - rect.left) / rect.width;
+    my = (t.clientY - rect.top) / rect.height;
+    mouseActive = true;
+    lastMoveTime = performance.now();
+
+    if (!info.classList.contains('faded')) {
+      info.classList.add('faded');
+    }
+  }
+
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+
+  // Seeded-ish pseudo-random for deterministic sequences within a frame
+  let seed = 1;
+  function seededRandom() {
+    seed = (seed * 16807 + 0) % 2147483647;
+    return (seed - 1) / 2147483646;
+  }
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+  // Color palettes that shift slowly over time
+  function getColor(t, alpha) {
+    const cycle = (t * 0.00003 + timeOffset) % 1;
+    let r, g, b;
+
+    if (cycle < 0.25) {
+      const p = cycle / 0.25;
+      r = lerp(160, 120, p); g = lerp(140, 110, p); b = lerp(120, 100, p);
+    } else if (cycle < 0.5) {
+      const p = (cycle - 0.25) / 0.25;
+      r = lerp(120, 100, p); g = lerp(110, 130, p); b = lerp(100, 140, p);
+    } else if (cycle < 0.75) {
+      const p = (cycle - 0.5) / 0.25;
+      r = lerp(100, 140, p); g = lerp(130, 120, p); b = lerp(140, 110, p);
+    } else {
+      const p = (cycle - 0.75) / 0.25;
+      r = lerp(140, 160, p); g = lerp(120, 140, p); b = lerp(110, 120, p);
+    }
+
+    return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${alpha})`;
+  }
+
+  function getAccentColor(t, alpha) {
+    const cycle = (t * 0.00005 + timeOffset + 0.33) % 1;
+    let r, g, b;
+
+    if (cycle < 0.33) {
+      const p = cycle / 0.33;
+      r = lerp(180, 140, p); g = lerp(150, 160, p); b = lerp(130, 170, p);
+    } else if (cycle < 0.66) {
+      const p = (cycle - 0.33) / 0.33;
+      r = lerp(140, 170, p); g = lerp(160, 140, p); b = lerp(170, 130, p);
+    } else {
+      const p = (cycle - 0.66) / 0.34;
+      r = lerp(170, 180, p); g = lerp(140, 150, p); b = lerp(130, 130, p);
+    }
+
+    return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${alpha})`;
+  }
+
+  // Draw a single text fragment
+  function drawTextFragment(t) {
+    seed = (frameCount * 7 + Math.floor(t * 0.01)) | 0;
+    const text = allText[Math.floor(seededRandom() * allText.length)];
+    const isGreek = greekFragments.includes(text);
+
+    const baseSize = isGreek ? lerp(10, 20, seededRandom()) : lerp(9, 28, seededRandom());
+    const size = baseSize * (0.8 + 0.4 * Math.sin(t * 0.0001 + seededRandom() * 6));
+
+    const x = seededRandom() * W;
+    const y = seededRandom() * H;
+
+    const distToMouse = Math.sqrt(
+      Math.pow((x / W - mx) * 2, 2) + Math.pow((y / H - my) * 2, 2)
+    );
+    const influence = mouseActive ? Math.max(0, 1 - distToMouse * 1.5) : 0.3;
+
+    const alpha = clamp(0.01 + influence * 0.06, 0.005, 0.07);
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((seededRandom() - 0.5) * 0.4 + Math.sin(t * 0.00008) * 0.1);
+
+    const isItalic = seededRandom() > 0.6;
+    ctx.font = `${isItalic ? 'italic ' : ''}${Math.round(size)}px Georgia, "Times New Roman", serif`;
+    ctx.fillStyle = getColor(t, alpha);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+
+  // Draw geometric traces
+  function drawGeometry(t) {
+    const now = t * 0.0001;
+    const count = mouseActive ? 4 : 2;
+
+    for (let i = 0; i < count; i++) {
+      seed = (frameCount * 13 + i * 997) | 0;
+
+      const cx = seededRandom() * W;
+      const cy = seededRandom() * H;
+
+      const distToMouse = Math.sqrt(
+        Math.pow((cx / W - mx), 2) + Math.pow((cy / H - my), 2)
+      );
+      const influence = mouseActive ? Math.max(0, 1 - distToMouse * 2) : 0.2;
+
+      const shapeType = seededRandom();
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      if (shapeType < 0.35) {
+        // Circles
+        const radius = lerp(20, 180, seededRandom()) * (0.5 + influence);
+        const alpha = clamp(0.003 + influence * 0.015, 0.002, 0.02);
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = getAccentColor(t, alpha);
+        ctx.lineWidth = lerp(0.3, 1.5, seededRandom());
+        ctx.stroke();
+
+      } else if (shapeType < 0.6) {
+        // Lines
+        const len = lerp(40, 300, seededRandom()) * (0.5 + influence);
+        const angle = seededRandom() * Math.PI * 2 + now * 0.3;
+        const alpha = clamp(0.004 + influence * 0.02, 0.002, 0.025);
+
+        ctx.beginPath();
+        ctx.moveTo(cx - Math.cos(angle) * len / 2, cy - Math.sin(angle) * len / 2);
+        ctx.lineTo(cx + Math.cos(angle) * len / 2, cy + Math.sin(angle) * len / 2);
+        ctx.strokeStyle = getColor(t, alpha);
+        ctx.lineWidth = lerp(0.2, 1.0, seededRandom());
+        ctx.stroke();
+
+      } else if (shapeType < 0.8) {
+        // Rectangles
+        const w = lerp(30, 200, seededRandom()) * (0.4 + influence * 0.8);
+        const h = lerp(20, 140, seededRandom()) * (0.4 + influence * 0.8);
+        const angle = (seededRandom() - 0.5) * 0.5 + Math.sin(now + i) * 0.15;
+        const alpha = clamp(0.003 + influence * 0.012, 0.002, 0.018);
+
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        ctx.strokeStyle = getAccentColor(t, alpha);
+        ctx.lineWidth = lerp(0.3, 1.0, seededRandom());
+        ctx.strokeRect(-w / 2, -h / 2, w, h);
+
+      } else {
+        // Polygons
+        const sides = 3 + Math.floor(seededRandom() * 5);
+        const radius = lerp(15, 120, seededRandom()) * (0.5 + influence);
+        const angle = now * 0.2 + seededRandom() * Math.PI;
+        const alpha = clamp(0.003 + influence * 0.015, 0.002, 0.02);
+
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        for (let s = 0; s <= sides; s++) {
+          const a = (s / sides) * Math.PI * 2;
+          const px = Math.cos(a) * radius;
+          const py = Math.sin(a) * radius;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = getColor(t, alpha);
+        ctx.lineWidth = lerp(0.3, 1.2, seededRandom());
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  // Draw cursor trace (near the pointer)
+  function drawCursorTrace(t) {
+    if (!mouseActive) return;
+
+    const cx = mx * W;
+    const cy = my * H;
+
+    for (let i = 0; i < 3; i++) {
+      seed = (frameCount * 31 + i * 71) | 0;
+      const offsetX = (seededRandom() - 0.5) * 100;
+      const offsetY = (seededRandom() - 0.5) * 100;
+
+      const text = allText[Math.floor(seededRandom() * allText.length)];
+      const size = lerp(11, 22, seededRandom());
+      const alpha = lerp(0.03, 0.08, seededRandom());
+
+      ctx.save();
+      ctx.translate(cx + offsetX, cy + offsetY);
+      ctx.rotate((seededRandom() - 0.5) * 0.6);
+      ctx.font = `${seededRandom() > 0.5 ? 'italic ' : ''}${Math.round(size)}px Georgia, serif`;
+      ctx.fillStyle = getAccentColor(t, alpha);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    }
+
+    // A faint ring at the cursor
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const ringRadius = 30 + Math.sin(t * 0.002) * 10;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
+    ctx.strokeStyle = getAccentColor(t, 0.015);
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Draw ruled lines (like old paper)
+  function drawRuledLines(t) {
+    if (frameCount % 120 !== 0) return;
+
+    seed = (frameCount * 3) | 0;
+    const lineY = seededRandom() * H;
+    const alpha = 0.006;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.beginPath();
+    ctx.moveTo(0, lineY);
+    ctx.lineTo(W, lineY);
+    ctx.strokeStyle = getColor(t, alpha);
+    ctx.lineWidth = 0.3;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Slow fade effect (partial clear)
+  function fade() {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(10, 10, 14, 0.008)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // Deeper periodic fade to prevent total saturation
+  function periodicDeepFade(t) {
+    if (frameCount % 600 === 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = 'rgba(10, 10, 14, 0.03)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+  }
+
+  // Draw a marginal annotation (edge text)
+  function drawMarginalia(t) {
+    if (frameCount % 90 !== 0) return;
+
+    seed = (frameCount * 17) | 0;
+    const side = seededRandom() > 0.5 ? 'left' : 'right';
+    const y = seededRandom() * H;
+    const x = side === 'left' ? lerp(8, 40, seededRandom()) : W - lerp(8, 40, seededRandom());
+
+    const text = allText[Math.floor(seededRandom() * allText.length)];
+    const size = lerp(7, 12, seededRandom());
+    const alpha = 0.025;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(side === 'left' ? -Math.PI / 2 : Math.PI / 2);
+    ctx.font = `italic ${Math.round(size)}px Georgia, serif`;
+    ctx.fillStyle = getColor(t, alpha);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+
+  // Strikethrough / correction marks
+  function drawCorrections(t) {
+    if (frameCount % 200 !== 0) return;
+
+    seed = (frameCount * 43) | 0;
+    const cx = seededRandom() * W;
+    const cy = seededRandom() * H;
+    const width = lerp(30, 120, seededRandom());
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.translate(cx, cy);
+    ctx.rotate((seededRandom() - 0.5) * 0.2);
+
+    // A wavy strikethrough
+    ctx.beginPath();
+    for (let px = -width / 2; px <= width / 2; px += 2) {
+      const py = Math.sin(px * 0.1 + t * 0.001) * 2;
+      if (px === -width / 2) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = getAccentColor(t, 0.02);
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Faint page number or date
+  function drawPageNumber(t) {
+    if (frameCount % 500 !== 0) return;
+
+    seed = (frameCount * 59) | 0;
+    const num = Math.floor(seededRandom() * 400) + 1;
+    const x = W / 2 + (seededRandom() - 0.5) * 60;
+    const y = H - lerp(10, 30, seededRandom());
+
+    ctx.save();
+    ctx.font = `${lerp(8, 11, seededRandom())}px Georgia, serif`;
+    ctx.fillStyle = getColor(t, 0.015);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(num), x, y);
+    ctx.restore();
+  }
+
+  function frame(t) {
+    frameCount++;
+
+    // Decay check: if mouse is idle for 4 seconds, reduce activity
+    if (mouseActive && (t - lastMoveTime > 4000)) {
+      mouseActive = false;
+    }
+
+    fade();
+    periodicDeepFade(t);
+
+    // Draw layers
+    const textCount = mouseActive ? 3 : 1;
+    for (let i = 0; i < textCount; i++) {
+      drawTextFragment(t + i * 1000);
+    }
+
+    drawGeometry(t);
+    drawCursorTrace(t);
+    drawRuledLines(t);
+    drawMarginalia(t);
+    drawCorrections(t);
+    drawPageNumber(t);
+
+    requestAnimationFrame(frame);
+  }
+
+  // Initial dark fill
+  ctx.fillStyle = '#0a0a0e';
+  ctx.fillRect(0, 0, W, H);
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

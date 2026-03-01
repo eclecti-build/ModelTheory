@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Small Model Finder</title>
+    <meta
+      name="description"
+      content="Toggle axioms for a relation. The machine searches for a small model, or gets stuck and shows why."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <section id="left">
+        <header>
+          <div class="title">Small Model Finder</div>
+          <div class="sub">
+            Pick axioms for a single relation R. It searches for a tiny model.
+            If it cannot settle, it tells you what breaks.
+          </div>
+        </header>
+
+        <section class="card">
+          <div class="row">
+            <label class="field">
+              <span>Size</span>
+              <input id="n" type="range" min="2" max="12" step="1" />
+              <span id="nLabel" class="mono">6</span>
+            </label>
+          </div>
+
+          <div class="row">
+            <label class="field">
+              <span>Heat</span>
+              <input id="heat" type="range" min="0" max="1" step="0.001" />
+              <span id="heatLabel" class="mono">0.35</span>
+            </label>
+          </div>
+
+          <div class="row buttons">
+            <button id="run" class="btn" type="button" aria-pressed="true">
+              Running
+            </button>
+            <button id="shake" class="btn" type="button">Shake</button>
+            <button id="clear" class="btn" type="button">Clear</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="cardTitle">Axioms</div>
+          <div class="grid">
+            <label class="check"
+              ><input id="reflexive" type="checkbox" /> Reflexive</label
+            >
+            <label class="check"
+              ><input id="irreflexive" type="checkbox" /> Irreflexive</label
+            >
+            <label class="check"
+              ><input id="symmetric" type="checkbox" /> Symmetric</label
+            >
+            <label class="check"
+              ><input id="antisymmetric" type="checkbox" /> Antisymmetric</label
+            >
+            <label class="check"
+              ><input id="transitive" type="checkbox" /> Transitive</label
+            >
+            <label class="check"
+              ><input id="serial" type="checkbox" /> Serial</label
+            >
+            <label class="check"
+              ><input id="functional" type="checkbox" /> Functional</label
+            >
+            <label class="check"
+              ><input id="total" type="checkbox" /> Total</label
+            >
+            <label class="check"
+              ><input id="acyclic" type="checkbox" /> Acyclic</label
+            >
+          </div>
+          <div class="hint">
+            Tip. Try Transitive plus Irreflexive. Then add Total.
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="row split">
+            <div>
+              <div class="cardTitle">Status</div>
+              <div id="status" class="status mono">Searching.</div>
+            </div>
+            <div class="right mono">
+              <div>Best: <span id="best">?</span></div>
+              <div>Now: <span id="now">?</span></div>
+            </div>
+          </div>
+          <div id="witness" class="witness mono"></div>
+        </section>
+
+        <footer class="fine">
+          Sound is optional. Click once to enable it.
+        </footer>
+      </section>
+
+      <section id="right" aria-label="Graph view">
+        <svg id="svg" viewBox="0 0 1000 1000" role="img" aria-label="Model">
+          <defs>
+            <marker
+              id="arrow"
+              viewBox="0 0 10 10"
+              refX="9.4"
+              refY="5"
+              markerWidth="8"
+              markerHeight="8"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" />
+            </marker>
+            <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="2.2" result="b" />
+              <feColorMatrix
+                in="b"
+                type="matrix"
+                values="
+                  1 0 0 0 0
+                  0 1 0 0 0
+                  0 0 1 0 0
+                  0 0 0 0.9 0"
+                result="g"
+              />
+              <feMerge>
+                <feMergeNode in="g" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+        </svg>
+      </section>
+    </main>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
+

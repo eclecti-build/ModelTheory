@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1a1612;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  color: rgba(200, 180, 160, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.8s;
+}
+
+#info.faded { opacity: 0; }
+
+#controls {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  gap: 8px;
+}
+
+#controls button {
+  background: rgba(200, 180, 160, 0.12);
+  border: 1px solid rgba(200, 180, 160, 0.2);
+  color: rgba(200, 180, 160, 0.6);
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+#controls button:hover {
+  background: rgba(200, 180, 160, 0.2);
+  color: rgba(200, 180, 160, 0.9);
+}
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<div id="info">click to drop water. drag to rain.</div>
+<div id="controls">
+  <button id="btn-reset">new terrain</button>
+  <button id="btn-rain">rain</button>
+</div>
+
+<script>
+'use strict';
+
+const canvas = document.getElementById('terrain');
+const ctx = canvas.getContext('2d');
+const info = document.getElementById('info');
+
+let W, H, cols, rows, cellSize;
+let heightMap, waterMap, sedimentMap, hardnessMap;
+let drops = [];
+let raining = false;
+let rainTimer = null;
+let frameCount = 0;
+let totalErosionEvents = 0;
+
+// Strata color palette: deep earth tones layered by elevation
+const strata = [
+  { depth: 0.00, color: [28, 22, 18] },     // deep bedrock
+  { depth: 0.12, color: [52, 38, 30] },     // dark stone
+  { depth: 0.22, color: [78, 55, 38] },     // iron-rich clay
+  { depth: 0.32, color: [110, 72, 45] },    // sandstone
+  { depth: 0.42, color: [140, 100, 58] },   // warm sediment
+  { depth: 0.52, color: [160, 130, 80] },   // sandy layer
+  { depth: 0.62, color: [130, 145, 75] },   // mossy transition
+  { depth: 0.72, color: [95, 125, 70] },    // low vegetation
+  { depth: 0.82, color: [70, 105, 65] },    // forest
+  { depth: 0.92, color: [160, 155, 145] },  // exposed rock
+  { depth: 1.00, color: [210, 205, 195] },  // snow/peak
+];
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+function lerpColor(c1, c2, t) {
+  return [
+    Math.round(lerp(c1[0], c2[0], t)),
+    Math.round(lerp(c1[1], c2[1], t)),
+    Math.round(lerp(c1[2], c2[2], t)),
+  ];
+}
+
+function getStrataColor(elevation) {
+  const e = clamp(elevation, 0, 1);
+  for (let i = 1; i < strata.length; i++) {
+    if (e <= strata[i].depth) {
+      const prev = strata[i - 1];
+      const curr = strata[i];
+      const t = (e - prev.depth) / (curr.depth - prev.depth);
+      return lerpColor(prev.color, curr.color, t);
+    }
+  }
+  return strata[strata.length - 1].color;
+}
+
+// Simplex-like noise via layered sine waves (no dependency needed)
+function noiseAt(x, y, seed) {
+  let val = 0;
+  val += Math.sin(x * 0.013 + seed) * Math.cos(y * 0.017 + seed * 1.3) * 0.5;
+  val += Math.sin(x * 0.029 + y * 0.023 + seed * 0.7) * 0.25;
+  val += Math.sin(x * 0.061 - y * 0.047 + seed * 2.1) * 0.125;
+  val += Math.sin(x * 0.11 + y * 0.09 + seed * 0.3) * 0.0625;
+  val += Math.cos(x * 0.007 + seed * 1.7) * Math.sin(y * 0.009 + seed * 0.9) * 0.35;
+  // Add some ridge-like features
+  const ridge = Math.abs(Math.sin(x * 0.02 + y * 0.015 + seed * 0.5));
+  val += ridge * 0.3;
+  return val;
+}
+
+function idx(col, row) { return row * cols + col; }
+
+function initTerrain() {
+  const seed = Math.random() * 1000;
+  heightMap = new Float32Array(cols * rows);
+  waterMap = new Float32Array(cols * rows);
+  sedimentMap = new Float32Array(cols * rows);
+  hardnessMap = new Float32Array(cols * rows);
+  drops = [];
+  totalErosionEvents = 0;
+
+  let minH = Infinity, maxH = -Infinity;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const nx = c * cellSize;
+      const ny = r * cellSize;
+      let h = noiseAt(nx, ny, seed);
+      // Edge falloff to create island-like shapes
+      const dx = (c / cols - 0.5) * 2;
+      const dy = (r / rows - 0.5) * 2;
+      const edgeDist = 1 - Math.sqrt(dx * dx + dy * dy) * 0.9;
+      h *= clamp(edgeDist, 0, 1);
+      heightMap[idx(c, r)] = h;
+      if (h < minH) minH = h;
+      if (h > maxH) maxH = h;
+    }
+  }
+
+  // Normalize to 0..1
+  const range = maxH - minH || 1;
+  for (let i = 0; i < heightMap.length; i++) {
+    heightMap[i] = (heightMap[i] - minH) / range;
+  }
+
+  // Hardness varies: lower areas are softer (sediment), peaks are harder (rock)
+  for (let i = 0; i < hardnessMap.length; i++) {
+    const h = heightMap[i];
+    hardnessMap[i] = 0.3 + h * 0.6 + (Math.random() * 0.1);
+  }
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  cellSize = Math.max(3, Math.floor(Math.min(W, H) / 220));
+  cols = Math.ceil(W / cellSize);
+  rows = Math.ceil(H / cellSize);
+  initTerrain();
+}
+
+// --- Water drop simulation ---
+
+class WaterDrop {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.vx = 0;
+    this.vy = 0;
+    this.water = 1.0;
+    this.sediment = 0;
+    this.speed = 0;
+    this.life = 80 + Math.random() * 60;
+    this.age = 0;
+    this.trail = [];
+  }
+}
+
+function getHeight(x, y) {
+  const c = Math.floor(x);
+  const r = Math.floor(y);
+  if (c < 0 || c >= cols - 1 || r < 0 || r >= rows - 1) return 0;
+
+  const fx = x - c;
+  const fy = y - r;
+  const h00 = heightMap[idx(c, r)];
+  const h10 = heightMap[idx(c + 1, r)];
+  const h01 = heightMap[idx(c, r + 1)];
+  const h11 = heightMap[idx(c + 1, r + 1)];
+
+  return lerp(lerp(h00, h10, fx), lerp(h01, h11, fx), fy);
+}
+
+function getGradient(x, y) {
+  const eps = 0.5;
+  const hL = getHeight(x - eps, y);
+  const hR = getHeight(x + eps, y);
+  const hU = getHeight(x, y - eps);
+  const hD = getHeight(x, y + eps);
+  return { gx: (hR - hL), gy: (hD - hU) };
+}
+
+function simulateDrop(drop) {
+  const inertia = 0.3;
+  const gravity = 4.0;
+  const evaporation = 0.015;
+  const erosionRate = 0.35;
+  const depositionRate = 0.25;
+  const minSlope = 0.005;
+  const erosionRadius = 2.0;
+
+  if (drop.age >= drop.life || drop.water < 0.01) return false;
+
+  const { gx, gy } = getGradient(drop.x, drop.y);
+
+  drop.vx = drop.vx * inertia - gx * gravity;
+  drop.vy = drop.vy * inertia - gy * gravity;
+
+  const speed = Math.sqrt(drop.vx * drop.vx + drop.vy * drop.vy);
+  if (speed > 0) {
+    drop.vx /= speed;
+    drop.vy /= speed;
+  }
+  drop.speed = speed;
+
+  const newX = drop.x + drop.vx;
+  const newY = drop.y + drop.vy;
+
+  if (newX < 1 || newX >= cols - 2 || newY < 1 || newY >= rows - 2) return false;
+
+  const oldH = getHeight(drop.x, drop.y);
+  const newH = getHeight(newX, newY);
+  const slope = oldH - newH;
+
+  const capacity = Math.max(Math.abs(slope), minSlope) * drop.speed * drop.water * 6;
+
+  if (drop.sediment > capacity || slope < 0) {
+    // Deposit sediment
+    const depositAmount = (slope < 0)
+      ? Math.min(drop.sediment, -slope)
+      : (drop.sediment - capacity) * depositionRate;
+
+    const dc = Math.floor(drop.x);
+    const dr = Math.floor(drop.y);
+    if (dc >= 0 && dc < cols && dr >= 0 && dr < rows) {
+      heightMap[idx(dc, dr)] += depositAmount * 0.25;
+      sedimentMap[idx(dc, dr)] += depositAmount * 0.1;
+    }
+    drop.sediment -= depositAmount;
+  } else {
+    // Erode terrain
+    const erodeAmount = Math.min((capacity - drop.sediment) * erosionRate, oldH * 0.5);
+    const iRadius = Math.ceil(erosionRadius);
+    const cx = Math.floor(drop.x);
+    const cy = Math.floor(drop.y);
+
+    for (let dy = -iRadius; dy <= iRadius; dy++) {
+      for (let dx = -iRadius; dx <= iRadius; dx++) {
+        const ec = cx + dx;
+        const er = cy + dy;
+        if (ec < 0 || ec >= cols || er < 0 || er >= rows) continue;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > erosionRadius) continue;
+        const weight = 1 - dist / erosionRadius;
+        const i = idx(ec, er);
+        const hardFactor = 1 / (hardnessMap[i] || 1);
+        const eroded = erodeAmount * weight * hardFactor * 0.15;
+        heightMap[i] -= eroded;
+        if (heightMap[i] < 0) heightMap[i] = 0;
+        totalErosionEvents++;
+      }
+    }
+    drop.sediment += erodeAmount;
+  }
+
+  // Add water to water map for visualization
+  const wc = Math.floor(newX);
+  const wr = Math.floor(newY);
+  if (wc >= 0 && wc < cols && wr >= 0 && wr < rows) {
+    waterMap[idx(wc, wr)] += 0.15;
+  }
+
+  drop.trail.push({ x: drop.x, y: drop.y });
+  if (drop.trail.length > 12) drop.trail.shift();
+
+  drop.x = newX;
+  drop.y = newY;
+  drop.water *= (1 - evaporation);
+  drop.age++;
+
+  return true;
+}
+
+// --- Rendering ---
+
+const imageDataCache = { data: null, w: 0, h: 0 };
+
+function render() {
+  // Decay water map
+  for (let i = 0; i < waterMap.length; i++) {
+    waterMap[i] *= 0.92;
+    if (waterMap[i] < 0.001) waterMap[i] = 0;
+  }
+
+  // Render terrain to canvas
+  const imgW = cols;
+  const imgH = rows;
+  if (!imageDataCache.data || imageDataCache.w !== imgW || imageDataCache.h !== imgH) {
+    imageDataCache.data = ctx.createImageData(imgW, imgH);
+    imageDataCache.w = imgW;
+    imageDataCache.h = imgH;
+  }
+
+  const imgData = imageDataCache.data;
+  const pixels = imgData.data;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = idx(c, r);
+      const h = clamp(heightMap[i], 0, 1);
+      const w = waterMap[i];
+      const sed = sedimentMap[i];
+
+      let color = getStrataColor(h);
+
+      // Subtle shading from neighbors
+      if (c > 0 && r > 0) {
+        const hLeft = heightMap[idx(c - 1, r)];
+        const hUp = heightMap[idx(c, r - 1)];
+        const shade = clamp((h - hLeft) * 8 + (h - hUp) * 8, -0.3, 0.3);
+        color = [
+          clamp(color[0] + shade * 60, 0, 255),
+          clamp(color[1] + shade * 50, 0, 255),
+          clamp(color[2] + shade * 40, 0, 255),
+        ];
+      }
+
+      // Sediment deposit tinting (slightly redder)
+      if (sed > 0.01) {
+        const sedFactor = clamp(sed * 3, 0, 0.4);
+        color[0] = lerp(color[0], 145, sedFactor);
+        color[1] = lerp(color[1], 95, sedFactor);
+        color[2] = lerp(color[2], 60, sedFactor);
+      }
+
+      // Water overlay: blue-ish translucent
+      if (w > 0.01) {
+        const wFactor = clamp(w * 0.6, 0, 0.7);
+        color[0] = lerp(color[0], 40, wFactor);
+        color[1] = lerp(color[1], 70, wFactor);
+        color[2] = lerp(color[2], 120, wFactor);
+      }
+
+      const pi = (r * cols + c) * 4;
+      pixels[pi] = color[0];
+      pixels[pi + 1] = color[1];
+      pixels[pi + 2] = color[2];
+      pixels[pi + 3] = 255;
+    }
+  }
+
+  // Draw scaled to canvas
+  ctx.imageSmoothingEnabled = false;
+  const tmpCanvas = document.createElement('canvas');
+  tmpCanvas.width = imgW;
+  tmpCanvas.height = imgH;
+  tmpCanvas.getContext('2d').putImageData(imgData, 0, 0);
+  ctx.drawImage(tmpCanvas, 0, 0, W, H);
+
+  // Draw active drop trails as thin lines
+  ctx.globalAlpha = 0.5;
+  for (const drop of drops) {
+    if (drop.trail.length < 2) continue;
+    ctx.beginPath();
+    ctx.strokeStyle = `rgba(100, 150, 210, ${clamp(drop.water * 0.5, 0.05, 0.4)})`;
+    ctx.lineWidth = 1;
+    const t0 = drop.trail[0];
+    ctx.moveTo(t0.x * cellSize, t0.y * cellSize);
+    for (let i = 1; i < drop.trail.length; i++) {
+      ctx.lineTo(drop.trail[i].x * cellSize, drop.trail[i].y * cellSize);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// --- Main loop ---
+
+function tick() {
+  // Simulate drops
+  drops = drops.filter(d => simulateDrop(d));
+
+  // Rain mode: add random drops
+  if (raining && frameCount % 2 === 0) {
+    for (let i = 0; i < 3; i++) {
+      const rx = 2 + Math.random() * (cols - 4);
+      const ry = 2 + Math.random() * (rows - 4);
+      drops.push(new WaterDrop(rx, ry));
+    }
+  }
+
+  render();
+  frameCount++;
+
+  // Fade info text after a while
+  if (frameCount > 300 && !info.classList.contains('faded')) {
+    info.classList.add('faded');
+  }
+
+  requestAnimationFrame(tick);
+}
+
+// --- Interaction ---
+
+let isMouseDown = false;
+
+function addDropsAt(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const x = (clientX - rect.left) / rect.width * cols;
+  const y = (clientY - rect.top) / rect.height * rows;
+  if (x < 2 || x >= cols - 2 || y < 2 || y >= rows - 2) return;
+
+  for (let i = 0; i < 5; i++) {
+    const ox = x + (Math.random() - 0.5) * 3;
+    const oy = y + (Math.random() - 0.5) * 3;
+    drops.push(new WaterDrop(clamp(ox, 2, cols - 3), clamp(oy, 2, rows - 3)));
+  }
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  isMouseDown = true;
+  addDropsAt(e.clientX, e.clientY);
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  if (isMouseDown) addDropsAt(e.clientX, e.clientY);
+});
+
+window.addEventListener('mouseup', () => { isMouseDown = false; });
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  for (const touch of e.touches) {
+    addDropsAt(touch.clientX, touch.clientY);
+  }
+  isMouseDown = true;
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (isMouseDown) {
+    for (const touch of e.touches) {
+      addDropsAt(touch.clientX, touch.clientY);
+    }
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { isMouseDown = false; });
+
+// Buttons
+document.getElementById('btn-reset').addEventListener('click', () => {
+  initTerrain();
+});
+
+document.getElementById('btn-rain').addEventListener('click', (e) => {
+  raining = !raining;
+  e.target.textContent = raining ? 'stop rain' : 'rain';
+  e.target.style.borderColor = raining ? 'rgba(100, 150, 210, 0.5)' : 'rgba(200, 180, 160, 0.2)';
+  e.target.style.color = raining ? 'rgba(100, 150, 210, 0.8)' : 'rgba(200, 180, 160, 0.6)';
+});
+
+// --- Init ---
+window.addEventListener('resize', resize);
+resize();
+tick();
+</script>
+</body>
+</html>

@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #1a1714;
+    font-family: 'Georgia', serif;
+  }
+  canvas {
+    display: block;
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+  }
+  #terrain { z-index: 1; }
+  #particles { z-index: 2; }
+  #ui {
+    position: absolute;
+    bottom: 16px; left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    color: rgba(200, 185, 165, 0.5);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-align: center;
+    pointer-events: none;
+    user-select: none;
+    transition: opacity 4s ease;
+  }
+  #ui.faded { opacity: 0; }
+  #age {
+    position: absolute;
+    top: 16px; right: 20px;
+    z-index: 10;
+    color: rgba(200, 185, 165, 0.3);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    user-select: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<canvas id="particles"></canvas>
+<div id="ui">click to reset the land</div>
+<div id="age"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  const terrainCanvas = document.getElementById('terrain');
+  const particleCanvas = document.getElementById('particles');
+  const tCtx = terrainCanvas.getContext('2d');
+  const pCtx = particleCanvas.getContext('2d');
+  const ui = document.getElementById('ui');
+  const ageEl = document.getElementById('age');
+
+  let W, H, cols, rows;
+  const SCALE = 4;
+  let terrain, particles;
+  let epoch = 0;
+  let noiseOffsetZ = 0;
+  const PARTICLE_COUNT_BASE = 2000;
+  let particleCount;
+  let fadeTimer;
+
+  // Perlin-like noise via a simple value noise with smoothing
+  // Using a permutation table approach
+  const PERM_SIZE = 512;
+  const perm = new Uint8Array(PERM_SIZE);
+  const gradX = new Float32Array(PERM_SIZE);
+  const gradY = new Float32Array(PERM_SIZE);
+
+  function initNoise() {
+    for (let i = 0; i < 256; i++) perm[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [perm[i], perm[j]] = [perm[j], perm[i]];
+    }
+    for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+    for (let i = 0; i < PERM_SIZE; i++) {
+      const a = Math.random() * Math.PI * 2;
+      gradX[i] = Math.cos(a);
+      gradY[i] = Math.sin(a);
+    }
+  }
+
+  function fade(t) {
+    return t * t * t * (t * (t * 6 - 15) + 10);
+  }
+
+  function lerp(a, b, t) {
+    return a + t * (b - a);
+  }
+
+  function noise2d(x, y) {
+    const xi = Math.floor(x) & 255;
+    const yi = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = fade(xf);
+    const v = fade(yf);
+
+    const aa = perm[perm[xi] + yi];
+    const ab = perm[perm[xi] + yi + 1];
+    const ba = perm[perm[xi + 1] + yi];
+    const bb = perm[perm[xi + 1] + yi + 1];
+
+    const x1 = lerp(gradX[aa] * xf + gradY[aa] * yf,
+                     gradX[ba] * (xf - 1) + gradY[ba] * yf, u);
+    const x2 = lerp(gradX[ab] * xf + gradY[ab] * (yf - 1),
+                     gradX[bb] * (xf - 1) + gradY[bb] * (yf - 1), u);
+    return lerp(x1, x2, v);
+  }
+
+  function fbm(x, y, octaves) {
+    let val = 0, amp = 1, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += noise2d(x * freq, y * freq) * amp;
+      max += amp;
+      amp *= 0.5;
+      freq *= 2;
+    }
+    return val / max;
+  }
+
+  // Color palette: stone to canyon
+  function terrainColor(depth) {
+    const d = Math.min(1, Math.max(0, depth));
+    // Dry stone (light) to deep canyon (dark warm)
+    const colors = [
+      { r: 195, g: 185, b: 168 }, // pale stone
+      { r: 168, g: 148, b: 120 }, // sandstone
+      { r: 142, g: 108, b: 82 },  // clay
+      { r: 115, g: 78, b: 58 },   // red earth
+      { r: 82, g: 55, b: 42 },    // deep canyon
+      { r: 48, g: 32, b: 28 },    // shadow
+    ];
+    const t = d * (colors.length - 1);
+    const i = Math.floor(t);
+    const f = t - i;
+    const c0 = colors[Math.min(i, colors.length - 1)];
+    const c1 = colors[Math.min(i + 1, colors.length - 1)];
+    return {
+      r: Math.round(c0.r + (c1.r - c0.r) * f),
+      g: Math.round(c0.g + (c1.g - c0.g) * f),
+      b: Math.round(c0.b + (c1.b - c0.b) * f),
+    };
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.floor(window.innerWidth * dpr);
+    H = Math.floor(window.innerHeight * dpr);
+    terrainCanvas.width = W;
+    terrainCanvas.height = H;
+    particleCanvas.width = W;
+    particleCanvas.height = H;
+    cols = Math.ceil(W / SCALE);
+    rows = Math.ceil(H / SCALE);
+  }
+
+  function initTerrain() {
+    terrain = new Float32Array(cols * rows);
+    // Slight initial variation from noise
+    const ox = Math.random() * 1000;
+    const oy = Math.random() * 1000;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const n = fbm((x * 0.008) + ox, (y * 0.008) + oy, 3);
+        terrain[y * cols + x] = Math.max(0, n * 0.02);
+      }
+    }
+  }
+
+  function initParticles() {
+    particleCount = Math.min(PARTICLE_COUNT_BASE, Math.floor((W * H) / 400));
+    particles = [];
+    for (let i = 0; i < particleCount; i++) {
+      particles.push(spawnParticle());
+    }
+  }
+
+  function spawnParticle() {
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: 0,
+      vy: 0,
+      life: Math.floor(80 + Math.random() * 200),
+      age: 0,
+      speed: 0,
+    };
+  }
+
+  function getFlowAngle(x, y) {
+    const nx = x / W * 3.5 + noiseOffsetZ * 0.3;
+    const ny = y / H * 3.5;
+    const angle = fbm(nx, ny, 4) * Math.PI * 4;
+    return angle;
+  }
+
+  function erode(px, py, speed) {
+    const cx = Math.floor(px / SCALE);
+    const cy = Math.floor(py / SCALE);
+    if (cx < 0 || cx >= cols || cy < 0 || cy >= rows) return;
+    const idx = cy * cols + cx;
+    const erosionAmount = 0.0003 + speed * 0.0004;
+    terrain[idx] = Math.min(1, terrain[idx] + erosionAmount);
+
+    // Slight spread to neighbors
+    const spread = erosionAmount * 0.15;
+    if (cx > 0) terrain[idx - 1] = Math.min(1, terrain[idx - 1] + spread);
+    if (cx < cols - 1) terrain[idx + 1] = Math.min(1, terrain[idx + 1] + spread);
+    if (cy > 0) terrain[idx - cols] = Math.min(1, terrain[idx - cols] + spread);
+    if (cy < rows - 1) terrain[idx + cols] = Math.min(1, terrain[idx + cols] + spread);
+  }
+
+  function updateParticles() {
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const angle = getFlowAngle(p.x, p.y);
+
+      // Flow follows noise, with slight gravity pull downward
+      const fx = Math.cos(angle) * 1.2;
+      const fy = Math.sin(angle) * 1.2 + 0.15;
+
+      p.vx = p.vx * 0.92 + fx * 0.08;
+      p.vy = p.vy * 0.92 + fy * 0.08;
+
+      // Terrain depth influences speed: deeper channels pull harder
+      const cx = Math.floor(p.x / SCALE);
+      const cy = Math.floor(p.y / SCALE);
+      let depthBoost = 1;
+      if (cx >= 0 && cx < cols && cy >= 0 && cy < rows) {
+        depthBoost = 1 + terrain[cy * cols + cx] * 1.5;
+      }
+
+      p.x += p.vx * depthBoost;
+      p.y += p.vy * depthBoost;
+      p.speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      p.age++;
+
+      erode(p.x, p.y, p.speed);
+
+      if (p.age > p.life || p.x < -10 || p.x > W + 10 || p.y < -10 || p.y > H + 10) {
+        particles[i] = spawnParticle();
+      }
+    }
+  }
+
+  function renderTerrain() {
+    const img = tCtx.createImageData(W, H);
+    const data = img.data;
+
+    for (let ty = 0; ty < rows; ty++) {
+      for (let tx = 0; tx < cols; tx++) {
+        const depth = terrain[ty * cols + tx];
+        const c = terrainColor(depth);
+
+        const x0 = tx * SCALE;
+        const y0 = ty * SCALE;
+        const x1 = Math.min(x0 + SCALE, W);
+        const y1 = Math.min(y0 + SCALE, H);
+
+        for (let py = y0; py < y1; py++) {
+          for (let px = x0; px < x1; px++) {
+            const idx = (py * W + px) * 4;
+            data[idx] = c.r;
+            data[idx + 1] = c.g;
+            data[idx + 2] = c.b;
+            data[idx + 3] = 255;
+          }
+        }
+      }
+    }
+    tCtx.putImageData(img, 0, 0);
+  }
+
+  function renderParticles() {
+    pCtx.clearRect(0, 0, W, H);
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const lifeRatio = p.age / p.life;
+      // Fade in and out
+      const alpha = Math.sin(lifeRatio * Math.PI) * 0.35;
+      if (alpha < 0.01) continue;
+
+      const cx = Math.floor(p.x / SCALE);
+      const cy = Math.floor(p.y / SCALE);
+      let depth = 0;
+      if (cx >= 0 && cx < cols && cy >= 0 && cy < rows) {
+        depth = terrain[cy * cols + cx];
+      }
+
+      // Particle color: lighter in shallow areas, blend into terrain in deep
+      const brightness = Math.floor(180 - depth * 80);
+      pCtx.fillStyle = `rgba(${brightness}, ${brightness - 10}, ${brightness - 20}, ${alpha})`;
+      pCtx.fillRect(Math.floor(p.x), Math.floor(p.y), 1, 1);
+    }
+  }
+
+  let frameCount = 0;
+  let terrainRenderTimer = 0;
+
+  function loop() {
+    updateParticles();
+    frameCount++;
+    epoch++;
+
+    // Slowly evolve the flow field
+    noiseOffsetZ += 0.00008;
+
+    // Render terrain every few frames for performance
+    terrainRenderTimer++;
+    if (terrainRenderTimer >= 3) {
+      renderTerrain();
+      terrainRenderTimer = 0;
+    }
+
+    renderParticles();
+
+    // Show geological age
+    const years = Math.floor(epoch * 100);
+    if (years < 1000000) {
+      ageEl.textContent = (years / 1000).toFixed(0) + ' thousand years';
+    } else {
+      ageEl.textContent = (years / 1000000).toFixed(1) + ' million years';
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  function reset() {
+    epoch = 0;
+    noiseOffsetZ = Math.random() * 100;
+    initNoise();
+    initTerrain();
+    initParticles();
+    terrainRenderTimer = 100; // force immediate render
+  }
+
+  function init() {
+    resize();
+    reset();
+    loop();
+
+    fadeTimer = setTimeout(() => {
+      ui.classList.add('faded');
+    }, 6000);
+  }
+
+  window.addEventListener('resize', () => {
+    resize();
+    initTerrain();
+    initParticles();
+  });
+
+  window.addEventListener('click', () => {
+    reset();
+    ui.classList.remove('faded');
+    clearTimeout(fadeTimer);
+    fadeTimer = setTimeout(() => {
+      ui.classList.add('faded');
+    }, 3000);
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>

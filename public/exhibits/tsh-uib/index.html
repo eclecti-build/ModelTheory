@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Looking Changes It</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html { background: #f4efe6; }
+body {
+  width: 100%; height: 100vh;
+  overflow: hidden;
+  background: #f4efe6;
+  cursor: none;
+  position: relative;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  position: absolute;
+  top: 0; left: 0;
+}
+#ghost-layer { pointer-events: none; z-index: 1; }
+#cursor-layer { pointer-events: none; z-index: 2; }
+#counter {
+  position: fixed;
+  bottom: 14px;
+  right: 18px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11px;
+  color: rgba(100, 75, 50, 0);
+  pointer-events: none;
+  user-select: none;
+  transition: color 3s ease;
+  z-index: 3;
+}
+#epitaph {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 15px;
+  color: rgba(100, 75, 50, 0);
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  line-height: 2;
+  letter-spacing: 0.04em;
+  transition: color 8s ease;
+  z-index: 3;
+  max-width: 80%;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<canvas id="ghost-layer"></canvas>
+<canvas id="cursor-layer"></canvas>
+<div id="counter"></div>
+<div id="epitaph">what remains is the looking</div>
+<script>
+(function() {
+  const PHRASES = [
+    "the shape of what was here before",
+    "you had a name for it once",
+    "held loosely enough to let go",
+    "the room where the light came in wrong",
+    "not the thing itself but the space after",
+    "a voice you could almost place",
+    "the weight of a door closing slowly",
+    "it was tuesday or maybe it wasn't",
+    "grass stains on a white dress",
+    "the sound of keys in an empty house",
+    "you were saying something important",
+    "the color of four in the afternoon",
+    "someone was standing right here",
+    "a list of things to remember",
+    "the pause before answering",
+    "fingerprints on cold glass",
+    "rain on a window you can't open",
+    "the feeling after the feeling",
+    "maps of places that moved",
+    "a photograph of the wrong day",
+    "the word that was on your tongue",
+    "dust in a beam of light",
+    "the last page you dog-eared",
+    "a clock that keeps different time",
+    "the smell of a borrowed book",
+    "corners you've already turned",
+    "what the mirror remembers",
+    "the thread you didn't pull",
+    "sleep talking about trains",
+    "a window left open in winter",
+    "the interval between two bells",
+    "chalk marks on a dark wall",
+    "handwriting you can't read anymore",
+    "the taste of a word you forgot",
+    "standing water in a stone bowl",
+    "branches moving without wind",
+    "the distance a whisper carries",
+    "a drawer full of other people's pens",
+    "the color of almost",
+    "trying to describe the sound of snow",
+    "the hinge of a day",
+    "waking from a dream about waking",
+    "a hallway that gets longer",
+    "the weight of an unfinished letter",
+    "tides in a glass of water",
+    "the angle of forgetting",
+    "rust on something you once polished",
+    "an appointment with no address",
+    "the grain of a voice on tape",
+    "counting the stairs in the dark",
+    "a crease in a map at the fold",
+    "the breath before speaking",
+    "windows in a house with no doors",
+    "the residue of looking",
+    "a jar of collected silence",
+    "the draft from a word left out",
+    "walking into a room and forgetting why",
+    "the frequency of an absent sound",
+    "names written in condensation",
+    "what settles when you stop stirring",
+  ];
+
+  const mainCanvas = document.getElementById('c');
+  const ctx = mainCanvas.getContext('2d');
+  const ghostCanvas = document.getElementById('ghost-layer');
+  const ghostCtx = ghostCanvas.getContext('2d');
+  const cursorCanvas = document.getElementById('cursor-layer');
+  const cursorCtx = cursorCanvas.getContext('2d');
+  const counterEl = document.getElementById('counter');
+  const epitaphEl = document.getElementById('epitaph');
+
+  let W, H, dpr;
+  let words = [];
+  let ghosts = [];
+  let stains = [];
+  let totalChars = 0;
+  let totalErased = 0;
+  let mouseX = -9999, mouseY = -9999;
+  let prevMouseX = -9999, prevMouseY = -9999;
+  let epitaphShown = false;
+  let counterShown = false;
+
+  const ERODE_RADIUS = 55;
+  const ERODE_RATE = 0.008;
+  const GHOST_FADE_RATE = 0.00015;
+  const CURSOR_RADIUS = 40;
+
+  class Word {
+    constructor(text, x, y, size) {
+      this.text = text;
+      this.chars = text.split('').map(() => ({
+        integrity: 1.0,
+        offsetX: 0,
+        offsetY: 0,
+        jitter: 0,
+        eroding: false,
+      }));
+      this.x = x;
+      this.y = y;
+      this.size = size;
+      this.dead = false;
+      this.opacity = 0;
+      this.charWidth = 0;
+    }
+
+    measure(ctx) {
+      ctx.font = this.size + 'px Georgia, "Times New Roman", serif';
+      this.charWidth = this.size * 0.55;
+    }
+
+    totalWidth() {
+      return this.chars.length * this.charWidth;
+    }
+
+    erode(mx, my) {
+      if (this.dead || mx < -999) return;
+      let anyAlive = false;
+
+      for (let i = 0; i < this.chars.length; i++) {
+        const ch = this.chars[i];
+        if (ch.integrity <= 0) continue;
+
+        const cx = this.x + i * this.charWidth + this.charWidth * 0.5;
+        const cy = this.y;
+        const dx = mx - cx, dy = my - cy;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist < ERODE_RADIUS) {
+          const proximity = 1.0 - dist / ERODE_RADIUS;
+          const erosion = ERODE_RATE * proximity * proximity;
+          ch.integrity = Math.max(0, ch.integrity - erosion);
+          ch.eroding = true;
+          ch.jitter = Math.min(ch.jitter + erosion * 8, 4);
+
+          if (ch.integrity <= 0) {
+            this.spawnGhost(i, cx, cy, ch);
+            this.spawnStain(cx, cy);
+            totalErased++;
+          }
+        } else {
+          ch.eroding = false;
+        }
+
+        if (ch.integrity > 0) anyAlive = true;
+      }
+      if (!anyAlive) this.dead = true;
+    }
+
+    spawnGhost(i, cx, cy, ch) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.1 + Math.random() * 0.15;
+      ghosts.push({
+        char: this.text[i],
+        x: cx + ch.offsetX,
+        y: cy + ch.offsetY,
+        size: this.size,
+        opacity: 0.3 + Math.random() * 0.1,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 0.05,
+        rotation: 0,
+        rotSpeed: (Math.random() - 0.5) * 0.002,
+        wobblePhase: Math.random() * Math.PI * 2,
+        wobbleFreq: 0.005 + Math.random() * 0.01,
+      });
+    }
+
+    spawnStain(cx, cy) {
+      stains.push({
+        x: cx,
+        y: cy,
+        radius: 2 + Math.random() * 3,
+        opacity: 0.06 + Math.random() * 0.04,
+      });
+    }
+
+    update() {
+      if (this.opacity < 1) this.opacity = Math.min(1, this.opacity + 0.015);
+
+      for (let ch of this.chars) {
+        ch.jitter *= 0.9;
+        if (ch.integrity > 0 && ch.integrity < 1) {
+          ch.offsetX += (Math.random() - 0.5) * ch.jitter;
+          ch.offsetY += (Math.random() - 0.5) * ch.jitter;
+          ch.offsetX *= 0.98;
+          ch.offsetY *= 0.98;
+        }
+      }
+    }
+
+    draw(ctx) {
+      if (this.dead) return;
+      ctx.font = this.size + 'px Georgia, "Times New Roman", serif';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i < this.chars.length; i++) {
+        const ch = this.chars[i];
+        if (ch.integrity <= 0) continue;
+
+        const alpha = ch.integrity * this.opacity;
+        const px = this.x + i * this.charWidth + ch.offsetX;
+        const py = this.y + ch.offsetY;
+
+        if (ch.integrity < 0.2) {
+          ctx.fillStyle = 'rgba(80, 60, 35, ' + (alpha * 0.4) + ')';
+          const s = this.size * ch.integrity * 0.4;
+          ctx.beginPath();
+          ctx.arc(px + this.charWidth * 0.3, py, Math.max(0.5, s), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ch.integrity < 0.5) {
+          ctx.save();
+          ctx.translate(px, py);
+          const rot = (1 - ch.integrity) * (Math.random() - 0.5) * 0.4;
+          ctx.rotate(rot);
+          ctx.globalAlpha = alpha * 0.7;
+          ctx.fillStyle = 'rgb(80, 60, 35)';
+          ctx.fillText(this.text[i], 0, 0);
+          ctx.restore();
+          ctx.globalAlpha = 1;
+        } else {
+          ctx.fillStyle = 'rgba(55, 40, 25, ' + alpha + ')';
+          ctx.fillText(this.text[i], px, py);
+        }
+      }
+    }
+  }
+
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function layout() {
+    words = [];
+    ghosts = [];
+    stains = [];
+    totalErased = 0;
+    totalChars = 0;
+    epitaphShown = false;
+    counterShown = false;
+    counterEl.style.color = 'rgba(100, 75, 50, 0)';
+    epitaphEl.style.color = 'rgba(100, 75, 50, 0)';
+
+    const vw = W / dpr;
+    const vh = H / dpr;
+    const lineHeight = Math.max(16, Math.min(26, vh / 30));
+    const fontSize = lineHeight * 0.72;
+    const marginX = Math.max(20, vw * 0.04);
+    const marginY = Math.max(20, vh * 0.04);
+    const usableW = vw - marginX * 2;
+
+    ctx.font = fontSize + 'px Georgia, "Times New Roman", serif';
+
+    const pool = shuffle([...PHRASES]);
+    let y = marginY + lineHeight;
+    let pi = 0;
+    let row = 0;
+
+    while (y < vh - marginY && pi < pool.length * 3) {
+      const phrase = pool[pi % pool.length];
+      pi++;
+      const estWidth = phrase.length * fontSize * 0.55;
+      if (estWidth > usableW) continue;
+
+      const indent = row % 3 === 0 ? 0 : row % 3 === 1 ? usableW * 0.08 : usableW * 0.03;
+      const x = marginX + indent + Math.random() * Math.max(0, usableW - estWidth - indent) * 0.3;
+
+      let collision = false;
+      for (const w of words) {
+        if (Math.abs(w.y - y) < lineHeight * 0.85) {
+          if (x < w.x + w.totalWidth() + 12 && x + estWidth + 12 > w.x) {
+            collision = true;
+            break;
+          }
+        }
+      }
+
+      if (!collision) {
+        const word = new Word(phrase, x, y, fontSize);
+        word.measure(ctx);
+        words.push(word);
+        totalChars += phrase.length;
+        y += lineHeight * (1.0 + Math.random() * 0.4);
+        row++;
+      } else {
+        y += lineHeight * 0.25;
+      }
+    }
+  }
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    W = mainCanvas.width = ghostCanvas.width = cursorCanvas.width = vw * dpr;
+    H = mainCanvas.height = ghostCanvas.height = cursorCanvas.height = vh * dpr;
+    mainCanvas.style.width = ghostCanvas.style.width = cursorCanvas.style.width = vw + 'px';
+    mainCanvas.style.height = ghostCanvas.style.height = cursorCanvas.style.height = vh + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ghostCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cursorCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    layout();
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  function pointerHandler(e) {
+    const r = mainCanvas.getBoundingClientRect();
+    mouseX = e.clientX - r.left;
+    mouseY = e.clientY - r.top;
+  }
+
+  mainCanvas.addEventListener('mousemove', pointerHandler);
+  mainCanvas.addEventListener('mouseenter', pointerHandler);
+  mainCanvas.addEventListener('mouseleave', () => { mouseX = -9999; mouseY = -9999; });
+
+  mainCanvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    pointerHandler(e.touches[0]);
+  }, { passive: false });
+  mainCanvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    pointerHandler(e.touches[0]);
+  }, { passive: false });
+  mainCanvas.addEventListener('touchend', () => { mouseX = -9999; mouseY = -9999; });
+
+  function drawStains() {
+    for (const s of stains) {
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(180, 160, 130, ' + s.opacity + ')';
+      ctx.fill();
+    }
+  }
+
+  function updateGhosts() {
+    ghostCtx.clearRect(0, 0, W / dpr, H / dpr);
+    for (let i = ghosts.length - 1; i >= 0; i--) {
+      const g = ghosts[i];
+      g.wobblePhase += g.wobbleFreq;
+      g.x += g.vx + Math.sin(g.wobblePhase) * 0.03;
+      g.y += g.vy;
+      g.vy -= 0.0005;
+      g.rotation += g.rotSpeed;
+      g.opacity -= GHOST_FADE_RATE;
+
+      if (g.opacity <= 0) {
+        ghosts.splice(i, 1);
+        continue;
+      }
+
+      ghostCtx.save();
+      ghostCtx.translate(g.x, g.y);
+      ghostCtx.rotate(g.rotation);
+      ghostCtx.font = g.size + 'px Georgia, "Times New Roman", serif';
+      ghostCtx.textBaseline = 'middle';
+      ghostCtx.textAlign = 'center';
+      ghostCtx.fillStyle = 'rgba(170, 145, 110, ' + g.opacity + ')';
+      ghostCtx.fillText(g.char, 0, 0);
+      ghostCtx.restore();
+    }
+  }
+
+  function drawCursor() {
+    cursorCtx.clearRect(0, 0, W / dpr, H / dpr);
+    if (mouseX < -999) return;
+
+    const grad = cursorCtx.createRadialGradient(mouseX, mouseY, 0, mouseX, mouseY, CURSOR_RADIUS);
+    grad.addColorStop(0, 'rgba(220, 200, 170, 0.12)');
+    grad.addColorStop(0.6, 'rgba(220, 200, 170, 0.04)');
+    grad.addColorStop(1, 'rgba(220, 200, 170, 0)');
+    cursorCtx.fillStyle = grad;
+    cursorCtx.beginPath();
+    cursorCtx.arc(mouseX, mouseY, CURSOR_RADIUS, 0, Math.PI * 2);
+    cursorCtx.fill();
+
+    cursorCtx.beginPath();
+    cursorCtx.arc(mouseX, mouseY, 2, 0, Math.PI * 2);
+    cursorCtx.fillStyle = 'rgba(120, 90, 60, 0.3)';
+    cursorCtx.fill();
+  }
+
+  function checkEpitaph() {
+    if (totalChars === 0) return;
+    const ratio = totalErased / totalChars;
+
+    if (!counterShown && totalErased > 0) {
+      counterShown = true;
+      counterEl.style.color = 'rgba(100, 75, 50, 0.25)';
+    }
+
+    if (!epitaphShown && ratio > 0.7) {
+      epitaphShown = true;
+      epitaphEl.style.color = 'rgba(100, 75, 50, 0.35)';
+    }
+
+    counterEl.textContent = totalErased > 0 ? totalErased + ' gone' : '';
+  }
+
+  function frame() {
+    ctx.clearRect(0, 0, W / dpr, H / dpr);
+
+    drawStains();
+
+    for (const word of words) {
+      if (!word.dead) {
+        word.erode(mouseX, mouseY);
+        word.update();
+        word.draw(ctx);
+      }
+    }
+
+    updateGhosts();
+    drawCursor();
+    checkEpitaph();
+
+    prevMouseX = mouseX;
+    prevMouseY = mouseY;
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

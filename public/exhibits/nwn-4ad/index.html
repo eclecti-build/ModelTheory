@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>nwn, rules</title>
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="top">
+        <div class="brand">
+          <div class="mark">nwn</div>
+          <div class="sub">a small rule notebook, a moving network</div>
+        </div>
+        <div class="controls">
+          <button id="runBtn" class="btn" type="button">Run</button>
+          <button id="stepBtn" class="btn" type="button">Step</button>
+          <button id="resetBtn" class="btn" type="button">Reset</button>
+          <button id="audioBtn" class="btn" type="button">Audio off</button>
+          <button id="helpBtn" class="btn" type="button">Help</button>
+        </div>
+      </header>
+
+      <main id="grid">
+        <section id="left" aria-label="Rule notebook">
+          <div class="panelHead">
+            <div class="panelTitle">Rules</div>
+            <div id="parseState" class="pill">OK</div>
+          </div>
+
+          <textarea
+            id="rules"
+            spellcheck="false"
+            aria-label="Rules editor"
+          ></textarea>
+
+          <div class="panelFoot">
+            <div class="hint">
+              Format: <code>AB -&gt; C</code> makes C when A and B touch.
+              Use <code>A -&gt; .</code> to delete A on contact with itself.
+            </div>
+            <div class="mini">
+              <button id="saveBtn" class="btn btnSmall" type="button">Save</button>
+              <button id="loadBtn" class="btn btnSmall" type="button">Load</button>
+              <button id="shuffleBtn" class="btn btnSmall" type="button">Shuffle</button>
+            </div>
+          </div>
+
+          <div class="panelHead">
+            <div class="panelTitle">Ink</div>
+            <div class="pill">Click canvas to place</div>
+          </div>
+
+          <div class="ink">
+            <label class="inkItem">
+              <span>Symbol</span>
+              <input id="inkSymbol" class="input" value="A" maxlength="1" />
+            </label>
+            <label class="inkItem">
+              <span>Brush</span>
+              <input id="inkCount" class="input" type="number" min="1" max="40" value="8" />
+            </label>
+            <label class="inkItem">
+              <span>Gravity</span>
+              <input id="grav" class="slider" type="range" min="0" max="100" value="18" />
+            </label>
+            <label class="inkItem">
+              <span>Friction</span>
+              <input id="fric" class="slider" type="range" min="0" max="100" value="42" />
+            </label>
+          </div>
+
+          <div class="stats">
+            <div><span class="k">Nodes</span> <span id="nodesV">0</span></div>
+            <div><span class="k">Events</span> <span id="eventsV">0</span></div>
+            <div><span class="k">FPS</span> <span id="fpsV">0</span></div>
+          </div>
+        </section>
+
+        <section id="right" aria-label="Network canvas">
+          <canvas id="c"></canvas>
+          <div id="toast" class="toast" aria-live="polite"></div>
+        </section>
+      </main>
+
+      <div id="help" class="modal" hidden>
+        <div class="card">
+          <div class="cardHead">
+            <div class="cardTitle">Help</div>
+            <button id="closeHelpBtn" class="btn" type="button">Close</button>
+          </div>
+          <div class="text">
+            This is a rule notebook. The network runs the rules, then drifts.
+          </div>
+          <ul class="list">
+            <li><b>Click</b> the canvas to drop ink (your symbol).</li>
+            <li><b>AB -&gt; C</b> means: if A and B get close, create C.</li>
+            <li><b>A -&gt; .</b> means: if A meets A, delete one.</li>
+            <li><b>Run</b> keeps it going. <b>Step</b> advances once.</li>
+            <li><b>Audio</b> is local. It plays short tones on rule events.</li>
+          </ul>
+          <div class="note">
+            Tip: Try rules that form cycles. Try three letters only, then add one.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="./main.js" type="module"></script>
+  </body>
+</html>

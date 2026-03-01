@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pebble Theater</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Pebble Theater</div>
+          <div class="sub">
+            Two finite graphs. A pebble game. A small solver that tells you who
+            can win in k rounds.
+          </div>
+        </div>
+        <div class="global">
+          <label class="field">
+            <span class="fieldLabel">Rounds</span>
+            <input id="rounds" type="range" min="1" max="6" value="3" />
+            <span class="fieldValue" id="roundsValue">3</span>
+          </label>
+          <button class="btn" id="analyzeBtn" type="button">Analyze</button>
+          <button class="btn ghost" id="resetGameBtn" type="button">
+            Reset game
+          </button>
+        </div>
+      </header>
+
+      <section class="grid">
+        <aside class="panel" id="panelA">
+          <div class="panelHead">
+            <div class="panelTitle">Graph A</div>
+            <div class="panelTools">
+              <label class="field compact">
+                <span class="fieldLabel">Nodes</span>
+                <input id="nA" type="range" min="3" max="6" value="5" />
+                <span class="fieldValue" id="nAValue">5</span>
+              </label>
+              <button class="btn ghost" id="randA" type="button">Random</button>
+              <button class="btn ghost" id="clearA" type="button">Clear</button>
+            </div>
+          </div>
+          <canvas class="graph" id="graphA"></canvas>
+          <div class="matrixWrap">
+            <div class="matrixTitle">Adjacency</div>
+            <div class="matrix" id="matrixA" role="grid" aria-label="Graph A adjacency matrix"></div>
+          </div>
+        </aside>
+
+        <section class="center">
+          <div class="centerHead">
+            <div class="status" id="status">
+              Click Analyze, or play as Spoiler by clicking a node.
+            </div>
+            <div class="modes">
+              <label class="toggle">
+                <input id="autoDup" type="checkbox" checked />
+                <span>Auto Duplicator</span>
+              </label>
+              <label class="toggle">
+                <input id="showHints" type="checkbox" checked />
+                <span>Show hints</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="stage">
+            <div class="stageRow">
+              <div class="card">
+                <div class="cardTitle">Move</div>
+                <div class="cardBody" id="moveHelp">
+                  Your turn: pick a vertex in either graph. Duplicator will
+                  answer in the other graph.
+                </div>
+              </div>
+              <div class="card">
+                <div class="cardTitle">Pebbles</div>
+                <div class="cardBody" id="pebbleList">None yet.</div>
+              </div>
+            </div>
+            <div class="log">
+              <div class="logTitle">Log</div>
+              <div class="logBody" id="log"></div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="panel" id="panelB">
+          <div class="panelHead">
+            <div class="panelTitle">Graph B</div>
+            <div class="panelTools">
+              <label class="field compact">
+                <span class="fieldLabel">Nodes</span>
+                <input id="nB" type="range" min="3" max="6" value="5" />
+                <span class="fieldValue" id="nBValue">5</span>
+              </label>
+              <button class="btn ghost" id="randB" type="button">Random</button>
+              <button class="btn ghost" id="clearB" type="button">Clear</button>
+            </div>
+          </div>
+          <canvas class="graph" id="graphB"></canvas>
+          <div class="matrixWrap">
+            <div class="matrixTitle">Adjacency</div>
+            <div class="matrix" id="matrixB" role="grid" aria-label="Graph B adjacency matrix"></div>
+          </div>
+        </aside>
+      </section>
+
+      <footer class="bottom">
+        <div class="foot">
+          This is the k-round pebble game on undirected graphs. A pebble
+          placement builds a partial map. Duplicator tries to keep it
+          adjacency-preserving.
+        </div>
+      </footer>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

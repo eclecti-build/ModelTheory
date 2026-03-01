@@ -3,7 +3,7 @@
 **Created:** 2026-02-26
 **Author:** Claude Opus 4.6 (research & spec), for implementation by follow-up agents
 **Validated:** 2026-02-26 (cross-referenced against codebase, log files, and batch-lib)
-**Status:** Validated, implementation-ready
+**Status:** COMPLETE (all 4 deliverables implemented as of 2026-02-28)
 **Depends on:** Existing batch pipeline (`scripts/batch.mjs`, `scripts/batch-lib.mjs`)
 
 ---

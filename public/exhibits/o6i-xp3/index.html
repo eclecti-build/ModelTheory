@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="title">
+          <div class="h1">Back-and-forth</div>
+          <div class="sub">
+            A small game: can a partial isomorphism survive k rounds?
+          </div>
+        </div>
+
+        <div class="controls">
+          <div class="row">
+            <label class="field">
+              <span class="label">Seed</span>
+              <input id="seed" inputmode="numeric" autocomplete="off" spellcheck="false" />
+            </label>
+            <button id="newGraphs" class="btn">New graphs</button>
+            <button id="resetGame" class="btn btn-ghost">Reset game</button>
+            <button id="undo" class="btn btn-ghost" disabled>Undo</button>
+          </div>
+
+          <div class="row">
+            <label class="field">
+              <span class="label">Nodes</span>
+              <input id="n" type="number" min="3" max="10" step="1" value="7" />
+            </label>
+            <label class="field">
+              <span class="label">Edge density</span>
+              <input id="p" type="range" min="0" max="100" value="35" />
+              <span id="pOut" class="mono"></span>
+            </label>
+            <label class="field">
+              <span class="label">Colors</span>
+              <input id="colors" type="number" min="1" max="4" step="1" value="2" />
+            </label>
+            <label class="field">
+              <span class="label">Rounds</span>
+              <input id="k" type="number" min="1" max="12" step="1" value="5" />
+            </label>
+            <label class="check">
+              <input id="showHints" type="checkbox" />
+              <span>Show legal replies</span>
+            </label>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="stage">
+          <div class="stageTop">
+            <div class="legend">
+              <div class="pill left">Structure A</div>
+              <div class="pill right">Structure B</div>
+            </div>
+            <div id="status" class="status" aria-live="polite"></div>
+          </div>
+
+          <div class="canvasWrap">
+            <canvas id="canvas"></canvas>
+            <div class="overlayHelp">
+              <div class="overlayText">
+                Click a node in either structure to play Spoiler.
+                Duplicator replies on the other side.
+              </div>
+            </div>
+          </div>
+
+          <div class="smallprint">
+            Rule: after each round, the chosen pairs must preserve colors and adjacency among all
+            previously paired nodes. If Duplicator cannot reply, Spoiler wins. If Duplicator lasts
+            k rounds, Duplicator wins.
+          </div>
+        </section>
+
+        <aside class="side">
+          <section class="panel">
+            <div class="panelTitle">Log</div>
+            <ol id="log" class="log" aria-live="polite"></ol>
+          </section>
+
+          <section class="panel">
+            <div class="panelTitle">About</div>
+            <div class="about">
+              <p>
+                This is an Ehrenfeucht-Fraisse style back-and-forth game on two finite graphs with a
+                small color predicate. The mapping must remain a partial isomorphism.
+              </p>
+              <p>
+                The game is local and finite. It does not decide elementary equivalence. It does
+                show what the k-round view can or cannot distinguish.
+              </p>
+              <p class="muted">
+                Tip: try low edge density and k = 6. Then increase density. Watch how legal
+                replies shrink.
+              </p>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

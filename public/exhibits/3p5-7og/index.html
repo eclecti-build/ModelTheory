@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tessellation Garden</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #f4ede4;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+#garden {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tile {
+  transition: fill 3s ease, opacity 2s ease;
+  cursor: pointer;
+}
+
+.tile:hover {
+  filter: brightness(1.12);
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  color: #8a7e72;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  opacity: 0.6;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<div id="garden">
+  <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+</div>
+<div id="info">click to scatter seeds</div>
+<script>
+(function() {
+  const svg = document.getElementById('svg');
+  const NS = 'http://www.w3.org/2000/svg';
+
+  const palettes = [
+    ['#e8c4a2', '#d4a574', '#c9917a', '#b8d4c8', '#a3c4a8', '#d6c5b0', '#e2d5c3', '#c8b89a'],
+    ['#dbb5a0', '#c49882', '#e6d2b5', '#b5c9b7', '#9ab89e', '#d1bfa8', '#c4d4c0', '#e0cbb5'],
+    ['#f0d9c6', '#dfc1a8', '#c8a890', '#b6d0c4', '#a0c0a5', '#e5d4c0', '#d0c0a0', '#c5b595'],
+    ['#e0c8b0', '#d0b098', '#c09880', '#aac8b8', '#98b8a0', '#d8c0a8', '#c8b898', '#b8a888'],
+  ];
+
+  let currentPalette = palettes[Math.floor(Math.random() * palettes.length)];
+  let tiles = [];
+  let animFrame = null;
+  let time = 0;
+
+  function pickColor() {
+    return currentPalette[Math.floor(Math.random() * currentPalette.length)];
+  }
+
+  function hexToHSL(hex) {
+    let r = parseInt(hex.slice(1, 3), 16) / 255;
+    let g = parseInt(hex.slice(3, 5), 16) / 255;
+    let b = parseInt(hex.slice(5, 7), 16) / 255;
+    let max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h, s, l = (max + min) / 2;
+    if (max === min) { h = s = 0; }
+    else {
+      let d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      switch (max) {
+        case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
+        case g: h = ((b - r) / d + 2) / 6; break;
+        case b: h = ((r - g) / d + 4) / 6; break;
+      }
+    }
+    return [h * 360, s * 100, l * 100];
+  }
+
+  function hslToHex(h, s, l) {
+    h /= 360; s /= 100; l /= 100;
+    let r, g, b;
+    if (s === 0) { r = g = b = l; }
+    else {
+      const hue2rgb = (p, q, t) => {
+        if (t < 0) t += 1;
+        if (t > 1) t -= 1;
+        if (t < 1/6) return p + (q - p) * 6 * t;
+        if (t < 1/2) return q;
+        if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+        return p;
+      };
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1/3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1/3);
+    }
+    const toHex = x => {
+      const hex = Math.round(x * 255).toString(16);
+      return hex.length === 1 ? '0' + hex : hex;
+    };
+    return '#' + toHex(r) + toHex(g) + toHex(b);
+  }
+
+  function generateHexGrid() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    tiles = [];
+
+    const defs = document.createElementNS(NS, 'defs');
+    const filter = document.createElementNS(NS, 'filter');
+    filter.setAttribute('id', 'grain');
+    const turb = document.createElementNS(NS, 'feTurbulence');
+    turb.setAttribute('type', 'fractalNoise');
+    turb.setAttribute('baseFrequency', '0.65');
+    turb.setAttribute('numOctaves', '3');
+    turb.setAttribute('stitchTiles', 'stitch');
+    turb.setAttribute('result', 'noise');
+    const colorMatrix = document.createElementNS(NS, 'feColorMatrix');
+    colorMatrix.setAttribute('in', 'noise');
+    colorMatrix.setAttribute('type', 'saturate');
+    colorMatrix.setAttribute('values', '0');
+    colorMatrix.setAttribute('result', 'grayNoise');
+    const blend = document.createElementNS(NS, 'feBlend');
+    blend.setAttribute('in', 'SourceGraphic');
+    blend.setAttribute('in2', 'grayNoise');
+    blend.setAttribute('mode', 'multiply');
+    blend.setAttribute('result', 'final');
+    filter.appendChild(turb);
+    filter.appendChild(colorMatrix);
+    filter.appendChild(blend);
+    defs.appendChild(filter);
+    svg.appendChild(defs);
+
+    const mainGroup = document.createElementNS(NS, 'g');
+    mainGroup.setAttribute('filter', 'url(#grain)');
+    svg.appendChild(mainGroup);
+
+    const size = Math.max(28, Math.min(50, w / 24));
+    const hexH = size * 2;
+    const hexW = Math.sqrt(3) * size;
+    const vertSpacing = hexH * 0.75;
+    const horizSpacing = hexW;
+
+    const cols = Math.ceil(w / horizSpacing) + 2;
+    const rows = Math.ceil(h / vertSpacing) + 2;
+
+    for (let row = -1; row < rows; row++) {
+      for (let col = -1; col < cols; col++) {
+        const cx = col * horizSpacing + (row % 2 === 0 ? 0 : horizSpacing / 2);
+        const cy = row * vertSpacing;
+
+        const points = [];
+        for (let i = 0; i < 6; i++) {
+          const angle = (Math.PI / 180) * (60 * i - 30);
+          const px = cx + size * Math.cos(angle);
+          const py = cy + size * Math.sin(angle);
+          points.push(`${px},${py}`);
+        }
+
+        const polygon = document.createElementNS(NS, 'polygon');
+        const baseColor = pickColor();
+        polygon.setAttribute('points', points.join(' '));
+        polygon.setAttribute('fill', baseColor);
+        polygon.setAttribute('stroke', '#e8ddd0');
+        polygon.setAttribute('stroke-width', '0.5');
+        polygon.setAttribute('class', 'tile');
+        polygon.setAttribute('opacity', '0');
+
+        const tileData = {
+          el: polygon,
+          cx, cy,
+          baseColor,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.3 + Math.random() * 0.7,
+          targetOpacity: 0.7 + Math.random() * 0.3,
+          currentOpacity: 0,
+          growDelay: Math.sqrt(cx * cx + cy * cy) * 0.003 + Math.random() * 0.5,
+          born: time,
+          breathing: true,
+          rippleStrength: 0,
+        };
+
+        tiles.push(tileData);
+        mainGroup.appendChild(polygon);
+      }
+    }
+  }
+
+  function breathe(tileData, t) {
+    const elapsed = t - tileData.born;
+    if (elapsed < tileData.growDelay) return;
+
+    const growProgress = Math.min(1, (elapsed - tileData.growDelay) * 0.8);
+    const eased = 1 - Math.pow(1 - growProgress, 3);
+    tileData.currentOpacity = eased * tileData.targetOpacity;
+
+    const breathAmount = Math.sin(t * tileData.speed + tileData.phase) * 0.08;
+    const finalOpacity = Math.max(0, Math.min(1, tileData.currentOpacity + breathAmount));
+    tileData.el.setAttribute('opacity', finalOpacity.toFixed(3));
+
+    if (tileData.breathing) {
+      const [h, s, l] = hexToHSL(tileData.baseColor);
+      const shift = Math.sin(t * tileData.speed * 0.5 + tileData.phase) * 4;
+      const lShift = Math.sin(t * tileData.speed * 0.3 + tileData.phase + 1) * 3;
+      const newColor = hslToHex(h + shift, s, Math.min(90, Math.max(40, l + lShift)));
+      tileData.el.setAttribute('fill', newColor);
+    }
+
+    if (tileData.rippleStrength > 0.01) {
+      tileData.rippleStrength *= 0.96;
+      const [h, s, l] = hexToHSL(tileData.baseColor);
+      const boosted = hslToHex(h, Math.min(100, s + tileData.rippleStrength * 30), Math.min(85, l + tileData.rippleStrength * 15));
+      tileData.el.setAttribute('fill', boosted);
+    }
+  }
+
+  function animate() {
+    time += 0.016;
+    for (let i = 0; i < tiles.length; i++) {
+      breathe(tiles[i], time);
+    }
+    animFrame = requestAnimationFrame(animate);
+  }
+
+  function triggerRipple(x, y) {
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const dx = t.cx - x;
+      const dy = t.cy - y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const maxDist = 300;
+      if (dist < maxDist) {
+        const strength = 1 - (dist / maxDist);
+        t.rippleStrength = Math.max(t.rippleStrength, strength);
+        t.phase += strength * 0.5;
+
+        if (Math.random() < 0.3) {
+          t.baseColor = pickColor();
+        }
+      }
+    }
+  }
+
+  function scatterSeeds(x, y) {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const size = Math.max(28, Math.min(50, w / 24));
+
+    const mainGroup = svg.querySelector('g');
+    if (!mainGroup) return;
+
+    for (let i = 0; i < 5; i++) {
+      const cx = x + (Math.random() - 0.5) * 120;
+      const cy = y + (Math.random() - 0.5) * 120;
+      const tileSize = size * (0.4 + Math.random() * 0.6);
+
+      const sides = Math.random() < 0.5 ? 6 : (Math.random() < 0.5 ? 5 : 8);
+      const points = [];
+      for (let j = 0; j < sides; j++) {
+        const angle = (Math.PI * 2 / sides) * j - Math.PI / 2;
+        const wobble = 0.85 + Math.random() * 0.3;
+        const px = cx + tileSize * wobble * Math.cos(angle);
+        const py = cy + tileSize * wobble * Math.sin(angle);
+        points.push(`${px},${py}`);
+      }
+
+      const polygon = document.createElementNS(NS, 'polygon');
+      const baseColor = pickColor();
+      polygon.setAttribute('points', points.join(' '));
+      polygon.setAttribute('fill', baseColor);
+      polygon.setAttribute('stroke', '#e8ddd0');
+      polygon.setAttribute('stroke-width', '0.5');
+      polygon.setAttribute('class', 'tile');
+      polygon.setAttribute('opacity', '0');
+
+      const tileData = {
+        el: polygon,
+        cx, cy,
+        baseColor,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.4 + Math.random() * 0.8,
+        targetOpacity: 0.75 + Math.random() * 0.25,
+        currentOpacity: 0,
+        growDelay: 0.1 + Math.random() * 0.3,
+        born: time,
+        breathing: true,
+        rippleStrength: 0.8,
+      };
+
+      tiles.push(tileData);
+      mainGroup.appendChild(polygon);
+    }
+  }
+
+  svg.addEventListener('click', function(e) {
+    const rect = svg.getBoundingClientRect();
+    const scaleX = window.innerWidth / rect.width;
+    const scaleY = window.innerHeight / rect.height;
+    const x = (e.clientX - rect.left) * scaleX;
+    const y = (e.clientY - rect.top) * scaleY;
+    triggerRipple(x, y);
+    scatterSeeds(x, y);
+  });
+
+  svg.addEventListener('mousemove', function(e) {
+    if (e.buttons !== 1) return;
+    const rect = svg.getBoundingClientRect();
+    const scaleX = window.innerWidth / rect.width;
+    const scaleY = window.innerHeight / rect.height;
+    const x = (e.clientX - rect.left) * scaleX;
+    const y = (e.clientY - rect.top) * scaleY;
+    triggerRipple(x, y);
+  });
+
+  let cycleTick = 0;
+  setInterval(function() {
+    cycleTick++;
+    if (cycleTick % 20 === 0) {
+      currentPalette = palettes[Math.floor(Math.random() * palettes.length)];
+      const count = Math.floor(tiles.length * 0.08);
+      for (let i = 0; i < count; i++) {
+        const idx = Math.floor(Math.random() * tiles.length);
+        tiles[idx].baseColor = pickColor();
+      }
+    }
+  }, 1000);
+
+  let resizeTimeout;
+  window.addEventListener('resize', function() {
+    clearTimeout(resizeTimeout);
+    resizeTimeout = setTimeout(function() {
+      cancelAnimationFrame(animFrame);
+      time = 0;
+      generateHexGrid();
+      animate();
+    }, 200);
+  });
+
+  generateHexGrid();
+  animate();
+})();
+</script>
+</body>
+</html>

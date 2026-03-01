@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Xenoculture</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: rgba(255, 255, 255, 0.7);
+            font-family: monospace;
+            font-size: 12px;
+            pointer-events: none;
+            user-select: none;
+            text-shadow: 0 0 2px rgba(0,0,0,0.8);
+            z-index: 10;
+        }
+        .btn {
+            pointer-events: auto;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: #fff;
+            padding: 5px 10px;
+            cursor: pointer;
+            margin-top: 10px;
+            display: inline-block;
+        }
+        .btn:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gl"></canvas>
+    <div id="ui">
+        <p>XENOCULTURE // v2.0</p>
+        <p>FEED: <span id="val-feed">0.055</span> KILL: <span id="val-kill">0.062</span></p>
+        <div class="btn" id="btn-mutate">MUTATE STRAIN</div>
+        <div class="btn" id="btn-reset">CLEAR CULTURE</div>
+    </div>
+
+    <!-- Vertex Shader -->
+    <script id="vs" type="x-shader/x-vertex">
+        attribute vec2 position;
+        void main() {
+            gl_Position = vec4(position, 0.0, 1.0);
+        }
+    </script>
+
+    <!-- Fragment Shader (Simulation) -->
+    <script id="fs-sim" type="x-shader/x-fragment">
+        precision mediump float;
+        uniform vec2 u_resolution;
+        uniform sampler2D u_texture;
+        uniform vec2 u_mouse;
+        uniform float u_time;
+        uniform float u_click; // 0.0 or 1.0
+        uniform vec4 u_params; // f, k, dA, dB
+
+        // Hash function for noise
+        float hash(vec2 p) {
+            return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+        }
+
+        void main() {
+            vec2 uv = gl_FragCoord.xy / u_resolution;
+            vec2 pixel = 1.0 / u_resolution;
+            
+            // Glitch: Slight UV offset based on time and position
+            vec2 offset = vec2(0.0);
+            // if (mod(u_time, 10.0) > 9.0) {
+            //    offset = (vec2(hash(uv + u_time), hash(uv - u_time)) - 0.5) * 0.005;
+            // }
+
+            vec4 center = texture2D(u_texture, uv + offset);
+            float a = center.r;
+            float b = center.g;
+            
+            // Laplacian 3x3
+            float lapA = 0.0;
+            float lapB = 0.0;
+            
+            // Convolution kernel weights
+            float w0 = -1.0;
+            float w1 = 0.2;
+            float w2 = 0.05;
+            
+            // Neighbors
+            vec4 n1 = texture2D(u_texture, uv + vec2(0.0, -pixel.y));
+            vec4 n2 = texture2D(u_texture, uv + vec2(0.0, pixel.y));
+            vec4 n3 = texture2D(u_texture, uv + vec2(-pixel.x, 0.0));
+            vec4 n4 = texture2D(u_texture, uv + vec2(pixel.x, 0.0));
+            
+            vec4 n5 = texture2D(u_texture, uv + vec2(-pixel.x, -pixel.y));
+            vec4 n6 = texture2D(u_texture, uv + vec2(pixel.x, -pixel.y));
+            vec4 n7 = texture2D(u_texture, uv + vec2(-pixel.x, pixel.y));
+            vec4 n8 = texture2D(u_texture, uv + vec2(pixel.x, pixel.y));
+
+            lapA = w0 * a + w1 * (n1.r + n2.r + n3.r + n4.r) + w2 * (n5.r + n6.r + n7.r + n8.r);
+            lapB = w0 * b + w1 * (n1.g + n2.g + n3.g + n4.g) + w2 * (n5.g + n6.g + n7.g + n8.g);
+
+            // Reaction-Diffusion
+            float f = u_params.x;
+            float k = u_params.y;
+            float dA = u_params.z;
+            float dB = u_params.w;
+            
+            // Spatial Parameter Variation (The "Garden" aspect)
+            // Vary feed/kill rates based on position to create different "biomes"
+            float dist = length(uv - 0.5);
+            f += 0.02 * sin(dist * 10.0 - u_time * 0.2);
+            k += 0.01 * cos(uv.x * 5.0 + u_time * 0.1);
+
+            float reaction = a * b * b;
+            float newA = a + (dA * lapA - reaction + f * (1.0 - a));
+            float newB = b + (dB * lapB + reaction - (k + f) * b);
+            
+            // Interactive Seeding
+            float mouseDist = distance(gl_FragCoord.xy, u_mouse);
+            if (u_click > 0.5 && mouseDist < 20.0) {
+                newB = 0.9;
+            }
+            
+            gl_FragColor = vec4(clamp(newA, 0.0, 1.0), clamp(newB, 0.0, 1.0), 0.0, 1.0);
+        }
+    </script>
+
+    <!-- Fragment Shader (Render) -->
+    <script id="fs-render" type="x-shader/x-fragment">
+        precision mediump float;
+        uniform vec2 u_resolution;
+        uniform sampler2D u_texture;
+        
+        vec3 palette(float t) {
+            vec3 a = vec3(0.5, 0.5, 0.5);
+            vec3 b = vec3(0.5, 0.5, 0.5);
+            vec3 c = vec3(1.0, 1.0, 1.0);
+            vec3 d = vec3(0.263, 0.416, 0.557);
+            return a + b * cos(6.28318 * (c * t + d));
+        }
+
+        void main() {
+            vec2 uv = gl_FragCoord.xy / u_resolution;
+            vec4 data = texture2D(u_texture, uv);
+            float b = data.g;
+            float a = data.r;
+            
+            // Visual Style: "Glitch Garden"
+            // Map B concentration to color, but also use A for shading
+            float val = pow(b, 0.5); 
+            
+            vec3 color = vec3(0.0);
+            if (val > 0.01) {
+                color = palette(val * 3.0 + 0.1);
+            }
+            
+            // Add a "scanline" effect
+            if (mod(gl_FragCoord.y, 4.0) < 2.0) {
+                color *= 0.8;
+            }
+            
+            gl_FragColor = vec4(color, 1.0);
+        }
+    </script>
+
+    <script src="app.js"></script>
+</body>
+</html>

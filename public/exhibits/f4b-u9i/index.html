@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Semantic Ripple</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <script>
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        document.body.appendChild(canvas);
+
+        // Settings
+        const CELL_SIZE = 16;
+        const DAMPING = 0.96;
+        const CHARS = " .'`^,:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+        
+        // State
+        let cols, rows;
+        let buffer1 = [];
+        let buffer2 = [];
+        let mouseX = 0, mouseY = 0;
+        let isInteraction = false;
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            cols = Math.ceil(canvas.width / CELL_SIZE);
+            rows = Math.ceil(canvas.height / CELL_SIZE);
+            
+            const size = cols * rows;
+            buffer1 = new Float32Array(size);
+            buffer2 = new Float32Array(size);
+        }
+
+        function update() {
+            // Ripple Algorithm
+            // buffer2 is "current" (being calculated)
+            // buffer1 is "previous" (source)
+            // Actually, we need to preserve t-2. 
+            // The algorithm is: next[i] = (prev[neighbors] / 2) - next[i]
+            // We alternate buffers.
+            
+            // Let's use specific names to avoid confusion
+            // We are writing into buffer2 based on buffer1
+            
+            for (let y = 1; y < rows - 1; y++) {
+                const rowOffset = y * cols;
+                for (let x = 1; x < cols - 1; x++) {
+                    const idx = rowOffset + x;
+                    
+                    // Simple wave equation
+                    let val = (
+                        buffer1[idx - 1] + 
+                        buffer1[idx + 1] + 
+                        buffer1[idx - cols] + 
+                        buffer1[idx + cols]
+                    ) / 2 - buffer2[idx];
+                    
+                    val *= DAMPING;
+                    
+                    // Tiny random noise to keep it alive/glitchy
+                    if (Math.random() < 0.0001) val += 10;
+
+                    buffer2[idx] = val;
+                }
+            }
+
+            // Interaction
+            if (isInteraction) {
+                const mx = Math.floor(mouseX / CELL_SIZE);
+                const my = Math.floor(mouseY / CELL_SIZE);
+                
+                // Add a "splash" at mouse position
+                const r = 2;
+                for (let j = -r; j <= r; j++) {
+                    for (let i = -r; i <= r; i++) {
+                        const cx = mx + i;
+                        const cy = my + j;
+                        if (cx > 0 && cx < cols - 1 && cy > 0 && cy < rows - 1) {
+                            buffer2[cy * cols + cx] = 255;
+                        }
+                    }
+                }
+                isInteraction = false; // Reset until next move
+            }
+            
+            // Random drops
+            if (Math.random() < 0.05) {
+                const rx = Math.floor(Math.random() * (cols - 2)) + 1;
+                const ry = Math.floor(Math.random() * (rows - 2)) + 1;
+                buffer2[ry * cols + rx] = 255;
+            }
+
+            // Render buffer2
+            draw(buffer2);
+
+            // Swap buffers
+            let temp = buffer1;
+            buffer1 = buffer2;
+            buffer2 = temp;
+
+            requestAnimationFrame(update);
+        }
+
+        function draw(grid) {
+            // Clear
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.font = `${CELL_SIZE}px monospace`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            for (let y = 0; y < rows; y++) {
+                const rowOffset = y * cols;
+                for (let x = 0; x < cols; x++) {
+                    const idx = rowOffset + x;
+                    const val = grid[idx]; // Current state
+                    
+                    const intensity = Math.abs(val);
+                    if (intensity < 1) continue;
+                    
+                    // Mapping
+                    let charIdx = Math.floor((intensity / 20) * (CHARS.length - 1));
+                    if (charIdx > CHARS.length - 1) charIdx = CHARS.length - 1;
+                    if (charIdx < 0) charIdx = 0;
+                    
+                    const char = CHARS[charIdx];
+                    
+                    // Color Logic
+                    // Intense = White/Cyan
+                    // Mid = Magenta
+                    // Low = Blue/Green
+                    
+                    if (intensity > 100) {
+                        ctx.fillStyle = '#fff';
+                    } else if (intensity > 50) {
+                        ctx.fillStyle = '#0ff'; // Cyan
+                    } else if (intensity > 20) {
+                        ctx.fillStyle = '#f0f'; // Magenta
+                    } else {
+                        // Dim tail
+                        const c = Math.floor(intensity * 10);
+                        ctx.fillStyle = `rgb(0, ${c}, ${c})`; 
+                    }
+                    
+                    ctx.fillText(char, x * CELL_SIZE + CELL_SIZE/2, y * CELL_SIZE + CELL_SIZE/2);
+                }
+            }
+        }
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('mousemove', e => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            isInteraction = true;
+        });
+
+        resize();
+        update();
+    </script>
+</body>
+</html>

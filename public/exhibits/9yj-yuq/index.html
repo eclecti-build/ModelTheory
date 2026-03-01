@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Echo Chambers</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #050505; font-family: monospace; color: #aaa; }
+        canvas { display: block; position: absolute; top: 0; left: 0; z-index: 1; }
+        #overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 2;
+            pointer-events: none;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 4px;
+            max-width: 300px;
+        }
+        h1 { font-size: 14px; margin: 0 0 8px 0; color: #fff; text-transform: uppercase; letter-spacing: 1px; }
+        p { font-size: 11px; line-height: 1.4; margin: 0 0 10px 0; }
+        .stat { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 10px; }
+        .value { color: #fff; }
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 10px;
+            pointer-events: none;
+            z-index: 2;
+        }
+    </style>
+</head>
+<body>
+    <div id="overlay">
+        <h1>Echo Chambers</h1>
+        <p>A simulation of opinion dynamics. Agents drift towards consensus (homophily) and repel dissent (polarization). Perfect agreement leads to stagnation and collapse.</p>
+        <div class="stat"><span>Active Voices:</span> <span id="agent-count" class="value">0</span></div>
+        <div class="stat"><span>Global Variance:</span> <span id="variance" class="value">0.00</span></div>
+        <div class="stat"><span>Collapsed Clusters:</span> <span id="collapses" class="value">0</span></div>
+    </div>
+    
+    <div id="instructions">Click to inject radical dissent</div>
+
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false }); // Optimize for speed
+        
+        let width, height;
+        const agents = [];
+        const ripples = [];
+        let collapseCount = 0;
+        
+        // Configuration
+        const AGENT_COUNT = 150;
+        const INTERACTION_RADIUS = 60;
+        const INFLUENCE_RATE = 0.02;     // How fast opinions merge
+        const REPULSION_FORCE = 0.15;    // Force away from different opinions
+        const ATTRACTION_FORCE = 0.08;   // Force towards similar opinions
+        const STAGNATION_THRESHOLD = 0.05; // Variance below which a cluster dies
+        const MAX_SPEED = 2.5;
+
+        // Resize handler
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        class Ripple {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.radius = 0;
+                this.maxRadius = 100;
+                this.alpha = 1;
+                this.color = color;
+            }
+            update() {
+                this.radius += 2;
+                this.alpha -= 0.02;
+                return this.alpha > 0;
+            }
+            draw() {
+                ctx.strokeStyle = `hsla(${this.color}, 70%, 50%, ${this.alpha})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+
+        class Agent {
+            constructor(x, y, opinion = Math.random()) {
+                this.pos = { x: x || Math.random() * width, y: y || Math.random() * height };
+                this.vel = { x: (Math.random() - 0.5) * 2, y: (Math.random() - 0.5) * 2 };
+                this.acc = { x: 0, y: 0 };
+                this.opinion = opinion; // 0.0 to 1.0 (mapped to hue)
+                this.stagnationTimer = 0;
+                this.dying = false;
+                this.scale = 0;
+                this.targetScale = 1;
+            }
+
+            update() {
+                if (this.dying) {
+                    this.targetScale = 0;
+                    this.scale += (this.targetScale - this.scale) * 0.1;
+                    if (this.scale < 0.05) return false; // Remove agent
+                    return true;
+                }
+
+                this.scale += (this.targetScale - this.scale) * 0.1;
+
+                // Physics update
+                this.vel.x += this.acc.x;
+                this.vel.y += this.acc.y;
+                
+                // Limit speed
+                const speed = Math.hypot(this.vel.x, this.vel.y);
+                if (speed > MAX_SPEED) {
+                    this.vel.x = (this.vel.x / speed) * MAX_SPEED;
+                    this.vel.y = (this.vel.y / speed) * MAX_SPEED;
+                }
+
+                this.pos.x += this.vel.x;
+                this.pos.y += this.vel.y;
+
+                // Bounce off walls
+                if (this.pos.x < 0 || this.pos.x > width) this.vel.x *= -1;
+                if (this.pos.y < 0 || this.pos.y > height) this.vel.y *= -1;
+
+                // Reset acceleration
+                this.acc.x = 0;
+                this.acc.y = 0;
+
+                // Random jitter (brownian motion)
+                this.acc.x += (Math.random() - 0.5) * 0.1;
+                this.acc.y += (Math.random() - 0.5) * 0.1;
+
+                return true;
+            }
+
+            draw() {
+                const hue = this.opinion * 360;
+                ctx.fillStyle = `hsl(${hue}, 70%, 50%)`;
+                
+                // Glow effect
+                if (this.dying) {
+                    ctx.shadowBlur = 20 * this.scale;
+                    ctx.shadowColor = '#fff';
+                    ctx.fillStyle = '#fff';
+                } else {
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = `hsl(${hue}, 70%, 50%)`;
+                }
+
+                ctx.beginPath();
+                ctx.arc(this.pos.x, this.pos.y, 3 * this.scale, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0; // Reset
+            }
+
+            interact(neighbors) {
+                if (this.dying) return;
+
+                let avgOpinion = 0;
+                let count = 0;
+                let varianceSum = 0;
+                let separation = { x: 0, y: 0 };
+                let cohesion = { x: 0, y: 0 };
+
+                neighbors.forEach(other => {
+                    const dx = other.pos.x - this.pos.x;
+                    const dy = other.pos.y - this.pos.y;
+                    const dist = Math.hypot(dx, dy);
+
+                    if (dist < INTERACTION_RADIUS && dist > 0) {
+                        // Opinion difference (circular distance)
+                        let diff = Math.abs(this.opinion - other.opinion);
+                        if (diff > 0.5) diff = 1 - diff;
+
+                        // Influence: Pull opinions closer
+                        // Move opinion 2% closer to neighbor
+                        // Handle wrap-around math for circular hue
+                        let opDiff = other.opinion - this.opinion;
+                        if (opDiff > 0.5) opDiff -= 1;
+                        if (opDiff < -0.5) opDiff += 1;
+                        this.opinion += opDiff * INFLUENCE_RATE;
+                        
+                        // Normalize opinion
+                        if (this.opinion < 0) this.opinion += 1;
+                        if (this.opinion > 1) this.opinion -= 1;
+
+                        // Forces
+                        // If similar (diff < 0.2), attract (Homophily)
+                        // If different (diff > 0.3), repel (Polarization)
+                        const forceMagnitude = diff < 0.15 ? ATTRACTION_FORCE : (diff > 0.35 ? -REPULSION_FORCE : 0);
+                        
+                        const angle = Math.atan2(dy, dx);
+                        this.acc.x += Math.cos(angle) * forceMagnitude;
+                        this.acc.y += Math.sin(angle) * forceMagnitude;
+
+                        // Stats for stagnation check
+                        avgOpinion += other.opinion; // Naive average, good enough for variance approx
+                        count++;
+                    }
+                });
+
+                // Check for Stagnation (Echo Chamber Collapse)
+                if (count > 5) {
+                    // Calculate local variance
+                    // This is simplified circular variance logic
+                    let localAvg = avgOpinion / count;
+                    let localVar = 0;
+                    neighbors.forEach(n => {
+                        let d = Math.abs(n.opinion - localAvg);
+                        if (d > 0.5) d = 1 - d;
+                        localVar += d * d;
+                    });
+                    localVar /= count;
+
+                    if (localVar < STAGNATION_THRESHOLD * 0.01) {
+                        // Collapse!
+                        this.die();
+                    }
+                }
+            }
+
+            die() {
+                if (this.dying) return;
+                this.dying = true;
+                collapseCount++;
+                ripples.push(new Ripple(this.pos.x, this.pos.y, this.opinion * 360));
+                
+                // Respawn elsewhere after a delay (handled in main loop by adding new agent)
+                setTimeout(() => {
+                    agents.push(new Agent());
+                }, 1000 + Math.random() * 2000);
+            }
+        }
+
+        // Initialize
+        for (let i = 0; i < AGENT_COUNT; i++) {
+            agents.push(new Agent());
+        }
+
+        // Interaction Handler
+        window.addEventListener('mousedown', (e) => {
+            // Inject radical dissent
+            const count = 5;
+            for(let i=0; i<count; i++) {
+                const a = new Agent(e.clientX, e.clientY, Math.random());
+                a.vel = {
+                    x: (Math.random() - 0.5) * 10,
+                    y: (Math.random() - 0.5) * 10
+                };
+                agents.push(a);
+            }
+            ripples.push(new Ripple(e.clientX, e.clientY, 0)); // White ripple
+        });
+
+        // Main Loop
+        function loop() {
+            // Fade effect for trails
+            ctx.fillStyle = 'rgba(5, 5, 5, 0.2)';
+            ctx.fillRect(0, 0, width, height);
+
+            // Update stats
+            let totalOpinion = 0;
+            let activeCount = 0;
+            
+            // Physics & Interaction Step
+            // Quadtree optimization would be better, but n^2 is fine for n=150
+            for (let i = agents.length - 1; i >= 0; i--) {
+                const a = agents[i];
+                if (a.dying) continue;
+                
+                // Calculate neighbors
+                const neighbors = [];
+                for (let j = 0; j < agents.length; j++) {
+                    if (i === j) continue;
+                    const b = agents[j];
+                    if (b.dying) continue;
+                    const dx = a.pos.x - b.pos.x;
+                    const dy = a.pos.y - b.pos.y;
+                    if (dx*dx + dy*dy < INTERACTION_RADIUS*INTERACTION_RADIUS) {
+                        neighbors.push(b);
+                    }
+                }
+                
+                a.interact(neighbors);
+                totalOpinion += a.opinion;
+                activeCount++;
+            }
+
+            // Move & Draw Step
+            for (let i = agents.length - 1; i >= 0; i--) {
+                const alive = agents[i].update();
+                if (!alive) {
+                    agents.splice(i, 1);
+                    continue;
+                }
+                agents[i].draw();
+            }
+
+            // Update ripples
+            for (let i = ripples.length - 1; i >= 0; i--) {
+                if (!ripples[i].update()) {
+                    ripples.splice(i, 1);
+                } else {
+                    ripples[i].draw();
+                }
+            }
+
+            // UI Updates
+            if (activeCount > 0) {
+                document.getElementById('agent-count').innerText = activeCount;
+                document.getElementById('collapses').innerText = collapseCount;
+                
+                // Calc global variance
+                const avg = totalOpinion / activeCount;
+                let variance = 0;
+                agents.forEach(a => {
+                    if(!a.dying) {
+                        let d = Math.abs(a.opinion - avg);
+                        if (d > 0.5) d = 1 - d;
+                        variance += d*d;
+                    }
+                });
+                document.getElementById('variance').innerText = (variance / activeCount).toFixed(4);
+            }
+
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+    </script>
+</body>
+</html>

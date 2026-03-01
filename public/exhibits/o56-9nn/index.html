@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0e;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 170, 155, 0.35);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click to disturb</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W, H, cx, cy, dpr;
+  let particles = [];
+  let structures = [];
+  let disturbances = [];
+  let frameCount = 0;
+  let globalErosionRate = 0.0003;
+
+  const PALETTE = [
+    [200, 185, 160],  // warm sand
+    [160, 150, 135],  // stone
+    [140, 130, 115],  // weathered
+    [120, 115, 105],  // deep earth
+    [180, 170, 150],  // pale dust
+    [100, 95, 88],    // shadow
+    [170, 140, 110],  // ochre
+    [150, 160, 155],  // cool slate
+  ];
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx = W / 2;
+    cy = H / 2;
+  }
+
+  function rand(min, max) {
+    return min + Math.random() * (max - min);
+  }
+
+  function randInt(min, max) {
+    return Math.floor(rand(min, max + 1));
+  }
+
+  function pickColor(alpha) {
+    const c = PALETTE[randInt(0, PALETTE.length - 1)];
+    return `rgba(${c[0]},${c[1]},${c[2]},${alpha || 1})`;
+  }
+
+  function lerpColor(c1, c2, t) {
+    return [
+      c1[0] + (c2[0] - c1[0]) * t,
+      c1[1] + (c2[1] - c1[1]) * t,
+      c1[2] + (c2[2] - c1[2]) * t,
+    ];
+  }
+
+  // --- Particle system ---
+
+  class Particle {
+    constructor(x, y, size, color, vx, vy, life) {
+      this.x = x;
+      this.y = y;
+      this.size = size;
+      this.origSize = size;
+      this.color = color;
+      this.vx = vx || rand(-0.15, 0.15);
+      this.vy = vy || rand(0.1, 0.5);
+      this.life = life || rand(120, 400);
+      this.maxLife = this.life;
+      this.rotation = rand(0, Math.PI * 2);
+      this.rotSpeed = rand(-0.02, 0.02);
+      this.gravity = rand(0.002, 0.008);
+      this.drag = rand(0.995, 0.999);
+      this.settled = false;
+      this.settleY = H + 20;
+    }
+
+    update() {
+      if (this.settled) {
+        this.life -= 0.3;
+        return this.life > 0;
+      }
+      this.vy += this.gravity;
+      this.vx *= this.drag;
+      this.vy *= this.drag;
+      this.x += this.vx;
+      this.y += this.vy;
+      this.rotation += this.rotSpeed;
+      this.life--;
+
+      if (this.y > this.settleY) {
+        this.settled = true;
+        this.vy = 0;
+        this.vx = 0;
+      }
+
+      return this.life > 0 && this.y < H + 50;
+    }
+
+    draw() {
+      const alpha = Math.min(1, this.life / (this.maxLife * 0.3));
+      const s = this.size * (0.5 + 0.5 * alpha);
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.rotation);
+      ctx.globalAlpha = alpha * 0.8;
+      ctx.fillStyle = this.color;
+      ctx.fillRect(-s / 2, -s / 2, s, s);
+      ctx.restore();
+    }
+  }
+
+  // --- Geometric structures that erode ---
+
+  class Structure {
+    constructor(x, y, type, scale) {
+      this.x = x;
+      this.y = y;
+      this.type = type;
+      this.scale = scale || rand(30, 120);
+      this.integrity = 1.0;
+      this.points = this.generatePoints();
+      this.colorIdx = randInt(0, PALETTE.length - 1);
+      this.erosionVariance = rand(0.7, 1.4);
+      this.age = 0;
+    }
+
+    generatePoints() {
+      const pts = [];
+      const type = this.type;
+      const s = this.scale;
+
+      if (type === 'monolith') {
+        const w = rand(0.2, 0.5) * s;
+        const h = rand(1.5, 3.0) * s;
+        for (let i = 0; i < 80; i++) {
+          pts.push({
+            ox: rand(-w / 2, w / 2),
+            oy: rand(-h, 0),
+            size: rand(1.5, 4),
+            alive: true,
+            erodeThreshold: rand(0.1, 0.95),
+          });
+        }
+      } else if (type === 'arch') {
+        const r = s * 0.8;
+        for (let i = 0; i < 90; i++) {
+          const angle = rand(0, Math.PI);
+          const thickness = rand(0.85, 1.15);
+          pts.push({
+            ox: Math.cos(angle) * r * thickness,
+            oy: -Math.sin(angle) * r * thickness,
+            size: rand(1.5, 3.5),
+            alive: true,
+            erodeThreshold: rand(0.1, 0.95),
+          });
+        }
+        for (let i = 0; i < 30; i++) {
+          pts.push({
+            ox: rand(-r * 0.15, r * 0.15) - r,
+            oy: rand(-r * 0.3, 0),
+            size: rand(1.5, 3),
+            alive: true,
+            erodeThreshold: rand(0.1, 0.95),
+          });
+        }
+        for (let i = 0; i < 30; i++) {
+          pts.push({
+            ox: rand(-r * 0.15, r * 0.15) + r,
+            oy: rand(-r * 0.3, 0),
+            size: rand(1.5, 3),
+            alive: true,
+            erodeThreshold: rand(0.1, 0.95),
+          });
+        }
+      } else if (type === 'pyramid') {
+        const h = s * 1.5;
+        const base = s;
+        for (let i = 0; i < 100; i++) {
+          const t = rand(0, 1);
+          const rowWidth = base * (1 - t * 0.9);
+          pts.push({
+            ox: rand(-rowWidth / 2, rowWidth / 2),
+            oy: -t * h,
+            size: rand(1.5, 4),
+            alive: true,
+            erodeThreshold: rand(0.05, 0.95),
+          });
+        }
+      } else if (type === 'circle') {
+        const r = s * 0.6;
+        for (let i = 0; i < 70; i++) {
+          const angle = rand(0, Math.PI * 2);
+          const dist = rand(0.7, 1.15) * r;
+          pts.push({
+            ox: Math.cos(angle) * dist,
+            oy: Math.sin(angle) * dist,
+            size: rand(1.5, 3.5),
+            alive: true,
+            erodeThreshold: rand(0.1, 0.95),
+          });
+        }
+      } else {
+        const w = rand(0.8, 2) * s;
+        const h = rand(0.5, 1.5) * s;
+        for (let i = 0; i < 70; i++) {
+          pts.push({
+            ox: rand(-w / 2, w / 2),
+            oy: rand(-h, 0),
+            size: rand(1.5, 4),
+            alive: true,
+            erodeThreshold: rand(0.1, 0.95),
+          });
+        }
+      }
+      return pts;
+    }
+
+    erode(rate) {
+      this.age++;
+      const effectiveRate = rate * this.erosionVariance;
+      this.integrity -= effectiveRate;
+      if (this.integrity < 0) this.integrity = 0;
+
+      let eroded = false;
+      for (const pt of this.points) {
+        if (!pt.alive) continue;
+        if (pt.erodeThreshold > this.integrity) {
+          pt.alive = false;
+          eroded = true;
+          const px = this.x + pt.ox;
+          const py = this.y + pt.oy;
+          particles.push(new Particle(
+            px, py, pt.size,
+            pickColor(0.7),
+            rand(-0.3, 0.3),
+            rand(0.2, 0.8),
+            rand(80, 300)
+          ));
+        }
+      }
+      return eroded;
+    }
+
+    isGone() {
+      return this.points.every(p => !p.alive);
+    }
+
+    draw() {
+      const baseColor = PALETTE[this.colorIdx];
+      for (const pt of this.points) {
+        if (!pt.alive) continue;
+        const px = this.x + pt.ox;
+        const py = this.y + pt.oy;
+        const jitter = Math.sin(this.age * 0.01 + pt.ox * 0.1) * 0.3;
+        const alpha = 0.5 + 0.4 * this.integrity;
+        ctx.fillStyle = `rgba(${baseColor[0]},${baseColor[1]},${baseColor[2]},${alpha})`;
+        ctx.fillRect(
+          px - pt.size / 2 + jitter,
+          py - pt.size / 2,
+          pt.size,
+          pt.size
+        );
+      }
+    }
+  }
+
+  // --- Clock made of particles ---
+
+  function getTimeDigits() {
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    const s = String(now.getSeconds()).padStart(2, '0');
+    return h + ':' + m + ':' + s;
+  }
+
+  const DIGIT_MAP = {
+    '0': [1,1,1,1,0,1,1,0,1,1,0,1,1,1,1],
+    '1': [0,0,1,0,0,1,0,0,1,0,0,1,0,0,1],
+    '2': [1,1,1,0,0,1,1,1,1,1,0,0,1,1,1],
+    '3': [1,1,1,0,0,1,1,1,1,0,0,1,1,1,1],
+    '4': [1,0,1,1,0,1,1,1,1,0,0,1,0,0,1],
+    '5': [1,1,1,1,0,0,1,1,1,0,0,1,1,1,1],
+    '6': [1,1,1,1,0,0,1,1,1,1,0,1,1,1,1],
+    '7': [1,1,1,0,0,1,0,0,1,0,0,1,0,0,1],
+    '8': [1,1,1,1,0,1,1,1,1,1,0,1,1,1,1],
+    '9': [1,1,1,1,0,1,1,1,1,0,0,1,1,1,1],
+    ':': [0,0,0,0,1,0,0,0,0,0,1,0,0,0,0],
+  };
+
+  let clockParticles = [];
+  let lastTimeStr = '';
+
+  function buildClockParticles() {
+    const timeStr = getTimeDigits();
+    if (timeStr === lastTimeStr && clockParticles.length > 0) return;
+    lastTimeStr = timeStr;
+
+    const oldParticles = clockParticles.filter(p => p.alive);
+    clockParticles = [];
+
+    const cellSize = Math.max(3, Math.min(6, W / 160));
+    const digitW = 3;
+    const digitH = 5;
+    const gap = 1;
+    const totalChars = timeStr.length;
+    const charWidth = digitW + gap;
+    const totalW = totalChars * charWidth * cellSize;
+    const startX = cx - totalW / 2;
+    const startY = cy - (digitH * cellSize) / 2;
+
+    for (let ci = 0; ci < timeStr.length; ci++) {
+      const ch = timeStr[ci];
+      const map = DIGIT_MAP[ch];
+      if (!map) continue;
+      const charX = startX + ci * charWidth * cellSize;
+
+      for (let row = 0; row < digitH; row++) {
+        for (let col = 0; col < digitW; col++) {
+          if (map[row * digitW + col]) {
+            const px = charX + col * cellSize + cellSize / 2;
+            const py = startY + row * cellSize + cellSize / 2;
+            clockParticles.push({
+              x: px,
+              y: py,
+              tx: px,
+              ty: py,
+              size: cellSize * 0.85,
+              alive: true,
+              erodeChance: rand(0, 1),
+              jitterX: 0,
+              jitterY: 0,
+              color: PALETTE[randInt(0, 3)],
+              reforming: false,
+              reformT: 0,
+              fromX: px,
+              fromY: py,
+            });
+          }
+        }
+      }
+    }
+
+    for (const cp of clockParticles) {
+      let closest = null;
+      let closestDist = Infinity;
+      for (const op of oldParticles) {
+        const dx = op.x - cp.tx;
+        const dy = op.y - cp.ty;
+        const d = dx * dx + dy * dy;
+        if (d < closestDist) {
+          closestDist = d;
+          closest = op;
+        }
+      }
+      if (closest && closestDist < 10000) {
+        cp.x = closest.x;
+        cp.y = closest.y;
+        cp.fromX = closest.x;
+        cp.fromY = closest.y;
+        cp.reforming = true;
+        cp.reformT = 0;
+        closest.alive = false;
+      }
+    }
+
+    for (const op of oldParticles) {
+      if (op.alive) {
+        particles.push(new Particle(
+          op.x, op.y, op.size,
+          pickColor(0.5),
+          rand(-0.5, 0.5),
+          rand(0.3, 1.0),
+          rand(60, 200)
+        ));
+      }
+    }
+  }
+
+  function updateClockParticles() {
+    const erosionPhase = (Math.sin(frameCount * 0.005) + 1) / 2;
+
+    for (const cp of clockParticles) {
+      if (!cp.alive) continue;
+
+      if (cp.reforming) {
+        cp.reformT += 0.04;
+        if (cp.reformT >= 1) {
+          cp.reformT = 1;
+          cp.reforming = false;
+          cp.x = cp.tx;
+          cp.y = cp.ty;
+        } else {
+          const ease = 1 - Math.pow(1 - cp.reformT, 3);
+          cp.x = cp.fromX + (cp.tx - cp.fromX) * ease;
+          cp.y = cp.fromY + (cp.ty - cp.fromY) * ease;
+        }
+      }
+
+      cp.jitterX = Math.sin(frameCount * 0.03 + cp.tx * 0.1) * 0.6;
+      cp.jitterY = Math.cos(frameCount * 0.025 + cp.ty * 0.1) * 0.4;
+
+      if (erosionPhase > 0.7 && cp.erodeChance > 0.85 && Math.random() < 0.003) {
+        cp.alive = false;
+        particles.push(new Particle(
+          cp.x, cp.y, cp.size * 0.7,
+          pickColor(0.5),
+          rand(-0.4, 0.4),
+          rand(0.2, 0.8),
+          rand(60, 180)
+        ));
+      }
+    }
+  }
+
+  function drawClockParticles() {
+    for (const cp of clockParticles) {
+      if (!cp.alive) continue;
+      const c = cp.color;
+      ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},0.65)`;
+      ctx.fillRect(
+        cp.x + cp.jitterX - cp.size / 2,
+        cp.y + cp.jitterY - cp.size / 2,
+        cp.size,
+        cp.size
+      );
+    }
+  }
+
+  // --- Disturbance (click/tap) ---
+
+  function addDisturbance(mx, my) {
+    disturbances.push({ x: mx, y: my, radius: 0, maxRadius: rand(80, 200), speed: rand(2, 5), strength: rand(3, 8) });
+
+    for (let i = 0; i < 30; i++) {
+      const angle = rand(0, Math.PI * 2);
+      const dist = rand(5, 40);
+      particles.push(new Particle(
+        mx + Math.cos(angle) * dist,
+        my + Math.sin(angle) * dist,
+        rand(1, 3),
+        pickColor(0.6),
+        Math.cos(angle) * rand(0.5, 2),
+        Math.sin(angle) * rand(0.5, 2) - 0.5,
+        rand(40, 150)
+      ));
+    }
+  }
+
+  function updateDisturbances() {
+    for (let i = disturbances.length - 1; i >= 0; i--) {
+      const d = disturbances[i];
+      d.radius += d.speed;
+      if (d.radius > d.maxRadius) {
+        disturbances.splice(i, 1);
+        continue;
+      }
+
+      for (const s of structures) {
+        for (const pt of s.points) {
+          if (!pt.alive) continue;
+          const px = s.x + pt.ox;
+          const py = s.y + pt.oy;
+          const dx = px - d.x;
+          const dy = py - d.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (Math.abs(dist - d.radius) < 15) {
+            if (Math.random() < 0.15) {
+              pt.alive = false;
+              particles.push(new Particle(
+                px, py, pt.size,
+                pickColor(0.6),
+                dx / dist * d.strength * 0.3,
+                dy / dist * d.strength * 0.3 - 0.5,
+                rand(60, 200)
+              ));
+            }
+          }
+        }
+      }
+
+      for (const cp of clockParticles) {
+        if (!cp.alive) continue;
+        const dx = cp.x - d.x;
+        const dy = cp.y - d.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (Math.abs(dist - d.radius) < 15 && Math.random() < 0.12) {
+          cp.alive = false;
+          particles.push(new Particle(
+            cp.x, cp.y, cp.size * 0.7,
+            pickColor(0.5),
+            dx / dist * d.strength * 0.2,
+            dy / dist * d.strength * 0.2,
+            rand(40, 150)
+          ));
+        }
+      }
+    }
+  }
+
+  // --- Draw disturbance ripples ---
+
+  function drawDisturbances() {
+    for (const d of disturbances) {
+      const alpha = 0.15 * (1 - d.radius / d.maxRadius);
+      ctx.strokeStyle = `rgba(180,170,155,${alpha})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // --- Sediment layer at bottom ---
+
+  let sedimentPoints = [];
+
+  function updateSediment() {
+    if (frameCount % 60 === 0 && sedimentPoints.length < 500) {
+      for (let i = 0; i < 3; i++) {
+        sedimentPoints.push({
+          x: rand(0, W),
+          y: H - rand(0, 30),
+          size: rand(1, 3),
+          color: PALETTE[randInt(0, PALETTE.length - 1)],
+          alpha: rand(0.1, 0.3),
+        });
+      }
+    }
+  }
+
+  function drawSediment() {
+    for (const s of sedimentPoints) {
+      ctx.fillStyle = `rgba(${s.color[0]},${s.color[1]},${s.color[2]},${s.alpha})`;
+      ctx.fillRect(s.x, s.y, s.size, s.size);
+    }
+  }
+
+  // --- Ambient floating dust ---
+
+  let dustMotes = [];
+
+  function initDust() {
+    for (let i = 0; i < 40; i++) {
+      dustMotes.push({
+        x: rand(0, W),
+        y: rand(0, H),
+        vx: rand(-0.1, 0.1),
+        vy: rand(-0.05, 0.15),
+        size: rand(0.5, 2),
+        alpha: rand(0.05, 0.2),
+        color: PALETTE[randInt(0, PALETTE.length - 1)],
+      });
+    }
+  }
+
+  function updateDust() {
+    for (const d of dustMotes) {
+      d.x += d.vx + Math.sin(frameCount * 0.003 + d.y * 0.01) * 0.05;
+      d.y += d.vy;
+      if (d.y > H + 5) { d.y = -5; d.x = rand(0, W); }
+      if (d.x < -5) d.x = W + 5;
+      if (d.x > W + 5) d.x = -5;
+    }
+  }
+
+  function drawDust() {
+    for (const d of dustMotes) {
+      ctx.fillStyle = `rgba(${d.color[0]},${d.color[1]},${d.color[2]},${d.alpha})`;
+      ctx.fillRect(d.x, d.y, d.size, d.size);
+    }
+  }
+
+  // --- Structure spawning ---
+
+  function spawnStructure() {
+    const types = ['monolith', 'arch', 'pyramid', 'circle', 'block'];
+    const type = types[randInt(0, types.length - 1)];
+    const margin = 100;
+    const x = rand(margin, W - margin);
+    const y = rand(H * 0.25, H * 0.75);
+    const scale = rand(20, Math.min(80, W / 8));
+    structures.push(new Structure(x, y, type, scale));
+  }
+
+  function initStructures() {
+    const count = Math.max(3, Math.floor(W * H / 80000));
+    for (let i = 0; i < count; i++) {
+      spawnStructure();
+    }
+  }
+
+  // --- Main loop ---
+
+  function update() {
+    frameCount++;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      if (!particles[i].update()) {
+        particles.splice(i, 1);
+      }
+    }
+
+    const rate = globalErosionRate + Math.sin(frameCount * 0.001) * 0.0001;
+    for (let i = structures.length - 1; i >= 0; i--) {
+      structures[i].erode(rate);
+      if (structures[i].isGone()) {
+        structures.splice(i, 1);
+      }
+    }
+
+    if (structures.length < 3 && frameCount % 300 === 0) {
+      spawnStructure();
+    }
+    if (Math.random() < 0.002 && structures.length < 8) {
+      spawnStructure();
+    }
+
+    buildClockParticles();
+    updateClockParticles();
+    updateDisturbances();
+    updateSediment();
+    updateDust();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    ctx.fillStyle = '#0a0a0e';
+    ctx.fillRect(0, 0, W, H);
+
+    let grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.6);
+    grad.addColorStop(0, 'rgba(30, 28, 24, 0.3)');
+    grad.addColorStop(1, 'rgba(10, 10, 14, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    drawSediment();
+
+    for (const s of structures) {
+      s.draw();
+    }
+
+    drawClockParticles();
+
+    for (const p of particles) {
+      p.draw();
+    }
+
+    drawDust();
+    drawDisturbances();
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function init() {
+    resize();
+    initDust();
+    initStructures();
+    loop();
+  }
+
+  window.addEventListener('resize', () => {
+    resize();
+    sedimentPoints = [];
+    dustMotes = [];
+    initDust();
+  });
+
+  canvas.addEventListener('click', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    addDisturbance(mx, my);
+  });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    for (const touch of e.changedTouches) {
+      const mx = touch.clientX - rect.left;
+      const my = touch.clientY - rect.top;
+      addDisturbance(mx, my);
+    }
+  }, { passive: false });
+
+  init();
+})();
+</script>
+</body>
+</html>

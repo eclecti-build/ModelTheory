@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+    <meta name="color-scheme" content="dark" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="top__title">
+          <h1>Back and Forth</h1>
+          <p>
+            Two random graphs. A short game. Click a node in either graph to play as
+            Spoiler. The other side responds as Duplicator. If the match breaks, you
+            win. If it holds for all rounds, you lose. Duplicator plays a simple
+            greedy reply. It can make mistakes.
+          </p>
+        </div>
+        <div class="top__controls" aria-label="Controls">
+          <div class="ctrl">
+            <label for="nodes">Nodes</label>
+            <input id="nodes" type="range" min="4" max="14" step="1" value="9" />
+            <output id="nodesOut" for="nodes">9</output>
+          </div>
+          <div class="ctrl">
+            <label for="density">Edges</label>
+            <input id="density" type="range" min="0" max="100" step="1" value="33" />
+            <output id="densityOut" for="density">0.33</output>
+          </div>
+          <div class="ctrl">
+            <label for="rounds">Rounds</label>
+            <input id="rounds" type="range" min="1" max="10" step="1" value="6" />
+            <output id="roundsOut" for="rounds">6</output>
+          </div>
+          <div class="btnRow">
+            <button id="newGraphs" type="button">New graphs</button>
+            <button id="reset" type="button" class="ghost">Reset game</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="stage" aria-label="Game stage">
+        <section class="panel" aria-label="Graph A panel">
+          <div class="panel__head">
+            <div class="panel__label">Graph A</div>
+            <div class="panel__meta" id="metaA">n=9</div>
+          </div>
+          <canvas id="canvasA" class="canvas" role="img" aria-label="Graph A"></canvas>
+        </section>
+
+        <section class="panel" aria-label="Graph B panel">
+          <div class="panel__head">
+            <div class="panel__label">Graph B</div>
+            <div class="panel__meta" id="metaB">n=9</div>
+          </div>
+          <canvas id="canvasB" class="canvas" role="img" aria-label="Graph B"></canvas>
+        </section>
+      </main>
+
+      <aside class="bottom" aria-label="Status and match">
+        <div class="status">
+          <div class="status__row">
+            <div class="status__badge" id="badge">Round 1 of 6</div>
+            <div class="status__msg" id="statusMsg">Click a node in either graph.</div>
+          </div>
+          <div class="status__hint" id="statusHint">
+            Tip: try to pick nodes that have a different pattern of edges to the already
+            matched nodes.
+          </div>
+        </div>
+
+        <div class="match">
+          <div class="match__head">
+            <div class="match__title">Current match</div>
+            <button id="undo" type="button" class="ghost small" disabled>Undo</button>
+          </div>
+          <ol id="pairs" class="pairs" aria-label="Matched pairs list"></ol>
+        </div>
+      </aside>
+    </div>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

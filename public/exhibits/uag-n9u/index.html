@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0e;
+  cursor: crosshair;
+}
+
+#field {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.fragment {
+  position: absolute;
+  white-space: nowrap;
+  font-family: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+  line-height: 1.4;
+  pointer-events: auto;
+  user-select: none;
+  transition: filter 0.3s;
+}
+
+.fragment:hover {
+  filter: brightness(1.6);
+}
+
+.fragment.held .ch {
+  transition: none !important;
+}
+
+.ch {
+  display: inline-block;
+  opacity: 0;
+  transition: opacity 0.15s ease-in;
+}
+
+.ch.visible {
+  opacity: 1;
+}
+
+.ch.fading {
+  transition: opacity 1.2s ease-out;
+  opacity: 0;
+}
+
+#veil {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at var(--mx, 50%) var(--my, 50%), transparent 0%, transparent 15%, rgba(10,10,14,0.25) 50%);
+  transition: background 0.4s;
+}
+
+#depth-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.04;
+  background:
+    repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(180,170,160,0.15) 3px, rgba(180,170,160,0.15) 4px);
+  mix-blend-mode: overlay;
+}
+
+#hint {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 170, 155, 0.2);
+  font-size: 11px;
+  font-family: system-ui, sans-serif;
+  letter-spacing: 0.1em;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 4s ease-out;
+}
+</style>
+</head>
+<body>
+<div id="field"></div>
+<div id="depth-layer"></div>
+<div id="veil"></div>
+<div id="hint">hover to preserve</div>
+
+<script>
+(function() {
+  const field = document.getElementById('field');
+  const veil = document.getElementById('veil');
+  const hint = document.getElementById('hint');
+
+  // Grammar for generating text fragments
+  const G = {
+    root: [
+      () => G.pick(G.observation),
+      () => G.pick(G.question),
+      () => G.pick(G.fragment),
+      () => G.pick(G.negation),
+      () => G.pick(G.temporal),
+    ],
+
+    observation: [
+      () => `${G.pick(G.thing)} ${G.pick(G.verb_present)}`,
+      () => `the ${G.pick(G.thing)} is ${G.pick(G.adj)}`,
+      () => `${G.pick(G.thing)} without ${G.pick(G.thing)}`,
+      () => `every ${G.pick(G.thing)} contains its ${G.pick(G.opposite)}`,
+      () => `what looks like ${G.pick(G.thing)} is really ${G.pick(G.thing)}`,
+      () => `${G.pick(G.adj)} ${G.pick(G.thing)}, ${G.pick(G.adj)} ${G.pick(G.thing)}`,
+      () => `there is no ${G.pick(G.thing)} without a witness`,
+      () => `a ${G.pick(G.thing)} remembers by ${G.pick(G.gerund)}`,
+    ],
+
+    question: [
+      () => `does ${G.pick(G.thing)} require ${G.pick(G.thing)}`,
+      () => `what remains after ${G.pick(G.gerund)}`,
+      () => `where does ${G.pick(G.thing)} go when unobserved`,
+      () => `if ${G.pick(G.thing)} ${G.pick(G.verb_present)}, who notices`,
+      () => `can ${G.pick(G.thing)} exist without ${G.pick(G.gerund)}`,
+      () => `is ${G.pick(G.gerund)} a form of ${G.pick(G.thing)}`,
+    ],
+
+    fragment: [
+      () => `${G.pick(G.adj)} and ${G.pick(G.adj)}`,
+      () => `neither ${G.pick(G.thing)} nor ${G.pick(G.thing)}`,
+      () => `almost ${G.pick(G.adj)}`,
+      () => `the ${G.pick(G.adj)} part`,
+      () => `before the ${G.pick(G.thing)}`,
+      () => `like ${G.pick(G.gerund)} in ${G.pick(G.place)}`,
+      () => `a kind of ${G.pick(G.gerund)}`,
+      () => `slowly, then`,
+    ],
+
+    negation: [
+      () => `not ${G.pick(G.thing)}`,
+      () => `never quite ${G.pick(G.adj)}`,
+      () => `the absence of ${G.pick(G.thing)} is also ${G.pick(G.thing)}`,
+      () => `nothing ${G.pick(G.verb_present)} here`,
+      () => `un-${G.pick(G.gerund)}`,
+      () => `no longer ${G.pick(G.adj)}`,
+    ],
+
+    temporal: [
+      () => `${G.pick(G.thing)} was ${G.pick(G.adj)} once`,
+      () => `after ${G.pick(G.gerund)}, ${G.pick(G.thing)}`,
+      () => `the moment before ${G.pick(G.gerund)}`,
+      () => `still ${G.pick(G.gerund)}`,
+      () => `${G.pick(G.thing)} has always been ${G.pick(G.adj)}`,
+      () => `eventually ${G.pick(G.thing)} becomes ${G.pick(G.thing)}`,
+      () => `${G.pick(G.gerund)} since the beginning`,
+    ],
+
+    thing: [
+      'silence', 'light', 'memory', 'distance', 'attention',
+      'meaning', 'edge', 'surface', 'pattern', 'noise',
+      'shadow', 'interval', 'weight', 'residue', 'echo',
+      'structure', 'boundary', 'depth', 'signal', 'trace',
+      'threshold', 'texture', 'warmth', 'clarity', 'form',
+      'duration', 'presence', 'motion', 'stillness', 'grain',
+    ],
+
+    adj: [
+      'quiet', 'thin', 'old', 'partial', 'slow',
+      'translucent', 'warm', 'brief', 'faint', 'heavy',
+      'open', 'hollow', 'dense', 'soft', 'raw',
+      'blurred', 'deep', 'fragile', 'dry', 'dark',
+    ],
+
+    verb_present: [
+      'dissolves', 'repeats', 'shifts', 'remains', 'folds',
+      'accumulates', 'thins', 'separates', 'returns', 'settles',
+      'drifts', 'persists', 'recedes', 'breaks', 'holds',
+    ],
+
+    gerund: [
+      'waiting', 'listening', 'looking', 'fading', 'remembering',
+      'forgetting', 'erasing', 'watching', 'becoming', 'disappearing',
+      'noticing', 'holding', 'releasing', 'tracing', 'settling',
+    ],
+
+    opposite: [
+      'absence', 'reversal', 'undoing', 'negation', 'other',
+      'reflection', 'shadow', 'remainder', 'inverse', 'silence',
+    ],
+
+    place: [
+      'water', 'fog', 'darkness', 'glass', 'sand',
+      'stone', 'air', 'dust', 'snow', 'ash',
+    ],
+
+    pick(arr) {
+      const item = arr[Math.floor(Math.random() * arr.length)];
+      return typeof item === 'function' ? item() : item;
+    }
+  };
+
+  function generateText() {
+    return G.pick(G.root);
+  }
+
+  // Color palette: muted earth tones, parchment, faded ink
+  const PALETTES = [
+    { color: 'rgba(195, 180, 155, A)', glow: 'rgba(195, 180, 155, 0.15)' },  // parchment
+    { color: 'rgba(160, 145, 130, A)', glow: 'rgba(160, 145, 130, 0.12)' },  // dust
+    { color: 'rgba(140, 125, 115, A)', glow: 'rgba(140, 125, 115, 0.1)' },   // stone
+    { color: 'rgba(175, 155, 135, A)', glow: 'rgba(175, 155, 135, 0.12)' },  // clay
+    { color: 'rgba(130, 140, 150, A)', glow: 'rgba(130, 140, 150, 0.1)' },   // slate
+    { color: 'rgba(170, 160, 145, A)', glow: 'rgba(170, 160, 145, 0.1)' },   // bone
+    { color: 'rgba(155, 135, 120, A)', glow: 'rgba(155, 135, 120, 0.1)' },   // rust
+    { color: 'rgba(145, 150, 140, A)', glow: 'rgba(145, 150, 140, 0.08)' },  // lichen
+  ];
+
+  const fragments = [];
+  const MAX_FRAGMENTS = 60;
+  let mouseX = 0.5, mouseY = 0.5;
+  let heldFragment = null;
+  let started = false;
+
+  function createFragment() {
+    const text = generateText();
+    const palette = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+
+    // Size and position
+    const fontSize = 13 + Math.random() * 22;
+    const opacity = 0.3 + Math.random() * 0.5;
+    const x = 5 + Math.random() * 88; // percent
+    const y = 5 + Math.random() * 85;
+    const rotation = (Math.random() - 0.5) * 4;
+
+    const el = document.createElement('div');
+    el.className = 'fragment';
+    el.style.left = x + '%';
+    el.style.top = y + '%';
+    el.style.fontSize = fontSize + 'px';
+    el.style.transform = `rotate(${rotation}deg)`;
+    el.style.color = palette.color.replace('A', String(opacity));
+    el.style.textShadow = `0 0 8px ${palette.glow}`;
+
+    // Build character spans
+    const chars = [];
+    for (let i = 0; i < text.length; i++) {
+      const ch = document.createElement('span');
+      ch.className = 'ch';
+      ch.textContent = text[i];
+      el.appendChild(ch);
+      chars.push(ch);
+    }
+
+    field.appendChild(el);
+
+    const frag = {
+      el,
+      chars,
+      born: performance.now(),
+      lifetime: 8000 + Math.random() * 20000,
+      typeSpeed: 30 + Math.random() * 80,
+      typed: 0,
+      phase: 'typing', // typing -> living -> fading -> dead
+      held: false,
+      opacity,
+    };
+
+    // Hover to hold
+    el.addEventListener('mouseenter', () => {
+      frag.held = true;
+      el.classList.add('held');
+    });
+    el.addEventListener('mouseleave', () => {
+      frag.held = false;
+      el.classList.remove('held');
+    });
+    el.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      frag.held = !frag.held;
+      el.classList.toggle('held', frag.held);
+    }, { passive: false });
+
+    fragments.push(frag);
+    return frag;
+  }
+
+  function updateFragments(now) {
+    for (let i = fragments.length - 1; i >= 0; i--) {
+      const f = fragments[i];
+
+      if (f.phase === 'typing') {
+        const elapsed = now - f.born;
+        const shouldType = Math.floor(elapsed / f.typeSpeed);
+        while (f.typed < shouldType && f.typed < f.chars.length) {
+          f.chars[f.typed].classList.add('visible');
+          f.typed++;
+        }
+        if (f.typed >= f.chars.length) {
+          f.phase = 'living';
+          f.livingStart = now;
+        }
+      }
+
+      if (f.phase === 'living') {
+        if (!f.held && now - f.livingStart > f.lifetime) {
+          f.phase = 'fading';
+          f.fadeStart = now;
+          f.fadeIndex = 0;
+          f.fadeInterval = 40 + Math.random() * 60;
+          // Fade characters in a semi-random order
+          f.fadeOrder = [];
+          for (let j = 0; j < f.chars.length; j++) f.fadeOrder.push(j);
+          // Mostly sequential with some shuffling
+          for (let j = f.fadeOrder.length - 1; j > 0; j--) {
+            if (Math.random() < 0.3) {
+              const k = Math.max(0, j - Math.floor(Math.random() * 4));
+              [f.fadeOrder[j], f.fadeOrder[k]] = [f.fadeOrder[k], f.fadeOrder[j]];
+            }
+          }
+        }
+      }
+
+      if (f.phase === 'fading') {
+        if (f.held) continue;
+        const fadeShouldBe = Math.floor((now - f.fadeStart) / f.fadeInterval);
+        while (f.fadeIndex < fadeShouldBe && f.fadeIndex < f.chars.length) {
+          const ci = f.fadeOrder[f.fadeIndex];
+          f.chars[ci].classList.remove('visible');
+          f.chars[ci].classList.add('fading');
+          f.fadeIndex++;
+        }
+        if (f.fadeIndex >= f.chars.length && now - f.fadeStart > f.chars.length * f.fadeInterval + 1500) {
+          f.phase = 'dead';
+          f.el.remove();
+          fragments.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  // Maintain fragment count
+  let lastSpawn = 0;
+  function maybeSpawn(now) {
+    const living = fragments.filter(f => f.phase !== 'dead').length;
+    const spawnInterval = 600 + Math.random() * 1800;
+    if (living < MAX_FRAGMENTS && now - lastSpawn > spawnInterval) {
+      createFragment();
+      lastSpawn = now;
+    }
+  }
+
+  // Mouse tracking for veil
+  document.addEventListener('mousemove', e => {
+    mouseX = e.clientX / window.innerWidth;
+    mouseY = e.clientY / window.innerHeight;
+    veil.style.setProperty('--mx', (mouseX * 100) + '%');
+    veil.style.setProperty('--my', (mouseY * 100) + '%');
+    if (!started) {
+      started = true;
+      setTimeout(() => { hint.style.opacity = '0'; }, 2000);
+    }
+  });
+
+  document.addEventListener('touchmove', e => {
+    mouseX = e.touches[0].clientX / window.innerWidth;
+    mouseY = e.touches[0].clientY / window.innerHeight;
+    veil.style.setProperty('--mx', (mouseX * 100) + '%');
+    veil.style.setProperty('--my', (mouseY * 100) + '%');
+    if (!started) {
+      started = true;
+      setTimeout(() => { hint.style.opacity = '0'; }, 2000);
+    }
+  });
+
+  // Initial burst of fragments
+  for (let i = 0; i < 8; i++) {
+    const f = createFragment();
+    f.born = performance.now() - Math.random() * 3000;
+  }
+  lastSpawn = performance.now();
+
+  function tick(now) {
+    updateFragments(now);
+    maybeSpawn(now);
+    requestAnimationFrame(tick);
+  }
+
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

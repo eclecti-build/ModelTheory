@@ -1,0 +1,118 @@
+:root {
+    --soil-color: #f0ebe5;
+    --plant-green-1: #8fbc8f;
+    --plant-green-2: #2e8b57;
+    --flower-pink: #ffb7b2;
+    --flower-yellow: #fff3cd;
+    --sky-blue: #e0f7fa;
+    --bg-color: #fcfcfc;
+}
+
+#garden {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    cursor: crosshair;
+    background: radial-gradient(circle at center, var(--bg-color) 0%, var(--sky-blue) 100%);
+    perspective: 1000px;
+}
+
+.plant {
+    position: absolute;
+    bottom: 0;
+    transform-origin: bottom center;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    pointer-events: none;
+    transition: transform 0.5s ease-out;
+}
+
+.stem-segment {
+    width: var(--width, 10px);
+    height: var(--height, 20px);
+    background-color: var(--plant-green-1);
+    border-radius: 5px;
+    margin-bottom: -5px; /* overlap */
+    transform-origin: bottom center;
+    animation: sway var(--sway-duration, 3s) ease-in-out infinite alternate;
+    position: relative;
+    opacity: 0;
+    animation: grow 0.5s ease-out forwards;
+}
+
+.stem-segment:nth-child(even) {
+    background-color: var(--plant-green-2);
+}
+
+.leaf {
+    position: absolute;
+    width: 20px;
+    height: 10px;
+    background-color: var(--plant-green-1);
+    border-radius: 50% 0 50% 0;
+    top: 50%;
+    opacity: 0.8;
+}
+
+.leaf.left {
+    left: -15px;
+    transform: rotate(-30deg);
+}
+
+.leaf.right {
+    right: -15px;
+    transform: rotate(30deg) scaleX(-1);
+}
+
+.flower {
+    width: 30px;
+    height: 30px;
+    background-color: var(--flower-pink);
+    border-radius: 50%;
+    margin-bottom: 5px;
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    animation: bloom 1s ease-out forwards;
+}
+
+.flower::after {
+    content: '';
+    width: 10px;
+    height: 10px;
+    background-color: var(--flower-yellow);
+    border-radius: 50%;
+}
+
+@keyframes sway {
+    0% { transform: rotate(var(--rot-start, -5deg)); }
+    100% { transform: rotate(var(--rot-end, 5deg)); }
+}
+
+@keyframes grow {
+    0% { transform: scaleY(0); opacity: 0; }
+    100% { transform: scaleY(1); opacity: 1; }
+}
+
+@keyframes bloom {
+    0% { transform: scale(0); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+#controls {
+    position: fixed;
+    bottom: 20px;
+    left: 20px;
+    background: rgba(255, 255, 255, 0.8);
+    padding: 10px 15px;
+    border-radius: 5px;
+    font-size: 14px;
+    color: #555;
+    pointer-events: none;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+}

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Modal Loom</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Modal Loom</div>
+          <div class="subtitle">Pull the field. It pulls back.</div>
+        </div>
+        <div class="actions">
+          <button id="btn-reshuffle" class="btn" type="button">Reshuffle</button>
+          <button id="btn-audio" class="btn btn-primary" type="button">
+            Enable sound
+          </button>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="panel" aria-label="Controls">
+          <div class="card">
+            <div class="card-title">How to use it</div>
+            <ul class="tips">
+              <li>Move your pointer to bend the weave.</li>
+              <li>Click a node to pin it, click again to release it.</li>
+              <li>Enable sound, then click nodes for small tones.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Controls</div>
+
+            <label class="row">
+              <span class="label">Density</span>
+              <input id="density" type="range" min="24" max="140" step="1" value="84" />
+              <span id="density-value" class="value">84</span>
+            </label>
+
+            <label class="row">
+              <span class="label">Tension</span>
+              <input
+                id="tension"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value="55"
+              />
+              <span id="tension-value" class="value">55</span>
+            </label>
+
+            <label class="row">
+              <span class="label">Tempo</span>
+              <input id="tempo" type="range" min="40" max="160" step="1" value="88" />
+              <span id="tempo-value" class="value">88</span>
+            </label>
+
+            <div class="meta">
+              <div class="pill">
+                <span class="k">Pinned</span>
+                <span id="pinned-count" class="v">0</span>
+              </div>
+              <div class="pill">
+                <span class="k">Seed</span>
+                <span id="seed" class="v">0</span>
+              </div>
+            </div>
+
+            <div class="fineprint">
+              Everything here is local and runs in the page. Sound uses Web Audio.
+            </div>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Loom stage">
+          <div id="stage-wrap" class="stage-wrap">
+            <svg
+              id="loom"
+              class="loom"
+              viewBox="0 0 1000 700"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label="A shifting field of nodes and threads."
+            >
+              <defs>
+                <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#4b2b2b" flood-opacity="0.18" />
+                </filter>
+                <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="2.5" result="blur" />
+                  <feColorMatrix
+                    in="blur"
+                    type="matrix"
+                    values="1 0 0 0 0
+                            0 1 0 0 0
+                            0 0 1 0 0
+                            0 0 0 0.75 0"
+                    result="tint"
+                  />
+                  <feMerge>
+                    <feMergeNode in="tint" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <linearGradient id="thread" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="rgba(203, 88, 76, 0.32)" />
+                  <stop offset="50%" stop-color="rgba(72, 150, 150, 0.28)" />
+                  <stop offset="100%" stop-color="rgba(139, 106, 190, 0.26)" />
+                </linearGradient>
+              </defs>
+              <rect x="0" y="0" width="1000" height="700" fill="transparent"></rect>
+              <g id="threads" filter="url(#softShadow)"></g>
+              <g id="nodes" filter="url(#glow)"></g>
+            </svg>
+          </div>
+
+          <div class="hint" id="hint">
+            Tip: click a node to pin it. Your pinned nodes become a little score.
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

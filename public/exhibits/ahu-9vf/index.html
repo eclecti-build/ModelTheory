@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phantom Grids</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #000;
+  cursor: crosshair;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255,255,255,0.3);
+  font: 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  letter-spacing: 0.02em;
+  transition: opacity 3s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="info">move to interfere</div>
+<script>
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
+
+if (!gl) {
+  document.body.innerHTML = '<p style="color:#666;padding:2em;font-family:sans-serif">WebGL required</p>';
+  throw new Error('No WebGL');
+}
+
+const vsrc = `
+attribute vec2 aPos;
+void main() {
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const fsrc = `
+precision highp float;
+uniform vec2 uResolution;
+uniform float uTime;
+uniform vec2 uMouse;
+uniform float uMouseActive;
+
+#define PI 3.14159265359
+#define TAU 6.28318530718
+
+// Rotate point around origin
+vec2 rot(vec2 p, float a) {
+  float c = cos(a), s = sin(a);
+  return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+}
+
+// Dot lattice layer: returns brightness based on distance to nearest lattice point
+float lattice(vec2 uv, float spacing, float angle, vec2 offset, float dotSize) {
+  vec2 p = rot(uv - offset, angle);
+  vec2 cell = floor(p / spacing + 0.5) * spacing;
+  float d = length(p - cell);
+  return smoothstep(dotSize, dotSize * 0.3, d);
+}
+
+// Line lattice: parallel lines
+float lineGrid(vec2 uv, float spacing, float angle, vec2 offset, float thickness) {
+  vec2 p = rot(uv - offset, angle);
+  float d = abs(mod(p.x + spacing * 0.5, spacing) - spacing * 0.5);
+  return smoothstep(thickness, thickness * 0.2, d);
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - uResolution * 0.5) / min(uResolution.x, uResolution.y);
+
+  float t = uTime * 0.08;
+  float slowT = uTime * 0.02;
+
+  // Mouse influence: when active, mouse position shifts layer offsets
+  vec2 mNorm = (uMouse - 0.5) * 2.0;
+  float mInfluence = uMouseActive;
+
+  // Base spacing that slowly breathes
+  float baseSpacing = 0.018 + sin(slowT * 0.7) * 0.003;
+
+  // Layer 1: dot lattice, slow rotation
+  float a1 = t * 0.3 + mNorm.x * 0.15 * mInfluence;
+  vec2 off1 = vec2(sin(slowT * 1.1) * 0.02, cos(slowT * 0.9) * 0.02);
+  float dots1 = lattice(uv, baseSpacing, a1, off1, baseSpacing * 0.28);
+
+  // Layer 2: dot lattice, different rotation rate
+  float a2 = -t * 0.37 + mNorm.y * 0.15 * mInfluence;
+  float spacing2 = baseSpacing * (1.0 + 0.05 * sin(slowT * 0.5));
+  vec2 off2 = vec2(cos(slowT * 0.7) * 0.03, sin(slowT * 1.3) * 0.02);
+  off2 += mNorm * 0.03 * mInfluence;
+  float dots2 = lattice(uv, spacing2, a2, off2, spacing2 * 0.28);
+
+  // Layer 3: line grid for a different texture of moire
+  float a3 = t * 0.13 + 0.5 + mNorm.x * 0.08 * mInfluence;
+  float lineSpacing = baseSpacing * 2.5;
+  vec2 off3 = vec2(sin(slowT * 0.6) * 0.01, 0.0);
+  float lines3 = lineGrid(uv, lineSpacing, a3, off3, lineSpacing * 0.12);
+
+  // Combine layers
+  // Each layer is black dots/lines on white; interference = where layers overlap
+  float combined = dots1 + dots2 + lines3 * 0.5;
+
+  // Map to color
+  // The moire patterns emerge from the superposition
+  // Use subtle color to distinguish the phantom patterns from the real dots
+  float bright = combined;
+
+  // Subtle chromatic shift: each layer tinted slightly differently
+  vec3 col1 = vec3(0.85, 0.9, 1.0) * dots1;
+  vec3 col2 = vec3(1.0, 0.88, 0.82) * dots2;
+  vec3 col3 = vec3(0.82, 1.0, 0.88) * lines3 * 0.5;
+
+  vec3 color = col1 + col2 + col3;
+
+  // Where layers overlap, the brightness exceeds 1.0 -> that's where moire ghosts live
+  // Subtle tint on the overlaps
+  float overlap = max(0.0, bright - 1.0);
+  color += vec3(0.3, 0.15, 0.4) * overlap * 0.5;
+
+  // Gentle vignette
+  float vig = 1.0 - dot(uv * 0.8, uv * 0.8);
+  vig = smoothstep(0.0, 1.0, vig);
+  color *= vig;
+
+  // Tone mapping to keep things subtle
+  color = color / (1.0 + color);
+
+  gl_FragColor = vec4(color, 1.0);
+}`;
+
+function createShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+function createProgram(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(p));
+    return null;
+  }
+  return p;
+}
+
+const vs = createShader(gl.VERTEX_SHADER, vsrc);
+const fs = createShader(gl.FRAGMENT_SHADER, fsrc);
+const prog = createProgram(vs, fs);
+
+const aPos = gl.getAttribLocation(prog, 'aPos');
+const uResolution = gl.getUniformLocation(prog, 'uResolution');
+const uTime = gl.getUniformLocation(prog, 'uTime');
+const uMouse = gl.getUniformLocation(prog, 'uMouse');
+const uMouseActive = gl.getUniformLocation(prog, 'uMouseActive');
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+  -1, -1, 1, -1, -1, 1,
+  -1, 1, 1, -1, 1, 1,
+]), gl.STATIC_DRAW);
+
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+gl.useProgram(prog);
+
+let mouseX = 0.5, mouseY = 0.5, mouseActive = 0;
+let mouseDecay = 0;
+
+canvas.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX / window.innerWidth;
+  mouseY = 1.0 - e.clientY / window.innerHeight;
+  mouseActive = 1;
+  mouseDecay = 3;
+  const info = document.getElementById('info');
+  if (info) info.style.opacity = '0';
+});
+
+canvas.addEventListener('mouseleave', () => {
+  mouseDecay = 0;
+});
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouseX = t.clientX / window.innerWidth;
+  mouseY = 1.0 - t.clientY / window.innerHeight;
+  mouseActive = 1;
+  mouseDecay = 3;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+  mouseDecay = 0;
+});
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = window.innerWidth * dpr;
+  canvas.height = window.innerHeight * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+const startTime = performance.now();
+
+function frame() {
+  const t = (performance.now() - startTime) / 1000;
+
+  if (mouseDecay > 0) {
+    mouseDecay -= 0.016;
+    if (mouseDecay <= 0) {
+      mouseDecay = 0;
+    }
+  }
+  const smoothMouse = Math.min(1, mouseDecay);
+
+  gl.uniform2f(uResolution, canvas.width, canvas.height);
+  gl.uniform1f(uTime, t);
+  gl.uniform2f(uMouse, mouseX, mouseY);
+  gl.uniform1f(uMouseActive, smoothMouse);
+
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  requestAnimationFrame(frame);
+}
+
+frame();
+</script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Skolem Garden</title>
+    <meta
+      name="description"
+      content="An interactive closure process: place points, apply functions, grow a hull."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Skolem Garden</div>
+          <div class="subtitle">
+            Click to plant seeds. A tiny language of functions closes the set into a hull.
+          </div>
+        </div>
+        <div class="statline" id="statline" aria-live="polite"></div>
+      </header>
+
+      <main class="layout">
+        <section class="panel" aria-label="Controls">
+          <div class="panelBlock">
+            <div class="panelTitle">Controls</div>
+            <div class="row">
+              <button class="btn" id="btnRun" type="button">Run</button>
+              <button class="btn" id="btnStep" type="button">Step</button>
+              <button class="btn" id="btnClear" type="button">Clear</button>
+            </div>
+            <div class="row">
+              <button class="btn ghost" id="btnRandomize" type="button">Randomize rules</button>
+              <button class="btn ghost" id="btnSave" type="button">Save</button>
+            </div>
+          </div>
+
+          <div class="panelBlock">
+            <div class="panelTitle">Parameters</div>
+
+            <label class="field">
+              <div class="fieldLabel">
+                <span>Rule count</span>
+                <span class="fieldValue" id="vRuleCount"></span>
+              </div>
+              <input id="ruleCount" type="range" min="1" max="8" step="1" value="5" />
+            </label>
+
+            <label class="field">
+              <div class="fieldLabel">
+                <span>Speed</span>
+                <span class="fieldValue" id="vSpeed"></span>
+              </div>
+              <input id="speed" type="range" min="1" max="120" step="1" value="36" />
+            </label>
+
+            <label class="field">
+              <div class="fieldLabel">
+                <span>Max points</span>
+                <span class="fieldValue" id="vMaxPoints"></span>
+              </div>
+              <input id="maxPoints" type="range" min="50" max="3000" step="50" value="1200" />
+            </label>
+
+            <label class="field">
+              <div class="fieldLabel">
+                <span>Uniqueness</span>
+                <span class="fieldValue" id="vQuant"></span>
+              </div>
+              <input id="quant" type="range" min="80" max="1400" step="10" value="620" />
+            </label>
+
+            <label class="toggle">
+              <input id="showEdges" type="checkbox" checked />
+              <span>Show recent ancestry lines</span>
+            </label>
+
+            <label class="toggle">
+              <input id="softWrap" type="checkbox" checked />
+              <span>Wrap space (torus)</span>
+            </label>
+          </div>
+
+          <div class="panelBlock">
+            <div class="panelTitle">How to use</div>
+            <div class="help">
+              <p>
+                Click the canvas to add a seed point. Shift click plants a small cluster.
+              </p>
+              <p>
+                Each step picks a rule and some existing points, then adds the result if it is new.
+              </p>
+              <p class="keys">
+                Keys: <kbd>Space</kbd> run or pause, <kbd>S</kbd> step, <kbd>C</kbd> clear,
+                <kbd>R</kbd> randomize.
+              </p>
+            </div>
+          </div>
+
+          <div class="panelBlock">
+            <div class="panelTitle">Notes</div>
+            <div class="help">
+              <p>
+                In model theory, a language can include function symbols. Closing a set under those
+                functions gives a hull. This is a toy, but the shape you see is real closure
+                behavior.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Canvas">
+          <div class="stageInner">
+            <canvas id="canvas"></canvas>
+            <div class="overlay" id="overlay">
+              <div class="overlayCard">
+                <div class="overlayTitle">Plant a few points</div>
+                <div class="overlayText">
+                  Click to add seeds. Then run or step. Randomize rules if it feels stuck.
+                </div>
+              </div>
+            </div>
+            <div class="footerHint" id="footerHint"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

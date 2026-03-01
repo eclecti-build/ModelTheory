@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Age of Convergence</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000000;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(200, 180, 160, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  transition: opacity 2s ease;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move to attract, click to scatter</div>
+
+<script>
+'use strict';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const info = document.getElementById('info');
+
+let W, H;
+let mouse = { x: -9999, y: -9999, active: false };
+let time = 0;
+let scattered = false;
+let scatterTime = 0;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+// HDR tone mapping (Reinhard extended)
+function toneMap(val, whitePoint) {
+  return val * (1 + val / (whitePoint * whitePoint)) / (1 + val);
+}
+
+function hdrColor(r, g, b) {
+  const wp = 4.0;
+  return [
+    Math.min(255, Math.floor(toneMap(r, wp) * 255)),
+    Math.min(255, Math.floor(toneMap(g, wp) * 255)),
+    Math.min(255, Math.floor(toneMap(b, wp) * 255))
+  ];
+}
+
+// Color palettes for different attractor families
+const palettes = [
+  { core: [3.5, 1.8, 0.4], halo: [1.2, 0.5, 0.15] },   // amber/gold
+  { core: [0.6, 2.0, 3.2], halo: [0.2, 0.7, 1.4] },     // cool blue
+  { core: [2.8, 0.5, 2.5], halo: [1.0, 0.15, 0.9] },     // magenta
+  { core: [0.4, 3.0, 1.2], halo: [0.12, 1.1, 0.4] },     // emerald
+  { core: [3.0, 2.5, 0.3], halo: [1.1, 0.9, 0.08] },     // warm yellow
+];
+
+class Attractor {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.x = Math.random() * W;
+    this.y = Math.random() * H;
+    this.vx = (Math.random() - 0.5) * 0.3;
+    this.vy = (Math.random() - 0.5) * 0.3;
+    this.strength = 0.3 + Math.random() * 0.7;
+    this.palette = palettes[Math.floor(Math.random() * palettes.length)];
+    this.phase = Math.random() * Math.PI * 2;
+    this.orbitRadius = 30 + Math.random() * 80;
+    this.orbitSpeed = 0.0003 + Math.random() * 0.001;
+    this.baseX = this.x;
+    this.baseY = this.y;
+  }
+
+  update(dt) {
+    this.phase += this.orbitSpeed * dt;
+    this.x = this.baseX + Math.cos(this.phase) * this.orbitRadius;
+    this.y = this.baseY + Math.sin(this.phase * 0.7) * this.orbitRadius * 0.6;
+
+    if (this.x < -100 || this.x > W + 100 || this.y < -100 || this.y > H + 100) {
+      this.baseX = Math.random() * W;
+      this.baseY = Math.random() * H;
+    }
+  }
+}
+
+class Particle {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.x = Math.random() * W;
+    this.y = Math.random() * H;
+    this.vx = 0;
+    this.vy = 0;
+    this.life = 0.5 + Math.random() * 0.5;
+    this.maxLife = this.life;
+    this.size = 0.5 + Math.random() * 2.0;
+    this.energy = 0;
+    this.closestAttractor = null;
+    this.trail = [];
+    this.trailMax = 3 + Math.floor(Math.random() * 5);
+    this.mass = 0.5 + Math.random() * 1.5;
+  }
+
+  update(dt, attractors) {
+    const dtSec = dt * 0.001;
+
+    // Record trail
+    if (this.trail.length >= this.trailMax) this.trail.shift();
+    this.trail.push({ x: this.x, y: this.y, e: this.energy });
+
+    // Gravity toward attractors
+    let totalForceX = 0;
+    let totalForceY = 0;
+    let minDist = Infinity;
+    this.closestAttractor = null;
+
+    for (const a of attractors) {
+      const dx = a.x - this.x;
+      const dy = a.y - this.y;
+      const distSq = dx * dx + dy * dy + 500;
+      const dist = Math.sqrt(distSq);
+      const force = (a.strength * 80) / distSq;
+
+      totalForceX += (dx / dist) * force;
+      totalForceY += (dy / dist) * force;
+
+      if (dist < minDist) {
+        minDist = dist;
+        this.closestAttractor = a;
+      }
+    }
+
+    // Mouse attraction
+    if (mouse.active) {
+      const dx = mouse.x - this.x;
+      const dy = mouse.y - this.y;
+      const distSq = dx * dx + dy * dy + 200;
+      const dist = Math.sqrt(distSq);
+      const mouseForce = scattered ? -400 / distSq : 200 / distSq;
+      totalForceX += (dx / dist) * mouseForce;
+      totalForceY += (dy / dist) * mouseForce;
+    }
+
+    // Apply forces with damping
+    this.vx += totalForceX * dtSec * 60;
+    this.vy += totalForceY * dtSec * 60;
+    this.vx *= 0.97;
+    this.vy *= 0.97;
+
+    const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+    if (speed > 5) {
+      this.vx = (this.vx / speed) * 5;
+      this.vy = (this.vy / speed) * 5;
+    }
+
+    this.x += this.vx * dtSec * 60;
+    this.y += this.vy * dtSec * 60;
+
+    // Energy from proximity to attractor (HDR accumulation)
+    this.energy = Math.max(0, 1 - minDist / 300) * 2.5;
+
+    // Life decay
+    this.life -= dtSec * 0.05;
+    if (this.life <= 0 || this.x < -50 || this.x > W + 50 || this.y < -50 || this.y > H + 50) {
+      this.reset();
+    }
+  }
+}
+
+// Scene setup
+const NUM_ATTRACTORS = 5;
+const NUM_PARTICLES = 800;
+const attractors = [];
+const particles = [];
+
+for (let i = 0; i < NUM_ATTRACTORS; i++) attractors.push(new Attractor());
+for (let i = 0; i < NUM_PARTICLES; i++) particles.push(new Particle());
+
+// Offscreen buffer for bloom
+const bloomCanvas = document.createElement('canvas');
+const bloomCtx = bloomCanvas.getContext('2d');
+
+function renderBloom() {
+  const scale = 0.25;
+  bloomCanvas.width = W * scale;
+  bloomCanvas.height = H * scale;
+
+  bloomCtx.clearRect(0, 0, bloomCanvas.width, bloomCanvas.height);
+  bloomCtx.globalCompositeOperation = 'lighter';
+
+  for (const p of particles) {
+    if (!p.closestAttractor || p.energy < 0.05) continue;
+
+    const pal = p.closestAttractor.palette;
+    const e = p.energy;
+    const [r, g, b] = hdrColor(pal.halo[0] * e, pal.halo[1] * e, pal.halo[2] * e);
+    const alpha = Math.min(1, e * 0.4) * (p.life / p.maxLife);
+
+    const sx = p.x * scale;
+    const sy = p.y * scale;
+    const sr = (8 + e * 20) * scale;
+
+    const grad = bloomCtx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+    grad.addColorStop(0, `rgba(${r},${g},${b},${alpha})`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+
+    bloomCtx.fillStyle = grad;
+    bloomCtx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  }
+
+  // Attractor glow
+  for (const a of attractors) {
+    const pal = a.palette;
+    const pulse = 0.8 + 0.2 * Math.sin(time * 0.002 + a.phase);
+    const intensity = a.strength * pulse * 2;
+    const [r, g, b] = hdrColor(pal.core[0] * intensity, pal.core[1] * intensity, pal.core[2] * intensity);
+
+    const sx = a.x * scale;
+    const sy = a.y * scale;
+    const sr = 40 * scale * a.strength;
+
+    const grad = bloomCtx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+    grad.addColorStop(0, `rgba(${r},${g},${b},0.6)`);
+    grad.addColorStop(0.5, `rgba(${r},${g},${b},0.15)`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+
+    bloomCtx.fillStyle = grad;
+    bloomCtx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  }
+}
+
+function draw() {
+  // Fade to black (motion trail)
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw bloom layer
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(bloomCanvas, 0, 0, W, H);
+
+  // Draw particles
+  for (const p of particles) {
+    if (!p.closestAttractor) continue;
+
+    const pal = p.closestAttractor.palette;
+    const e = p.energy;
+    const lifeAlpha = p.life / p.maxLife;
+
+    // Trail
+    if (p.trail.length > 1 && e > 0.1) {
+      ctx.beginPath();
+      ctx.moveTo(p.trail[0].x, p.trail[0].y);
+      for (let i = 1; i < p.trail.length; i++) {
+        ctx.lineTo(p.trail[i].x, p.trail[i].y);
+      }
+      const trailE = e * 0.5;
+      const [tr, tg, tb] = hdrColor(pal.halo[0] * trailE, pal.halo[1] * trailE, pal.halo[2] * trailE);
+      ctx.strokeStyle = `rgba(${tr},${tg},${tb},${lifeAlpha * 0.3})`;
+      ctx.lineWidth = p.size * 0.5;
+      ctx.stroke();
+    }
+
+    // Core
+    const coreIntensity = 0.3 + e * 1.5;
+    const [cr, cg, cb] = hdrColor(
+      pal.core[0] * coreIntensity,
+      pal.core[1] * coreIntensity,
+      pal.core[2] * coreIntensity
+    );
+    const coreAlpha = lifeAlpha * (0.4 + e * 0.6);
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * (0.5 + e * 0.8), 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${cr},${cg},${cb},${coreAlpha})`;
+    ctx.fill();
+
+    // Hot spot when close to attractor
+    if (e > 1.2) {
+      const hotIntensity = (e - 1.2) * 3;
+      const [hr, hg, hb] = hdrColor(hotIntensity + 1, hotIntensity + 0.8, hotIntensity + 0.5);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * 0.4, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${hr},${hg},${hb},${lifeAlpha * 0.8})`;
+      ctx.fill();
+    }
+  }
+
+  // Attractor cores (subtle)
+  ctx.globalCompositeOperation = 'lighter';
+  for (const a of attractors) {
+    const pal = a.palette;
+    const pulse = 0.7 + 0.3 * Math.sin(time * 0.003 + a.phase);
+    const intensity = a.strength * pulse * 3;
+    const [r, g, b] = hdrColor(pal.core[0] * intensity, pal.core[1] * intensity, pal.core[2] * intensity);
+
+    const grad = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, 12 * a.strength);
+    grad.addColorStop(0, `rgba(${r},${g},${b},0.9)`);
+    grad.addColorStop(0.4, `rgba(${r},${g},${b},0.3)`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(a.x - 20, a.y - 20, 40, 40);
+  }
+
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+// Subtle vignette
+function drawVignette() {
+  const grad = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.4)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// Input
+canvas.addEventListener('mousemove', e => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+  mouse.active = true;
+});
+
+canvas.addEventListener('mouseleave', () => {
+  mouse.active = false;
+});
+
+canvas.addEventListener('mousedown', () => {
+  scattered = true;
+  scatterTime = time;
+});
+
+canvas.addEventListener('mouseup', () => {
+  scattered = false;
+});
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+  mouse.active = true;
+  scattered = true;
+  scatterTime = time;
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+  mouse.active = false;
+  scattered = false;
+});
+
+// Hide info after 5 seconds
+setTimeout(() => info.classList.add('hidden'), 5000);
+
+// Main loop
+let lastTime = performance.now();
+
+function frame(now) {
+  const dt = Math.min(now - lastTime, 50);
+  lastTime = now;
+  time = now;
+
+  for (const a of attractors) a.update(dt);
+  for (const p of particles) p.update(dt, attractors);
+
+  renderBloom();
+  draw();
+
+  // Draw vignette every ~60 frames to avoid overdarkening with trails
+  if (Math.floor(now / 1000) !== Math.floor((now - dt) / 1000)) {
+    drawVignette();
+  }
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

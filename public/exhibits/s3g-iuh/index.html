@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Basin</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #05080f;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 170, 220, 0.4);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  transition: opacity 3s ease;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click or touch to pull</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H, cx, cy;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let particles = [];
+  let wells = [];
+  let mouse = { x: 0, y: 0, active: false };
+  let time = 0;
+  let hasInteracted = false;
+
+  const PARTICLE_COUNT = 800;
+  const TRAIL_LENGTH = 6;
+  const GRAVITY_STRENGTH = 120;
+  const DAMPING = 0.998;
+  const WELL_GRAVITY = 280;
+  const MAX_SPEED = 8;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.width = window.innerWidth * dpr;
+    H = canvas.height = window.innerHeight * dpr;
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    cx = W / 2;
+    cy = H / 2;
+  }
+
+  function hslToRgba(h, s, l, a) {
+    s /= 100;
+    l /= 100;
+    const k = n => (n + h / 30) % 12;
+    const f = n => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+    const r = Math.round(255 * f(0));
+    const g = Math.round(255 * f(8));
+    const b = Math.round(255 * f(4));
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+  }
+
+  class Particle {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 80 * dpr + Math.random() * Math.min(W, H) * 0.4;
+      this.x = cx + Math.cos(angle) * dist;
+      this.y = cy + Math.sin(angle) * dist;
+
+      const speed = 0.4 + Math.random() * 1.5;
+      const tangent = angle + Math.PI / 2 + (Math.random() - 0.5) * 0.3;
+      this.vx = Math.cos(tangent) * speed;
+      this.vy = Math.sin(tangent) * speed;
+
+      this.trail = [];
+      this.hue = 200 + Math.random() * 60;
+      this.baseAlpha = 0.15 + Math.random() * 0.45;
+      this.size = (0.5 + Math.random() * 1.5) * dpr;
+      this.life = 1.0;
+      this.orbitPhase = Math.random() * Math.PI * 2;
+    }
+
+    update(dt) {
+      // Central gravity well
+      let dx = cx - this.x;
+      let dy = cy - this.y;
+      let distSq = dx * dx + dy * dy;
+      let dist = Math.sqrt(distSq);
+
+      if (dist > 1) {
+        let force = GRAVITY_STRENGTH / (distSq + 2000);
+        this.vx += (dx / dist) * force * dt;
+        this.vy += (dy / dist) * force * dt;
+      }
+
+      // Mouse/touch gravity
+      if (mouse.active) {
+        let mdx = mouse.x * dpr - this.x;
+        let mdy = mouse.y * dpr - this.y;
+        let mDistSq = mdx * mdx + mdy * mdy;
+        let mDist = Math.sqrt(mDistSq);
+        if (mDist > 1) {
+          let mForce = WELL_GRAVITY / (mDistSq + 3000);
+          this.vx += (mdx / mDist) * mForce * dt;
+          this.vy += (mdy / mDist) * mForce * dt;
+        }
+      }
+
+      // Permanent gravity wells (spawned by clicks)
+      for (let i = 0; i < wells.length; i++) {
+        let w = wells[i];
+        let wdx = w.x * dpr - this.x;
+        let wdy = w.y * dpr - this.y;
+        let wDistSq = wdx * wdx + wdy * wdy;
+        let wDist = Math.sqrt(wDistSq);
+        if (wDist > 1) {
+          let wForce = (WELL_GRAVITY * 0.5 * w.strength) / (wDistSq + 4000);
+          this.vx += (wdx / wDist) * wForce * dt;
+          this.vy += (wdy / wDist) * wForce * dt;
+        }
+      }
+
+      // Slight orbital perturbation for visual interest
+      this.orbitPhase += 0.002 * dt;
+      let perturbAngle = Math.atan2(dy, dx) + Math.PI / 2;
+      this.vx += Math.cos(perturbAngle) * 0.003 * Math.sin(this.orbitPhase) * dt;
+      this.vy += Math.sin(perturbAngle) * 0.003 * Math.sin(this.orbitPhase) * dt;
+
+      // Speed limit
+      let speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      if (speed > MAX_SPEED) {
+        this.vx = (this.vx / speed) * MAX_SPEED;
+        this.vy = (this.vy / speed) * MAX_SPEED;
+      }
+
+      // Damping
+      this.vx *= DAMPING;
+      this.vy *= DAMPING;
+
+      // Store trail
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > TRAIL_LENGTH) {
+        this.trail.shift();
+      }
+
+      // Move
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+
+      // Soft boundary
+      let margin = 60 * dpr;
+      if (this.x < -margin || this.x > W + margin ||
+          this.y < -margin || this.y > H + margin) {
+        this.reset();
+      }
+    }
+
+    draw(ctx) {
+      let speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      let speedFactor = Math.min(speed / MAX_SPEED, 1);
+
+      // Shift hue toward warm when fast
+      let currentHue = this.hue - speedFactor * 80;
+      let alpha = this.baseAlpha * (0.5 + speedFactor * 0.5);
+
+      // Draw trail
+      if (this.trail.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(this.trail[0].x, this.trail[0].y);
+        for (let i = 1; i < this.trail.length; i++) {
+          ctx.lineTo(this.trail[i].x, this.trail[i].y);
+        }
+        ctx.lineTo(this.x, this.y);
+        let trailAlpha = alpha * 0.3;
+        ctx.strokeStyle = hslToRgba(currentHue, 60, 55 + speedFactor * 20, trailAlpha);
+        ctx.lineWidth = this.size * 0.6;
+        ctx.stroke();
+      }
+
+      // Draw particle
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fillStyle = hslToRgba(currentHue, 65, 60 + speedFactor * 25, alpha);
+      ctx.fill();
+    }
+  }
+
+  class GravityWell {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.strength = 1.0;
+      this.birth = time;
+      this.lifespan = 8000 + Math.random() * 4000;
+    }
+
+    get alive() {
+      return (time - this.birth) < this.lifespan;
+    }
+
+    update() {
+      let age = time - this.birth;
+      let fadeStart = this.lifespan * 0.6;
+      if (age > fadeStart) {
+        this.strength = 1.0 - (age - fadeStart) / (this.lifespan - fadeStart);
+      }
+    }
+
+    draw(ctx) {
+      if (this.strength <= 0) return;
+      let r = 20 * dpr * this.strength;
+      let grad = ctx.createRadialGradient(
+        this.x * dpr, this.y * dpr, 0,
+        this.x * dpr, this.y * dpr, r
+      );
+      grad.addColorStop(0, 'rgba(100, 160, 255, ' + (0.15 * this.strength) + ')');
+      grad.addColorStop(1, 'rgba(100, 160, 255, 0)');
+      ctx.beginPath();
+      ctx.arc(this.x * dpr, this.y * dpr, r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+  }
+
+  function init() {
+    resize();
+    particles = [];
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      particles.push(new Particle());
+    }
+  }
+
+  function drawCentralWell() {
+    let pulseR = 30 * dpr + Math.sin(time * 0.001) * 5 * dpr;
+    let grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, pulseR);
+    grad.addColorStop(0, 'rgba(120, 180, 255, 0.08)');
+    grad.addColorStop(0.5, 'rgba(80, 140, 230, 0.03)');
+    grad.addColorStop(1, 'rgba(60, 120, 200, 0)');
+    ctx.beginPath();
+    ctx.arc(cx, cy, pulseR, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Inner bright point
+    let innerR = 3 * dpr;
+    let innerGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, innerR);
+    innerGrad.addColorStop(0, 'rgba(180, 210, 255, 0.3)');
+    innerGrad.addColorStop(1, 'rgba(180, 210, 255, 0)');
+    ctx.beginPath();
+    ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+    ctx.fillStyle = innerGrad;
+    ctx.fill();
+  }
+
+  function drawMouseWell() {
+    if (!mouse.active) return;
+    let r = 40 * dpr;
+    let grad = ctx.createRadialGradient(
+      mouse.x * dpr, mouse.y * dpr, 0,
+      mouse.x * dpr, mouse.y * dpr, r
+    );
+    grad.addColorStop(0, 'rgba(160, 200, 255, 0.12)');
+    grad.addColorStop(1, 'rgba(160, 200, 255, 0)');
+    ctx.beginPath();
+    ctx.arc(mouse.x * dpr, mouse.y * dpr, r, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+
+  let lastTime = 0;
+
+  function frame(ts) {
+    requestAnimationFrame(frame);
+
+    let dt = Math.min((ts - lastTime) / 16.667, 3);
+    lastTime = ts;
+    time = ts;
+
+    // Fade background (creates trails)
+    ctx.fillStyle = 'rgba(5, 8, 15, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    drawCentralWell();
+    drawMouseWell();
+
+    // Update and draw gravity wells
+    for (let i = wells.length - 1; i >= 0; i--) {
+      wells[i].update();
+      wells[i].draw(ctx);
+      if (!wells[i].alive) {
+        wells.splice(i, 1);
+      }
+    }
+
+    // Update and draw particles
+    for (let i = 0; i < particles.length; i++) {
+      particles[i].update(dt);
+      particles[i].draw(ctx);
+    }
+  }
+
+  // Input handling
+  function onPointerDown(x, y) {
+    mouse.x = x;
+    mouse.y = y;
+    mouse.active = true;
+
+    if (!hasInteracted) {
+      hasInteracted = true;
+      info.classList.add('hidden');
+    }
+  }
+
+  function onPointerMove(x, y) {
+    mouse.x = x;
+    mouse.y = y;
+  }
+
+  function onPointerUp() {
+    if (mouse.active) {
+      wells.push(new GravityWell(mouse.x, mouse.y));
+      if (wells.length > 6) wells.shift();
+    }
+    mouse.active = false;
+  }
+
+  canvas.addEventListener('mousedown', function(e) {
+    onPointerDown(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('mousemove', function(e) {
+    onPointerMove(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('mouseup', function() {
+    onPointerUp();
+  });
+  canvas.addEventListener('mouseleave', function() {
+    mouse.active = false;
+  });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    let t = e.touches[0];
+    onPointerDown(t.clientX, t.clientY);
+  }, { passive: false });
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    let t = e.touches[0];
+    onPointerMove(t.clientX, t.clientY);
+  }, { passive: false });
+  canvas.addEventListener('touchend', function(e) {
+    e.preventDefault();
+    onPointerUp();
+  }, { passive: false });
+
+  window.addEventListener('resize', function() {
+    resize();
+  });
+
+  init();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

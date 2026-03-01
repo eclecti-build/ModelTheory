@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Axiom Loom</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Axiom Loom</div>
+          <div class="subtitle">A tiny theory. A shifting model. Your hand on the weave.</div>
+        </div>
+        <div class="status" id="statusLine" aria-live="polite"></div>
+      </header>
+
+      <main class="grid">
+        <section class="panel" aria-label="Controls">
+          <div class="block">
+            <div class="blockTitle">Axioms</div>
+            <label class="check">
+              <input id="axSym" type="checkbox" checked />
+              <span>Symmetry</span>
+            </label>
+            <label class="check">
+              <input id="axAntiSym" type="checkbox" />
+              <span>Antisymmetry</span>
+            </label>
+            <label class="check">
+              <input id="axTrans" type="checkbox" checked />
+              <span>Transitivity</span>
+            </label>
+            <label class="check">
+              <input id="axAcyc" type="checkbox" />
+              <span>Acyclic (soft)</span>
+            </label>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Structure</div>
+            <label class="row">
+              <span class="rowLabel">Points</span>
+              <input id="nPoints" type="range" min="6" max="40" step="1" value="18" />
+              <span class="rowValue" id="nPointsVal">18</span>
+            </label>
+            <label class="row">
+              <span class="rowLabel">Range</span>
+              <input id="range" type="range" min="0.25" max="1.15" step="0.01" value="0.72" />
+              <span class="rowValue" id="rangeVal">0.72</span>
+            </label>
+            <label class="row">
+              <span class="rowLabel">Edge cut</span>
+              <input id="cut" type="range" min="0.35" max="0.9" step="0.01" value="0.62" />
+              <span class="rowValue" id="cutVal">0.62</span>
+            </label>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Interpretation</div>
+            <label class="check">
+              <input id="autotune" type="checkbox" checked />
+              <span>Autotune</span>
+            </label>
+            <div class="hint">
+              Autotune nudges the interpretation to lower tension. Turn it off to tune by hand.
+            </div>
+            <div class="subgrid" id="manualControls">
+              <label class="row">
+                <span class="rowLabel">Angle</span>
+                <input id="angle" type="range" min="0" max="360" step="1" value="20" />
+                <span class="rowValue" id="angleVal">20°</span>
+              </label>
+              <label class="row">
+                <span class="rowLabel">Bias</span>
+                <input id="bias" type="range" min="-2" max="2" step="0.01" value="0.9" />
+                <span class="rowValue" id="biasVal">0.90</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Actions</div>
+            <div class="buttons">
+              <button id="reset" type="button">Reset</button>
+              <button id="shuffle" type="button">Shuffle</button>
+              <button id="freeze" type="button">Freeze</button>
+              <button id="sound" type="button">Sound: off</button>
+            </div>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Readout</div>
+            <div class="meter">
+              <div class="meterLabel">Tension</div>
+              <div class="meterBar">
+                <div class="meterFill" id="tensionFill"></div>
+              </div>
+              <div class="meterValue" id="tensionVal">0.00</div>
+            </div>
+            <div class="scores" id="scores"></div>
+          </div>
+
+          <div class="block footerText">
+            Drag points. The arrows are a relation. Axioms are preferences, not commandments. This is a toy.
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Canvas stage">
+          <canvas id="c"></canvas>
+          <div class="stageHelp" id="stageHelp">
+            Drag points to disturb the model. Try turning on both symmetry and antisymmetry.
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

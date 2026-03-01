@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>EF Game on Two Graphs</title>
+    <meta
+      name="description"
+      content="Play an Ehrenfeucht-Fraïssé game on two finite graphs. Build graphs, pick rounds, and see when a partial isomorphism breaks."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="titleBlock">
+          <div class="kicker">A small logic game</div>
+          <h1>EF Game on Two Graphs</h1>
+          <p class="lede">
+            Two graphs. A fixed number of rounds. Spoiler tries to force a mismatch.
+            Duplicator tries to keep the chosen nodes looking the same.
+          </p>
+        </div>
+
+        <div class="controls">
+          <div class="row">
+            <label class="field">
+              <span class="lbl">Nodes</span>
+              <input id="nodes" type="number" min="2" max="14" step="1" value="8" />
+            </label>
+            <label class="field">
+              <span class="lbl">Rounds</span>
+              <input id="rounds" type="number" min="1" max="10" step="1" value="5" />
+            </label>
+            <label class="field">
+              <span class="lbl">Random p</span>
+              <input id="prob" type="number" min="0" max="1" step="0.05" value="0.30" />
+            </label>
+          </div>
+
+          <div class="row buttons">
+            <button id="randomBoth" class="btn">Randomize both</button>
+            <button id="clearBoth" class="btn">Clear both</button>
+            <span class="sep"></span>
+            <button id="start" class="btn primary">Start match</button>
+            <button id="undo" class="btn">Undo</button>
+          </div>
+
+          <div class="row toggles">
+            <label class="toggle">
+              <input id="autoDup" type="checkbox" />
+              <span>Auto Duplicator</span>
+            </label>
+            <div class="help" id="helpLine"></div>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="board">
+          <div class="panelHead">
+            <div class="panelTitle">Graph A</div>
+            <div class="panelTools">
+              <label class="toggle">
+                <input id="editA" type="checkbox" />
+                <span>Edit edges</span>
+              </label>
+              <button id="randomA" class="btn small">Random</button>
+              <button id="clearA" class="btn small">Clear</button>
+            </div>
+          </div>
+          <canvas id="canvasA" class="canvas" aria-label="Graph A"></canvas>
+          <div class="panelFoot">
+            <div class="hint" id="hintA"></div>
+          </div>
+        </section>
+
+        <section class="board">
+          <div class="panelHead">
+            <div class="panelTitle">Graph B</div>
+            <div class="panelTools">
+              <label class="toggle">
+                <input id="editB" type="checkbox" />
+                <span>Edit edges</span>
+              </label>
+              <button id="randomB" class="btn small">Random</button>
+              <button id="clearB" class="btn small">Clear</button>
+            </div>
+          </div>
+          <canvas id="canvasB" class="canvas" aria-label="Graph B"></canvas>
+          <div class="panelFoot">
+            <div class="hint" id="hintB"></div>
+          </div>
+        </section>
+      </main>
+
+      <aside class="status">
+        <div class="statusCard">
+          <div class="statusTop">
+            <div class="statusTitle">Match</div>
+            <div class="pill" id="pill">Not started</div>
+          </div>
+          <div class="statusBody">
+            <div class="big" id="statusLine">Build graphs, then start a match.</div>
+            <div class="small" id="subLine">
+              Tip: Turn on “Edit edges” and click two nodes to toggle an edge.
+            </div>
+            <div class="moves">
+              <div class="movesTitle">Moves</div>
+              <ol id="movesList" class="movesList"></ol>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <footer class="foot">
+        <p>
+          Rules: Spoiler picks a node in either graph. Duplicator answers in the other.
+          The chosen pairs must keep adjacency the same for all picked nodes. If it breaks,
+          Spoiler wins. If it survives all rounds, Duplicator wins.
+        </p>
+      </footer>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

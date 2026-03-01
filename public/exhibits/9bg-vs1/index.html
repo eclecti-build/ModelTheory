@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050510;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 160, 200, 0.5);
+  font-size: 12px;
+  letter-spacing: 2px;
+  text-transform: lowercase;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  z-index: 10;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+
+#title-overlay {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  color: rgba(140, 160, 200, 0.3);
+  font-size: 10px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  pointer-events: none;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+
+<div id="title-overlay">tidal memory</div>
+<div id="hint">click or touch to disturb the surface</div>
+<canvas id="canvas"></canvas>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  let simW, simH;
+  const SIM_SCALE = 2; // render at half resolution for performance
+
+  // Wave simulation buffers
+  let current, previous, damping;
+  let memoryR, memoryG, memoryB;
+
+  // Wave sources
+  const sources = [];
+  let autoSourceTimer = 0;
+  let frameCount = 0;
+  let interacted = false;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * pixelRatio;
+    canvas.height = H * pixelRatio;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+
+    simW = Math.floor((W * pixelRatio) / SIM_SCALE);
+    simH = Math.floor((H * pixelRatio) / SIM_SCALE);
+
+    const len = simW * simH;
+    current = new Float32Array(len);
+    previous = new Float32Array(len);
+    damping = new Float32Array(len);
+    memoryR = new Float32Array(len);
+    memoryG = new Float32Array(len);
+    memoryB = new Float32Array(len);
+
+    // Initialize damping field with slight spatial variation
+    for (let i = 0; i < len; i++) {
+      damping[i] = 0.988 + Math.random() * 0.006;
+    }
+  }
+
+  // Color palettes for different wave sources
+  const palettes = [
+    { r: 60, g: 130, b: 220 },   // blue
+    { r: 180, g: 80, b: 200 },   // violet
+    { r: 40, g: 190, b: 170 },   // teal
+    { r: 220, g: 120, b: 60 },   // amber
+    { r: 100, g: 200, b: 80 },   // green
+    { r: 200, g: 60, b: 120 },   // rose
+    { r: 60, g: 100, b: 200 },   // indigo
+    { r: 200, g: 180, b: 60 },   // gold
+  ];
+  let paletteIndex = 0;
+
+  function nextColor() {
+    const c = palettes[paletteIndex % palettes.length];
+    paletteIndex++;
+    return c;
+  }
+
+  class WaveSource {
+    constructor(x, y, color, amplitude, frequency, lifespan) {
+      this.x = Math.floor(x / SIM_SCALE);
+      this.y = Math.floor(y / SIM_SCALE);
+      this.color = color || nextColor();
+      this.amplitude = amplitude || (0.6 + Math.random() * 0.4);
+      this.frequency = frequency || (0.04 + Math.random() * 0.03);
+      this.phase = Math.random() * Math.PI * 2;
+      this.life = 0;
+      this.maxLife = lifespan || (200 + Math.random() * 300);
+      this.alive = true;
+    }
+
+    update() {
+      if (!this.alive) return;
+      this.life++;
+
+      const fade = 1.0 - (this.life / this.maxLife);
+      if (fade <= 0) {
+        this.alive = false;
+        return;
+      }
+
+      const envelope = Math.sin(fade * Math.PI) * this.amplitude;
+      const val = Math.sin(this.life * this.frequency + this.phase) * envelope;
+
+      const ix = this.x;
+      const iy = this.y;
+      if (ix > 1 && ix < simW - 2 && iy > 1 && iy < simH - 2) {
+        const idx = iy * simW + ix;
+        current[idx] += val * 8;
+
+        // Inject color memory near the source
+        const colorStrength = Math.abs(val) * 0.015 * fade;
+        const spread = 3;
+        for (let dy = -spread; dy <= spread; dy++) {
+          for (let dx = -spread; dx <= spread; dx++) {
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist > spread) continue;
+            const si = (iy + dy) * simW + (ix + dx);
+            if (si >= 0 && si < simW * simH) {
+              const falloff = (1 - dist / spread) * colorStrength;
+              memoryR[si] += this.color.r * falloff;
+              memoryG[si] += this.color.g * falloff;
+              memoryB[si] += this.color.b * falloff;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function addSource(clientX, clientY) {
+    const px = clientX * pixelRatio;
+    const py = clientY * pixelRatio;
+    sources.push(new WaveSource(px, py));
+  }
+
+  function addAutoSource() {
+    const margin = 40;
+    const px = (margin + Math.random() * (W - margin * 2)) * pixelRatio;
+    const py = (margin + Math.random() * (H - margin * 2)) * pixelRatio;
+    const color = nextColor();
+    sources.push(new WaveSource(px, py, color, 0.3 + Math.random() * 0.3, 0.03 + Math.random() * 0.02, 250 + Math.random() * 200));
+  }
+
+  function simulateWaves() {
+    for (let y = 1; y < simH - 1; y++) {
+      for (let x = 1; x < simW - 1; x++) {
+        const idx = y * simW + x;
+        const neighbors =
+          current[(y - 1) * simW + x] +
+          current[(y + 1) * simW + x] +
+          current[y * simW + (x - 1)] +
+          current[y * simW + (x + 1)];
+
+        const val = (neighbors * 0.5 - previous[idx]) * damping[idx];
+        previous[idx] = val;
+      }
+    }
+
+    // Swap buffers
+    const temp = current;
+    current = previous;
+    previous = temp;
+  }
+
+  // Cached offscreen canvas for rendering
+  let offscreen, offCtx;
+  function initOffscreen() {
+    offscreen = document.createElement('canvas');
+    offscreen.width = simW;
+    offscreen.height = simH;
+    offCtx = offscreen.getContext('2d');
+  }
+
+  function renderOptimized() {
+    if (!offscreen || offscreen.width !== simW || offscreen.height !== simH) {
+      initOffscreen();
+    }
+
+    const imgData = offCtx.createImageData(simW, simH);
+    const data = imgData.data;
+    const memDecay = 0.997;
+    const len = simW * simH;
+
+    for (let i = 0; i < len; i++) {
+      const val = current[i];
+      const absVal = Math.abs(val);
+
+      const energy = absVal * 0.003;
+      memoryR[i] = memoryR[i] * memDecay + energy * 40;
+      memoryG[i] = memoryG[i] * memDecay + energy * 60;
+      memoryB[i] = memoryB[i] * memDecay + energy * 90;
+
+      let r = 5;
+      let g = 5;
+      let b = 16;
+
+      if (val > 0) {
+        const bright = Math.min(val * 0.12, 1);
+        r += bright * 60;
+        g += bright * 120;
+        b += bright * 200;
+      } else {
+        const dark = Math.min(-val * 0.08, 1);
+        r += dark * 10;
+        g += dark * 20;
+        b += dark * 40;
+      }
+
+      const memScale = 0.6;
+      r += memoryR[i] * memScale;
+      g += memoryG[i] * memScale;
+      b += memoryB[i] * memScale;
+
+      if (absVal > 3) {
+        const peak = Math.min((absVal - 3) * 0.15, 1);
+        r += peak * 200;
+        g += peak * 220;
+        b += peak * 255;
+      }
+
+      const pi = i * 4;
+      data[pi]     = Math.min(255, r) | 0;
+      data[pi + 1] = Math.min(255, g) | 0;
+      data[pi + 2] = Math.min(255, b) | 0;
+      data[pi + 3] = 255;
+    }
+
+    offCtx.putImageData(imgData, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
+  }
+
+  function tick() {
+    frameCount++;
+
+    // Update sources
+    for (let i = sources.length - 1; i >= 0; i--) {
+      sources[i].update();
+      if (!sources[i].alive) {
+        sources.splice(i, 1);
+      }
+    }
+
+    // Auto-generate sources to keep things alive
+    autoSourceTimer++;
+    if (autoSourceTimer > 180 && sources.length < 6) {
+      addAutoSource();
+      autoSourceTimer = 0;
+    }
+
+    // Seed a few sources on start
+    if (frameCount === 1) {
+      for (let i = 0; i < 3; i++) {
+        setTimeout(() => addAutoSource(), i * 800);
+      }
+    }
+
+    simulateWaves();
+    renderOptimized();
+    requestAnimationFrame(tick);
+  }
+
+  // Input handling
+  function onPointerDown(e) {
+    e.preventDefault();
+    if (!interacted) {
+      interacted = true;
+      hint.classList.add('hidden');
+    }
+
+    const rect = canvas.getBoundingClientRect();
+    const touches = e.touches || [e];
+    for (let i = 0; i < touches.length; i++) {
+      const t = touches[i];
+      const x = (t.clientX || t.pageX) - rect.left;
+      const y = (t.clientY || t.pageY) - rect.top;
+      addSource(x, y);
+    }
+  }
+
+  function onPointerMove(e) {
+    if (!interacted) return;
+    if (e.buttons === 1 || e.touches) {
+      const rect = canvas.getBoundingClientRect();
+      const touches = e.touches || [e];
+      for (let i = 0; i < touches.length; i++) {
+        const t = touches[i];
+        const x = (t.clientX || t.pageX) - rect.left;
+        const y = (t.clientY || t.pageY) - rect.top;
+        // Add sources less frequently during drag
+        if (frameCount % 6 === 0) {
+          addSource(x, y);
+        }
+      }
+    }
+  }
+
+  canvas.addEventListener('mousedown', onPointerDown);
+  canvas.addEventListener('mousemove', onPointerMove);
+  canvas.addEventListener('touchstart', onPointerDown, { passive: false });
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    onPointerMove(e);
+  }, { passive: false });
+
+  window.addEventListener('resize', function() {
+    resize();
+  });
+
+  resize();
+  requestAnimationFrame(tick);
+
+})();
+</script>
+</body>
+</html>

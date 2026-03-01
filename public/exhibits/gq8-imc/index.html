@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interference Patterns</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background: #0a0a0f;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+  color: #c8c8d0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+#ui {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+#ui h1 {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: #e0e0e8;
+  margin-bottom: 4px;
+}
+
+#ui p {
+  font-size: 11px;
+  color: #888890;
+  line-height: 1.5;
+}
+
+#controls {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  z-index: 10;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.btn {
+  pointer-events: all;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.15);
+  color: #c8c8d0;
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  padding: 6px 12px;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.btn:hover {
+  background: rgba(255,255,255,0.14);
+  border-color: rgba(255,255,255,0.3);
+}
+
+.btn.active {
+  background: rgba(120,140,255,0.2);
+  border-color: rgba(120,140,255,0.5);
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 10;
+  font-size: 10px;
+  color: #555560;
+  text-align: right;
+  line-height: 1.5;
+}
+
+.slider-group {
+  pointer-events: all;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.slider-group label {
+  font-size: 10px;
+  color: #888890;
+}
+
+.slider-group input[type="range"] {
+  width: 80px;
+  height: 3px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255,255,255,0.15);
+  border-radius: 2px;
+  outline: none;
+}
+
+.slider-group input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  background: #8890cc;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.slider-group input[type="range"]::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  background: #8890cc;
+  border-radius: 50%;
+  cursor: pointer;
+  border: none;
+}
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <h1>Interference Patterns</h1>
+  <p>Click to place wave sources. They ripple outward and overlap.</p>
+</div>
+
+<div id="controls">
+  <button class="btn" id="btnClear" title="Remove all sources">clear</button>
+  <button class="btn" id="btnPause" title="Pause / resume">pause</button>
+  <button class="btn" id="btnMode" title="Switch color palette">palette: deep</button>
+  <div class="slider-group">
+    <label>freq</label>
+    <input type="range" id="freqSlider" min="1" max="8" step="0.5" value="3">
+  </div>
+  <div class="slider-group">
+    <label>decay</label>
+    <input type="range" id="decaySlider" min="20" max="200" step="10" value="80">
+  </div>
+</div>
+
+<div id="info">
+  <span id="sourceCount">0 sources</span><br>
+  <span id="fpsDisplay">--</span>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  let W, H;
+  let scale = 1;
+  const RESOLUTION_CAP = 400;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+
+    const maxDim = Math.max(W, H);
+    if (maxDim > RESOLUTION_CAP) {
+      scale = RESOLUTION_CAP / maxDim;
+    } else {
+      scale = 1;
+    }
+
+    canvas.width = Math.floor(W * scale);
+    canvas.height = Math.floor(H * scale);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  const sources = [];
+  let paused = false;
+  let time = 0;
+  let paletteMode = 0;
+  const PALETTE_NAMES = ['deep', 'fire', 'mono', 'aurora'];
+
+  let frequency = 3;
+  let decayDist = 80;
+
+  const palettes = [
+    // deep: blue-purple-cyan
+    function(v) {
+      const t = v * 0.5 + 0.5;
+      const r = Math.floor(10 + 60 * t * t);
+      const g = Math.floor(10 + 80 * Math.sin(t * Math.PI));
+      const b = Math.floor(40 + 180 * t);
+      return (255 << 24) | (b << 16) | (g << 8) | r;
+    },
+    // fire: black-red-orange-yellow
+    function(v) {
+      const t = v * 0.5 + 0.5;
+      const r = Math.floor(Math.min(255, 20 + 400 * t * t));
+      const g = Math.floor(Math.min(255, 10 + 300 * t * t * t));
+      const b = Math.floor(10 + 40 * t);
+      return (255 << 24) | (b << 16) | (g << 8) | r;
+    },
+    // mono: grayscale
+    function(v) {
+      const t = v * 0.5 + 0.5;
+      const c = Math.floor(10 + 220 * t);
+      return (255 << 24) | (c << 16) | (c << 8) | c;
+    },
+    // aurora: green-teal-purple
+    function(v) {
+      const t = v * 0.5 + 0.5;
+      const r = Math.floor(20 + 120 * t * t);
+      const g = Math.floor(30 + 180 * Math.sin(t * Math.PI * 0.8));
+      const b = Math.floor(20 + 140 * t);
+      return (255 << 24) | (b << 16) | (g << 8) | r;
+    }
+  ];
+
+  function addSource(clientX, clientY) {
+    sources.push({
+      x: clientX * scale,
+      y: clientY * scale,
+      born: time,
+      phase: Math.random() * Math.PI * 2
+    });
+    updateSourceCount();
+  }
+
+  function updateSourceCount() {
+    document.getElementById('sourceCount').textContent =
+      sources.length + (sources.length === 1 ? ' source' : ' sources');
+  }
+
+  canvas.addEventListener('click', function(e) {
+    addSource(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      addSource(t.clientX, t.clientY);
+    }
+  }, { passive: false });
+
+  document.getElementById('btnClear').addEventListener('click', function() {
+    sources.length = 0;
+    updateSourceCount();
+  });
+
+  document.getElementById('btnPause').addEventListener('click', function() {
+    paused = !paused;
+    this.textContent = paused ? 'play' : 'pause';
+    this.classList.toggle('active', paused);
+  });
+
+  document.getElementById('btnMode').addEventListener('click', function() {
+    paletteMode = (paletteMode + 1) % PALETTE_NAMES.length;
+    this.textContent = 'palette: ' + PALETTE_NAMES[paletteMode];
+  });
+
+  document.getElementById('freqSlider').addEventListener('input', function() {
+    frequency = parseFloat(this.value);
+  });
+
+  document.getElementById('decaySlider').addEventListener('input', function() {
+    decayDist = parseFloat(this.value);
+  });
+
+  let frameCount = 0;
+  let lastFpsTime = performance.now();
+  const fpsDisplay = document.getElementById('fpsDisplay');
+
+  function render() {
+    requestAnimationFrame(render);
+
+    if (!paused) {
+      time += 0.05;
+    }
+
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const imageData = ctx.createImageData(cw, ch);
+    const data32 = new Uint32Array(imageData.data.buffer);
+
+    const n = sources.length;
+    const palette = palettes[paletteMode];
+    const scaledDecay = decayDist * scale;
+    const invDecay = 1.0 / scaledDecay;
+    const twoPiFreq = 2 * Math.PI * frequency;
+
+    if (n === 0) {
+      // No sources: dark background with subtle noise
+      for (let i = 0; i < data32.length; i++) {
+        const noise = Math.floor(Math.random() * 4);
+        data32[i] = (255 << 24) | ((10 + noise) << 16) | ((10 + noise) << 8) | (15 + noise);
+      }
+    } else {
+      // Precompute source data
+      const sx = new Float64Array(n);
+      const sy = new Float64Array(n);
+      const sp = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        sx[i] = sources[i].x;
+        sy[i] = sources[i].y;
+        sp[i] = sources[i].phase;
+      }
+
+      // Sample every pixel (at reduced resolution)
+      const step = 1;
+      for (let py = 0; py < ch; py += step) {
+        const rowOffset = py * cw;
+        for (let px = 0; px < cw; px += step) {
+          let sum = 0;
+          for (let i = 0; i < n; i++) {
+            const dx = px - sx[i];
+            const dy = py - sy[i];
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const amplitude = Math.exp(-dist * invDecay);
+            sum += amplitude * Math.sin(twoPiFreq * (dist * 0.01) - time + sp[i]);
+          }
+
+          // Normalize: clamp to [-1, 1]
+          const clamped = Math.max(-1, Math.min(1, sum / Math.sqrt(n)));
+          data32[rowOffset + px] = palette(clamped);
+        }
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    // FPS counter
+    frameCount++;
+    const now = performance.now();
+    if (now - lastFpsTime >= 1000) {
+      fpsDisplay.textContent = frameCount + ' fps';
+      frameCount = 0;
+      lastFpsTime = now;
+    }
+  }
+
+  // Seed a few initial sources so it's not empty
+  setTimeout(function() {
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    const spread = Math.min(canvas.width, canvas.height) * 0.2;
+    addSource((cx - spread) / scale, cy / scale);
+    addSource((cx + spread) / scale, cy / scale);
+    addSource(cx / scale, (cy - spread) / scale);
+  }, 100);
+
+  render();
+
+})();
+</script>
+</body>
+</html>

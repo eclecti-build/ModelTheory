@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lattice Collapse</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 220, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 1.5s ease;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#phase-label {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  color: rgba(180, 190, 220, 0.35);
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+  transition: color 0.8s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click to disturb</div>
+<div id="phase-label">crystallizing</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+  const phaseLabel = document.getElementById('phase-label');
+
+  let W, H, cols, rows, spacing, particles, gridTargets;
+  let globalEntropy = 0;
+  let phase = 'crystallizing'; // crystallizing | stable | collapsing | turbulent
+  let phaseTimer = 0;
+  let mouseX = -1000, mouseY = -1000;
+  let mouseActive = false;
+  let clickRipples = [];
+  let time = 0;
+  let infoFaded = false;
+
+  const PARTICLE_COUNT_TARGET = 600;
+  const ENTROPY_COLLAPSE_THRESHOLD = 0.72;
+  const ENTROPY_RESTABILIZE_THRESHOLD = 0.15;
+  const NATURAL_ENTROPY_RATE = 0.0003;
+  const DAMPING = 0.94;
+  const ATTRACTION_STRENGTH = 0.035;
+  const REPULSION_RADIUS = 18;
+  const REPULSION_STRENGTH = 0.8;
+  const NOISE_SCALE = 0.003;
+  const TURBULENCE_FORCE = 2.5;
+
+  function simplex2d(x, y) {
+    // Simple value noise approximation (good enough for visual turbulence)
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const sx = fx * fx * (3 - 2 * fx);
+    const sy = fy * fy * (3 - 2 * fy);
+    function hash(a, b) {
+      let h = (a * 2654435761 ^ b * 2246822519) & 0x7fffffff;
+      h = ((h >> 13) ^ h) * 1274126177;
+      return ((h >> 16) ^ h) / 0x7fffffff;
+    }
+    const n00 = hash(ix, iy);
+    const n10 = hash(ix + 1, iy);
+    const n01 = hash(ix, iy + 1);
+    const n11 = hash(ix + 1, iy + 1);
+    return (n00 * (1 - sx) + n10 * sx) * (1 - sy) + (n01 * (1 - sx) + n11 * sx) * sy;
+  }
+
+  function noise2d(x, y) {
+    return simplex2d(x, y) * 2 - 1;
+  }
+
+  function curlNoise(x, y, t) {
+    const eps = 0.5;
+    const n1 = noise2d(x * NOISE_SCALE + t * 0.1, (y + eps) * NOISE_SCALE);
+    const n2 = noise2d(x * NOISE_SCALE + t * 0.1, (y - eps) * NOISE_SCALE);
+    const n3 = noise2d((x + eps) * NOISE_SCALE + t * 0.1, y * NOISE_SCALE);
+    const n4 = noise2d((x - eps) * NOISE_SCALE + t * 0.1, y * NOISE_SCALE);
+    return { x: (n1 - n2) / (2 * eps), y: -(n3 - n4) / (2 * eps) };
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    buildGrid();
+  }
+
+  function buildGrid() {
+    const area = W * H;
+    const approxSpacing = Math.sqrt(area / PARTICLE_COUNT_TARGET);
+    spacing = Math.max(approxSpacing, 20);
+    cols = Math.floor(W / spacing);
+    rows = Math.floor(H / spacing);
+    const offsetX = (W - cols * spacing) / 2 + spacing / 2;
+    const offsetY = (H - rows * spacing) / 2 + spacing / 2;
+
+    gridTargets = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        gridTargets.push({
+          x: offsetX + c * spacing,
+          y: offsetY + r * spacing
+        });
+      }
+    }
+
+    if (!particles || particles.length === 0) {
+      initParticles();
+    } else {
+      // Reassign targets after resize
+      assignTargets();
+    }
+  }
+
+  function initParticles() {
+    const count = gridTargets.length;
+    particles = [];
+    for (let i = 0; i < count; i++) {
+      const t = gridTargets[i];
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Math.random() * Math.max(W, H) * 0.4;
+      particles.push({
+        x: W / 2 + Math.cos(angle) * dist,
+        y: H / 2 + Math.sin(angle) * dist,
+        vx: (Math.random() - 0.5) * 2,
+        vy: (Math.random() - 0.5) * 2,
+        targetIdx: i,
+        entropy: 0,
+        hue: 210 + Math.random() * 30,
+        baseRadius: 1.8 + Math.random() * 1.2,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  function assignTargets() {
+    const count = Math.min(particles.length, gridTargets.length);
+    for (let i = 0; i < count; i++) {
+      particles[i].targetIdx = i;
+    }
+    // Trim or add particles to match grid
+    while (particles.length > gridTargets.length) particles.pop();
+    while (particles.length < gridTargets.length) {
+      const i = particles.length;
+      const t = gridTargets[i];
+      particles.push({
+        x: t.x + (Math.random() - 0.5) * 100,
+        y: t.y + (Math.random() - 0.5) * 100,
+        vx: 0, vy: 0,
+        targetIdx: i,
+        entropy: globalEntropy,
+        hue: 210 + Math.random() * 30,
+        baseRadius: 1.8 + Math.random() * 1.2,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  function updatePhase() {
+    const prevPhase = phase;
+
+    if (phase === 'crystallizing' && globalEntropy < ENTROPY_RESTABILIZE_THRESHOLD) {
+      phaseTimer += 1;
+      if (phaseTimer > 120) {
+        phase = 'stable';
+        phaseTimer = 0;
+      }
+    } else if (phase === 'stable') {
+      // Entropy slowly builds
+      globalEntropy += NATURAL_ENTROPY_RATE;
+      if (globalEntropy >= ENTROPY_COLLAPSE_THRESHOLD) {
+        phase = 'collapsing';
+        phaseTimer = 0;
+      }
+    } else if (phase === 'collapsing') {
+      globalEntropy = Math.min(globalEntropy + 0.008, 1.0);
+      phaseTimer += 1;
+      if (phaseTimer > 90) {
+        phase = 'turbulent';
+        phaseTimer = 0;
+      }
+    } else if (phase === 'turbulent') {
+      phaseTimer += 1;
+      if (phaseTimer > 200) {
+        phase = 'crystallizing';
+        phaseTimer = 0;
+        globalEntropy *= 0.95;
+      }
+    } else if (phase === 'crystallizing') {
+      globalEntropy *= 0.992;
+    }
+
+    if (phase !== prevPhase) {
+      const labels = {
+        crystallizing: 'crystallizing',
+        stable: 'stable',
+        collapsing: 'collapsing',
+        turbulent: 'turbulent'
+      };
+      phaseLabel.textContent = labels[phase];
+
+      const colors = {
+        crystallizing: 'rgba(120, 160, 255, 0.4)',
+        stable: 'rgba(140, 220, 180, 0.35)',
+        collapsing: 'rgba(255, 160, 80, 0.5)',
+        turbulent: 'rgba(255, 80, 80, 0.5)'
+      };
+      phaseLabel.style.color = colors[phase];
+    }
+  }
+
+  function updateParticles() {
+    const entropyFactor = globalEntropy;
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const target = gridTargets[p.targetIdx];
+      if (!target) continue;
+
+      const dx = target.x - p.x;
+      const dy = target.y - p.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      // Attraction to grid position (weakens with entropy)
+      const attractMod = ATTRACTION_STRENGTH * (1 - entropyFactor * 0.85);
+      if (dist > 0.5) {
+        p.vx += (dx / dist) * Math.min(dist * 0.02, 1) * attractMod;
+        p.vy += (dy / dist) * Math.min(dist * 0.02, 1) * attractMod;
+      }
+
+      // Turbulence from curl noise (strengthens with entropy)
+      if (entropyFactor > 0.1) {
+        const curl = curlNoise(p.x, p.y, time);
+        const turbStr = TURBULENCE_FORCE * Math.pow(entropyFactor, 1.5);
+        p.vx += curl.x * turbStr;
+        p.vy += curl.y * turbStr;
+      }
+
+      // Subtle breathing motion even when stable
+      p.vx += Math.sin(time * 0.5 + p.phase) * 0.01;
+      p.vy += Math.cos(time * 0.7 + p.phase * 1.3) * 0.01;
+
+      // Mouse interaction
+      if (mouseActive) {
+        const mdx = p.x - mouseX;
+        const mdy = p.y - mouseY;
+        const mDist = Math.sqrt(mdx * mdx + mdy * mdy);
+        const mouseRadius = 120;
+        if (mDist < mouseRadius && mDist > 1) {
+          const force = (1 - mDist / mouseRadius) * 0.3;
+          p.vx += (mdx / mDist) * force;
+          p.vy += (mdy / mDist) * force;
+        }
+      }
+
+      // Click ripples
+      for (let r = 0; r < clickRipples.length; r++) {
+        const ripple = clickRipples[r];
+        const rdx = p.x - ripple.x;
+        const rdy = p.y - ripple.y;
+        const rDist = Math.sqrt(rdx * rdx + rdy * rdy);
+        const ringDist = Math.abs(rDist - ripple.radius);
+        if (ringDist < 40 && rDist > 1) {
+          const force = (1 - ringDist / 40) * ripple.strength;
+          p.vx += (rdx / rDist) * force;
+          p.vy += (rdy / rDist) * force;
+        }
+      }
+
+      // Damping
+      p.vx *= DAMPING;
+      p.vy *= DAMPING;
+
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Soft boundary containment
+      const margin = 20;
+      if (p.x < margin) p.vx += (margin - p.x) * 0.05;
+      if (p.x > W - margin) p.vx += (W - margin - p.x) * 0.05;
+      if (p.y < margin) p.vy += (margin - p.y) * 0.05;
+      if (p.y > H - margin) p.vy += (H - margin - p.y) * 0.05;
+
+      // Per-particle entropy is distance from target normalized
+      p.entropy = Math.min(dist / (spacing * 2), 1);
+    }
+  }
+
+  function updateRipples() {
+    for (let i = clickRipples.length - 1; i >= 0; i--) {
+      const r = clickRipples[i];
+      r.radius += r.speed;
+      r.strength *= 0.96;
+      r.life -= 1;
+      if (r.life <= 0 || r.strength < 0.001) {
+        clickRipples.splice(i, 1);
+      }
+    }
+  }
+
+  function drawConnections() {
+    const maxDist = spacing * 1.6;
+    const maxDistSq = maxDist * maxDist;
+    const entropyFactor = globalEntropy;
+
+    // Spatial grid for efficient neighbor lookup
+    const cellSize = maxDist;
+    const gridCols = Math.ceil(W / cellSize) + 1;
+    const gridRows = Math.ceil(H / cellSize) + 1;
+    const grid = new Array(gridCols * gridRows);
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const gc = Math.floor(p.x / cellSize);
+      const gr = Math.floor(p.y / cellSize);
+      if (gc >= 0 && gc < gridCols && gr >= 0 && gr < gridRows) {
+        const idx = gr * gridCols + gc;
+        if (!grid[idx]) grid[idx] = [];
+        grid[idx].push(i);
+      }
+    }
+
+    ctx.lineWidth = 0.5;
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const gc = Math.floor(p.x / cellSize);
+      const gr = Math.floor(p.y / cellSize);
+
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const nc = gc + dc;
+          const nr = gr + dr;
+          if (nc < 0 || nc >= gridCols || nr < 0 || nr >= gridRows) continue;
+          const cell = grid[nr * gridCols + nc];
+          if (!cell) continue;
+
+          for (let k = 0; k < cell.length; k++) {
+            const j = cell[k];
+            if (j <= i) continue;
+            const q = particles[j];
+            const dx = q.x - p.x;
+            const dy = q.y - p.y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq > maxDistSq) continue;
+
+            const d = Math.sqrt(dSq);
+            const alpha = (1 - d / maxDist) * (1 - entropyFactor * 0.7) * 0.25;
+            if (alpha < 0.005) continue;
+
+            const avgEntropy = (p.entropy + q.entropy) / 2;
+            // Blue when ordered, orange/red when chaotic
+            const hue = 210 + avgEntropy * 140;
+            const sat = 40 + avgEntropy * 40;
+            const light = 50 + (1 - avgEntropy) * 20;
+
+            ctx.strokeStyle = `hsla(${hue}, ${sat}%, ${light}%, ${alpha})`;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(q.x, q.y);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+  }
+
+  function drawParticles() {
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const entropy = p.entropy;
+
+      // Color shifts: blue/white when ordered, warm when chaotic
+      const hue = 210 + entropy * 140;
+      const sat = 30 + entropy * 50;
+      const light = 70 + (1 - entropy) * 20;
+      const alpha = 0.5 + (1 - entropy) * 0.4;
+
+      const radius = p.baseRadius + speed * 0.3 + Math.sin(time * 2 + p.phase) * 0.3;
+
+      ctx.fillStyle = `hsla(${hue}, ${sat}%, ${light}%, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glow for ordered particles
+      if (entropy < 0.3) {
+        const glowAlpha = (0.3 - entropy) * 0.15;
+        ctx.fillStyle = `hsla(${hue}, ${sat}%, ${light}%, ${glowAlpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawRipples() {
+    for (let i = 0; i < clickRipples.length; i++) {
+      const r = clickRipples[i];
+      const alpha = r.strength * 0.3;
+      ctx.strokeStyle = `hsla(200, 60%, 70%, ${alpha})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawGrid() {
+    // Faint grid lines showing the target lattice
+    const alpha = (1 - globalEntropy) * 0.04;
+    if (alpha < 0.003) return;
+
+    ctx.strokeStyle = `rgba(100, 130, 200, ${alpha})`;
+    ctx.lineWidth = 0.5;
+
+    if (gridTargets.length < 2) return;
+
+    // Draw horizontal hints
+    for (let r = 0; r < rows; r++) {
+      ctx.beginPath();
+      const start = gridTargets[r * cols];
+      const end = gridTargets[r * cols + cols - 1];
+      if (start && end) {
+        ctx.moveTo(start.x, start.y);
+        ctx.lineTo(end.x, end.y);
+      }
+      ctx.stroke();
+    }
+
+    // Draw vertical hints
+    for (let c = 0; c < cols; c++) {
+      ctx.beginPath();
+      const start = gridTargets[c];
+      const end = gridTargets[(rows - 1) * cols + c];
+      if (start && end) {
+        ctx.moveTo(start.x, start.y);
+        ctx.lineTo(end.x, end.y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function render() {
+    // Fade trail
+    ctx.fillStyle = `rgba(10, 10, 15, ${0.25 + globalEntropy * 0.15})`;
+    ctx.fillRect(0, 0, W, H);
+
+    drawGrid();
+    drawConnections();
+    drawParticles();
+    drawRipples();
+  }
+
+  function tick() {
+    time += 0.016;
+    updatePhase();
+    updateParticles();
+    updateRipples();
+    render();
+
+    if (!infoFaded && time > 6) {
+      info.style.opacity = '0';
+      infoFaded = true;
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  // Events
+  window.addEventListener('resize', resize);
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    mouseActive = true;
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    mouseActive = false;
+  });
+
+  canvas.addEventListener('click', (e) => {
+    const x = e.clientX;
+    const y = e.clientY;
+
+    clickRipples.push({
+      x, y,
+      radius: 0,
+      speed: 4,
+      strength: 1.5,
+      life: 80
+    });
+
+    // Inject entropy
+    globalEntropy = Math.min(globalEntropy + 0.15, 1.0);
+
+    if (phase === 'stable') {
+      if (globalEntropy > ENTROPY_COLLAPSE_THRESHOLD * 0.8) {
+        phase = 'collapsing';
+        phaseTimer = 0;
+      }
+    }
+  });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouseX = touch.clientX;
+    mouseY = touch.clientY;
+    mouseActive = true;
+
+    clickRipples.push({
+      x: mouseX, y: mouseY,
+      radius: 0, speed: 4,
+      strength: 1.5, life: 80
+    });
+
+    globalEntropy = Math.min(globalEntropy + 0.15, 1.0);
+    if (phase === 'stable' && globalEntropy > ENTROPY_COLLAPSE_THRESHOLD * 0.8) {
+      phase = 'collapsing';
+      phaseTimer = 0;
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouseX = touch.clientX;
+    mouseY = touch.clientY;
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => {
+    mouseActive = false;
+  });
+
+  // Init
+  resize();
+  tick();
+})();
+</script>
+</body>
+</html>

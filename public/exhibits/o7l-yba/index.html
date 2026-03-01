@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0c10;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#hint {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 210, 0.35);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+  transition: opacity 2s ease;
+  text-transform: lowercase;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click to regrow</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H, dpr;
+  let crystals = [];
+  let particles = [];
+  let erosionProgress = 0;
+  let epoch = 0;
+  let startTime = 0;
+  let hintOpacity = 1;
+
+  const TAU = Math.PI * 2;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // Seeded random for reproducible formations per epoch
+  function mulberry32(a) {
+    return function() {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  let rng;
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function hsl(h, s, l, a) {
+    return `hsla(${h}, ${s}%, ${l}%, ${a})`;
+  }
+
+  // Palette interpolation from mineral blues to warm amber
+  function getPalette(progress) {
+    const p = clamp(progress, 0, 1);
+    return {
+      hue: lerp(210, 35, p),
+      sat: lerp(30, 50, p),
+      lightBase: lerp(55, 45, p),
+      bgHue: lerp(215, 25, p),
+      bgSat: lerp(20, 12, p),
+      bgLight: lerp(4, 5, p),
+    };
+  }
+
+  class Crystal {
+    constructor(x, y, size, sides, angle, depth) {
+      this.x = x;
+      this.y = y;
+      this.size = size;
+      this.originalSize = size;
+      this.sides = sides;
+      this.angle = angle;
+      this.depth = depth;
+      this.integrity = 1.0;
+      this.erosionRate = 0.0002 + rng() * 0.0006;
+      this.wobble = rng() * TAU;
+      this.wobbleSpeed = 0.002 + rng() * 0.005;
+      this.hueOffset = (rng() - 0.5) * 30;
+      this.lightOffset = (rng() - 0.5) * 15;
+      this.drift = { x: (rng() - 0.5) * 0.02, y: rng() * 0.01 };
+      this.lastParticleTime = 0;
+      this.vertices = this.computeVertices();
+      this.children = [];
+      this.opacity = 0;
+      this.fadeInDelay = depth * 400 + rng() * 800;
+      this.birthTime = performance.now();
+      this.shattered = false;
+    }
+
+    computeVertices() {
+      const verts = [];
+      for (let i = 0; i < this.sides; i++) {
+        const a = this.angle + (TAU / this.sides) * i;
+        const r = this.size * (0.7 + rng() * 0.3);
+        verts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+      }
+      return verts;
+    }
+
+    update(time, dt, pal) {
+      const age = time - this.birthTime;
+      this.opacity = clamp(age / (this.fadeInDelay + 600), 0, 1);
+
+      if (this.opacity < 0.95) return;
+
+      this.wobble += this.wobbleSpeed * dt;
+      this.x += this.drift.x * dt * 0.06;
+      this.y += this.drift.y * dt * 0.06;
+
+      const erosionMult = 1 + erosionProgress * 2;
+      this.integrity -= this.erosionRate * dt * 0.06 * erosionMult;
+      this.integrity = Math.max(0, this.integrity);
+      this.size = this.originalSize * this.integrity;
+
+      if (this.integrity < 0.95 && time - this.lastParticleTime > 60 + rng() * 120) {
+        this.lastParticleTime = time;
+        this.emitParticle(pal);
+      }
+
+      if (this.integrity < 0.3 && !this.shattered) {
+        this.shattered = true;
+        this.shatter(pal);
+      }
+    }
+
+    emitParticle(pal) {
+      const vi = Math.floor(rng() * this.vertices.length);
+      const v = this.vertices[vi];
+      const scale = this.integrity;
+      particles.push(new Particle(
+        this.x + v.x * scale,
+        this.y + v.y * scale,
+        pal.hue + this.hueOffset,
+        pal.sat,
+        pal.lightBase + this.lightOffset
+      ));
+    }
+
+    shatter(pal) {
+      const count = 8 + Math.floor(rng() * 12);
+      for (let i = 0; i < count; i++) {
+        const angle = rng() * TAU;
+        const dist = rng() * this.originalSize * 0.3;
+        particles.push(new Particle(
+          this.x + Math.cos(angle) * dist,
+          this.y + Math.sin(angle) * dist,
+          pal.hue + this.hueOffset,
+          pal.sat,
+          pal.lightBase + this.lightOffset,
+          true
+        ));
+      }
+    }
+
+    draw(ctx, pal) {
+      if (this.size < 0.5 || this.opacity < 0.01) return;
+
+      const alpha = this.opacity * this.integrity * 0.8;
+      const h = pal.hue + this.hueOffset;
+      const s = pal.sat;
+      const l = pal.lightBase + this.lightOffset;
+
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.wobble * 0.1);
+
+      const scale = this.integrity;
+
+      // Glow
+      ctx.beginPath();
+      for (let i = 0; i <= this.vertices.length; i++) {
+        const v = this.vertices[i % this.vertices.length];
+        const px = v.x * scale;
+        const py = v.y * scale;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.shadowColor = hsl(h, s + 10, l + 20, 0.4);
+      ctx.shadowBlur = this.originalSize * 0.4 * alpha;
+      ctx.fillStyle = hsl(h, s, l, alpha * 0.15);
+      ctx.fill();
+
+      // Edge lines
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = hsl(h, s + 5, l + 10, alpha * 0.7);
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      // Inner facet lines
+      if (this.sides >= 5 && this.integrity > 0.4) {
+        ctx.globalAlpha = alpha * 0.3 * this.integrity;
+        ctx.beginPath();
+        for (let i = 0; i < this.vertices.length; i++) {
+          const v = this.vertices[i];
+          ctx.moveTo(0, 0);
+          ctx.lineTo(v.x * scale * 0.8, v.y * scale * 0.8);
+        }
+        ctx.strokeStyle = hsl(h, s - 5, l + 20, 0.3);
+        ctx.lineWidth = 0.3;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.restore();
+    }
+  }
+
+  class Particle {
+    constructor(x, y, hue, sat, light, isBurst) {
+      this.x = x;
+      this.y = y;
+      this.hue = hue;
+      this.sat = sat;
+      this.light = light;
+      this.size = isBurst ? 1.5 + Math.random() * 2.5 : 0.5 + Math.random() * 1.5;
+      this.life = 1.0;
+      const speed = isBurst ? 0.3 + Math.random() * 0.8 : 0.05 + Math.random() * 0.15;
+      const angle = Math.random() * TAU;
+      this.vx = Math.cos(angle) * speed;
+      this.vy = Math.sin(angle) * speed + (isBurst ? -0.1 : 0.02);
+      this.decay = 0.0008 + Math.random() * 0.002;
+      this.gravity = 0.0001 + Math.random() * 0.0002;
+    }
+
+    update(dt) {
+      this.x += this.vx * dt * 0.06;
+      this.y += this.vy * dt * 0.06;
+      this.vy += this.gravity * dt * 0.06;
+      this.vx *= 0.999;
+      this.life -= this.decay * dt * 0.06;
+    }
+
+    draw(ctx) {
+      if (this.life <= 0) return;
+      const a = this.life * 0.6;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size * this.life, 0, TAU);
+      ctx.fillStyle = hsl(this.hue, this.sat, this.light, a);
+      ctx.fill();
+    }
+  }
+
+  function generateFormation() {
+    crystals = [];
+    particles = [];
+    erosionProgress = 0;
+    epoch++;
+    startTime = performance.now();
+    rng = mulberry32(epoch * 7919 + Date.now() % 10000);
+
+    const cx = W / 2;
+    const cy = H / 2;
+    const baseRadius = Math.min(W, H) * 0.25;
+
+    // Central cluster
+    const numSeeds = 5 + Math.floor(rng() * 6);
+    for (let i = 0; i < numSeeds; i++) {
+      const angle = rng() * TAU;
+      const dist = rng() * baseRadius * 0.3;
+      const x = cx + Math.cos(angle) * dist;
+      const y = cy + Math.sin(angle) * dist;
+      const size = 20 + rng() * 40;
+      const sides = 4 + Math.floor(rng() * 5);
+      const rot = rng() * TAU;
+      const crystal = new Crystal(x, y, size, sides, rot, 0);
+      crystals.push(crystal);
+
+      // Branches from seeds
+      const branches = 2 + Math.floor(rng() * 4);
+      for (let b = 0; b < branches; b++) {
+        const bAngle = rot + (TAU / branches) * b + (rng() - 0.5) * 0.5;
+        const bDist = size * (0.9 + rng() * 0.8);
+        const bx = x + Math.cos(bAngle) * bDist;
+        const by = y + Math.sin(bAngle) * bDist;
+        const bSize = size * (0.4 + rng() * 0.4);
+        const bSides = 3 + Math.floor(rng() * 5);
+        crystals.push(new Crystal(bx, by, bSize, bSides, rng() * TAU, 1));
+
+        // Sub-branches
+        if (rng() > 0.4) {
+          const sAngle = bAngle + (rng() - 0.5) * 1.2;
+          const sDist = bSize * (0.8 + rng() * 0.6);
+          const sx = bx + Math.cos(sAngle) * sDist;
+          const sy = by + Math.sin(sAngle) * sDist;
+          const sSize = bSize * (0.4 + rng() * 0.3);
+          const sSides = 3 + Math.floor(rng() * 4);
+          crystals.push(new Crystal(sx, sy, sSize, sSides, rng() * TAU, 2));
+        }
+      }
+    }
+
+    // Scatter field around the cluster
+    const scatterCount = 15 + Math.floor(rng() * 20);
+    for (let i = 0; i < scatterCount; i++) {
+      const angle = rng() * TAU;
+      const dist = baseRadius * (0.5 + rng() * 1.2);
+      const x = cx + Math.cos(angle) * dist;
+      const y = cy + Math.sin(angle) * dist;
+      const size = 5 + rng() * 18;
+      const sides = 3 + Math.floor(rng() * 6);
+      crystals.push(new Crystal(x, y, size, sides, rng() * TAU, Math.floor(rng() * 3)));
+    }
+  }
+
+  function drawBackground(pal) {
+    // Gradient background that shifts with erosion
+    const grad = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.7);
+    grad.addColorStop(0, hsl(pal.bgHue, pal.bgSat + 5, pal.bgLight + 2, 1));
+    grad.addColorStop(1, hsl(pal.bgHue - 10, pal.bgSat - 5, pal.bgLight - 1, 1));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Subtle dust motes drifting
+  let dustMotes = [];
+  function initDust() {
+    dustMotes = [];
+    for (let i = 0; i < 60; i++) {
+      dustMotes.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        size: 0.3 + Math.random() * 0.8,
+        speed: 0.005 + Math.random() * 0.015,
+        drift: (Math.random() - 0.5) * 0.01,
+        phase: Math.random() * TAU,
+      });
+    }
+  }
+
+  function updateDust(dt, pal) {
+    for (const m of dustMotes) {
+      m.y -= m.speed * dt * 0.06;
+      m.x += m.drift * dt * 0.06 + Math.sin(m.phase) * 0.02;
+      m.phase += 0.001 * dt;
+      if (m.y < -5) { m.y = H + 5; m.x = Math.random() * W; }
+      if (m.x < -5) m.x = W + 5;
+      if (m.x > W + 5) m.x = -5;
+    }
+  }
+
+  function drawDust(pal) {
+    const alpha = 0.08 + erosionProgress * 0.12;
+    for (const m of dustMotes) {
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.size, 0, TAU);
+      ctx.fillStyle = hsl(pal.hue - 10, pal.sat * 0.5, pal.lightBase + 20, alpha);
+      ctx.fill();
+    }
+  }
+
+  // Faint connecting lines between nearby crystals
+  function drawConnections(pal) {
+    const threshold = Math.min(W, H) * 0.15;
+    const threshSq = threshold * threshold;
+    for (let i = 0; i < crystals.length; i++) {
+      const a = crystals[i];
+      if (a.integrity < 0.2 || a.opacity < 0.5) continue;
+      for (let j = i + 1; j < crystals.length; j++) {
+        const b = crystals[j];
+        if (b.integrity < 0.2 || b.opacity < 0.5) continue;
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < threshSq) {
+          const dist = Math.sqrt(distSq);
+          const alpha = (1 - dist / threshold) * 0.12 * Math.min(a.integrity, b.integrity);
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = hsl(pal.hue, pal.sat * 0.6, pal.lightBase + 15, alpha);
+          ctx.lineWidth = 0.4;
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  let lastTime = 0;
+
+  function frame(time) {
+    const dt = Math.min(time - (lastTime || time), 50);
+    lastTime = time;
+
+    const elapsed = time - startTime;
+    erosionProgress = clamp(elapsed / 60000, 0, 1); // Full erosion over 60 seconds
+
+    const pal = getPalette(erosionProgress);
+
+    drawBackground(pal);
+
+    updateDust(dt, pal);
+    drawDust(pal);
+
+    drawConnections(pal);
+
+    // Update and draw crystals
+    let allDead = true;
+    for (const c of crystals) {
+      c.update(time, dt, pal);
+      if (c.integrity > 0.01) allDead = false;
+    }
+
+    // Sort by depth for layering
+    crystals.sort((a, b) => a.depth - b.depth);
+    for (const c of crystals) {
+      c.draw(ctx, pal);
+    }
+
+    // Update and draw particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      particles[i].update(dt);
+      if (particles[i].life <= 0) {
+        particles.splice(i, 1);
+      }
+    }
+    for (const p of particles) {
+      p.draw(ctx);
+    }
+
+    // Hint fade
+    if (elapsed > 6000 && hintOpacity > 0) {
+      hintOpacity -= 0.01;
+      hint.style.opacity = Math.max(0, hintOpacity);
+    }
+
+    // Auto-regrow when everything is eroded
+    if (allDead && particles.length < 5) {
+      generateFormation();
+      initDust();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  // Interaction: click or tap to regrow
+  function regrow() {
+    generateFormation();
+    initDust();
+    hintOpacity = 0;
+    hint.style.opacity = 0;
+  }
+
+  canvas.addEventListener('click', regrow);
+  canvas.addEventListener('touchstart', (e) => { e.preventDefault(); regrow(); }, { passive: false });
+
+  window.addEventListener('resize', () => {
+    resize();
+    initDust();
+  });
+
+  resize();
+  generateFormation();
+  initDust();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

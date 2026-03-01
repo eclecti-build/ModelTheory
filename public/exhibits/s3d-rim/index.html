@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sediment</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  color: rgba(200, 190, 170, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  user-select: none;
+  line-height: 1.6;
+}
+
+#epoch {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  color: rgba(200, 190, 170, 0.35);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+}
+
+#title-overlay {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(200, 190, 170, 0.7);
+  font-size: 28px;
+  letter-spacing: 8px;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+  opacity: 1;
+  transition: opacity 4s ease-out;
+}
+#title-overlay.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="title-overlay">Sediment</div>
+<div id="epoch"></div>
+<div id="info">click to trigger fault</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const epochEl = document.getElementById('epoch');
+  const titleEl = document.getElementById('title-overlay');
+
+  let W, H;
+  const COLS = 400;
+  let layers = [];
+  let faults = [];
+  let time = 0;
+  let epochYears = 0;
+  let depositing = true;
+  let eroding = false;
+  let cycleTimer = 0;
+  let cyclePhase = 0; // 0=deposit, 1=erode, 2=rest
+
+  // Procedural noise
+  function noise(x, seed) {
+    const n = Math.sin(x * 127.1 + seed * 311.7) * 43758.5453;
+    return n - Math.floor(n);
+  }
+
+  function smoothNoise(x, seed, scale) {
+    const sx = x / scale;
+    const i = Math.floor(sx);
+    const f = sx - i;
+    const t = f * f * (3 - 2 * f); // smoothstep
+    return noise(i, seed) * (1 - t) + noise(i + 1, seed) * t;
+  }
+
+  function fbm(x, seed, octaves, scale) {
+    let val = 0, amp = 1, freq = 1, total = 0;
+    for (let o = 0; o < octaves; o++) {
+      val += smoothNoise(x * freq, seed + o * 100, scale) * amp;
+      total += amp;
+      amp *= 0.5;
+      freq *= 2;
+    }
+    return val / total;
+  }
+
+  // Color palettes for geological layers
+  const palettes = [
+    // Sandstone warm
+    { h: 25, s: 55, lBase: 35, lRange: 15 },
+    // Shale dark
+    { h: 220, s: 15, lBase: 20, lRange: 10 },
+    // Limestone pale
+    { h: 45, s: 30, lBase: 55, lRange: 12 },
+    // Clay red
+    { h: 8, s: 50, lBase: 30, lRange: 12 },
+    // Slate blue-grey
+    { h: 210, s: 20, lBase: 28, lRange: 10 },
+    // Iron-rich
+    { h: 15, s: 65, lBase: 25, lRange: 10 },
+    // Chalk
+    { h: 50, s: 15, lBase: 60, lRange: 10 },
+    // Basalt
+    { h: 0, s: 5, lBase: 18, lRange: 8 },
+    // Mudstone
+    { h: 30, s: 35, lBase: 30, lRange: 10 },
+    // Greenstone
+    { h: 140, s: 25, lBase: 28, lRange: 10 },
+  ];
+
+  function makeLayer(baseHeight, thickness, seed) {
+    const palette = palettes[Math.floor(Math.random() * palettes.length)];
+    const heights = new Float32Array(COLS);
+    const thicknesses = new Float32Array(COLS);
+
+    for (let i = 0; i < COLS; i++) {
+      const t = fbm(i, seed, 4, 40);
+      heights[i] = baseHeight + (t - 0.5) * 30;
+      thicknesses[i] = thickness * (0.7 + fbm(i, seed + 500, 3, 60) * 0.6);
+    }
+
+    return {
+      heights,
+      thicknesses,
+      palette,
+      seed,
+      age: epochYears
+    };
+  }
+
+  function init() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+
+    layers = [];
+    faults = [];
+    time = 0;
+    epochYears = 0;
+    cycleTimer = 0;
+    cyclePhase = 0;
+
+    // Start with some base layers
+    const baseY = H * 0.85;
+    let y = baseY;
+    for (let i = 0; i < 8; i++) {
+      const thickness = 15 + Math.random() * 25;
+      layers.push(makeLayer(y, thickness, Math.random() * 10000));
+      y -= thickness * 0.7;
+    }
+  }
+
+  function addLayer() {
+    if (layers.length === 0) {
+      layers.push(makeLayer(H * 0.85, 12 + Math.random() * 18, Math.random() * 10000));
+      return;
+    }
+
+    // New layer sits on top of the previous one
+    const topLayer = layers[layers.length - 1];
+    let minTop = Infinity;
+    for (let i = 0; i < COLS; i++) {
+      const top = topLayer.heights[i] - topLayer.thicknesses[i];
+      if (top < minTop) minTop = top;
+    }
+
+    const thickness = 8 + Math.random() * 16;
+    const newLayer = makeLayer(minTop, thickness, Math.random() * 10000);
+
+    // Conform to the layer beneath
+    for (let i = 0; i < COLS; i++) {
+      const topOfPrev = topLayer.heights[i] - topLayer.thicknesses[i];
+      newLayer.heights[i] = topOfPrev;
+    }
+
+    layers.push(newLayer);
+  }
+
+  function erodeTop(strength) {
+    if (layers.length === 0) return;
+    const top = layers[layers.length - 1];
+    const erosionSeed = time * 0.01;
+
+    for (let i = 0; i < COLS; i++) {
+      const erosionFactor = fbm(i, erosionSeed, 3, 30) * strength;
+      top.thicknesses[i] = Math.max(0, top.thicknesses[i] - erosionFactor);
+    }
+
+    // Remove layer if fully eroded
+    let maxThick = 0;
+    for (let i = 0; i < COLS; i++) {
+      if (top.thicknesses[i] > maxThick) maxThick = top.thicknesses[i];
+    }
+    if (maxThick < 0.5) {
+      layers.pop();
+    }
+  }
+
+  function addFault(x) {
+    const col = Math.floor((x / W) * COLS);
+    const offset = (Math.random() - 0.5) * 40 + (Math.random() > 0.5 ? 20 : -20);
+    const width = 3 + Math.floor(Math.random() * 8);
+    faults.push({ col, offset, width, age: 0 });
+
+    // Apply displacement to all layers
+    for (const layer of layers) {
+      for (let i = 0; i < COLS; i++) {
+        const dist = Math.abs(i - col);
+        if (dist < width * 3) {
+          const factor = Math.exp(-(dist * dist) / (width * width * 2));
+          if (i > col) {
+            layer.heights[i] += offset * factor;
+          } else {
+            layer.heights[i] -= offset * factor * 0.3;
+          }
+        }
+      }
+    }
+  }
+
+  function formatEpoch(years) {
+    if (years < 1000) return Math.floor(years) + ' years';
+    if (years < 1000000) return (years / 1000).toFixed(1) + ' Kya';
+    if (years < 1000000000) return (years / 1000000).toFixed(1) + ' Mya';
+    return (years / 1000000000).toFixed(2) + ' Gya';
+  }
+
+  function drawLayer(layer, index) {
+    const { heights, thicknesses, palette } = layer;
+    const colW = W / COLS;
+
+    for (let i = 0; i < COLS - 1; i++) {
+      const x = i * colW;
+      const nextX = (i + 1) * colW;
+
+      const top = heights[i] - thicknesses[i];
+      const bottom = heights[i];
+      const nextTop = heights[i + 1] - thicknesses[i + 1];
+      const nextBottom = heights[i + 1];
+
+      if (thicknesses[i] < 0.3 && thicknesses[i + 1] < 0.3) continue;
+
+      // Subtle color variation per column
+      const variation = fbm(i + index * 100, layer.seed + 999, 2, 20);
+      const l = palette.lBase + (variation - 0.5) * palette.lRange;
+      const s = palette.s + (variation - 0.5) * 10;
+
+      ctx.fillStyle = `hsl(${palette.h}, ${s}%, ${l}%)`;
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(nextX, nextTop);
+      ctx.lineTo(nextX, nextBottom);
+      ctx.lineTo(x, bottom);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Draw striation lines within the layer for texture
+    const striationCount = Math.floor(layer.thicknesses[0] / 5);
+    if (striationCount > 0) {
+      ctx.strokeStyle = `hsla(${palette.h}, ${palette.s * 0.5}%, ${palette.lBase - 5}%, 0.15)`;
+      ctx.lineWidth = 0.5;
+
+      for (let s = 1; s <= striationCount; s++) {
+        const frac = s / (striationCount + 1);
+        ctx.beginPath();
+        for (let i = 0; i < COLS; i++) {
+          const x = i * colW;
+          const top = heights[i] - thicknesses[i];
+          const bottom = heights[i];
+          const y = top + (bottom - top) * frac + Math.sin(i * 0.1 + layer.seed) * 1.5;
+
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawFaults() {
+    const colW = W / COLS;
+    for (const fault of faults) {
+      const alpha = Math.max(0, 0.4 - fault.age * 0.002);
+      if (alpha <= 0) continue;
+
+      ctx.strokeStyle = `rgba(60, 50, 40, ${alpha})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+
+      const x = fault.col * colW;
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + Math.sin(fault.age * 0.01) * 3, H);
+      ctx.stroke();
+    }
+  }
+
+  function drawBackground() {
+    // Deep earth gradient at the bottom
+    const grad = ctx.createLinearGradient(0, H * 0.7, 0, H);
+    grad.addColorStop(0, '#0a0a0f');
+    grad.addColorStop(0.5, '#14100c');
+    grad.addColorStop(1, '#1a120d');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle sky gradient at top
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.3);
+    skyGrad.addColorStop(0, '#0c0e14');
+    skyGrad.addColorStop(1, 'transparent');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, H * 0.3);
+  }
+
+  function update() {
+    time++;
+    epochYears += 500 + Math.random() * 2000;
+    cycleTimer++;
+
+    // Geological cycle phases
+    const cycleLength = 300;
+    if (cycleTimer > cycleLength) {
+      cycleTimer = 0;
+      cyclePhase = (cyclePhase + 1) % 3;
+    }
+
+    if (cyclePhase === 0) {
+      // Deposition phase
+      if (cycleTimer % 40 === 0 && layers.length < 60) {
+        addLayer();
+      }
+    } else if (cyclePhase === 1) {
+      // Erosion phase
+      erodeTop(0.3);
+    }
+    // Phase 2 is rest
+
+    // Slow subsidence: all layers drift down slightly
+    if (time % 10 === 0) {
+      for (const layer of layers) {
+        for (let i = 0; i < COLS; i++) {
+          layer.heights[i] += 0.15;
+        }
+      }
+    }
+
+    // Age faults
+    for (const fault of faults) {
+      fault.age++;
+    }
+
+    // Occasional random micro-fault
+    if (Math.random() < 0.002 && layers.length > 3) {
+      addFault(Math.random() * W);
+    }
+
+    epochEl.textContent = formatEpoch(epochYears);
+  }
+
+  function draw() {
+    drawBackground();
+
+    // Draw layers from bottom to top
+    for (let i = 0; i < layers.length; i++) {
+      drawLayer(layers[i], i);
+    }
+
+    drawFaults();
+
+    // Surface line on top layer
+    if (layers.length > 0) {
+      const topLayer = layers[layers.length - 1];
+      const colW = W / COLS;
+      ctx.strokeStyle = 'rgba(200, 190, 170, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 0; i < COLS; i++) {
+        const x = i * colW;
+        const y = topLayer.heights[i] - topLayer.thicknesses[i];
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // Interactions
+  canvas.addEventListener('click', function(e) {
+    addFault(e.clientX);
+  });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    if (e.touches.length > 0) {
+      addFault(e.touches[0].clientX);
+    }
+  }, { passive: false });
+
+  window.addEventListener('resize', function() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  });
+
+  // Fade title
+  setTimeout(function() {
+    titleEl.classList.add('hidden');
+  }, 3000);
+
+  setTimeout(function() {
+    titleEl.style.display = 'none';
+  }, 8000);
+
+  init();
+  loop();
+})();
+</script>
+</body>
+</html>

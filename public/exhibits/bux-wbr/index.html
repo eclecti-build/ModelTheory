@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0c14;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 170, 200, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 3s ease;
+  white-space: nowrap;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">touch to remember</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let time = 0;
+  let frameCount = 0;
+  let interacted = false;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Wave sources (user-created and ambient)
+  const waveSources = [];
+  const MAX_SOURCES = 24;
+
+  function addWaveSource(x, y, strength, isAmbient) {
+    if (waveSources.length >= MAX_SOURCES) {
+      const idx = waveSources.findIndex(s => !s.ambient);
+      if (idx >= 0) waveSources.splice(idx, 1);
+      else waveSources.shift();
+    }
+    waveSources.push({
+      x, y,
+      birth: time,
+      strength: strength || 1,
+      freq: 0.8 + Math.random() * 1.2,
+      phase: Math.random() * Math.PI * 2,
+      decay: isAmbient ? 0.003 : 0.008,
+      ambient: !!isAmbient
+    });
+  }
+
+  // Seed a few ambient sources
+  for (let i = 0; i < 3; i++) {
+    addWaveSource(
+      Math.random() * 0.8 + 0.1,
+      Math.random() * 0.8 + 0.1,
+      0.6 + Math.random() * 0.4,
+      true
+    );
+  }
+
+  // Particles
+  const PARTICLE_COUNT = 1800;
+  const particles = [];
+
+  function createParticle() {
+    return {
+      x: Math.random(),
+      y: Math.random(),
+      vx: 0,
+      vy: 0,
+      size: 0.5 + Math.random() * 1.5,
+      life: 1,
+      maxLife: 0.6 + Math.random() * 0.4,
+      trail: [],
+      trailMax: 8 + Math.floor(Math.random() * 12),
+      hueOffset: Math.random() * 40 - 20
+    };
+  }
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    particles.push(createParticle());
+  }
+
+  // Compute wave field at a normalized position
+  function waveAt(nx, ny, t) {
+    let val = 0;
+    for (let i = 0; i < waveSources.length; i++) {
+      const s = waveSources[i];
+      const age = t - s.birth;
+      const dx = nx - s.x;
+      const dy = ny - s.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const envelope = Math.exp(-age * s.decay) * s.strength;
+      if (envelope < 0.01) continue;
+      val += envelope * Math.sin(dist * 12 * s.freq - t * 2 + s.phase);
+    }
+    return val;
+  }
+
+  // Gradient of wave field for particle movement
+  function waveGradient(nx, ny, t) {
+    const eps = 0.005;
+    const cx = waveAt(nx, ny, t);
+    const gx = (waveAt(nx + eps, ny, t) - cx) / eps;
+    const gy = (waveAt(nx, ny + eps, t) - cx) / eps;
+    return { gx, gy, val: cx };
+  }
+
+  // Color palette that shifts over time
+  function getPalette(t) {
+    const cycle = t * 0.02;
+    const baseHue = (200 + Math.sin(cycle) * 30) % 360;
+    return {
+      baseHue,
+      saturation: 40 + Math.sin(cycle * 0.7) * 15,
+      lightBase: 35
+    };
+  }
+
+  // Interaction
+  function handleInteraction(clientX, clientY) {
+    const nx = clientX / W;
+    const ny = clientY / H;
+    addWaveSource(nx, ny, 1.2 + Math.random() * 0.5, false);
+
+    if (!interacted) {
+      interacted = true;
+      info.classList.add('hidden');
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    handleInteraction(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.buttons > 0) {
+      if (frameCount % 4 === 0) {
+        handleInteraction(e.clientX, e.clientY);
+      }
+    }
+  });
+
+  // Occasionally spawn ambient sources
+  function maybeSpawnAmbient() {
+    if (Math.random() < 0.003) {
+      addWaveSource(
+        Math.random() * 0.8 + 0.1,
+        Math.random() * 0.8 + 0.1,
+        0.3 + Math.random() * 0.5,
+        true
+      );
+    }
+  }
+
+  // Prune dead sources
+  function pruneSources() {
+    for (let i = waveSources.length - 1; i >= 0; i--) {
+      const age = time - waveSources[i].birth;
+      const envelope = Math.exp(-age * waveSources[i].decay) * waveSources[i].strength;
+      if (envelope < 0.005) {
+        waveSources.splice(i, 1);
+      }
+    }
+  }
+
+  // Draw
+  function draw() {
+    // Semi-transparent overlay for trail persistence
+    ctx.fillStyle = 'rgba(10, 12, 20, 0.06)';
+    ctx.fillRect(0, 0, W, H);
+
+    const palette = getPalette(time);
+    const dt = 0.016;
+    time += dt;
+    frameCount++;
+
+    maybeSpawnAmbient();
+
+    if (frameCount % 120 === 0) pruneSources();
+
+    // Update and draw particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const { gx, gy, val } = waveGradient(p.x, p.y, time);
+
+      // Curl-like perpendicular force + gradient following
+      const curlFactor = 0.35;
+      const gradFactor = 0.15;
+      const ax = -gy * curlFactor + gx * gradFactor;
+      const ay = gx * curlFactor + gy * gradFactor;
+
+      p.vx += ax * dt * 0.3;
+      p.vy += ay * dt * 0.3;
+
+      // Damping
+      p.vx *= 0.97;
+      p.vy *= 0.97;
+
+      // Gentle drift
+      p.vx += Math.sin(time * 0.3 + p.y * 4) * 0.0001;
+      p.vy += Math.cos(time * 0.2 + p.x * 3) * 0.0001;
+
+      p.x += p.vx * dt * 8;
+      p.y += p.vy * dt * 8;
+
+      // Wrap
+      if (p.x < -0.05) p.x += 1.1;
+      if (p.x > 1.05) p.x -= 1.1;
+      if (p.y < -0.05) p.y += 1.1;
+      if (p.y > 1.05) p.y -= 1.1;
+
+      // Trail
+      p.trail.push({ x: p.x, y: p.y });
+      if (p.trail.length > p.trailMax) p.trail.shift();
+
+      // Visual
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const intensity = Math.min(1, speed * 80 + Math.abs(val) * 0.3);
+      const hue = (palette.baseHue + p.hueOffset + val * 30) % 360;
+      const sat = palette.saturation + intensity * 20;
+      const light = palette.lightBase + intensity * 25;
+      const alpha = 0.15 + intensity * 0.55;
+
+      // Draw trail
+      if (p.trail.length > 2) {
+        ctx.beginPath();
+        ctx.moveTo(p.trail[0].x * W, p.trail[0].y * H);
+        for (let j = 1; j < p.trail.length; j++) {
+          ctx.lineTo(p.trail[j].x * W, p.trail[j].y * H);
+        }
+        ctx.strokeStyle = `hsla(${hue}, ${sat}%, ${light}%, ${alpha * 0.4})`;
+        ctx.lineWidth = p.size * 0.5;
+        ctx.stroke();
+      }
+
+      // Draw particle head
+      const px = p.x * W;
+      const py = p.y * H;
+      ctx.beginPath();
+      ctx.arc(px, py, p.size * (0.5 + intensity * 0.8), 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${hue}, ${sat}%, ${light + 10}%, ${alpha})`;
+      ctx.fill();
+    }
+
+    // Draw wave source ripples (subtle)
+    for (let i = 0; i < waveSources.length; i++) {
+      const s = waveSources[i];
+      const age = time - s.birth;
+      const envelope = Math.exp(-age * s.decay) * s.strength;
+      if (envelope < 0.02) continue;
+
+      const sx = s.x * W;
+      const sy = s.y * H;
+      const radius = age * 40 * s.freq;
+
+      if (radius < 300 && envelope > 0.1) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+        const rHue = (palette.baseHue + 20) % 360;
+        ctx.strokeStyle = `hsla(${rHue}, 50%, 60%, ${envelope * 0.04})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
+    requestAnimationFrame(draw);
+  }
+
+  // Fade in hint after a moment
+  setTimeout(() => {
+    if (!interacted) {
+      info.style.opacity = '1';
+    }
+  }, 2000);
+
+  setTimeout(() => {
+    if (!interacted) {
+      info.classList.add('hidden');
+    }
+  }, 8000);
+
+  draw();
+})();
+</script>
+</body>
+</html>

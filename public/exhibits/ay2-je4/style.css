@@ -1,0 +1,232 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: #07080b;
+  color: rgba(255, 255, 255, 0.88);
+  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial,
+    "Apple Color Emoji", "Segoe UI Emoji";
+}
+
+* {
+  box-sizing: border-box;
+}
+
+#app {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+#c {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #07080b;
+  cursor: crosshair;
+}
+
+#hud {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  width: min(420px, calc(100vw - 32px));
+  border-radius: 14px;
+  background: rgba(8, 10, 14, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  padding: 14px 14px 12px 14px;
+  user-select: none;
+}
+
+.hud-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title .h1 {
+  font-weight: 650;
+  letter-spacing: 0.2px;
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.title .sub {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.hud-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.86);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.btn:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.select {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.86);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+
+#help {
+  margin-top: 12px;
+  padding: 10px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.help-line {
+  font-size: 12.25px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.74);
+}
+
+.help-line + .help-line {
+  margin-top: 6px;
+}
+
+.k {
+  color: rgba(255, 255, 255, 0.92);
+  font-weight: 600;
+}
+
+.grid {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 90px 1fr 64px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.74);
+}
+
+.row input[type="range"] {
+  width: 100%;
+}
+
+.readout {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.row.split {
+  grid-template-columns: 1fr 1fr;
+}
+
+.hud-bottom {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.meter {
+  width: 58%;
+  min-width: 220px;
+}
+
+.meter-label {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.65);
+  margin-bottom: 6px;
+}
+
+.bar {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, rgba(140, 255, 210, 0.85), rgba(255, 120, 206, 0.85));
+}
+
+.meter-text {
+  margin-top: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.status {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+  text-align: right;
+  max-width: 40%;
+}
+
+@media (max-width: 520px) {
+  #hud {
+    left: 12px;
+    top: 12px;
+    width: calc(100vw - 24px);
+  }
+
+  .row {
+    grid-template-columns: 86px 1fr 56px;
+  }
+
+  .hud-bottom {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .meter,
+  .status {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+.hud-hidden #hud {
+  display: none;
+}

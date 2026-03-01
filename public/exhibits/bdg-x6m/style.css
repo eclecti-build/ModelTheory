@@ -1,0 +1,110 @@
+:root {
+    --bg-color: #fdfcfb;
+    --grid-gap: 2px;
+    --tile-base: 240; /* Hue */
+    --tile-sat: 60%;
+    --tile-light: 90%;
+    --drift-x: 0;
+    --drift-y: 0;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background-color: var(--bg-color);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    color: #333;
+}
+
+.container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+}
+
+.grid {
+    display: grid;
+    /* Grid template columns/rows will be set by JS */
+    gap: var(--grid-gap);
+    width: 90vmin;
+    height: 90vmin;
+    transition: transform 0.5s ease-out;
+}
+
+.tile {
+    background-color: hsl(var(--h), var(--s), var(--l));
+    border-radius: 4px;
+    transition: background-color 1s ease, transform 0.3s ease;
+    will-change: background-color, transform;
+}
+
+.tile:hover {
+    transform: scale(0.95);
+    z-index: 10;
+}
+
+.controls {
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+    background: rgba(255, 255, 255, 0.8);
+    backdrop-filter: blur(5px);
+    padding: 10px 15px;
+    border-radius: 8px;
+    border: 1px solid rgba(0,0,0,0.05);
+    font-size: 0.85rem;
+    pointer-events: auto;
+    display: flex;
+    gap: 15px;
+    align-items: center;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.02);
+}
+
+button {
+    background: none;
+    border: 1px solid #ddd;
+    padding: 6px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    transition: all 0.2s ease;
+}
+
+button:hover {
+    background: #f0f0f0;
+    border-color: #ccc;
+}
+
+button.active {
+    background: #333;
+    color: #fff;
+    border-color: #333;
+}
+
+p {
+    opacity: 0.7;
+    font-size: 0.8rem;
+}
+
+@media (max-width: 600px) {
+    .controls {
+        bottom: 10px;
+        left: 10px;
+        right: 10px;
+        justify-content: space-between;
+    }
+}

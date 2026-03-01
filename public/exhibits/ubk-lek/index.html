@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0e17;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 180, 210, 0.5);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 3s ease;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#info.faded {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">click to drop stones into the water</div>
+
+<script>
+'use strict';
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const info = document.getElementById('info');
+
+// Simulation grid dimensions (lower res for performance, rendered upscaled)
+const SIM_W = 256;
+const SIM_H = 256;
+
+// Wave simulation buffers (two for ping-pong)
+let current = new Float32Array(SIM_W * SIM_H);
+let previous = new Float32Array(SIM_W * SIM_H);
+
+// Memory/trace buffer - accumulates faint echoes of past waves
+let memory = new Float32Array(SIM_W * SIM_H);
+
+// Damping factor - waves lose energy over time
+const DAMPING = 0.985;
+const MEMORY_DECAY = 0.997;
+const MEMORY_ACCUM = 0.015;
+
+// Color palette: deep ocean shifting hues
+let hueBase = 210;
+let hueShiftSpeed = 0.003;
+let time = 0;
+
+// Wave sources from clicks
+let sources = [];
+const MAX_SOURCES = 24;
+
+// Mouse position (normalized 0-1)
+let mouseX = 0.5;
+let mouseY = 0.5;
+let mouseActive = false;
+
+// Ambient oscillators - gentle persistent ripples
+let ambientSources = [];
+function initAmbient() {
+  for (let i = 0; i < 3; i++) {
+    ambientSources.push({
+      x: 0.15 + Math.random() * 0.7,
+      y: 0.15 + Math.random() * 0.7,
+      freq: 0.02 + Math.random() * 0.03,
+      amp: 0.3 + Math.random() * 0.3,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+}
+initAmbient();
+
+// Resize handled by resizeCanvas() below
+
+// Input handlers
+let hasInteracted = false;
+
+function addSource(nx, ny, strength) {
+  if (sources.length >= MAX_SOURCES) {
+    sources.shift();
+  }
+  sources.push({
+    x: nx,
+    y: ny,
+    strength: strength || 1,
+    age: 0,
+    duration: 60 + Math.random() * 120
+  });
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!hasInteracted) {
+    hasInteracted = true;
+    info.classList.add('faded');
+  }
+  const nx = e.clientX / window.innerWidth;
+  const ny = e.clientY / window.innerHeight;
+  addSource(nx, ny, 1.5);
+  mouseActive = true;
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  mouseX = e.clientX / window.innerWidth;
+  mouseY = e.clientY / window.innerHeight;
+  if (mouseActive) {
+    // Dragging creates a trail of gentle ripples
+    addSource(mouseX, mouseY, 0.4);
+  }
+});
+
+canvas.addEventListener('pointerup', () => {
+  mouseActive = false;
+});
+
+// Drop a disturbance into the simulation grid
+function disturb(nx, ny, radius, amplitude) {
+  const cx = Math.floor(nx * SIM_W);
+  const cy = Math.floor(ny * SIM_H);
+  const r = radius;
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      const px = cx + dx;
+      const py = cy + dy;
+      if (px < 0 || px >= SIM_W || py < 0 || py >= SIM_H) continue;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > r) continue;
+      const falloff = 1 - dist / r;
+      const idx = py * SIM_W + px;
+      current[idx] += amplitude * falloff * falloff;
+    }
+  }
+}
+
+// Wave propagation step
+function simulateWaves() {
+  const next = new Float32Array(SIM_W * SIM_H);
+
+  for (let y = 1; y < SIM_H - 1; y++) {
+    for (let x = 1; x < SIM_W - 1; x++) {
+      const idx = y * SIM_W + x;
+      // Standard 2D wave equation discretization
+      const neighbors =
+        current[idx - 1] +
+        current[idx + 1] +
+        current[idx - SIM_W] +
+        current[idx + SIM_W];
+      next[idx] = (neighbors / 2 - previous[idx]) * DAMPING;
+
+      // Accumulate into memory with slow decay
+      memory[idx] = memory[idx] * MEMORY_DECAY + Math.abs(current[idx]) * MEMORY_ACCUM;
+    }
+  }
+
+  previous = current;
+  current = next;
+}
+
+// Process active sources
+function processSources() {
+  for (let i = sources.length - 1; i >= 0; i--) {
+    const s = sources[i];
+    s.age++;
+    if (s.age > s.duration) {
+      sources.splice(i, 1);
+      continue;
+    }
+    // Emit concentric pulses
+    const progress = s.age / s.duration;
+    const envelope = Math.sin(progress * Math.PI); // fade in and out
+    if (s.age % 4 === 0) {
+      disturb(s.x, s.y, 3, s.strength * envelope * 2);
+    }
+  }
+
+  // Ambient oscillators
+  for (const a of ambientSources) {
+    const val = Math.sin(time * a.freq + a.phase) * a.amp;
+    if (Math.abs(val) > 0.2) {
+      disturb(a.x, a.y, 2, val * 0.3);
+    }
+  }
+}
+
+// Mouse proximity creates gentle pressure waves
+function mouseInfluence() {
+  const strength = 0.15;
+  const wave = Math.sin(time * 0.08) * strength;
+  disturb(mouseX, mouseY, 4, wave);
+}
+
+// Render the simulation to canvas
+function render() {
+  const w = canvas.width;
+  const h = canvas.height;
+  const imageData = ctx.createImageData(w, h);
+  const pixels = imageData.data;
+
+  const scaleX = SIM_W / w;
+  const scaleY = SIM_H / h;
+
+  // Slowly shifting hue base
+  hueBase = 200 + Math.sin(time * hueShiftSpeed) * 30;
+
+  for (let py = 0; py < h; py++) {
+    for (let px = 0; px < w; px++) {
+      // Map pixel to sim coordinates with bilinear interpolation
+      const sx = px * scaleX;
+      const sy = py * scaleY;
+
+      const x0 = Math.floor(sx);
+      const y0 = Math.floor(sy);
+      const x1 = Math.min(x0 + 1, SIM_W - 1);
+      const y1 = Math.min(y0 + 1, SIM_H - 1);
+      const fx = sx - x0;
+      const fy = sy - y0;
+
+      // Bilinear sample of wave height
+      const v00 = current[y0 * SIM_W + x0];
+      const v10 = current[y0 * SIM_W + x1];
+      const v01 = current[y1 * SIM_W + x0];
+      const v11 = current[y1 * SIM_W + x1];
+      const val = v00 * (1 - fx) * (1 - fy) + v10 * fx * (1 - fy) +
+                  v01 * (1 - fx) * fy + v11 * fx * fy;
+
+      // Bilinear sample of memory
+      const m00 = memory[y0 * SIM_W + x0];
+      const m10 = memory[y0 * SIM_W + x1];
+      const m01 = memory[y1 * SIM_W + x0];
+      const m11 = memory[y1 * SIM_W + x1];
+      const mem = m00 * (1 - fx) * (1 - fy) + m10 * fx * (1 - fy) +
+                  m01 * (1 - fx) * fy + m11 * fx * fy;
+
+      // Map wave value to color
+      const absVal = Math.abs(val);
+      const sign = val >= 0 ? 1 : -1;
+
+      // Hue shifts based on wave direction and position
+      const localHue = hueBase + sign * absVal * 40 + mem * 15;
+
+      // Saturation increases with wave activity
+      const sat = 0.3 + Math.min(absVal * 2, 0.6) + mem * 0.1;
+
+      // Lightness: dark base, brighter with waves and memory
+      const baseLightness = 0.06;
+      const waveLightness = absVal * 0.5;
+      const memLightness = mem * 0.12;
+      const lightness = Math.min(baseLightness + waveLightness + memLightness, 0.85);
+
+      // HSL to RGB
+      const rgb = hslToRgb(((localHue % 360) + 360) % 360 / 360, Math.min(sat, 1), lightness);
+
+      const pidx = (py * w + px) * 4;
+      pixels[pidx] = rgb[0];
+      pixels[pidx + 1] = rgb[1];
+      pixels[pidx + 2] = rgb[2];
+      pixels[pidx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+}
+
+// HSL to RGB conversion
+function hslToRgb(h, s, l) {
+  let r, g, b;
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hueToRgb(p, q, h + 1/3);
+    g = hueToRgb(p, q, h);
+    b = hueToRgb(p, q, h - 1/3);
+  }
+  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+}
+
+function hueToRgb(p, q, t) {
+  if (t < 0) t += 1;
+  if (t > 1) t -= 1;
+  if (t < 1/6) return p + (q - p) * 6 * t;
+  if (t < 1/2) return q;
+  if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+  return p;
+}
+
+// Performance: render at lower resolution and scale up for large screens
+let renderScale = 1;
+function updateRenderScale() {
+  const area = window.innerWidth * window.innerHeight;
+  if (area > 2000000) {
+    renderScale = 0.5;
+  } else if (area > 1000000) {
+    renderScale = 0.75;
+  } else {
+    renderScale = 1;
+  }
+}
+updateRenderScale();
+window.addEventListener('resize', updateRenderScale);
+
+function resizeCanvas() {
+  canvas.width = Math.floor(window.innerWidth * renderScale);
+  canvas.height = Math.floor(window.innerHeight * renderScale);
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+// Main loop
+function frame() {
+  time++;
+  processSources();
+  mouseInfluence();
+  simulateWaves();
+  render();
+  requestAnimationFrame(frame);
+}
+
+// Seed a few initial disturbances so it's not blank on load
+setTimeout(() => {
+  addSource(0.3, 0.4, 0.8);
+  addSource(0.7, 0.6, 0.8);
+  addSource(0.5, 0.3, 0.6);
+}, 100);
+
+frame();
+</script>
+</body>
+</html>

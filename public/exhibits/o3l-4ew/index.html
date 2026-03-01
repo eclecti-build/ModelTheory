@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #1a1410;
+    font-family: 'Courier New', monospace;
+    color: #c8b89a;
+  }
+  #main {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: auto;
+  }
+  #ui {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    pointer-events: none;
+    z-index: 10;
+  }
+  #elapsed {
+    font-size: 13px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    opacity: 0.6;
+  }
+  #hint {
+    font-size: 10px;
+    margin-top: 6px;
+    opacity: 0.35;
+    letter-spacing: 1px;
+  }
+</style>
+</head>
+<body>
+<canvas id="main"></canvas>
+<div id="ui">
+  <div id="elapsed"></div>
+  <div id="hint">click to disturb the surface</div>
+</div>
+<script>
+(function() {
+  'use strict';
+
+  // --- Setup ---
+  const display = document.getElementById('main');
+  const dCtx = display.getContext('2d');
+
+  // Erosion simulation at reduced resolution
+  const SIM_W = 320;
+  const SIM_H = 240;
+
+  const simCanvas = document.createElement('canvas');
+  simCanvas.width = SIM_W;
+  simCanvas.height = SIM_H;
+  const simCtx = simCanvas.getContext('2d');
+  const simImage = simCtx.createImageData(SIM_W, SIM_H);
+  const simData = simImage.data;
+
+  let displayW, displayH;
+
+  function resizeDisplay() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    displayW = Math.floor(window.innerWidth * dpr);
+    displayH = Math.floor(window.innerHeight * dpr);
+    display.width = displayW;
+    display.height = displayH;
+    dCtx.imageSmoothingEnabled = true;
+    dCtx.imageSmoothingQuality = 'high';
+  }
+  resizeDisplay();
+  window.addEventListener('resize', resizeDisplay);
+
+  const startTime = Date.now();
+
+  // --- Strata layers ---
+  const strata = [
+    { d: 0.00, c: [62, 55, 42] },     // dark topsoil
+    { d: 0.07, c: [90, 72, 50] },      // brown earth
+    { d: 0.14, c: [135, 108, 72] },    // sandy clay
+    { d: 0.22, c: [165, 130, 85] },    // pale sand
+    { d: 0.30, c: [155, 88, 55] },     // red ochre
+    { d: 0.40, c: [115, 78, 52] },     // deep red clay
+    { d: 0.50, c: [85, 95, 78] },      // green shale
+    { d: 0.60, c: [65, 75, 100] },     // blue-grey slate
+    { d: 0.70, c: [100, 88, 110] },    // purple mudstone
+    { d: 0.80, c: [55, 52, 62] },      // dark schist
+    { d: 0.90, c: [38, 34, 42] },      // near-bedrock
+    { d: 1.00, c: [25, 20, 28] },      // bedrock
+  ];
+
+  // Precompute strata color lookup (256 entries for depth 0..1)
+  const strataLUT = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const depth = i / 255;
+    let si = strata.length - 2;
+    for (let j = 0; j < strata.length - 1; j++) {
+      if (depth < strata[j + 1].d) { si = j; break; }
+    }
+    const s0 = strata[si], s1 = strata[si + 1];
+    const range = s1.d - s0.d || 1;
+    const t = (depth - s0.d) / range;
+    strataLUT[i * 3]     = (s0.c[0] + (s1.c[0] - s0.c[0]) * t) | 0;
+    strataLUT[i * 3 + 1] = (s0.c[1] + (s1.c[1] - s0.c[1]) * t) | 0;
+    strataLUT[i * 3 + 2] = (s0.c[2] + (s1.c[2] - s0.c[2]) * t) | 0;
+  }
+
+  // --- Erosion map ---
+  const erosion = new Float32Array(SIM_W * SIM_H);
+
+  // --- Precomputed texture noise ---
+  const texNoise = new Float32Array(SIM_W * SIM_H);
+
+  // Simple permutation table for noise
+  const P = new Uint8Array(512);
+  for (let i = 0; i < 256; i++) P[i] = i;
+  for (let i = 255; i > 0; i--) {
+    const j = (Math.random() * (i + 1)) | 0;
+    const t = P[i]; P[i] = P[j]; P[j] = t;
+  }
+  for (let i = 0; i < 256; i++) P[i + 256] = P[i];
+
+  function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+  function grad2(h, x, y) {
+    const v = h & 3;
+    return ((v & 1) ? -x : x) + ((v & 2) ? -y : y);
+  }
+  function perlin(x, y) {
+    const X = Math.floor(x) & 255, Y = Math.floor(y) & 255;
+    const xf = x - Math.floor(x), yf = y - Math.floor(y);
+    const u = fade(xf), v = fade(yf);
+    const a = P[X] + Y, b = P[X + 1] + Y;
+    return (
+      (1 - v) * ((1 - u) * grad2(P[a], xf, yf) + u * grad2(P[b], xf - 1, yf)) +
+      v * ((1 - u) * grad2(P[a + 1], xf, yf - 1) + u * grad2(P[b + 1], xf - 1, yf - 1))
+    );
+  }
+
+  function fbm(x, y, oct) {
+    let v = 0, a = 0.5, f = 1;
+    for (let i = 0; i < oct; i++) {
+      v += a * perlin(x * f, y * f);
+      a *= 0.5; f *= 2;
+    }
+    return v;
+  }
+
+  // Bake texture noise
+  for (let y = 0; y < SIM_H; y++) {
+    for (let x = 0; x < SIM_W; x++) {
+      texNoise[y * SIM_W + x] = fbm(x * 0.04, y * 0.04, 4);
+    }
+  }
+
+  // --- Wind particles ---
+  const NUM_P = 2000;
+  const px = new Float32Array(NUM_P);
+  const py = new Float32Array(NUM_P);
+  const pvx = new Float32Array(NUM_P);
+  const pvy = new Float32Array(NUM_P);
+  const plife = new Float32Array(NUM_P);
+  const ppower = new Float32Array(NUM_P);
+
+  function resetParticle(i) {
+    const edge = Math.random() * 4 | 0;
+    if (edge === 0) { px[i] = Math.random() * SIM_W; py[i] = 0; }
+    else if (edge === 1) { px[i] = Math.random() * SIM_W; py[i] = SIM_H - 1; }
+    else if (edge === 2) { px[i] = 0; py[i] = Math.random() * SIM_H; }
+    else { px[i] = SIM_W - 1; py[i] = Math.random() * SIM_H; }
+
+    const ang = Math.atan2(SIM_H / 2 - py[i], SIM_W / 2 - px[i]) + (Math.random() - 0.5) * 1.8;
+    const spd = 0.4 + Math.random() * 0.8;
+    pvx[i] = Math.cos(ang) * spd;
+    pvy[i] = Math.sin(ang) * spd;
+    plife[i] = 150 + Math.random() * 350;
+    ppower[i] = 0.00015 + Math.random() * 0.0005;
+  }
+  for (let i = 0; i < NUM_P; i++) resetParticle(i);
+
+  // --- Click disturbances ---
+  const disturb = [];
+
+  function addDisturb(clientX, clientY) {
+    const rect = display.getBoundingClientRect();
+    const nx = (clientX - rect.left) / rect.width;
+    const ny = (clientY - rect.top) / rect.height;
+    disturb.push({
+      x: nx * SIM_W,
+      y: ny * SIM_H,
+      r: 0,
+      maxR: 20 + Math.random() * 25,
+      power: 0.04 + Math.random() * 0.03
+    });
+  }
+  display.addEventListener('click', function(e) { addDisturb(e.clientX, e.clientY); });
+  display.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    addDisturb(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: false });
+
+  // --- Erosion rings (time-based) ---
+  const rings = [];
+  let ringTimer = 0;
+  const RING_INTERVAL = 5;
+
+  // --- Simulation ---
+  function simulate(dt) {
+    const elapsed = (Date.now() - startTime) / 1000;
+
+    // Spawn rings
+    ringTimer += dt;
+    if (ringTimer >= RING_INTERVAL) {
+      ringTimer -= RING_INTERVAL;
+      const cx = SIM_W * 0.3 + Math.random() * SIM_W * 0.4;
+      const cy = SIM_H * 0.3 + Math.random() * SIM_H * 0.4;
+      rings.push({ cx: cx, cy: cy, r: 0, speed: 0.2 + Math.random() * 0.3, power: 0.0008 + Math.random() * 0.0012 });
+    }
+
+    // Update rings
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const ring = rings[i];
+      ring.r += ring.speed;
+      if (ring.r > 200) { rings.splice(i, 1); continue; }
+
+      const ri = ring.r | 0;
+      const thick = 2;
+      const steps = Math.max(60, (ri * 6.28) | 0);
+      const angleStep = 6.2832 / steps;
+      for (let a = 0; a < 6.2832; a += angleStep) {
+        const cosA = Math.cos(a), sinA = Math.sin(a);
+        for (let dr = -thick; dr <= thick; dr++) {
+          const r = ri + dr;
+          const noiseOff = texNoise[((((a * 50) | 0) % SIM_H) * SIM_W + (r & (SIM_W - 1))) % (SIM_W * SIM_H)] * 4;
+          const ex = ((ring.cx + (r + noiseOff) * cosA) | 0);
+          const ey = ((ring.cy + (r + noiseOff) * sinA) | 0);
+          if (ex >= 0 && ex < SIM_W && ey >= 0 && ey < SIM_H) {
+            const idx = ey * SIM_W + ex;
+            const falloff = 1 - Math.abs(dr) / (thick + 1);
+            erosion[idx] = Math.min(1, erosion[idx] + ring.power * falloff);
+          }
+        }
+      }
+    }
+
+    // Update disturbances
+    for (let i = disturb.length - 1; i >= 0; i--) {
+      const d = disturb[i];
+      d.r += 2;
+      if (d.r > d.maxR) { disturb.splice(i, 1); continue; }
+      const ri = d.r | 0;
+      const steps = Math.max(40, (ri * 6) | 0);
+      const angleStep = 6.2832 / steps;
+      for (let a = 0; a < 6.2832; a += angleStep) {
+        for (let dr = -2; dr <= 2; dr++) {
+          const ex = (d.x + (ri + dr) * Math.cos(a)) | 0;
+          const ey = (d.y + (ri + dr) * Math.sin(a)) | 0;
+          if (ex >= 0 && ex < SIM_W && ey >= 0 && ey < SIM_H) {
+            erosion[ey * SIM_W + ex] = Math.min(1, erosion[ey * SIM_W + ex] + d.power * (1 - d.r / d.maxR));
+          }
+        }
+      }
+    }
+
+    // Wind particles
+    const windPhase = elapsed * 0.015;
+    for (let i = 0; i < NUM_P; i++) {
+      // Use precomputed noise for wind
+      const nIdx = ((py[i] | 0) * SIM_W + (px[i] | 0));
+      if (nIdx >= 0 && nIdx < SIM_W * SIM_H) {
+        const n = texNoise[nIdx];
+        pvx[i] += n * 0.04;
+        pvy[i] += texNoise[(nIdx + 1000) % (SIM_W * SIM_H)] * 0.04;
+      }
+
+      pvx[i] *= 0.97;
+      pvy[i] *= 0.97;
+      px[i] += pvx[i];
+      py[i] += pvy[i];
+      plife[i]--;
+
+      const ix = px[i] | 0;
+      const iy = py[i] | 0;
+      if (ix >= 0 && ix < SIM_W && iy >= 0 && iy < SIM_H) {
+        erosion[iy * SIM_W + ix] = Math.min(1, erosion[iy * SIM_W + ix] + ppower[i]);
+      }
+
+      if (plife[i] <= 0 || px[i] < -5 || px[i] > SIM_W + 5 || py[i] < -5 || py[i] > SIM_H + 5) {
+        resetParticle(i);
+      }
+    }
+
+    // Background weathering
+    const wr = 0.000004 * (1 + elapsed * 0.0005);
+    for (let i = 0, len = erosion.length; i < len; i++) {
+      if (erosion[i] < 1) erosion[i] = Math.min(1, erosion[i] + wr);
+    }
+  }
+
+  // --- Render ---
+  function render() {
+    const elapsed = (Date.now() - startTime) / 1000;
+
+    for (let y = 0; y < SIM_H; y++) {
+      for (let x = 0; x < SIM_W; x++) {
+        const idx = y * SIM_W + x;
+        const depth = erosion[idx];
+        const lutIdx = Math.min(255, (depth * 255) | 0) * 3;
+
+        const n = texNoise[idx] * 0.12;
+        const shade = 1 - depth * 0.12;
+
+        // Edge detection for highlights
+        let edge = 0;
+        if (x > 0 && x < SIM_W - 1 && y > 0 && y < SIM_H - 1) {
+          const gx = erosion[idx + 1] - erosion[idx - 1];
+          const gy = erosion[idx + SIM_W] - erosion[idx - SIM_W];
+          edge = Math.min(Math.sqrt(gx * gx + gy * gy) * 4, 0.35);
+        }
+
+        const pIdx = idx * 4;
+        simData[pIdx]     = Math.min(255, Math.max(0, (strataLUT[lutIdx] * shade + edge * 55 + n * 25) | 0));
+        simData[pIdx + 1] = Math.min(255, Math.max(0, (strataLUT[lutIdx + 1] * shade + edge * 45 + n * 20) | 0));
+        simData[pIdx + 2] = Math.min(255, Math.max(0, (strataLUT[lutIdx + 2] * shade + edge * 65 + n * 30) | 0));
+        simData[pIdx + 3] = 255;
+      }
+    }
+
+    // Draw dust particles as bright specks
+    for (let i = 0; i < NUM_P; i += 4) {
+      const ix = px[i] | 0, iy = py[i] | 0;
+      if (ix >= 0 && ix < SIM_W && iy >= 0 && iy < SIM_H) {
+        const eIdx = iy * SIM_W + ix;
+        const d = erosion[eIdx];
+        const lutIdx = Math.min(255, (d * 255) | 0) * 3;
+        const pIdx = eIdx * 4;
+        simData[pIdx]     = Math.min(255, (strataLUT[lutIdx] * 1.5) | 0);
+        simData[pIdx + 1] = Math.min(255, (strataLUT[lutIdx + 1] * 1.5) | 0);
+        simData[pIdx + 2] = Math.min(255, (strataLUT[lutIdx + 2] * 1.5) | 0);
+      }
+    }
+
+    simCtx.putImageData(simImage, 0, 0);
+
+    // Scale up to display
+    dCtx.clearRect(0, 0, displayW, displayH);
+    dCtx.drawImage(simCanvas, 0, 0, displayW, displayH);
+
+    // Update timer
+    const secs = Math.floor(elapsed);
+    const mins = Math.floor(secs / 60);
+    const hrs = Math.floor(mins / 60);
+    let timeStr = '';
+    if (hrs > 0) timeStr += hrs + 'h ';
+    if (mins % 60 > 0 || hrs > 0) timeStr += (mins % 60) + 'm ';
+    timeStr += (secs % 60) + 's';
+    document.getElementById('elapsed').textContent = 'eroding for ' + timeStr;
+  }
+
+  // --- Loop ---
+  let lastT = Date.now();
+  function loop() {
+    const now = Date.now();
+    const dt = Math.min((now - lastT) / 1000, 0.05);
+    lastT = now;
+    simulate(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  loop();
+})();
+</script>
+</body>
+</html>

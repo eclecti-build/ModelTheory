@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Finite Structure Sketchbook</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="top">
+        <div>
+          <div id="title">Finite Structure Sketchbook</div>
+          <div id="subtitle">Draw a structure. Test sentences. Watch truth change as you edit.</div>
+        </div>
+        <div id="stats" aria-label="Structure stats">
+          <div class="pill"><span class="k">|A|</span> <span id="size">0</span></div>
+          <div class="pill"><span class="k">Edges</span> <span id="edges">0</span></div>
+          <div class="pill"><span class="k">P</span> <span id="pred">0</span></div>
+        </div>
+      </header>
+
+      <main id="main">
+        <section id="canvasWrap" aria-label="Drawing canvas">
+          <canvas id="c"></canvas>
+          <div id="canvasHint">
+            <div class="row"><span class="k">Add</span> double click empty space</div>
+            <div class="row"><span class="k">Move</span> drag a node</div>
+            <div class="row"><span class="k">Edge</span> click node, then click another</div>
+            <div class="row"><span class="k">P</span> toggle with a click</div>
+          </div>
+        </section>
+
+        <aside id="panel" aria-label="Logic panel">
+          <section class="card">
+            <div class="cardTitle">Tools</div>
+            <div class="toolbar" role="group" aria-label="Edit modes">
+              <button class="mode" data-mode="move" type="button">Move</button>
+              <button class="mode" data-mode="edge" type="button">Edge</button>
+              <button class="mode" data-mode="pred" type="button">P</button>
+              <button class="mode" data-mode="delete" type="button">Delete</button>
+            </div>
+            <div class="toolbar">
+              <button id="randomize" type="button">Randomize</button>
+              <button id="clear" type="button">Clear</button>
+              <button id="resetView" type="button">Recenter</button>
+            </div>
+            <div class="help">
+              Signature: unary <span class="mono">P(x)</span> and binary <span class="mono">E(x,y)</span>.
+              Equality is <span class="mono">x=y</span>.
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="cardTitle">Try a sentence</div>
+            <label class="field">
+              <span class="label">Formula</span>
+              <textarea id="formula" rows="4" spellcheck="false"></textarea>
+            </label>
+            <div class="toolbar">
+              <button id="eval" type="button">Evaluate</button>
+              <button id="sample" type="button">Sample</button>
+            </div>
+            <div id="result" class="result" aria-live="polite"></div>
+            <div class="help">
+              Syntax: <span class="mono">forall x. exists y. (E(x,y) and P(y))</span>.
+              You can also type <span class="mono">∀</span>, <span class="mono">∃</span>, <span class="mono">∧</span>, <span class="mono">∨</span>, <span class="mono">¬</span>, <span class="mono">-></span>.
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="cardTitle">Sentence rain</div>
+            <div class="toolbar">
+              <button id="more" type="button">Generate</button>
+              <label class="toggle">
+                <input id="auto" type="checkbox" />
+                <span>Auto</span>
+              </label>
+              <button id="clearSentences" type="button">Clear list</button>
+            </div>
+            <div id="sentences" class="sentences" aria-label="Generated sentences list"></div>
+            <div class="help">
+              Pin a sentence to keep it. Edit the structure and see it flip.
+            </div>
+          </section>
+
+          <footer id="foot" class="fine">
+            Everything runs locally. No network calls. Your structure is saved in this tab.
+          </footer>
+        </aside>
+      </main>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local Theory Search</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="c" aria-label="Structure canvas"></canvas>
+
+      <div id="hud">
+        <div class="row top">
+          <div class="title">
+            <div class="name">Local Theory Search</div>
+            <div class="sub">A small structure tries to satisfy your axioms.</div>
+          </div>
+          <button id="pauseBtn" class="btn" type="button" title="Pause or resume">
+            Pause
+          </button>
+        </div>
+
+        <div class="row metrics">
+          <div class="chip">
+            <div class="chipLabel">Score</div>
+            <div id="score" class="chipValue">0</div>
+          </div>
+          <div class="chip">
+            <div class="chipLabel">Moves</div>
+            <div id="moves" class="chipValue">0</div>
+          </div>
+          <div class="chip">
+            <div class="chipLabel">Domain</div>
+            <div id="domain" class="chipValue">0</div>
+          </div>
+          <div class="chip">
+            <div class="chipLabel">Temp</div>
+            <div id="tempReadout" class="chipValue">0</div>
+          </div>
+        </div>
+
+        <details id="panel" open>
+          <summary>
+            <span>Controls</span>
+            <span class="hint">Drag nodes. Click to toggle P. Shift click to toggle Q.</span>
+          </summary>
+
+          <div class="panelBody">
+            <div class="section">
+              <div class="sectionTitle">Structure</div>
+              <div class="grid2">
+                <label class="field">
+                  <span class="fieldLabel">Domain size</span>
+                  <input id="n" type="range" min="8" max="42" step="1" value="18" />
+                </label>
+                <label class="field">
+                  <span class="fieldLabel">Edge density</span>
+                  <input id="density" type="range" min="0" max="1" step="0.01" value="0.18" />
+                </label>
+                <label class="field">
+                  <span class="fieldLabel">Temperature</span>
+                  <input id="temp" type="range" min="0" max="3" step="0.01" value="0.55" />
+                </label>
+                <label class="field">
+                  <span class="fieldLabel">Search rate</span>
+                  <input id="rate" type="range" min="0" max="1" step="0.01" value="0.55" />
+                </label>
+              </div>
+
+              <div class="row actions">
+                <button id="randomizeBtn" class="btn" type="button">Randomize</button>
+                <button id="clearEdgesBtn" class="btn" type="button">Clear edges</button>
+                <button id="resetViewBtn" class="btn" type="button">Center view</button>
+              </div>
+            </div>
+
+            <div class="section">
+              <div class="sectionTitle">Axioms</div>
+
+              <div class="axioms">
+                <label class="check">
+                  <input type="checkbox" data-axiom="reflexive" />
+                  <span>Reflexive: for all x, R(x,x)</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-axiom="irreflexive" />
+                  <span>Irreflexive: for all x, not R(x,x)</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-axiom="symmetric" checked />
+                  <span>Symmetric: for all x,y, R(x,y) implies R(y,x)</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-axiom="antisymmetric" />
+                  <span>Antisymmetric: if R(x,y) and R(y,x) then x=y</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-axiom="transitive" />
+                  <span>Transitive: if R(x,y) and R(y,z) then R(x,z)</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-axiom="serial" />
+                  <span>Serial: for all x, exists y with R(x,y)</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-axiom="functional" />
+                  <span>Functional: each x has at most one outgoing y</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-axiom="pSubsetQ" checked />
+                  <span>P subset Q</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-axiom="existsP" checked />
+                  <span>Exists x in P</span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-axiom="disjointPQ" />
+                  <span>P and Q are disjoint</span>
+                </label>
+              </div>
+
+              <div class="mini">
+                <div class="legend">
+                  <span class="dot p"></span><span>P</span>
+                  <span class="dot q"></span><span>Q</span>
+                  <span class="dot pq"></span><span>P and Q</span>
+                  <span class="dot none"></span><span>neither</span>
+                </div>
+                <div class="note" id="note">
+                  Score counts violations. Lower is better. Some checks sample when n is large.
+                </div>
+              </div>
+            </div>
+
+            <div class="section">
+              <div class="sectionTitle">Readout</div>
+              <div id="breakdown" class="breakdown" aria-live="polite"></div>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <script src="./main.js" type="module"></script>
+  </body>
+</html>

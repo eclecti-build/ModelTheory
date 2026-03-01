@@ -1,0 +1,104 @@
+:root {
+    --bg: #fdfdfd;
+    --text: #222;
+    --accent-1: #ff6b6b;
+    --accent-2: #4ecdc4;
+    --accent-3: #ffe66d;
+    --accent-4: #1a535c;
+    --accent-5: #ff9f1c;
+    
+    --blend-mode: difference;
+}
+
+body, html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg);
+    overflow: hidden;
+    font-family: 'Space Mono', monospace;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.container {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    width: 100vw;
+    height: 100vh;
+    gap: 0;
+    perspective: 1000px;
+}
+
+.letter {
+    font-family: 'Abril Fatface', cursive;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 15vw;
+    line-height: 1;
+    color: var(--bg);
+    mix-blend-mode: var(--blend-mode);
+    transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
+    will-change: transform, opacity;
+    cursor: default;
+    pointer-events: none; /* Let clicks pass through to container */
+}
+
+/* Color variations */
+.letter:nth-child(5n+1) { color: var(--accent-1); }
+.letter:nth-child(5n+2) { color: var(--accent-2); }
+.letter:nth-child(5n+3) { color: var(--accent-3); }
+.letter:nth-child(5n+4) { color: var(--accent-4); }
+.letter:nth-child(5n+5) { color: var(--accent-5); }
+
+/* Size variations */
+.letter.small { font-size: 8vw; }
+.letter.medium { font-size: 15vw; }
+.letter.large { font-size: 25vw; z-index: 10; }
+
+.controls {
+    position: fixed;
+    bottom: 2rem;
+    left: 2rem;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+button {
+    background: transparent;
+    border: 1px solid var(--text);
+    padding: 0.5rem 1rem;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    text-transform: uppercase;
+    width: fit-content;
+}
+
+button:hover {
+    background: var(--text);
+    color: var(--bg);
+}
+
+.info {
+    font-size: 0.7rem;
+    opacity: 0.6;
+    margin-top: 0.5rem;
+}
+
+@media (max-width: 600px) {
+    .container {
+        grid-template-columns: repeat(6, 1fr);
+        grid-template-rows: repeat(12, 1fr);
+    }
+    .letter {
+        font-size: 20vw;
+    }
+    .letter.large { font-size: 35vw; }
+}

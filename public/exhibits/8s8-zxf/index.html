@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  color: #8a9ab5;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  cursor: grab;
+}
+canvas:active { cursor: grabbing; }
+#info {
+  position: absolute;
+  bottom: 16px; left: 16px;
+  font-size: 11px;
+  line-height: 1.6;
+  opacity: 0.6;
+  pointer-events: none;
+  user-select: none;
+}
+#info span { color: #c8d8f0; }
+#title-overlay {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 28px;
+  letter-spacing: 12px;
+  text-transform: uppercase;
+  color: #c8d8f0;
+  opacity: 0;
+  pointer-events: none;
+  animation: fadeTitle 4s ease-in-out 0.5s forwards;
+}
+@keyframes fadeTitle {
+  0% { opacity: 0; }
+  20% { opacity: 0.8; }
+  80% { opacity: 0.8; }
+  100% { opacity: 0; display: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="title-overlay">Erosion</div>
+<div id="info">
+  droplets: <span id="droplet-count">0</span><br>
+  cycles: <span id="cycle-count">0</span>
+</div>
+<script>
+"use strict";
+
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
+if (!gl) {
+  document.body.innerHTML = '<p style="padding:40px;color:#c8d8f0;">WebGL2 required.</p>';
+  throw new Error('No WebGL2');
+}
+
+const GRID = 256;
+const DROPS_PER_FRAME = 800;
+const DROP_LIFETIME = 80;
+const INERTIA = 0.15;
+const GRAVITY = 10.0;
+const EVAPORATE = 0.01;
+const CAPACITY_FACTOR = 12.0;
+const DEPOSIT_SPEED = 0.15;
+const ERODE_SPEED = 0.25;
+const MIN_SLOPE = 0.01;
+const ERODE_RADIUS = 2;
+
+// --- Heightmap (CPU) ---
+const heightmap = new Float32Array(GRID * GRID);
+const sedimentMap = new Float32Array(GRID * GRID);
+
+function fbm(x, y) {
+  let val = 0, amp = 1, freq = 1, total = 0;
+  for (let o = 0; o < 6; o++) {
+    val += amp * noise2d(x * freq, y * freq);
+    total += amp;
+    amp *= 0.5;
+    freq *= 2.1;
+  }
+  return val / total;
+}
+
+// Simple value noise
+const PERM = new Uint8Array(512);
+const GRAD = new Float32Array(512);
+(function initNoise() {
+  const p = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) p[i] = i;
+  for (let i = 255; i > 0; i--) {
+    const j = (Math.random() * (i + 1)) | 0;
+    [p[i], p[j]] = [p[j], p[i]];
+  }
+  for (let i = 0; i < 512; i++) {
+    PERM[i] = p[i & 255];
+    GRAD[i] = (PERM[i] / 255.0) * 2.0 - 1.0;
+  }
+})();
+
+function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+function lerp(a, b, t) { return a + t * (b - a); }
+
+function noise2d(x, y) {
+  const xi = Math.floor(x) & 255, yi = Math.floor(y) & 255;
+  const xf = x - Math.floor(x), yf = y - Math.floor(y);
+  const u = fade(xf), v = fade(yf);
+  const aa = PERM[PERM[xi] + yi];
+  const ab = PERM[PERM[xi] + yi + 1];
+  const ba = PERM[PERM[xi + 1] + yi];
+  const bb = PERM[PERM[xi + 1] + yi + 1];
+  return lerp(
+    lerp(GRAD[aa], GRAD[ba], u),
+    lerp(GRAD[ab], GRAD[bb], u),
+    v
+  );
+}
+
+function generateTerrain() {
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const nx = x / GRID, ny = y / GRID;
+      let h = fbm(nx * 4.0 + 0.3, ny * 4.0 + 0.7) * 0.5 + 0.5;
+      // bowl shape to keep water on the map
+      const dx = nx - 0.5, dy = ny - 0.5;
+      const dist = Math.sqrt(dx * dx + dy * dy) * 2.0;
+      h *= 1.0 - dist * dist * 0.3;
+      // ridge lines
+      const ridge = 1.0 - Math.abs(fbm(nx * 6.0 + 3.1, ny * 6.0 + 1.7));
+      h += ridge * 0.15;
+      heightmap[y * GRID + x] = Math.max(0, Math.min(1, h));
+      sedimentMap[y * GRID + x] = 0;
+    }
+  }
+}
+
+function getHeight(x, y) {
+  const ix = Math.max(0, Math.min(GRID - 1, Math.floor(x)));
+  const iy = Math.max(0, Math.min(GRID - 1, Math.floor(y)));
+  const fx = x - ix, fy = y - iy;
+  const ix1 = Math.min(GRID - 1, ix + 1);
+  const iy1 = Math.min(GRID - 1, iy + 1);
+  const h00 = heightmap[iy * GRID + ix];
+  const h10 = heightmap[iy * GRID + ix1];
+  const h01 = heightmap[iy1 * GRID + ix];
+  const h11 = heightmap[iy1 * GRID + ix1];
+  return lerp(lerp(h00, h10, fx), lerp(h01, h11, fx), fy);
+}
+
+function getGradient(x, y) {
+  const ix = Math.max(0, Math.min(GRID - 1, Math.floor(x)));
+  const iy = Math.max(0, Math.min(GRID - 1, Math.floor(y)));
+  const fx = x - ix, fy = y - iy;
+  const ix1 = Math.min(GRID - 1, ix + 1);
+  const iy1 = Math.min(GRID - 1, iy + 1);
+  const h00 = heightmap[iy * GRID + ix];
+  const h10 = heightmap[iy * GRID + ix1];
+  const h01 = heightmap[iy1 * GRID + ix];
+  const h11 = heightmap[iy1 * GRID + ix1];
+  const gx = lerp(h10 - h00, h11 - h01, fy);
+  const gy = lerp(h01 - h00, h11 - h10, fx);
+  return [gx, gy];
+}
+
+function erodeDroplet() {
+  let posX = Math.random() * (GRID - 2) + 1;
+  let posY = Math.random() * (GRID - 2) + 1;
+  let dirX = 0, dirY = 0;
+  let speed = 1;
+  let water = 1;
+  let sediment = 0;
+
+  for (let step = 0; step < DROP_LIFETIME; step++) {
+    const [gx, gy] = getGradient(posX, posY);
+    dirX = dirX * INERTIA - gx * (1 - INERTIA);
+    dirY = dirY * INERTIA - gy * (1 - INERTIA);
+
+    const len = Math.sqrt(dirX * dirX + dirY * dirY);
+    if (len > 0.0001) { dirX /= len; dirY /= len; }
+    else { dirX = Math.random() * 2 - 1; dirY = Math.random() * 2 - 1; }
+
+    const newX = posX + dirX;
+    const newY = posY + dirY;
+
+    if (newX < 1 || newX >= GRID - 2 || newY < 1 || newY >= GRID - 2) break;
+
+    const hOld = getHeight(posX, posY);
+    const hNew = getHeight(newX, newY);
+    const dh = hNew - hOld;
+
+    const capacity = Math.max(-dh, MIN_SLOPE) * speed * water * CAPACITY_FACTOR;
+
+    if (sediment > capacity || dh > 0) {
+      const depositAmt = dh > 0
+        ? Math.min(dh, sediment)
+        : (sediment - capacity) * DEPOSIT_SPEED;
+      sediment -= depositAmt;
+      const ix = Math.floor(posX), iy = Math.floor(posY);
+      if (ix >= 0 && ix < GRID && iy >= 0 && iy < GRID) {
+        heightmap[iy * GRID + ix] += depositAmt * 0.25;
+        sedimentMap[iy * GRID + ix] += depositAmt * 0.25;
+        if (ix + 1 < GRID) {
+          heightmap[iy * GRID + ix + 1] += depositAmt * 0.25;
+          sedimentMap[iy * GRID + ix + 1] += depositAmt * 0.25;
+        }
+        if (iy + 1 < GRID) {
+          heightmap[(iy + 1) * GRID + ix] += depositAmt * 0.25;
+          sedimentMap[(iy + 1) * GRID + ix] += depositAmt * 0.25;
+        }
+        if (ix + 1 < GRID && iy + 1 < GRID) {
+          heightmap[(iy + 1) * GRID + ix + 1] += depositAmt * 0.25;
+          sedimentMap[(iy + 1) * GRID + ix + 1] += depositAmt * 0.25;
+        }
+      }
+    } else {
+      const erodeAmt = Math.min((capacity - sediment) * ERODE_SPEED, -dh);
+      for (let ey = -ERODE_RADIUS; ey <= ERODE_RADIUS; ey++) {
+        for (let ex = -ERODE_RADIUS; ex <= ERODE_RADIUS; ex++) {
+          const px = Math.floor(posX) + ex;
+          const py = Math.floor(posY) + ey;
+          if (px < 0 || px >= GRID || py < 0 || py >= GRID) continue;
+          const d = Math.sqrt(ex * ex + ey * ey);
+          if (d > ERODE_RADIUS) continue;
+          const w = Math.max(0, 1 - d / (ERODE_RADIUS + 0.5));
+          const idx = py * GRID + px;
+          const remove = erodeAmt * w * 0.1;
+          heightmap[idx] = Math.max(0, heightmap[idx] - remove);
+        }
+      }
+      sediment += erodeAmt;
+    }
+
+    speed = Math.sqrt(Math.max(0, speed * speed + dh * GRAVITY));
+    water *= (1 - EVAPORATE);
+    posX = newX;
+    posY = newY;
+  }
+}
+
+generateTerrain();
+
+// --- WebGL Rendering ---
+function compileShader(src, type) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    gl.deleteShader(s);
+    return null;
+  }
+  return s;
+}
+
+function createProgram(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(p));
+    return null;
+  }
+  return p;
+}
+
+const terrainVS = `#version 300 es
+precision highp float;
+
+uniform sampler2D uHeightmap;
+uniform sampler2D uSediment;
+uniform mat4 uMVP;
+uniform float uGridSize;
+uniform float uHeightScale;
+
+out float vHeight;
+out float vSediment;
+out vec3 vNormal;
+out vec3 vWorldPos;
+
+void main() {
+  int ix = gl_VertexID % int(uGridSize);
+  int iy = gl_VertexID / int(uGridSize);
+  vec2 uv = vec2(float(ix), float(iy)) / (uGridSize - 1.0);
+
+  float h = texture(uHeightmap, uv).r;
+  float sed = texture(uSediment, uv).r;
+
+  vec3 pos = vec3(uv.x - 0.5, h * uHeightScale, uv.y - 0.5);
+
+  // Compute normal from neighbors
+  float texel = 1.0 / uGridSize;
+  float hL = texture(uHeightmap, uv + vec2(-texel, 0.0)).r * uHeightScale;
+  float hR = texture(uHeightmap, uv + vec2(texel, 0.0)).r * uHeightScale;
+  float hD = texture(uHeightmap, uv + vec2(0.0, -texel)).r * uHeightScale;
+  float hU = texture(uHeightmap, uv + vec2(0.0, texel)).r * uHeightScale;
+  vec3 normal = normalize(vec3(hL - hR, 2.0 * texel, hD - hU));
+
+  vHeight = h;
+  vSediment = sed;
+  vNormal = normal;
+  vWorldPos = pos;
+  gl_Position = uMVP * vec4(pos, 1.0);
+}`;
+
+const terrainFS = `#version 300 es
+precision highp float;
+
+in float vHeight;
+in float vSediment;
+in vec3 vNormal;
+in vec3 vWorldPos;
+
+out vec4 fragColor;
+
+void main() {
+  vec3 lightDir = normalize(vec3(0.4, 0.8, 0.3));
+  float diffuse = max(dot(vNormal, lightDir), 0.0);
+  float ambient = 0.15;
+  float light = ambient + diffuse * 0.85;
+
+  // Base terrain color ramp
+  vec3 deep = vec3(0.08, 0.12, 0.18);
+  vec3 low = vec3(0.15, 0.22, 0.12);
+  vec3 mid = vec3(0.35, 0.32, 0.22);
+  vec3 high = vec3(0.55, 0.52, 0.48);
+  vec3 peak = vec3(0.85, 0.82, 0.78);
+
+  float h = vHeight;
+  vec3 color;
+  if (h < 0.25) color = mix(deep, low, h / 0.25);
+  else if (h < 0.45) color = mix(low, mid, (h - 0.25) / 0.2);
+  else if (h < 0.65) color = mix(mid, high, (h - 0.45) / 0.2);
+  else color = mix(high, peak, clamp((h - 0.65) / 0.35, 0.0, 1.0));
+
+  // Sediment tint: warmer/sandier where sediment deposited
+  float sed = clamp(vSediment * 8.0, 0.0, 1.0);
+  vec3 sedColor = vec3(0.55, 0.42, 0.28);
+  color = mix(color, sedColor, sed * 0.5);
+
+  // Slope shading: steeper = darker/rockier
+  float slope = 1.0 - vNormal.y;
+  vec3 rockColor = vec3(0.25, 0.23, 0.22);
+  color = mix(color, rockColor, clamp(slope * 2.0, 0.0, 0.6));
+
+  // Slight blue fog in valleys
+  float fog = clamp((0.3 - h) * 2.0, 0.0, 0.3);
+  vec3 fogColor = vec3(0.12, 0.16, 0.25);
+  color = mix(color, fogColor, fog);
+
+  color *= light;
+
+  // Rim light
+  vec3 viewDir = normalize(vec3(0.0, 1.0, 0.5) - vWorldPos);
+  float rim = pow(1.0 - max(dot(vNormal, viewDir), 0.0), 3.0);
+  color += rim * vec3(0.1, 0.12, 0.18) * 0.4;
+
+  fragColor = vec4(color, 1.0);
+}`;
+
+const vs = compileShader(terrainVS, gl.VERTEX_SHADER);
+const fs = compileShader(terrainFS, gl.FRAGMENT_SHADER);
+const program = createProgram(vs, fs);
+
+const uMVP = gl.getUniformLocation(program, 'uMVP');
+const uGridSize = gl.getUniformLocation(program, 'uGridSize');
+const uHeightScale = gl.getUniformLocation(program, 'uHeightScale');
+
+// Index buffer for triangle strip grid
+const indices = [];
+for (let y = 0; y < GRID - 1; y++) {
+  for (let x = 0; x < GRID - 1; x++) {
+    const i = y * GRID + x;
+    indices.push(i, i + 1, i + GRID);
+    indices.push(i + 1, i + GRID + 1, i + GRID);
+  }
+}
+const indexBuffer = gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices), gl.STATIC_DRAW);
+
+// Heightmap texture
+const heightTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, heightTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+const sedimentTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, sedimentTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+function uploadHeightmap() {
+  gl.bindTexture(gl.TEXTURE_2D, heightTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, GRID, GRID, 0, gl.RED, gl.FLOAT, heightmap);
+  gl.bindTexture(gl.TEXTURE_2D, sedimentTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, GRID, GRID, 0, gl.RED, gl.FLOAT, sedimentMap);
+}
+
+// Camera
+let camTheta = 0.6;
+let camPhi = 0.8;
+let camDist = 1.3;
+let dragging = false;
+let lastMX = 0, lastMY = 0;
+
+canvas.addEventListener('mousedown', (e) => { dragging = true; lastMX = e.clientX; lastMY = e.clientY; });
+canvas.addEventListener('mousemove', (e) => {
+  if (!dragging) return;
+  camTheta -= (e.clientX - lastMX) * 0.005;
+  camPhi = Math.max(0.1, Math.min(1.4, camPhi - (e.clientY - lastMY) * 0.005));
+  lastMX = e.clientX; lastMY = e.clientY;
+});
+canvas.addEventListener('mouseup', () => { dragging = false; });
+canvas.addEventListener('mouseleave', () => { dragging = false; });
+canvas.addEventListener('wheel', (e) => {
+  camDist = Math.max(0.5, Math.min(3.0, camDist + e.deltaY * 0.001));
+  e.preventDefault();
+}, { passive: false });
+
+// Touch support
+let lastTouchDist = 0;
+canvas.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 1) {
+    dragging = true;
+    lastMX = e.touches[0].clientX;
+    lastMY = e.touches[0].clientY;
+  } else if (e.touches.length === 2) {
+    const dx = e.touches[1].clientX - e.touches[0].clientX;
+    const dy = e.touches[1].clientY - e.touches[0].clientY;
+    lastTouchDist = Math.sqrt(dx * dx + dy * dy);
+  }
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchmove', (e) => {
+  if (e.touches.length === 1 && dragging) {
+    camTheta -= (e.touches[0].clientX - lastMX) * 0.005;
+    camPhi = Math.max(0.1, Math.min(1.4, camPhi - (e.touches[0].clientY - lastMY) * 0.005));
+    lastMX = e.touches[0].clientX;
+    lastMY = e.touches[0].clientY;
+  } else if (e.touches.length === 2) {
+    const dx = e.touches[1].clientX - e.touches[0].clientX;
+    const dy = e.touches[1].clientY - e.touches[0].clientY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    camDist = Math.max(0.5, Math.min(3.0, camDist - (dist - lastTouchDist) * 0.005));
+    lastTouchDist = dist;
+  }
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchend', () => { dragging = false; });
+
+// Matrix helpers
+function mat4Perspective(fov, aspect, near, far) {
+  const f = 1 / Math.tan(fov / 2);
+  const nf = 1 / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (far + near) * nf, -1,
+    0, 0, 2 * far * near * nf, 0
+  ]);
+}
+
+function mat4LookAt(eye, center, up) {
+  const zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
+  let len = 1 / Math.sqrt(zx * zx + zy * zy + zz * zz);
+  const fz = [zx * len, zy * len, zz * len];
+  const sx = up[1] * fz[2] - up[2] * fz[1];
+  const sy = up[2] * fz[0] - up[0] * fz[2];
+  const sz = up[0] * fz[1] - up[1] * fz[0];
+  len = 1 / Math.sqrt(sx * sx + sy * sy + sz * sz);
+  const s = [sx * len, sy * len, sz * len];
+  const ux = s[1] * fz[2] - s[2] * fz[1];
+  const uy = s[2] * fz[0] - s[0] * fz[2];
+  const uz = s[0] * fz[1] - s[1] * fz[0];
+  return new Float32Array([
+    s[0], ux, fz[0], 0,
+    s[1], uy, fz[1], 0,
+    s[2], uz, fz[2], 0,
+    -(s[0]*eye[0] + s[1]*eye[1] + s[2]*eye[2]),
+    -(ux*eye[0] + uy*eye[1] + uz*eye[2]),
+    -(fz[0]*eye[0] + fz[1]*eye[1] + fz[2]*eye[2]),
+    1
+  ]);
+}
+
+function mat4Multiply(a, b) {
+  const o = new Float32Array(16);
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      o[j * 4 + i] = a[i] * b[j * 4] + a[4 + i] * b[j * 4 + 1] +
+                      a[8 + i] * b[j * 4 + 2] + a[12 + i] * b[j * 4 + 3];
+    }
+  }
+  return o;
+}
+
+// VAO (we use gl_VertexID, so just an empty VAO)
+const vao = gl.createVertexArray();
+
+let totalDroplets = 0;
+let cycles = 0;
+const HEIGHT_SCALE = 0.35;
+const dropletEl = document.getElementById('droplet-count');
+const cycleEl = document.getElementById('cycle-count');
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = canvas.clientWidth * dpr;
+  canvas.height = canvas.clientHeight * dpr;
+}
+
+function render() {
+  resize();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.04, 0.04, 0.06, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+
+  // Run erosion
+  for (let i = 0; i < DROPS_PER_FRAME; i++) {
+    erodeDroplet();
+  }
+  totalDroplets += DROPS_PER_FRAME;
+  cycles++;
+  dropletEl.textContent = totalDroplets.toLocaleString();
+  cycleEl.textContent = cycles;
+
+  uploadHeightmap();
+
+  // Auto-rotate slowly when not dragging
+  if (!dragging) {
+    camTheta += 0.001;
+  }
+
+  const eyeX = Math.cos(camTheta) * Math.cos(camPhi) * camDist;
+  const eyeY = Math.sin(camPhi) * camDist;
+  const eyeZ = Math.sin(camTheta) * Math.cos(camPhi) * camDist;
+
+  const aspect = canvas.width / canvas.height;
+  const proj = mat4Perspective(Math.PI / 4, aspect, 0.01, 10);
+  const view = mat4LookAt([eyeX, eyeY, eyeZ], [0, 0.05, 0], [0, 1, 0]);
+  const mvp = mat4Multiply(proj, view);
+
+  gl.useProgram(program);
+  gl.uniformMatrix4fv(uMVP, false, mvp);
+  gl.uniform1f(uGridSize, GRID);
+  gl.uniform1f(uHeightScale, HEIGHT_SCALE);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, heightTex);
+  gl.uniform1i(gl.getUniformLocation(program, 'uHeightmap'), 0);
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, sedimentTex);
+  gl.uniform1i(gl.getUniformLocation(program, 'uSediment'), 1);
+
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+  gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
+
+  requestAnimationFrame(render);
+}
+
+uploadHeightmap();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

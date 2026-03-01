@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Finite Structure Playground</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="titleBlock">
+          <div class="kicker">Finite structure playground</div>
+          <h1>Local truth, global picture</h1>
+          <p class="lede">
+            Make a random relation on a finite set. A few first order sentences are evaluated live.
+            Click nodes to inspect. Pick a sentence to highlight witnesses or counterexamples.
+          </p>
+        </div>
+
+        <div class="controls" role="group" aria-label="Structure controls">
+          <div class="control">
+            <label for="n">Size <span class="mono" id="nOut">12</span></label>
+            <input id="n" type="range" min="3" max="30" step="1" value="12" />
+          </div>
+
+          <div class="control">
+            <label for="p">Density <span class="mono" id="pOut">0.28</span></label>
+            <input id="p" type="range" min="0" max="1" step="0.01" value="0.28" />
+          </div>
+
+          <div class="controlRow">
+            <div class="control grow">
+              <label for="seed">Seed</label>
+              <input id="seed" class="mono" inputmode="numeric" autocomplete="off" spellcheck="false" />
+            </div>
+            <button id="randomSeed" class="btn" type="button">Random</button>
+            <button id="regen" class="btn primary" type="button">Regenerate</button>
+          </div>
+
+          <div class="toggles">
+            <label class="toggle">
+              <input id="symmetric" type="checkbox" />
+              <span>Symmetric</span>
+            </label>
+            <label class="toggle">
+              <input id="irreflexive" type="checkbox" />
+              <span>Irreflexive</span>
+            </label>
+            <label class="toggle">
+              <input id="showMatrix" type="checkbox" />
+              <span>Matrix</span>
+            </label>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="vizCard" aria-label="Graph view">
+          <div class="vizHeader">
+            <div class="vizTitle">
+              <div class="mono small" id="statsLine">n=12, edges=0</div>
+              <div class="hint">Drag to pan. Use the wheel to zoom.</div>
+            </div>
+            <div class="vizActions">
+              <button id="fit" class="btn" type="button">Fit</button>
+              <button id="shuffleLayout" class="btn" type="button">Shuffle layout</button>
+            </div>
+          </div>
+          <canvas id="c" aria-label="Relation graph canvas"></canvas>
+          <div class="selection" id="selection" aria-live="polite"></div>
+        </section>
+
+        <aside class="side" aria-label="Sentence evaluator">
+          <div class="panel">
+            <div class="panelTitle">Sentences</div>
+            <div class="panelSub">Click one to highlight. Green means witness. Red means counterexample.</div>
+            <ul class="sentences" id="sentences"></ul>
+          </div>
+
+          <div class="panel">
+            <div class="panelTitle">Notes</div>
+            <div class="notes">
+              <p>
+                The structure has a single binary relation <span class="mono">R</span> on
+                <span class="mono">{0, …, n-1}</span>.
+              </p>
+              <p>
+                In a big random structure, many sentences have predictable behavior. The fun part is seeing
+                where the threshold is for the size and density you picked.
+              </p>
+              <p class="small muted">
+                Runs fully in the browser. No network calls. Your last settings are saved locally.
+              </p>
+            </div>
+          </div>
+        </aside>
+      </main>
+
+      <section class="matrixWrap" id="matrixWrap" aria-label="Adjacency matrix" hidden>
+        <div class="matrixHeader">
+          <div>
+            <div class="panelTitle">Adjacency matrix</div>
+            <div class="panelSub">Rows are sources, columns are targets. Click a cell to inspect <span class="mono">R(i,j)</span>.</div>
+          </div>
+          <div class="matrixLegend">
+            <span class="sw on"></span><span class="small">true</span>
+            <span class="sw off"></span><span class="small">false</span>
+          </div>
+        </div>
+        <div id="matrix" class="matrix" role="grid" aria-label="Matrix grid"></div>
+      </section>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

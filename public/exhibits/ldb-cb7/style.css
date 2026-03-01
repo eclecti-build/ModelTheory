@@ -1,0 +1,87 @@
+:root {
+    --bg-color: #f8f9fa;
+    --c1: rgba(0, 240, 255, 0.15);
+    --c2: rgba(255, 0, 240, 0.15);
+    --c3: rgba(255, 240, 0, 0.15);
+    --border-opacity: 0.4;
+}
+
+body, html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--bg-color);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    cursor: crosshair;
+}
+
+#container {
+    perspective: 1000px;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.scene {
+    width: 200px;
+    height: 200px;
+    transform-style: preserve-3d;
+    /* animation handled by JS */
+}
+
+.prism-group {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-style: preserve-3d;
+}
+
+.shape {
+    position: absolute;
+    transform-style: preserve-3d;
+    box-sizing: border-box;
+    border: 1px solid rgba(0,0,0,0.1);
+    transition: transform 0.2s ease-out;
+}
+
+/* Cube faces */
+.face {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    backface-visibility: visible; 
+    mix-blend-mode: multiply;
+}
+
+/* Colors for variety */
+.shape:nth-child(3n+1) .face {
+    background: var(--c1);
+    border: 1px solid rgba(0, 255, 255, var(--border-opacity));
+}
+.shape:nth-child(3n+2) .face {
+    background: var(--c2);
+    border: 1px solid rgba(255, 0, 255, var(--border-opacity));
+}
+.shape:nth-child(3n+3) .face {
+    background: var(--c3);
+    border: 1px solid rgba(255, 255, 0, var(--border-opacity));
+}
+
+#instruction {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #888;
+    font-size: 12px;
+    pointer-events: none;
+    opacity: 0.7;
+    transition: opacity 1s;
+}
+
+/* @keyframes removed */

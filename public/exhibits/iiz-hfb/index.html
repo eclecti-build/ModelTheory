@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift Attractor</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #060609;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  image-rendering: auto;
+}
+
+.hud {
+  position: fixed;
+  color: rgba(255,255,255,0.3);
+  font-size: 10px;
+  line-height: 1.6;
+  pointer-events: none;
+  user-select: none;
+  z-index: 20;
+  font-family: 'Courier New', monospace;
+}
+
+#info {
+  bottom: 16px; left: 16px;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+#info .dim { color: rgba(255,255,255,0.16); }
+
+#params {
+  top: 16px; right: 16px;
+  text-align: right;
+  color: rgba(255,255,255,0.2);
+}
+
+#hint {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(255,255,255,0.26);
+  font-size: 13px;
+  pointer-events: none;
+  user-select: none;
+  z-index: 20;
+  transition: opacity 2.5s ease;
+  text-align: center;
+  line-height: 1.7;
+}
+
+#input-layer {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  z-index: 10;
+  cursor: crosshair;
+}
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+<div id="input-layer"></div>
+
+<div id="hint">drag to reshape / spacebar to reset</div>
+
+<div id="info" class="hud">
+  <span class="dim">particles</span> <span id="pcount">0</span><br>
+  <span class="dim">type</span> clifford
+</div>
+
+<div id="params" class="hud"><span id="pvals"></span></div>
+
+<script>
+(function() {
+  'use strict';
+
+  var cvs = document.getElementById('c');
+  var ctx = cvs.getContext('2d');
+  var input = document.getElementById('input-layer');
+  var hint = document.getElementById('hint');
+  var pcountEl = document.getElementById('pcount');
+  var pvalsEl = document.getElementById('pvals');
+
+  // Render at reduced resolution for performance, CSS scales up
+  var SCALE = 1;
+  var BW, BH; // buffer dimensions
+
+  function resize() {
+    var dpr = window.devicePixelRatio || 1;
+    SCALE = Math.max(1, Math.round(dpr));
+    // Cap internal resolution to keep things fast
+    var maxDim = 1200;
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    if (vw > maxDim || vh > maxDim) {
+      var ratio = Math.min(maxDim / vw, maxDim / vh);
+      BW = Math.round(vw * ratio);
+      BH = Math.round(vh * ratio);
+    } else {
+      BW = vw;
+      BH = vh;
+    }
+    cvs.width = BW;
+    cvs.height = BH;
+    buf = new Uint32Array(BW * BH);
+    accR = new Float32Array(BW * BH);
+    accG = new Float32Array(BW * BH);
+    accB = new Float32Array(BW * BH);
+    imgData = ctx.createImageData(BW, BH);
+    pxData = new Uint32Array(imgData.data.buffer);
+    clearBuf();
+  }
+
+  var buf, accR, accG, accB, imgData, pxData;
+
+  function clearBuf() {
+    for (var i = 0, n = BW * BH; i < n; i++) {
+      accR[i] = 6; accG[i] = 6; accB[i] = 9;
+    }
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Attractor state
+  var NUM = 40000;
+  var a = -1.7, b = 1.3, c = -0.1, d = -1.21;
+  var tA = a, tB = b, tC = c, tD = d;
+
+  var px = new Float32Array(NUM);
+  var py = new Float32Array(NUM);
+
+  function scatter() {
+    for (var i = 0; i < NUM; i++) {
+      px[i] = (Math.random() - 0.5) * 4;
+      py[i] = (Math.random() - 0.5) * 4;
+    }
+  }
+  scatter();
+
+  // Palette: 512 entries
+  var PN = 512;
+  var pR = new Float32Array(PN);
+  var pG = new Float32Array(PN);
+  var pB = new Float32Array(PN);
+
+  function lerp(a2, b2, t) { return a2 + (b2 - a2) * t; }
+
+  function buildPal(off) {
+    for (var i = 0; i < PN; i++) {
+      var t = ((i / PN) + off) % 1;
+      if (t < 0) t += 1;
+      var r, g, bb;
+      // Deep indigo -> hot pink -> amber -> teal -> indigo
+      if (t < 0.25) {
+        var p = t * 4;
+        r = lerp(15, 210, p); g = lerp(8, 35, p); bb = lerp(70, 130, p);
+      } else if (t < 0.5) {
+        var p = (t - 0.25) * 4;
+        r = lerp(210, 250, p); g = lerp(35, 155, p); bb = lerp(130, 40, p);
+      } else if (t < 0.75) {
+        var p = (t - 0.5) * 4;
+        r = lerp(250, 20, p); g = lerp(155, 190, p); bb = lerp(40, 170, p);
+      } else {
+        var p = (t - 0.75) * 4;
+        r = lerp(20, 15, p); g = lerp(190, 8, p); bb = lerp(170, 70, p);
+      }
+      pR[i] = r; pG[i] = g; pB[i] = bb;
+    }
+  }
+  buildPal(0);
+
+  // Input
+  var dragging = false, mx = 0, my = 0, dismissed = false;
+
+  input.addEventListener('mousedown', function(e) {
+    dragging = true; mx = e.clientX; my = e.clientY; bye();
+  });
+  input.addEventListener('mousemove', function(e) {
+    if (!dragging) return;
+    tA += (e.clientX - mx) / window.innerWidth * 3;
+    tC += (e.clientY - my) / window.innerHeight * 3;
+    mx = e.clientX; my = e.clientY;
+  });
+  input.addEventListener('mouseup', function() { dragging = false; });
+  input.addEventListener('mouseleave', function() { dragging = false; });
+  input.addEventListener('click', function(e) {
+    tB += ((e.clientX / window.innerWidth) - 0.5) * 0.7;
+    tD += ((e.clientY / window.innerHeight) - 0.5) * 0.7;
+    bye();
+  });
+  input.addEventListener('touchstart', function(e) {
+    e.preventDefault(); dragging = true;
+    mx = e.touches[0].clientX; my = e.touches[0].clientY; bye();
+  }, { passive: false });
+  input.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    if (!dragging || !e.touches.length) return;
+    var t = e.touches[0];
+    tA += (t.clientX - mx) / window.innerWidth * 3;
+    tC += (t.clientY - my) / window.innerHeight * 3;
+    mx = t.clientX; my = t.clientY;
+  }, { passive: false });
+  input.addEventListener('touchend', function() { dragging = false; });
+
+  document.addEventListener('keydown', function(e) {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      tA = -1.7; tB = 1.3; tC = -0.1; tD = -1.21;
+      scatter();
+      clearBuf();
+    }
+  });
+
+  function bye() { if (!dismissed) { dismissed = true; hint.style.opacity = '0'; } }
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  var frame = 0;
+
+  function tick(now) {
+    requestAnimationFrame(tick);
+    frame++;
+    now = now || 0;
+
+    // Autonomous parameter drift
+    var s = now * 0.00007;
+    tA += Math.sin(s * 1.1) * 0.0001;
+    tB += Math.cos(s * 0.7) * 0.0001;
+    tC += Math.sin(s * 1.3 + 2) * 0.0001;
+    tD += Math.cos(s * 0.9 + 1) * 0.0001;
+    tA = clamp(tA, -3, 3); tB = clamp(tB, -3, 3);
+    tC = clamp(tC, -3, 3); tD = clamp(tD, -3, 3);
+
+    a += (tA - a) * 0.01;
+    b += (tB - b) * 0.01;
+    c += (tC - c) * 0.01;
+    d += (tD - d) * 0.01;
+
+    if (frame % 120 === 0) buildPal(now * 0.0000035);
+
+    // Fade accumulation buffer
+    var n = BW * BH;
+    var fade = 0.992;
+    for (var k = 0; k < n; k++) {
+      accR[k] *= fade;
+      accG[k] *= fade;
+      accB[k] *= fade;
+    }
+
+    // Step attractor, accumulate color
+    var sc = Math.min(BW, BH) * 0.2;
+    var ox = BW * 0.5;
+    var oy = BH * 0.5;
+    var hShift = ((now * 0.0018) | 0) % PN;
+    var invTwoPi = 1.0 / (2 * Math.PI);
+    var addAmt = 3.5;
+
+    for (var i = 0; i < NUM; i++) {
+      var x = px[i], y = py[i];
+      var nx = Math.sin(a * y) + c * Math.cos(a * x);
+      var ny = Math.sin(b * x) + d * Math.cos(b * y);
+      px[i] = nx; py[i] = ny;
+
+      var sx = (ox + nx * sc) | 0;
+      var sy = (oy + ny * sc) | 0;
+      if (sx < 0 || sx >= BW || sy < 0 || sy >= BH) continue;
+
+      var ang = Math.atan2(ny, nx);
+      var ci = (((ang + Math.PI) * invTwoPi * PN) | 0 + hShift) % PN;
+      if (ci < 0) ci += PN;
+
+      var idx = sy * BW + sx;
+      accR[idx] += pR[ci] * addAmt;
+      accG[idx] += pG[ci] * addAmt;
+      accB[idx] += pB[ci] * addAmt;
+    }
+
+    // Write accumulation buffer to image data with tone mapping
+    for (var j = 0; j < n; j++) {
+      var r = accR[j], g = accG[j], bb = accB[j];
+      // Simple tone mapping: x / (1 + x) * 255, scaled
+      var tr = (r / (1 + r * 0.004)) | 0;
+      var tg = (g / (1 + g * 0.004)) | 0;
+      var tb = (bb / (1 + bb * 0.004)) | 0;
+      if (tr > 255) tr = 255;
+      if (tg > 255) tg = 255;
+      if (tb > 255) tb = 255;
+      pxData[j] = (255 << 24) | (tb << 16) | (tg << 8) | tr;
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+
+    if (frame % 30 === 0) {
+      pcountEl.textContent = NUM.toLocaleString();
+      pvalsEl.innerHTML = 'a ' + a.toFixed(4) + '<br>b ' + b.toFixed(4) +
+        '<br>c ' + c.toFixed(4) + '<br>d ' + d.toFixed(4);
+    }
+  }
+
+  setTimeout(function() { if (!dismissed) hint.style.opacity = '0'; }, 7000);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

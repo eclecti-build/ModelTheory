@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #0a0a0f;
+    overflow: hidden;
+    font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+    color: #b0b8c8;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #canvas-wrap {
+    position: relative;
+    width: min(90vw, 90vh);
+    height: min(90vw, 90vh);
+    max-width: 800px;
+    max-height: 800px;
+  }
+
+  canvas {
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    border-radius: 4px;
+    cursor: crosshair;
+    display: block;
+  }
+
+  #info {
+    position: absolute;
+    bottom: -32px;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  #title-bar {
+    position: absolute;
+    top: -32px;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  #title-bar h1 {
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #8090a8;
+  }
+
+  #title-bar .hint {
+    font-size: 11px;
+    opacity: 0.4;
+  }
+
+  #legend {
+    position: absolute;
+    right: -60px;
+    top: 0;
+    bottom: 0;
+    width: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  #legend canvas {
+    width: 12px;
+    height: 100%;
+    border-radius: 2px;
+    image-rendering: auto;
+  }
+
+  #legend .label {
+    font-size: 9px;
+    opacity: 0.4;
+    margin: 4px 0;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 600px) {
+    #legend { display: none; }
+    #title-bar h1 { font-size: 12px; }
+    #canvas-wrap {
+      width: 94vw;
+      height: 94vw;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div id="canvas-wrap">
+  <div id="title-bar">
+    <h1>Erosion</h1>
+    <span class="hint">click to rain</span>
+  </div>
+  <canvas id="terrain"></canvas>
+  <div id="info">
+    <span id="step-count">step 0</span>
+    <span id="fps">-- fps</span>
+  </div>
+</div>
+
+<script>
+(function() {
+  const SIM_SIZE = 256;
+  const canvas = document.getElementById('terrain');
+  const ctx = canvas.getContext('2d');
+  canvas.width = SIM_SIZE;
+  canvas.height = SIM_SIZE;
+
+  const imageData = ctx.createImageData(SIM_SIZE, SIM_SIZE);
+  const pixels = imageData.data;
+
+  let terrainBuf = null;
+  let waterBuf = null;
+  let sedimentBuf = null;
+  let busy = false;
+  let initialized = false;
+  let pendingRain = null;
+
+  const stepEl = document.getElementById('step-count');
+  const fpsEl = document.getElementById('fps');
+
+  let lastTime = performance.now();
+  let frameCount = 0;
+  let displayFps = 0;
+
+  // Color palette for terrain elevation
+  function terrainColor(h, w, s) {
+    // h: terrain height 0-1, w: water amount, s: sediment
+    let r, g, b;
+
+    if (h < 0.15) {
+      // Deep valley: dark blue-gray
+      r = 25 + h * 200;
+      g = 30 + h * 180;
+      b = 45 + h * 160;
+    } else if (h < 0.3) {
+      // Low land: muted green-brown
+      const t = (h - 0.15) / 0.15;
+      r = 55 + t * 40;
+      g = 57 + t * 30;
+      b = 42 + t * 10;
+    } else if (h < 0.5) {
+      // Mid elevation: warm tan
+      const t = (h - 0.3) / 0.2;
+      r = 95 + t * 55;
+      g = 87 + t * 40;
+      b = 52 + t * 30;
+    } else if (h < 0.7) {
+      // Higher ground: light gray-brown
+      const t = (h - 0.5) / 0.2;
+      r = 150 + t * 40;
+      g = 127 + t * 45;
+      b = 82 + t * 55;
+    } else {
+      // Peaks: pale, almost white
+      const t = (h - 0.7) / 0.3;
+      r = 190 + t * 50;
+      g = 172 + t * 60;
+      b = 137 + t * 80;
+    }
+
+    // Sediment overlay: warm golden tint
+    if (s > 0.001) {
+      const si = Math.min(s * 30, 1);
+      r = r + (180 - r) * si * 0.3;
+      g = g + (155 - g) * si * 0.2;
+      b = b * (1 - si * 0.3);
+    }
+
+    // Water overlay: blue tint
+    if (w > 0.005) {
+      const wi = Math.min(w * 4, 1);
+      const waterR = 40 + wi * 20;
+      const waterG = 80 + wi * 60;
+      const waterB = 160 + wi * 60;
+      const blend = wi * 0.7;
+      r = r * (1 - blend) + waterR * blend;
+      g = g * (1 - blend) + waterG * blend;
+      b = b * (1 - blend) + waterB * blend;
+    }
+
+    return [Math.floor(r), Math.floor(g), Math.floor(b)];
+  }
+
+  function render(terrain, water, sediment, stepCount) {
+    for (let i = 0; i < SIM_SIZE * SIM_SIZE; i++) {
+      const h = terrain[i];
+      const w = water[i];
+      const s = sediment[i];
+
+      // Simple hillshading: compare with neighbors
+      const x = i % SIM_SIZE;
+      const y = Math.floor(i / SIM_SIZE);
+      let shade = 1.0;
+      if (x > 0 && y > 0 && x < SIM_SIZE - 1 && y < SIM_SIZE - 1) {
+        const dzdx = terrain[i + 1] - terrain[i - 1];
+        const dzdy = terrain[i + SIM_SIZE] - terrain[i - SIM_SIZE];
+        // Light from upper-left
+        shade = 0.6 + 0.4 * (-dzdx * 0.7 + -dzdy * 0.7 + 0.5) / 1.1;
+        shade = Math.max(0.3, Math.min(1.3, shade));
+      }
+
+      const [r, g, b] = terrainColor(h, w, s);
+      const pi = i * 4;
+      pixels[pi] = Math.min(255, Math.floor(r * shade));
+      pixels[pi + 1] = Math.min(255, Math.floor(g * shade));
+      pixels[pi + 2] = Math.min(255, Math.floor(b * shade));
+      pixels[pi + 3] = 255;
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+    stepEl.textContent = 'step ' + stepCount;
+
+    frameCount++;
+    const now = performance.now();
+    if (now - lastTime > 1000) {
+      displayFps = Math.round(frameCount * 1000 / (now - lastTime));
+      fpsEl.textContent = displayFps + ' fps';
+      frameCount = 0;
+      lastTime = now;
+    }
+  }
+
+  // Start the worker
+  const worker = new Worker('./erosion-worker.js');
+
+  worker.onmessage = function(e) {
+    const msg = e.data;
+    if (msg.type === 'terrain') {
+      terrainBuf = new Float32Array(msg.terrain);
+      waterBuf = new Float32Array(msg.water);
+      sedimentBuf = new Float32Array(msg.sediment);
+
+      render(terrainBuf, waterBuf, sedimentBuf, msg.stepCount);
+      busy = false;
+
+      if (!initialized) {
+        initialized = true;
+        requestAnimationFrame(loop);
+      }
+    }
+  };
+
+  worker.postMessage({ type: 'init', width: SIM_SIZE, height: SIM_SIZE });
+
+  function loop() {
+    if (!busy && terrainBuf) {
+      busy = true;
+
+      if (pendingRain) {
+        worker.postMessage({
+          type: 'rain',
+          terrain: terrainBuf.buffer,
+          water: waterBuf.buffer,
+          sediment: sedimentBuf.buffer,
+          cx: pendingRain.cx,
+          cy: pendingRain.cy,
+          radius: pendingRain.radius
+        }, [terrainBuf.buffer, waterBuf.buffer, sedimentBuf.buffer]);
+        pendingRain = null;
+      } else {
+        worker.postMessage({
+          type: 'update',
+          terrain: terrainBuf.buffer,
+          water: waterBuf.buffer,
+          sediment: sedimentBuf.buffer,
+          stepsPerFrame: 3
+        }, [terrainBuf.buffer, waterBuf.buffer, sedimentBuf.buffer]);
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+
+  // Click to add rain burst
+  canvas.addEventListener('pointerdown', function(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = SIM_SIZE / rect.width;
+    const scaleY = SIM_SIZE / rect.height;
+    const cx = (e.clientX - rect.left) * scaleX;
+    const cy = (e.clientY - rect.top) * scaleY;
+    pendingRain = { cx, cy, radius: 30 };
+  });
+
+  canvas.addEventListener('pointermove', function(e) {
+    if (e.buttons > 0) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = SIM_SIZE / rect.width;
+      const scaleY = SIM_SIZE / rect.height;
+      const cx = (e.clientX - rect.left) * scaleX;
+      const cy = (e.clientY - rect.top) * scaleY;
+      pendingRain = { cx, cy, radius: 20 };
+    }
+  });
+})();
+</script>
+</body>
+</html>

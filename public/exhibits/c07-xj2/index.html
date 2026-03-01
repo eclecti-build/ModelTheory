@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase Drift</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 180, 200, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  transition: opacity 0.8s;
+}
+
+#stats {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  color: rgba(180, 180, 200, 0.25);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  user-select: none;
+  text-align: right;
+  line-height: 1.6;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">click to disturb</div>
+<div id="stats"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+  const stats = document.getElementById('stats');
+
+  let W, H;
+  let cols, rows;
+  const SPACING = 28;
+  let oscillators = [];
+  let mouseX = -1000, mouseY = -1000;
+  let mouseDown = false;
+  let globalTime = 0;
+  let clickCount = 0;
+  let frameCount = 0;
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    initGrid();
+  }
+
+  function initGrid() {
+    cols = Math.ceil(W / SPACING) + 2;
+    rows = Math.ceil(H / SPACING) + 2;
+    const offsetX = (W - (cols - 1) * SPACING) / 2;
+    const offsetY = (H - (rows - 1) * SPACING) / 2;
+
+    const oldMap = new Map();
+    for (const o of oscillators) {
+      const key = Math.round(o.homeX / SPACING) + ',' + Math.round(o.homeY / SPACING);
+      oldMap.set(key, o);
+    }
+
+    oscillators = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const hx = offsetX + c * SPACING;
+        const hy = offsetY + r * SPACING;
+        const key = Math.round(hx / SPACING) + ',' + Math.round(hy / SPACING);
+        const old = oldMap.get(key);
+
+        oscillators.push({
+          homeX: hx,
+          homeY: hy,
+          phase: old ? old.phase : Math.random() * Math.PI * 2,
+          naturalFreq: old ? old.naturalFreq : 0.3 + Math.random() * 0.7,
+          amplitude: old ? old.amplitude : 0,
+          col: c,
+          row: r,
+          coupling: 0,
+          energy: old ? old.energy : 0
+        });
+      }
+    }
+  }
+
+  function getOsc(r, c) {
+    if (r < 0 || r >= rows || c < 0 || c >= cols) return null;
+    return oscillators[r * cols + c];
+  }
+
+  function update(dt) {
+    globalTime += dt;
+    const K = 0.12; // coupling strength
+    const damping = 0.97;
+    const energyDecay = 0.992;
+
+    for (const osc of oscillators) {
+      let neighborPhaseSum = 0;
+      let neighborCount = 0;
+
+      const neighbors = [
+        getOsc(osc.row - 1, osc.col),
+        getOsc(osc.row + 1, osc.col),
+        getOsc(osc.row, osc.col - 1),
+        getOsc(osc.row, osc.col + 1),
+        getOsc(osc.row - 1, osc.col - 1),
+        getOsc(osc.row + 1, osc.col + 1),
+        getOsc(osc.row - 1, osc.col + 1),
+        getOsc(osc.row + 1, osc.col - 1)
+      ];
+
+      for (const n of neighbors) {
+        if (n) {
+          neighborPhaseSum += Math.sin(n.phase - osc.phase);
+          neighborCount++;
+        }
+      }
+
+      osc.coupling = neighborCount > 0 ? neighborPhaseSum / neighborCount : 0;
+      osc.phase += (osc.naturalFreq + K * osc.coupling) * dt;
+
+      // Mouse influence
+      if (mouseDown) {
+        const dx = osc.homeX - mouseX;
+        const dy = osc.homeY - mouseY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 120) {
+          const force = (1 - dist / 120);
+          osc.phase += force * 3 * dt;
+          osc.energy = Math.min(1, osc.energy + force * 0.15);
+        }
+      }
+
+      osc.amplitude = 4 * Math.sin(osc.phase) + osc.energy * 3 * Math.sin(osc.phase * 1.5);
+      osc.energy *= energyDecay;
+    }
+  }
+
+  function measureSync() {
+    let sumCos = 0, sumSin = 0;
+    for (const osc of oscillators) {
+      sumCos += Math.cos(osc.phase);
+      sumSin += Math.sin(osc.phase);
+    }
+    const n = oscillators.length || 1;
+    return Math.sqrt(sumCos * sumCos + sumSin * sumSin) / n;
+  }
+
+  function draw() {
+    ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    const sync = measureSync();
+
+    for (const osc of oscillators) {
+      const phaseNorm = ((osc.phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const t = phaseNorm / (Math.PI * 2);
+
+      const hue = 200 + t * 160;
+      const sat = 40 + osc.energy * 50 + Math.abs(osc.coupling) * 30;
+      const lightBase = 25 + Math.sin(osc.phase) * 15;
+      const light = lightBase + osc.energy * 25;
+
+      const x = osc.homeX + Math.sin(osc.phase) * (3 + osc.energy * 5);
+      const y = osc.homeY + Math.cos(osc.phase * 0.7) * (3 + osc.energy * 5);
+
+      const baseRadius = 1.5 + Math.abs(Math.sin(osc.phase)) * 1.5;
+      const radius = baseRadius + osc.energy * 2;
+
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${hue}, ${sat}%, ${light}%, ${0.5 + osc.energy * 0.4})`;
+      ctx.fill();
+
+      if (osc.energy > 0.1) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 2 + osc.energy * 4, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${hue}, ${sat + 10}%, ${light + 10}%, ${osc.energy * 0.15})`;
+        ctx.fill();
+      }
+
+      // Connection lines to neighbors with high phase similarity
+      if (osc.col < cols - 1) {
+        const right = getOsc(osc.row, osc.col + 1);
+        if (right) {
+          const phaseDiff = Math.abs(Math.sin(osc.phase - right.phase));
+          if (phaseDiff < 0.3) {
+            const alpha = (0.3 - phaseDiff) / 0.3 * 0.08;
+            const rx = right.homeX + Math.sin(right.phase) * (3 + right.energy * 5);
+            const ry = right.homeY + Math.cos(right.phase * 0.7) * (3 + right.energy * 5);
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(rx, ry);
+            ctx.strokeStyle = `hsla(${hue}, 30%, 40%, ${alpha})`;
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
+          }
+        }
+      }
+      if (osc.row < rows - 1) {
+        const below = getOsc(osc.row + 1, osc.col);
+        if (below) {
+          const phaseDiff = Math.abs(Math.sin(osc.phase - below.phase));
+          if (phaseDiff < 0.3) {
+            const alpha = (0.3 - phaseDiff) / 0.3 * 0.08;
+            const bx = below.homeX + Math.sin(below.phase) * (3 + below.energy * 5);
+            const by = below.homeY + Math.cos(below.phase * 0.7) * (3 + below.energy * 5);
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(bx, by);
+            ctx.strokeStyle = `hsla(${hue}, 30%, 40%, ${alpha})`;
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    if (frameCount % 10 === 0) {
+      stats.textContent = `sync: ${(sync * 100).toFixed(1)}%\noscillators: ${oscillators.length}`;
+    }
+
+    if (frameCount === 300) {
+      info.style.opacity = '0';
+    }
+  }
+
+  function onClick(e) {
+    clickCount++;
+    const rect = canvas.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
+
+    // Phase blast: randomize a cluster
+    for (const osc of oscillators) {
+      const dx = osc.homeX - cx;
+      const dy = osc.homeY - cy;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 80) {
+        const force = 1 - dist / 80;
+        osc.phase += (Math.random() - 0.5) * Math.PI * 2 * force;
+        osc.energy = Math.min(1, osc.energy + force * 0.8);
+        osc.naturalFreq = 0.3 + Math.random() * 0.7;
+      }
+    }
+  }
+
+  function onMouseMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.clientX - rect.left;
+    mouseY = e.clientY - rect.top;
+  }
+
+  function onTouchMove(e) {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    mouseX = touch.clientX - rect.left;
+    mouseY = touch.clientY - rect.top;
+  }
+
+  function onTouchStart(e) {
+    mouseDown = true;
+    const touch = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    mouseX = touch.clientX - rect.left;
+    mouseY = touch.clientY - rect.top;
+    onClick({ clientX: touch.clientX, clientY: touch.clientY });
+  }
+
+  canvas.addEventListener('click', onClick);
+  canvas.addEventListener('mousedown', () => mouseDown = true);
+  canvas.addEventListener('mouseup', () => mouseDown = false);
+  canvas.addEventListener('mouseleave', () => mouseDown = false);
+  canvas.addEventListener('mousemove', onMouseMove);
+  canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  canvas.addEventListener('touchend', () => mouseDown = false);
+  window.addEventListener('resize', resize);
+
+  resize();
+
+  // Clear the canvas fully once at start
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
+
+  let lastTime = performance.now();
+
+  function loop(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05) * 4;
+    lastTime = now;
+    frameCount++;
+
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

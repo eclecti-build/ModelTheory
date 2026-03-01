@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { background: #2a2318; }
+body {
+  width: 100vw; height: 100vh;
+  overflow: hidden;
+  background: #2a2318;
+  cursor: crosshair;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+canvas {
+  display: block;
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+}
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 165, 140, 0.5);
+  font-size: 12px;
+  font-family: Georgia, serif;
+  letter-spacing: 0.1em;
+  pointer-events: none;
+  transition: opacity 3s;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+<canvas id="surface"></canvas>
+<div id="hint">drag to scrape the surface</div>
+<script>
+(() => {
+'use strict';
+
+const canvas = document.getElementById('surface');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+let W, H;
+
+// --- LAYERS ---
+// Each layer represents a historical stratum of writing.
+// Deeper layers are older, more fragmentary, different scripts.
+
+const LAYER_COUNT = 5;
+const layers = [];
+let currentDepth = new Float32Array(0); // per-pixel depth map (how deep the user has scraped)
+let depthW = 0, depthH = 0;
+const DEPTH_SCALE = 4; // each depth pixel covers 4x4 screen pixels
+
+const scripts = [
+  // Layer 0 (deepest, oldest): marks and symbols
+  {
+    chars: '𐤀𐤁𐤂𐤃𐤄𐤅𐤆𐤇𐤈𐤉𐤊𐤋𐤌𐤍𐤎𐤏𐤐𐤑𐤒𐤓𐤔𐤕',
+    fontBase: 'serif',
+    sizeRange: [14, 22],
+    color: [90, 60, 30],
+    lineHeight: 28,
+    opacity: 0.6,
+    rotation: () => (Math.random() - 0.5) * 0.15,
+    spacing: () => 14 + Math.random() * 8,
+  },
+  // Layer 1: early formal script
+  {
+    chars: 'αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ',
+    fontBase: 'serif',
+    sizeRange: [11, 16],
+    color: [100, 75, 50],
+    lineHeight: 22,
+    opacity: 0.55,
+    rotation: () => (Math.random() - 0.5) * 0.05,
+    spacing: () => 10 + Math.random() * 4,
+  },
+  // Layer 2: medieval Latin fragments
+  {
+    fragments: [
+      'in principio erat verbum', 'et lux in tenebris lucet',
+      'omnia mutantur', 'nihil interit', 'tempus edax rerum',
+      'memento mori', 'sic transit gloria mundi', 'ars longa vita brevis',
+      'natura non facit saltus', 'ex nihilo nihil fit',
+      'cogito ergo sum', 'tabula rasa', 'per aspera ad astra',
+      'veritas lux', 'amor fati', 'fluctuat nec mergitur',
+      'dum spiro spero', 'ad infinitum', 'sub rosa',
+    ],
+    fontBase: 'Georgia, serif',
+    sizeRange: [12, 15],
+    color: [120, 90, 60],
+    lineHeight: 20,
+    opacity: 0.5,
+    rotation: () => (Math.random() - 0.5) * 0.02,
+  },
+  // Layer 3: handwritten modern notes
+  {
+    fragments: [
+      'the surface remembers', 'what was written here before',
+      'layers upon layers', 'nothing is truly erased',
+      'scrape and you find', 'the ghost of prior hands',
+      'every page a grave', 'of older pages',
+      'the vellum holds its scars', 'palimpsest upon palimpsest',
+      'what we write over', 'still bleeds through',
+      'time as sediment', 'words as archaeology',
+      'to read is to excavate', 'the past is beneath your feet',
+      'look closer', 'there is always another layer',
+      'the ink never fully dries', 'memory in the grain',
+    ],
+    fontBase: 'Georgia, serif',
+    sizeRange: [13, 17],
+    color: [60, 45, 35],
+    lineHeight: 24,
+    opacity: 0.7,
+    rotation: () => (Math.random() - 0.5) * 0.03,
+  },
+  // Layer 4 (topmost, newest): dense typed text
+  {
+    fragments: [
+      'DOCUMENT REF: 4419-C / FILED UNDER: EPHEMERA',
+      'This material has been examined and catalogued.',
+      'Previous inscriptions detected at multiple strata.',
+      'Condition: heavily overwritten. Original text partially recoverable.',
+      'Note: vellum shows evidence of repeated scraping.',
+      'Carbon dating inconclusive. Estimated range: 200-1400 CE.',
+      'See also: fragments recovered from binding adhesive.',
+      'The practice of reusing writing surfaces was common.',
+      'Parchment was expensive. Words were not.',
+      'CLASSIFICATION: palimpsest, multi-layered, provenance uncertain.',
+      'Recommend multispectral imaging for deeper strata.',
+      'Traces of at least four distinct hands identified.',
+      'Iron gall ink residue in lower layers.',
+      'Surface preparation marks visible under magnification.',
+    ],
+    fontBase: '"Courier New", monospace',
+    sizeRange: [11, 13],
+    color: [40, 35, 30],
+    lineHeight: 18,
+    opacity: 0.85,
+    rotation: () => 0,
+  },
+];
+
+class TextLayer {
+  constructor(index, script) {
+    this.index = index;
+    this.script = script;
+    this.glyphs = [];
+    this.depthThreshold = index / LAYER_COUNT;
+  }
+
+  generate(w, h) {
+    this.glyphs = [];
+    const s = this.script;
+    const margin = 40;
+    let y = margin;
+
+    while (y < h - margin) {
+      let x = margin + Math.random() * 20;
+      const lineY = y;
+
+      if (s.fragments) {
+        // text fragment mode
+        const frag = s.fragments[Math.floor(Math.random() * s.fragments.length)];
+        const size = s.sizeRange[0] + Math.random() * (s.sizeRange[1] - s.sizeRange[0]);
+        const rot = s.rotation();
+        // skip some lines randomly for visual breathing
+        if (Math.random() < 0.3) {
+          y += s.lineHeight * (1 + Math.random());
+          continue;
+        }
+        this.glyphs.push({
+          text: frag,
+          x: x + Math.random() * 30,
+          y: lineY,
+          size,
+          rot,
+          alpha: s.opacity * (0.5 + Math.random() * 0.5),
+        });
+      } else {
+        // character-by-character mode
+        while (x < w - margin) {
+          if (Math.random() < 0.1) { x += 20 + Math.random() * 40; continue; }
+          const ch = s.chars[Math.floor(Math.random() * s.chars.length)];
+          const size = s.sizeRange[0] + Math.random() * (s.sizeRange[1] - s.sizeRange[0]);
+          const rot = s.rotation();
+          this.glyphs.push({
+            text: ch,
+            x,
+            y: lineY + (Math.random() - 0.5) * 3,
+            size,
+            rot,
+            alpha: s.opacity * (0.5 + Math.random() * 0.5),
+          });
+          x += s.spacing();
+        }
+      }
+      y += s.lineHeight * (0.8 + Math.random() * 0.4);
+    }
+  }
+
+  render(ctx, depthMap, dw, dh) {
+    const s = this.script;
+    for (const g of this.glyphs) {
+      // sample depth at glyph position
+      const dx = Math.floor(g.x / DEPTH_SCALE);
+      const dy = Math.floor(g.y / DEPTH_SCALE);
+      if (dx < 0 || dx >= dw || dy < 0 || dy >= dh) continue;
+      const depth = depthMap[dy * dw + dx];
+
+      // this layer is visible when depth >= this layer's threshold
+      let visibility;
+      if (this.index === LAYER_COUNT - 1) {
+        // topmost layer: visible when NOT scraped
+        visibility = 1 - Math.min(depth * 5, 1);
+      } else {
+        // deeper layers: visible when depth is in this layer's range
+        const lo = this.depthThreshold;
+        const hi = (this.index + 1) / LAYER_COUNT;
+        if (depth < lo) { visibility = 0; }
+        else if (depth > hi + 0.15) { visibility = Math.max(0, 1 - (depth - hi - 0.15) * 5); }
+        else { visibility = Math.min((depth - lo) * 5, 1); }
+      }
+
+      if (visibility < 0.01) continue;
+
+      const alpha = g.alpha * visibility;
+      const [r, gv, b] = s.color;
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.rotate(g.rot);
+      ctx.font = `${g.size}px ${s.fontBase}`;
+      ctx.fillStyle = `rgba(${r}, ${gv}, ${b}, ${alpha})`;
+
+      // deeper layers get more blur (simulating faded/blurred old ink)
+      if (this.index < 2) {
+        ctx.filter = `blur(${1 - this.index * 0.3}px)`;
+      }
+
+      ctx.fillText(g.text, 0, 0);
+      ctx.restore();
+    }
+  }
+}
+
+// --- PARCHMENT TEXTURE ---
+function drawParchmentBase(ctx, w, h) {
+  // base color
+  ctx.fillStyle = '#d4c5a9';
+  ctx.fillRect(0, 0, w, h);
+
+  // noise texture via many small rects
+  for (let i = 0; i < 20000; i++) {
+    const x = Math.random() * w;
+    const y = Math.random() * h;
+    const v = 180 + Math.random() * 40;
+    ctx.fillStyle = `rgba(${v}, ${v - 15}, ${v - 35}, 0.03)`;
+    ctx.fillRect(x, y, 1 + Math.random() * 3, 1 + Math.random() * 3);
+  }
+
+  // stains
+  for (let i = 0; i < 8; i++) {
+    const x = Math.random() * w;
+    const y = Math.random() * h;
+    const r = 30 + Math.random() * 120;
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const stainColor = Math.random() > 0.5 ? '140, 110, 70' : '100, 80, 50';
+    grad.addColorStop(0, `rgba(${stainColor}, 0.06)`);
+    grad.addColorStop(1, `rgba(${stainColor}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // fiber lines
+  ctx.strokeStyle = 'rgba(160, 140, 110, 0.04)';
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i < 60; i++) {
+    ctx.beginPath();
+    const y = Math.random() * h;
+    ctx.moveTo(0, y);
+    for (let x = 0; x < w; x += 20) {
+      ctx.lineTo(x, y + (Math.random() - 0.5) * 4);
+    }
+    ctx.stroke();
+  }
+
+  // age darkening at edges
+  const edgeGrad = ctx.createRadialGradient(w/2, h/2, Math.min(w, h) * 0.3, w/2, h/2, Math.max(w, h) * 0.7);
+  edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  edgeGrad.addColorStop(1, 'rgba(40, 30, 15, 0.25)');
+  ctx.fillStyle = edgeGrad;
+  ctx.fillRect(0, 0, w, h);
+}
+
+// --- SCRAPING MARKS ---
+function drawScrapeMarks(ctx, depthMap, dw, dh) {
+  for (let dy = 0; dy < dh; dy++) {
+    for (let dx = 0; dx < dw; dx++) {
+      const depth = depthMap[dy * dw + dx];
+      if (depth < 0.01) continue;
+
+      const x = dx * DEPTH_SCALE;
+      const y = dy * DEPTH_SCALE;
+
+      // scrape mark: lighter area where surface has been removed
+      const lightness = depth * 0.15;
+      ctx.fillStyle = `rgba(220, 210, 190, ${lightness})`;
+      ctx.fillRect(x, y, DEPTH_SCALE, DEPTH_SCALE);
+
+      // subtle scratches
+      if (depth > 0.1 && Math.random() < 0.1) {
+        ctx.strokeStyle = `rgba(190, 175, 150, ${depth * 0.2})`;
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x, y + Math.random() * DEPTH_SCALE);
+        ctx.lineTo(x + DEPTH_SCALE, y + Math.random() * DEPTH_SCALE);
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+// --- AUDIO ---
+let audioCtx = null;
+let scrapeGain = null;
+let scrapeNoise = null;
+let isScrapePlaying = false;
+
+function initAudio() {
+  if (audioCtx) return;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    // create noise buffer for scraping sound
+    const bufferSize = audioCtx.sampleRate * 2;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      // brown noise (integrated white noise) for a more organic scraping texture
+      data[i] = i === 0 ? Math.random() * 2 - 1 : data[i-1] + (Math.random() * 2 - 1) * 0.1;
+      data[i] = Math.max(-1, Math.min(1, data[i]));
+    }
+
+    scrapeNoise = audioCtx.createBufferSource();
+    scrapeNoise.buffer = buffer;
+    scrapeNoise.loop = true;
+
+    // bandpass filter for paper-like quality
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 2000;
+    filter.Q.value = 0.5;
+
+    // gain node for volume control
+    scrapeGain = audioCtx.createGain();
+    scrapeGain.gain.value = 0;
+
+    scrapeNoise.connect(filter);
+    filter.connect(scrapeGain);
+    scrapeGain.connect(audioCtx.destination);
+    scrapeNoise.start();
+  } catch(e) {
+    // audio not available, degrade gracefully
+  }
+}
+
+function setScrapeVolume(v) {
+  if (!scrapeGain) return;
+  scrapeGain.gain.setTargetAtTime(Math.min(v, 0.08), audioCtx.currentTime, 0.05);
+}
+
+// --- INTERACTION ---
+let isDown = false;
+let prevMx = -1, prevMy = -1;
+let interactionCount = 0;
+
+function scrapeAt(mx, my, strength) {
+  const radius = 25;
+  const cx = Math.floor(mx / DEPTH_SCALE);
+  const cy = Math.floor(my / DEPTH_SCALE);
+  const rCells = Math.ceil(radius / DEPTH_SCALE);
+
+  for (let dy = -rCells; dy <= rCells; dy++) {
+    for (let dx = -rCells; dx <= rCells; dx++) {
+      const px = cx + dx;
+      const py = cy + dy;
+      if (px < 0 || px >= depthW || py < 0 || py >= depthH) continue;
+      const dist = Math.sqrt(dx * dx + dy * dy) * DEPTH_SCALE;
+      if (dist > radius) continue;
+      const falloff = 1 - dist / radius;
+      const idx = py * depthW + px;
+      currentDepth[idx] = Math.min(1, currentDepth[idx] + strength * falloff * 0.02);
+    }
+  }
+}
+
+function onPointerDown(e) {
+  isDown = true;
+  initAudio();
+  const rect = canvas.getBoundingClientRect();
+  prevMx = (e.clientX || e.touches[0].clientX) - rect.left;
+  prevMy = (e.clientY || e.touches[0].clientY) - rect.top;
+  // scale to canvas coords
+  prevMx *= W / rect.width;
+  prevMy *= H / rect.height;
+  interactionCount++;
+  if (interactionCount > 2) {
+    hint.style.opacity = '0';
+  }
+}
+
+function onPointerMove(e) {
+  if (!isDown) return;
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  let mx = (e.clientX !== undefined ? e.clientX : e.touches[0].clientX) - rect.left;
+  let my = (e.clientY !== undefined ? e.clientY : e.touches[0].clientY) - rect.top;
+  mx *= W / rect.width;
+  my *= H / rect.height;
+
+  // interpolate between previous and current position
+  const dx = mx - prevMx;
+  const dy = my - prevMy;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  const steps = Math.max(1, Math.floor(dist / 3));
+  const speed = dist;
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const sx = prevMx + dx * t;
+    const sy = prevMy + dy * t;
+    scrapeAt(sx, sy, 0.5 + speed * 0.01);
+  }
+
+  setScrapeVolume(Math.min(speed * 0.002, 0.08));
+  prevMx = mx;
+  prevMy = my;
+  needsRedraw = true;
+}
+
+function onPointerUp() {
+  isDown = false;
+  setScrapeVolume(0);
+}
+
+canvas.addEventListener('mousedown', onPointerDown);
+canvas.addEventListener('mousemove', onPointerMove);
+canvas.addEventListener('mouseup', onPointerUp);
+canvas.addEventListener('mouseleave', onPointerUp);
+canvas.addEventListener('touchstart', onPointerDown, { passive: false });
+canvas.addEventListener('touchmove', onPointerMove, { passive: false });
+canvas.addEventListener('touchend', onPointerUp);
+
+// --- RENDERING ---
+let needsRedraw = true;
+let parchmentCache = null;
+
+function generateAll() {
+  depthW = Math.ceil(W / DEPTH_SCALE);
+  depthH = Math.ceil(H / DEPTH_SCALE);
+  currentDepth = new Float32Array(depthW * depthH);
+
+  layers.length = 0;
+  scripts.forEach((s, i) => {
+    const layer = new TextLayer(i, s);
+    layer.generate(W, H);
+    layers.push(layer);
+  });
+
+  // pre-render parchment texture
+  const offscreen = document.createElement('canvas');
+  offscreen.width = W;
+  offscreen.height = H;
+  const offCtx = offscreen.getContext('2d');
+  drawParchmentBase(offCtx, W, H);
+  parchmentCache = offscreen;
+
+  needsRedraw = true;
+}
+
+function render() {
+  if (!needsRedraw) {
+    requestAnimationFrame(render);
+    return;
+  }
+  needsRedraw = false;
+
+  // draw parchment base
+  ctx.drawImage(parchmentCache, 0, 0);
+
+  // draw scrape marks
+  drawScrapeMarks(ctx, currentDepth, depthW, depthH);
+
+  // render text layers from deepest to shallowest
+  for (const layer of layers) {
+    layer.render(ctx, currentDepth, depthW, depthH);
+  }
+
+  // vignette overlay
+  const vg = ctx.createRadialGradient(W/2, H/2, Math.min(W, H) * 0.25, W/2, H/2, Math.max(W, H) * 0.65);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(20, 15, 8, 0.35)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+
+  requestAnimationFrame(render);
+}
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  generateAll();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// slow ambient drift: very slightly deepen random areas over time
+setInterval(() => {
+  if (!currentDepth.length) return;
+  for (let i = 0; i < 20; i++) {
+    const idx = Math.floor(Math.random() * currentDepth.length);
+    if (currentDepth[idx] > 0.01) {
+      currentDepth[idx] = Math.min(1, currentDepth[idx] + 0.001);
+      needsRedraw = true;
+    }
+  }
+}, 200);
+
+render();
+
+})();
+</script>
+</body>
+</html>

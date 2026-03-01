@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Every Image Remembers</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html {
+    background: #0a0a0b;
+  }
+
+  body {
+    background: #0a0a0b;
+    color: #c8c4bc;
+    font-family: 'Courier New', Courier, monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-x: hidden;
+    padding: 2rem 1rem;
+  }
+
+  .header {
+    text-align: center;
+    margin-bottom: 2rem;
+    max-width: 600px;
+  }
+
+  .header h1 {
+    font-size: clamp(1.2rem, 3vw, 1.8rem);
+    font-weight: 400;
+    letter-spacing: 0.15em;
+    color: #a09888;
+    margin-bottom: 0.5rem;
+    text-transform: uppercase;
+  }
+
+  .header p {
+    font-size: 0.75rem;
+    color: #5a5550;
+    line-height: 1.6;
+  }
+
+  .visit-counter {
+    font-size: 0.65rem;
+    color: #3a3530;
+    margin-top: 0.5rem;
+    letter-spacing: 0.1em;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 3px;
+    width: 100%;
+    max-width: 900px;
+  }
+
+  .cell {
+    position: relative;
+    aspect-ratio: 1;
+    cursor: crosshair;
+    overflow: hidden;
+    border: 1px solid #1a1918;
+    transition: border-color 0.4s ease;
+  }
+
+  .cell:hover {
+    border-color: #2a2520;
+  }
+
+  .cell canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .cell .age-label {
+    position: absolute;
+    bottom: 4px;
+    right: 6px;
+    font-size: 0.55rem;
+    color: #2a2520;
+    pointer-events: none;
+    letter-spacing: 0.05em;
+    transition: color 0.3s ease;
+  }
+
+  .cell:hover .age-label {
+    color: #4a4540;
+  }
+
+  .footer {
+    margin-top: 2rem;
+    font-size: 0.6rem;
+    color: #2a2520;
+    text-align: center;
+    line-height: 1.8;
+    letter-spacing: 0.05em;
+  }
+
+  @media (max-width: 500px) {
+    .grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    body {
+      padding: 1rem 0.5rem;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Every Image Remembers</h1>
+  <p>Each frame holds a generated composition. Observation alters it. Hover to accelerate decay. Click to scar. They persist between visits, aging quietly in storage.</p>
+  <div class="visit-counter" id="visitCounter"></div>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<div class="footer">
+  Images degrade with attention. They do not recover.
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const CELL_COUNT = 16;
+  const CANVAS_SIZE = 256;
+  const STORAGE_KEY = '130-img-memory';
+
+  // --- Seeded RNG ---
+  function mulberry32(a) {
+    return function() {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // --- Load/save memory ---
+  function loadMemory() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch(e) {}
+    return null;
+  }
+
+  function saveMemory(mem) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(mem));
+    } catch(e) {}
+  }
+
+  function initMemory() {
+    let mem = loadMemory();
+    if (!mem) {
+      mem = {
+        visits: 0,
+        cells: []
+      };
+      for (let i = 0; i < CELL_COUNT; i++) {
+        mem.cells.push({
+          seed: Math.floor(Math.random() * 2147483647),
+          gazes: 0,
+          clicks: 0,
+          totalDecay: 0,
+          born: Date.now()
+        });
+      }
+    }
+    mem.visits++;
+    for (let i = 0; i < CELL_COUNT; i++) {
+      if (!mem.cells[i]) {
+        mem.cells[i] = {
+          seed: Math.floor(Math.random() * 2147483647),
+          gazes: 0,
+          clicks: 0,
+          totalDecay: 0,
+          born: Date.now()
+        };
+      }
+      mem.cells[i].totalDecay += 0.3;
+    }
+    saveMemory(mem);
+    return mem;
+  }
+
+  // --- Color utilities ---
+  function hslToRgb(h, s, l) {
+    h /= 360; s /= 100; l /= 100;
+    let r, g, b;
+    if (s === 0) {
+      r = g = b = l;
+    } else {
+      const hue2rgb = (p, q, t) => {
+        if (t < 0) t += 1;
+        if (t > 1) t -= 1;
+        if (t < 1/6) return p + (q - p) * 6 * t;
+        if (t < 1/2) return q;
+        if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+        return p;
+      };
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1/3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1/3);
+    }
+    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+  }
+
+  // --- Composition generators ---
+  // Each returns a function(ctx, w, h, decay) that paints one composition type
+
+  function makeLayeredFields(rng) {
+    const baseHue = rng() * 360;
+    const layers = 3 + Math.floor(rng() * 4);
+    const shapes = [];
+    for (let i = 0; i < layers; i++) {
+      shapes.push({
+        type: rng() < 0.5 ? 'rect' : 'ellipse',
+        x: rng(), y: rng(),
+        w: 0.15 + rng() * 0.6,
+        h: 0.15 + rng() * 0.6,
+        hueOff: rng() * 40 - 20,
+        sat: 15 + rng() * 35,
+        light: 15 + rng() * 30,
+        alpha: 0.3 + rng() * 0.5
+      });
+    }
+    return function(ctx, w, h, decay) {
+      const decayFactor = Math.min(decay / 80, 1);
+      const bgL = 8 + decayFactor * 4;
+      const [br, bg, bb] = hslToRgb(baseHue, 5 - decayFactor * 5, bgL);
+      ctx.fillStyle = `rgb(${br},${bg},${bb})`;
+      ctx.fillRect(0, 0, w, h);
+
+      for (const s of shapes) {
+        const hue = (baseHue + s.hueOff + decay * 0.5) % 360;
+        const sat = Math.max(0, s.sat - decay * 0.4);
+        const lit = Math.max(5, s.light - decay * 0.15);
+        const alpha = Math.max(0.05, s.alpha - decayFactor * 0.3);
+        const [r, g, b] = hslToRgb(hue, sat, lit);
+        ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+
+        const cx = s.x * w;
+        const cy = s.y * h;
+        const sw = s.w * w;
+        const sh = s.h * h;
+
+        if (s.type === 'rect') {
+          ctx.fillRect(cx - sw/2, cy - sh/2, sw, sh);
+        } else {
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, sw/2, sh/2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    };
+  }
+
+  function makeConcentricRings(rng) {
+    const baseHue = rng() * 360;
+    const ringCount = 4 + Math.floor(rng() * 8);
+    const rings = [];
+    for (let i = 0; i < ringCount; i++) {
+      rings.push({
+        radius: (i + 1) / ringCount,
+        thickness: 1 + rng() * 4,
+        hueOff: rng() * 30 - 15,
+        sat: 20 + rng() * 40,
+        light: 20 + rng() * 25
+      });
+    }
+    const cx = 0.35 + rng() * 0.3;
+    const cy = 0.35 + rng() * 0.3;
+    return function(ctx, w, h, decay) {
+      const decayFactor = Math.min(decay / 80, 1);
+      const [br, bg, bb] = hslToRgb(baseHue + 180, 3, 7 + decayFactor * 3);
+      ctx.fillStyle = `rgb(${br},${bg},${bb})`;
+      ctx.fillRect(0, 0, w, h);
+
+      const maxR = Math.min(w, h) * 0.48;
+      for (const ring of rings) {
+        const hue = (baseHue + ring.hueOff + decay * 0.3) % 360;
+        const sat = Math.max(0, ring.sat - decay * 0.5);
+        const lit = Math.max(8, ring.light - decay * 0.2);
+        const [r, g, b] = hslToRgb(hue, sat, lit);
+        const alpha = Math.max(0.1, 0.7 - decayFactor * 0.5);
+        ctx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
+        ctx.lineWidth = Math.max(0.5, ring.thickness - decayFactor * 2);
+        ctx.beginPath();
+        ctx.arc(cx * w, cy * h, ring.radius * maxR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    };
+  }
+
+  function makeGradientWash(rng) {
+    const hue1 = rng() * 360;
+    const hue2 = (hue1 + 30 + rng() * 80) % 360;
+    const angle = rng() * Math.PI;
+    const bands = 2 + Math.floor(rng() * 3);
+    const stops = [];
+    for (let i = 0; i < bands; i++) {
+      stops.push({
+        pos: i / (bands - 1),
+        hue: hue1 + (hue2 - hue1) * (i / (bands - 1)),
+        sat: 25 + rng() * 30,
+        light: 12 + rng() * 25
+      });
+    }
+    return function(ctx, w, h, decay) {
+      const decayFactor = Math.min(decay / 80, 1);
+      const x0 = w/2 + Math.cos(angle) * w * 0.5;
+      const y0 = h/2 + Math.sin(angle) * h * 0.5;
+      const x1 = w/2 - Math.cos(angle) * w * 0.5;
+      const y1 = h/2 - Math.sin(angle) * h * 0.5;
+      const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+      for (const s of stops) {
+        const sat = Math.max(0, s.sat - decay * 0.4);
+        const lit = Math.max(5, s.light - decay * 0.2);
+        const [r, g, b] = hslToRgb(s.hue, sat, lit);
+        grad.addColorStop(s.pos, `rgb(${r},${g},${b})`);
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+    };
+  }
+
+  function makeScatterDots(rng) {
+    const baseHue = rng() * 360;
+    const dotCount = 30 + Math.floor(rng() * 80);
+    const dots = [];
+    for (let i = 0; i < dotCount; i++) {
+      dots.push({
+        x: rng(), y: rng(),
+        r: 1 + rng() * 6,
+        hueOff: rng() * 50 - 25,
+        sat: 20 + rng() * 40,
+        light: 20 + rng() * 35,
+        alpha: 0.3 + rng() * 0.6
+      });
+    }
+    return function(ctx, w, h, decay) {
+      const decayFactor = Math.min(decay / 80, 1);
+      const [br, bg, bb] = hslToRgb(baseHue, 3, 6 + decayFactor * 2);
+      ctx.fillStyle = `rgb(${br},${bg},${bb})`;
+      ctx.fillRect(0, 0, w, h);
+
+      for (const d of dots) {
+        const hue = (baseHue + d.hueOff + decay * 0.4) % 360;
+        const sat = Math.max(0, d.sat - decay * 0.5);
+        const lit = Math.max(5, d.light - decay * 0.2);
+        const alpha = Math.max(0.02, d.alpha - decayFactor * 0.4);
+        const [r, g, b] = hslToRgb(hue, sat, lit);
+        ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+        ctx.beginPath();
+        const radius = Math.max(0.3, d.r - decayFactor * 2);
+        ctx.arc(d.x * w, d.y * h, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+  }
+
+  function makeLineField(rng) {
+    const baseHue = rng() * 360;
+    const lineCount = 8 + Math.floor(rng() * 20);
+    const lines = [];
+    for (let i = 0; i < lineCount; i++) {
+      lines.push({
+        x0: rng(), y0: rng(),
+        x1: rng(), y1: rng(),
+        width: 0.5 + rng() * 3,
+        hueOff: rng() * 40 - 20,
+        sat: 15 + rng() * 30,
+        light: 18 + rng() * 28,
+        alpha: 0.2 + rng() * 0.6
+      });
+    }
+    return function(ctx, w, h, decay) {
+      const decayFactor = Math.min(decay / 80, 1);
+      const [br, bg, bb] = hslToRgb(baseHue + 120, 4, 7 + decayFactor * 2);
+      ctx.fillStyle = `rgb(${br},${bg},${bb})`;
+      ctx.fillRect(0, 0, w, h);
+
+      for (const l of lines) {
+        const hue = (baseHue + l.hueOff + decay * 0.3) % 360;
+        const sat = Math.max(0, l.sat - decay * 0.4);
+        const lit = Math.max(6, l.light - decay * 0.15);
+        const alpha = Math.max(0.03, l.alpha - decayFactor * 0.35);
+        const [r, g, b] = hslToRgb(hue, sat, lit);
+        ctx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
+        ctx.lineWidth = Math.max(0.2, l.width - decayFactor * 1.5);
+        ctx.beginPath();
+        ctx.moveTo(l.x0 * w, l.y0 * h);
+        ctx.lineTo(l.x1 * w, l.y1 * h);
+        ctx.stroke();
+      }
+    };
+  }
+
+  const generators = [makeLayeredFields, makeConcentricRings, makeGradientWash, makeScatterDots, makeLineField];
+
+  // --- Noise overlay ---
+  function applyNoise(ctx, w, h, intensity) {
+    if (intensity < 0.01) return;
+    const imageData = ctx.getImageData(0, 0, w, h);
+    const data = imageData.data;
+    const amount = intensity * 40;
+    for (let i = 0; i < data.length; i += 4) {
+      const noise = (Math.random() - 0.5) * amount;
+      data[i] = Math.max(0, Math.min(255, data[i] + noise));
+      data[i+1] = Math.max(0, Math.min(255, data[i+1] + noise));
+      data[i+2] = Math.max(0, Math.min(255, data[i+2] + noise));
+    }
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  function applyScar(ctx, w, h, rng) {
+    const count = 1 + Math.floor(rng() * 3);
+    for (let i = 0; i < count; i++) {
+      const x0 = rng() * w;
+      const y0 = rng() * h;
+      const x1 = rng() * w;
+      const y1 = rng() * h;
+      ctx.strokeStyle = `rgba(${40 + Math.floor(rng()*30)},${30 + Math.floor(rng()*20)},${25 + Math.floor(rng()*20)},${0.1 + rng() * 0.25})`;
+      ctx.lineWidth = 0.5 + rng() * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      const cpx = (x0 + x1) / 2 + (rng() - 0.5) * w * 0.3;
+      const cpy = (y0 + y1) / 2 + (rng() - 0.5) * h * 0.3;
+      ctx.quadraticCurveTo(cpx, cpy, x1, y1);
+      ctx.stroke();
+    }
+  }
+
+  // --- Render a single cell ---
+  function renderCell(canvas, cellMem, extraDecay) {
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    const rng = mulberry32(cellMem.seed);
+
+    const genIdx = Math.floor(rng() * generators.length);
+    const draw = generators[genIdx](rng);
+
+    const totalDecay = cellMem.totalDecay + extraDecay;
+    draw(ctx, w, h, totalDecay);
+
+    const noiseIntensity = Math.min(totalDecay / 100, 0.8);
+    applyNoise(ctx, w, h, noiseIntensity);
+
+    const scarRng = mulberry32(cellMem.seed + cellMem.clicks * 7919);
+    for (let s = 0; s < cellMem.clicks; s++) {
+      applyScar(ctx, w, h, scarRng);
+    }
+  }
+
+  // --- Build the grid ---
+  const memory = initMemory();
+  const grid = document.getElementById('grid');
+  const visitEl = document.getElementById('visitCounter');
+  visitEl.textContent = `visit ${memory.visits}`;
+
+  const cells = [];
+
+  for (let i = 0; i < CELL_COUNT; i++) {
+    const cellDiv = document.createElement('div');
+    cellDiv.className = 'cell';
+
+    const canvas = document.createElement('canvas');
+    canvas.width = CANVAS_SIZE;
+    canvas.height = CANVAS_SIZE;
+
+    const ageLabel = document.createElement('div');
+    ageLabel.className = 'age-label';
+    const ageMs = Date.now() - memory.cells[i].born;
+    const ageHours = Math.floor(ageMs / 3600000);
+    const ageMins = Math.floor(ageMs / 60000);
+    if (ageHours > 24) {
+      ageLabel.textContent = Math.floor(ageHours / 24) + 'd';
+    } else if (ageHours > 0) {
+      ageLabel.textContent = ageHours + 'h';
+    } else {
+      ageLabel.textContent = ageMins + 'm';
+    }
+
+    cellDiv.appendChild(canvas);
+    cellDiv.appendChild(ageLabel);
+    grid.appendChild(cellDiv);
+
+    const cellState = {
+      index: i,
+      canvas: canvas,
+      hoverDecay: 0,
+      isHovered: false
+    };
+    cells.push(cellState);
+
+    renderCell(canvas, memory.cells[i], 0);
+
+    cellDiv.addEventListener('mouseenter', function() {
+      cellState.isHovered = true;
+      memory.cells[i].gazes++;
+    });
+
+    cellDiv.addEventListener('mouseleave', function() {
+      cellState.isHovered = false;
+      memory.cells[i].totalDecay += cellState.hoverDecay;
+      cellState.hoverDecay = 0;
+      saveMemory(memory);
+      renderCell(canvas, memory.cells[i], 0);
+    });
+
+    cellDiv.addEventListener('click', function() {
+      memory.cells[i].clicks++;
+      memory.cells[i].totalDecay += 3;
+      saveMemory(memory);
+      renderCell(canvas, memory.cells[i], cellState.hoverDecay);
+    });
+  }
+
+  // --- Hover animation loop ---
+  let lastTime = performance.now();
+
+  function animate(time) {
+    const dt = (time - lastTime) / 1000;
+    lastTime = time;
+
+    let needsRedraw = false;
+    for (const c of cells) {
+      if (c.isHovered) {
+        c.hoverDecay += dt * 2.5;
+        needsRedraw = true;
+      }
+    }
+
+    if (needsRedraw) {
+      for (const c of cells) {
+        if (c.isHovered) {
+          renderCell(c.canvas, memory.cells[c.index], c.hoverDecay);
+        }
+      }
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  requestAnimationFrame(animate);
+
+})();
+</script>
+
+</body>
+</html>

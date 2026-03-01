@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Epistemic Tides</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <svg id="field" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur"/>
+        <feMerge>
+          <feMergeNode in="blur"/>
+          <feMergeNode in="SourceGraphic"/>
+        </feMerge>
+      </filter>
+      <filter id="turbulence" x="0%" y="0%" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.015" numOctaves="3" seed="42" result="noise"/>
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="18" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+      <filter id="soften">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="1.5"/>
+      </filter>
+      <linearGradient id="grad-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#e8a87c"/>
+        <stop offset="100%" stop-color="#d4956b"/>
+      </linearGradient>
+      <linearGradient id="grad-coral" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#e07a5f"/>
+        <stop offset="100%" stop-color="#c1666b"/>
+      </linearGradient>
+      <linearGradient id="grad-sage" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#81b29a"/>
+        <stop offset="100%" stop-color="#6a9b83"/>
+      </linearGradient>
+      <linearGradient id="grad-ochre" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#f2cc8f"/>
+        <stop offset="100%" stop-color="#dbb878"/>
+      </linearGradient>
+      <linearGradient id="grad-plum" x1="0%" y1="100%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#9b7e9b"/>
+        <stop offset="100%" stop-color="#8a6d8a"/>
+      </linearGradient>
+    </defs>
+    <g id="wave-layer" filter="url(#turbulence)"></g>
+    <g id="node-layer" filter="url(#glow)"></g>
+    <g id="interference-layer" filter="url(#soften)"></g>
+  </svg>
+  <div id="label">
+    <span class="title">Epistemic Tides</span>
+    <span class="sub">Belief propagation as waveform interference</span>
+  </div>
+  <script src="./main.js"></script>
+</body>
+</html>

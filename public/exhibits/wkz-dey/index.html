@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Unstable Text</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html {
+  background: #faf8f5;
+  color: #2a2a2a;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  font-size: 18px;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 12vh 24px 20vh;
+  cursor: text;
+  position: relative;
+  min-height: 100vh;
+}
+
+.line {
+  position: relative;
+  display: block;
+  margin-bottom: 0.4em;
+  min-height: 1.75em;
+}
+
+.char {
+  display: inline-block;
+  position: relative;
+  transition: opacity 0.8s, color 0.6s;
+}
+.char.ghost {
+  color: #c8c0b8;
+}
+.char.fresh {
+  color: #8a4a3a;
+}
+.char.decaying {
+  opacity: 0.3;
+}
+.char.space {
+  width: 0.3em;
+}
+
+.cursor-glow {
+  position: fixed;
+  width: 300px;
+  height: 300px;
+  border-radius: 50%;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(180,140,100,0.04) 0%, transparent 70%);
+  z-index: 0;
+  transition: left 0.1s, top 0.1s;
+}
+
+#footnote {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: #b8b0a8;
+  font-style: italic;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  transition: opacity 2s;
+}
+
+::selection {
+  background: rgba(180, 140, 100, 0.2);
+}
+</style>
+</head>
+<body>
+<div id="text-container"></div>
+<div class="cursor-glow" id="glow"></div>
+<div id="footnote">this text is not stable</div>
+
+<script>
+(() => {
+  const passages = [
+    `Every sentence you read has already changed. The words you remember from the top of this page are not the words that are there now. You could scroll up to check, but by the time you arrive they will have shifted again.`,
+    `Language pretends to hold still. We print it, frame it, carve it into stone. But meaning moves. A word read in the morning means something different by evening. The letters are the same. The reader is not.`,
+    `This paragraph is dissolving while you read the one above it. Not quickly. A character here, a substitution there. The changes are small enough to doubt. Did that word always say that? You're not sure. That uncertainty is the point.`,
+    `Consider the letter e. It appears more than any other in English. It is so common that we barely see it. Right now several of the e's on this page are being slowly replaced with other letters. Some replacements make new words. Most make nonsense. The text becomes a ruin that still resembles a building.`,
+    `You might try to select this text and copy it somewhere safe. Go ahead. By the time you paste it, the source will have moved on. What you saved is a fossil. What remains here is alive.`,
+    `There is a long tradition of thinking about language as fixed. Dictionaries. Grammars. Style guides. All of them are photographs of a river. Useful, yes. True, no. The river has already moved.`,
+    `If you hold your cursor still, the mutations slow down near it. Your attention stabilizes the text, briefly. Move away and the letters resume their drift. You are the observer and the observation matters.`,
+    `This is the last paragraph. Or it was when it was written. The ending of a text is supposed to give closure. But nothing here closes. The characters will keep shifting after you leave. The page will keep rewriting itself for no one. That might be the most honest thing about it.`
+  ];
+
+  const container = document.getElementById('text-container');
+  const glow = document.getElementById('glow');
+  const footnote = document.getElementById('footnote');
+
+  const ALPHA = 'abcdefghijklmnopqrstuvwxyz';
+  const ALPHA_UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const PUNCT = '.,;:!?\'"()-';
+
+  let mouseX = -1000, mouseY = -1000;
+  let charElements = [];
+  let originalChars = [];
+  let currentChars = [];
+  let charStates = []; // 'stable', 'ghost', 'fresh', 'decaying'
+  let charTimers = [];
+  let frameCount = 0;
+  let hasInteracted = false;
+
+  function buildDOM() {
+    passages.forEach((passage, pi) => {
+      const lineEl = document.createElement('div');
+      lineEl.className = 'line';
+      if (pi > 0) lineEl.style.marginTop = '1.2em';
+
+      for (let i = 0; i < passage.length; i++) {
+        const ch = passage[i];
+        const span = document.createElement('span');
+        span.className = 'char' + (ch === ' ' ? ' space' : '');
+        span.textContent = ch;
+        lineEl.appendChild(span);
+
+        charElements.push(span);
+        originalChars.push(ch);
+        currentChars.push(ch);
+        charStates.push('stable');
+        charTimers.push(Math.random() * 500 + 200);
+      }
+
+      container.appendChild(lineEl);
+    });
+  }
+
+  function similarChar(ch) {
+    const lower = ch.toLowerCase();
+    const groups = [
+      'aeiou', 'bcdfg', 'hjklm', 'npqrs', 'tuvwx', 'yz'
+    ];
+    for (const g of groups) {
+      if (g.includes(lower)) {
+        const pool = g.replace(lower, '');
+        if (pool.length === 0) return ch;
+        const picked = pool[Math.floor(Math.random() * pool.length)];
+        return ch === ch.toUpperCase() ? picked.toUpperCase() : picked;
+      }
+    }
+    return ch;
+  }
+
+  function randomChar(ch) {
+    if (ch === ch.toUpperCase() && ALPHA_UPPER.includes(ch)) {
+      return ALPHA_UPPER[Math.floor(Math.random() * ALPHA_UPPER.length)];
+    }
+    if (ALPHA.includes(ch)) {
+      return ALPHA[Math.floor(Math.random() * ALPHA.length)];
+    }
+    return ch;
+  }
+
+  function distanceToMouse(el) {
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = cx - mouseX;
+    const dy = cy - mouseY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function mutateChar(index) {
+    const ch = currentChars[index];
+    if (ch === ' ' || PUNCT.includes(ch)) return;
+
+    const r = Math.random();
+    let newCh;
+    if (r < 0.6) {
+      newCh = similarChar(ch);
+    } else if (r < 0.85) {
+      newCh = randomChar(ch);
+    } else {
+      newCh = originalChars[index];
+    }
+
+    if (newCh === ch) return;
+
+    currentChars[index] = newCh;
+    charElements[index].textContent = newCh;
+
+    if (newCh === originalChars[index]) {
+      charStates[index] = 'stable';
+      charElements[index].className = 'char' + (newCh === ' ' ? ' space' : '');
+    } else {
+      charStates[index] = 'fresh';
+      charElements[index].className = 'char fresh' + (newCh === ' ' ? ' space' : '');
+      setTimeout(() => {
+        if (charStates[index] === 'fresh') {
+          charStates[index] = 'ghost';
+          charElements[index].className = 'char ghost' + (currentChars[index] === ' ' ? ' space' : '');
+        }
+      }, 3000);
+    }
+  }
+
+  function decayChar(index) {
+    if (currentChars[index] === ' ' || PUNCT.includes(currentChars[index])) return;
+    charStates[index] = 'decaying';
+    charElements[index].className = 'char decaying';
+    setTimeout(() => {
+      if (charStates[index] === 'decaying') {
+        mutateChar(index);
+      }
+    }, 2000);
+  }
+
+  function tick() {
+    requestAnimationFrame(tick);
+    frameCount++;
+
+    const mutationsPerFrame = hasInteracted ? 0.3 : 0.08;
+    const n = charElements.length;
+
+    for (let i = 0; i < n; i++) {
+      charTimers[i]--;
+
+      if (charTimers[i] <= 0) {
+        const dist = distanceToMouse(charElements[i]);
+        // Proximity to cursor stabilizes text
+        const proximityFactor = Math.min(dist / 200, 1);
+        const mutationChance = mutationsPerFrame * proximityFactor;
+
+        if (Math.random() < mutationChance) {
+          if (Math.random() < 0.3) {
+            decayChar(i);
+          } else {
+            mutateChar(i);
+          }
+        }
+
+        charTimers[i] = 30 + Math.random() * 60 + (1 - proximityFactor) * 200;
+      }
+    }
+
+    // Occasionally restore a char to original
+    if (frameCount % 90 === 0) {
+      const ri = Math.floor(Math.random() * n);
+      if (currentChars[ri] !== originalChars[ri] && currentChars[ri] !== ' ') {
+        currentChars[ri] = originalChars[ri];
+        charElements[ri].textContent = originalChars[ri];
+        charStates[ri] = 'stable';
+        charElements[ri].className = 'char' + (originalChars[ri] === ' ' ? ' space' : '');
+      }
+    }
+  }
+
+  // Copy interception: snapshot the current state
+  document.addEventListener('copy', (e) => {
+    const selection = window.getSelection();
+    if (!selection.rangeCount) return;
+
+    const range = selection.getRangeAt(0);
+    const fragment = range.cloneContents();
+    const text = fragment.textContent;
+
+    e.clipboardData.setData('text/plain', text);
+    e.preventDefault();
+
+    // After copying, mutate the selected region faster
+    const startNode = range.startContainer.parentElement;
+    const endNode = range.endContainer.parentElement;
+    let inRange = false;
+    for (let i = 0; i < charElements.length; i++) {
+      if (charElements[i] === startNode || charElements[i].contains(startNode)) inRange = true;
+      if (inRange) {
+        charTimers[i] = 0;
+        if (Math.random() < 0.4) mutateChar(i);
+      }
+      if (charElements[i] === endNode || charElements[i].contains(endNode)) break;
+    }
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    glow.style.left = mouseX + 'px';
+    glow.style.top = mouseY + 'px';
+    if (!hasInteracted) {
+      hasInteracted = true;
+      footnote.style.opacity = '0';
+    }
+  });
+
+  document.addEventListener('touchmove', (e) => {
+    if (e.touches.length > 0) {
+      mouseX = e.touches[0].clientX;
+      mouseY = e.touches[0].clientY;
+      glow.style.left = mouseX + 'px';
+      glow.style.top = mouseY + 'px';
+    }
+    if (!hasInteracted) {
+      hasInteracted = true;
+      footnote.style.opacity = '0';
+    }
+  });
+
+  document.addEventListener('touchend', () => {
+    mouseX = -1000;
+    mouseY = -1000;
+  });
+
+  document.addEventListener('mouseleave', () => {
+    mouseX = -1000;
+    mouseY = -1000;
+  });
+
+  buildDOM();
+  tick();
+})();
+</script>
+</body>
+</html>

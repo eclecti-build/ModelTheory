@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interference Basin</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #050508;
+  overflow: hidden;
+  cursor: crosshair;
+}
+canvas { display: block; width: 100%; height: 100%; }
+#hint {
+  position: fixed;
+  bottom: 14px;
+  right: 16px;
+  color: rgba(160, 160, 180, 0.35);
+  font: 10px/1.3 monospace;
+  pointer-events: none;
+  user-select: none;
+  text-align: right;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click to drop a stone<br>wait and watch</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
+  if (!gl) {
+    document.body.innerHTML = '<p style="color:#aaa;padding:2em;font:14px monospace;">WebGL required.</p>';
+    return;
+  }
+
+  // --- Sources: each is a wave emitter ---
+  // {x, y} in normalized coords [0..1], birth = time of creation
+  const sources = [];
+  const MAX_SOURCES = 24;
+
+  // Seed a few initial sources
+  function seedSources() {
+    const t = 0;
+    sources.push({ x: 0.35, y: 0.4, birth: t, drift: { dx: 0.012, dy: 0.008 } });
+    sources.push({ x: 0.65, y: 0.6, birth: t, drift: { dx: -0.009, dy: 0.014 } });
+    sources.push({ x: 0.5, y: 0.25, birth: t, drift: { dx: 0.006, dy: -0.011 } });
+  }
+  seedSources();
+
+  // Click to add sources
+  canvas.addEventListener('click', function(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = 1.0 - (e.clientY - rect.top) / rect.height;
+    if (sources.length >= MAX_SOURCES) {
+      sources.shift();
+    }
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 0.005 + Math.random() * 0.01;
+    sources.push({
+      x, y,
+      birth: currentTime,
+      drift: { dx: Math.cos(angle) * speed, dy: Math.sin(angle) * speed }
+    });
+    // Fade hint after first click
+    const hint = document.getElementById('hint');
+    if (hint) hint.style.transition = 'opacity 3s';
+    if (hint) hint.style.opacity = '0';
+  });
+
+  // --- Full-screen quad shader ---
+  const vsSrc = `
+    attribute vec2 aPos;
+    varying vec2 vUV;
+    void main() {
+      vUV = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  const fsSrc = `
+    precision highp float;
+    varying vec2 vUV;
+
+    uniform float uTime;
+    uniform vec2 uResolution;
+    uniform int uNumSources;
+    uniform vec3 uSources[24]; // xy = position, z = birth time
+
+    // Convert a value to color via smooth hue cycling
+    vec3 palette(float t, float phase) {
+      vec3 a = vec3(0.02, 0.02, 0.04);
+      vec3 b = vec3(0.4, 0.3, 0.5);
+      vec3 c = vec3(1.0, 1.0, 0.8);
+      vec3 d = vec3(0.0, 0.15, 0.35);
+      return a + b * cos(6.28318 * (c * t + d + phase));
+    }
+
+    void main() {
+      vec2 uv = vUV;
+      float aspect = uResolution.x / uResolution.y;
+      vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
+
+      // Breathing scale
+      float breath = 1.0 + 0.08 * sin(uTime * 0.15);
+
+      float field = 0.0;
+      float field2 = 0.0;
+
+      for (int i = 0; i < 24; i++) {
+        if (i >= uNumSources) break;
+        vec2 src = vec2((uSources[i].x - 0.5) * aspect, uSources[i].y - 0.5);
+        float age = uTime - uSources[i].z;
+        float d = length(p - src) * breath;
+
+        // Wave with slow frequency drift
+        float freq = 28.0 + 6.0 * sin(uTime * 0.07 + float(i) * 1.7);
+        float wave = sin(d * freq - age * 2.2 + float(i) * 0.9);
+
+        // Amplitude decays with distance, fades in at birth
+        float fadeIn = smoothstep(0.0, 2.0, age);
+        float amp = fadeIn / (1.0 + d * 4.0);
+
+        field += wave * amp;
+        // Second harmonic at different phase for color complexity
+        field2 += sin(d * freq * 1.618 - age * 1.4 + float(i) * 2.3) * amp * 0.6;
+      }
+
+      // Normalize and shape
+      float v1 = field * 0.35;
+      float v2 = field2 * 0.35;
+
+      // Two overlapping color channels from different field projections
+      float hueShift = uTime * 0.02;
+      vec3 col1 = palette(v1, hueShift);
+      vec3 col2 = palette(v2, hueShift + 0.33);
+
+      // Blend the two fields
+      vec3 color = col1 + col2 * 0.5;
+
+      // Subtle vignette
+      float vig = 1.0 - 0.4 * length(p) * length(p);
+      color *= vig;
+
+      // Very slight grain
+      float grain = (fract(sin(dot(uv * uTime * 0.01, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.015;
+      color += grain;
+
+      // Clamp gently
+      color = clamp(color, 0.0, 1.0);
+
+      gl_FragColor = vec4(color, 1.0);
+    }
+  `;
+
+  function compile(src, type) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(s));
+      return null;
+    }
+    return s;
+  }
+
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(vsSrc, gl.VERTEX_SHADER));
+  gl.attachShader(prog, compile(fsSrc, gl.FRAGMENT_SHADER));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(prog));
+  }
+  gl.useProgram(prog);
+
+  // Full-screen quad
+  const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const uTime = gl.getUniformLocation(prog, 'uTime');
+  const uResolution = gl.getUniformLocation(prog, 'uResolution');
+  const uNumSources = gl.getUniformLocation(prog, 'uNumSources');
+
+  // Pre-fetch source uniform locations
+  const uSourceLocs = [];
+  for (let i = 0; i < MAX_SOURCES; i++) {
+    uSourceLocs.push(gl.getUniformLocation(prog, 'uSources[' + i + ']'));
+  }
+
+  let currentTime = 0;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = canvas.clientWidth * dpr;
+    const h = canvas.clientHeight * dpr;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      gl.viewport(0, 0, w, h);
+    }
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  gl.clearColor(0.02, 0.02, 0.03, 1);
+
+  function render(t) {
+    requestAnimationFrame(render);
+    currentTime = t * 0.001;
+    resize();
+
+    // Drift sources slowly, bouncing off edges
+    const dt = 0.016;
+    for (let i = 0; i < sources.length; i++) {
+      const s = sources[i];
+      s.x += s.drift.dx * dt;
+      s.y += s.drift.dy * dt;
+      // Soft bounce
+      if (s.x < 0.05 || s.x > 0.95) s.drift.dx *= -1;
+      if (s.y < 0.05 || s.y > 0.95) s.drift.dy *= -1;
+      s.x = Math.max(0.01, Math.min(0.99, s.x));
+      s.y = Math.max(0.01, Math.min(0.99, s.y));
+    }
+
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(prog);
+
+    gl.uniform1f(uTime, currentTime);
+    gl.uniform2f(uResolution, canvas.width, canvas.height);
+    gl.uniform1i(uNumSources, sources.length);
+
+    for (let i = 0; i < sources.length; i++) {
+      gl.uniform3f(uSourceLocs[i], sources[i].x, sources[i].y, sources[i].birth);
+    }
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Semantic Void</title>
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <div class="guide">Type to feed the void</div>
+    <div id="stage"></div>
+    <div id="input-display"></div>
+
+    <script>
+        const stage = document.getElementById('stage');
+        const inputDisplay = document.getElementById('input-display');
+        let currentInput = '';
+        const words = [];
+        
+        // Audio context setup
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContext();
+        
+        function playTone(freq, type='sine', duration=0.1) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(freq * 0.5, audioCtx.currentTime + duration);
+            
+            gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                if (currentInput.trim()) {
+                    spawnWord(currentInput);
+                    currentInput = '';
+                    playTone(220, 'triangle', 0.5);
+                }
+            } else if (e.key === 'Backspace') {
+                currentInput = currentInput.slice(0, -1);
+                playTone(100, 'sawtooth', 0.05);
+            } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+                currentInput += e.key;
+                playTone(440 + (e.key.charCodeAt(0) % 20) * 20, 'sine', 0.1);
+            }
+            inputDisplay.textContent = currentInput;
+        });
+
+        function spawnWord(text) {
+            const el = document.createElement('div');
+            el.className = 'word';
+            el.textContent = text;
+            
+            // Random initial position within stage
+            const x = Math.random() * 80; // percent
+            const y = Math.random() * 80;
+            const z = (Math.random() - 0.5) * 500;
+            
+            el.style.left = x + '%';
+            el.style.top = y + '%';
+            el.style.transform = `translateZ(${z}px)`;
+            
+            stage.appendChild(el);
+            
+            words.push({
+                el,
+                text,
+                originalText: text,
+                phase: 0, // 0: healthy, 1: losing vowels, 2: glitch chars, 3: binary/hex, 4: gone
+                timer: 0,
+                x, y, z
+            });
+        }
+
+        const GLITCH_CHARS = '█▓▒░@#&?†‡§¶';
+        
+        function update() {
+            words.forEach((w, i) => {
+                w.timer++;
+                
+                // Drift
+                w.z -= 0.5;
+                w.el.style.transform = `translateZ(${w.z}px)`;
+
+                // Decay logic based on timer
+                if (w.timer > 100 && w.phase === 0) {
+                    w.phase = 1;
+                    w.text = w.text.replace(/[aeiouAEIOU]/g, '_');
+                } else if (w.timer > 200 && w.phase === 1) {
+                    w.phase = 2;
+                } else if (w.timer > 300 && w.phase === 2) {
+                    w.phase = 3;
+                } else if (w.timer > 400 && w.phase === 3) {
+                    w.phase = 4;
+                }
+
+                // Per-frame mutations based on phase
+                if (w.phase === 2) {
+                    if (Math.random() < 0.1) {
+                        const charArray = w.text.split('');
+                        const idx = Math.floor(Math.random() * charArray.length);
+                        charArray[idx] = GLITCH_CHARS[Math.floor(Math.random() * GLITCH_CHARS.length)];
+                        w.text = charArray.join('');
+                    }
+                } else if (w.phase === 3) {
+                    // Turn to hex
+                     if (Math.random() < 0.2) {
+                        w.text = Math.floor(Math.random() * 16).toString(16);
+                        w.el.style.color = '#444';
+                     }
+                } else if (w.phase === 4) {
+                    w.el.style.opacity = parseFloat(w.el.style.opacity || 1) - 0.01;
+                    if (w.el.style.opacity <= 0) {
+                        w.dead = true;
+                    }
+                }
+
+                w.el.textContent = w.text;
+            });
+
+            // Cleanup
+            for (let i = words.length - 1; i >= 0; i--) {
+                if (words[i].dead) {
+                    stage.removeChild(words[i].el);
+                    words.splice(i, 1);
+                }
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        // Auto-feed
+        const DICTIONARY = ["meaning", "entropy", "void", "signal", "noise", "decay", "forever", "lost", "memory", "cache", "null"];
+        setInterval(() => {
+            if (words.length < 5) {
+                const word = DICTIONARY[Math.floor(Math.random() * DICTIONARY.length)];
+                spawnWord(word);
+            }
+        }, 2000);
+
+        update();
+    </script>
+</body>
+</html>

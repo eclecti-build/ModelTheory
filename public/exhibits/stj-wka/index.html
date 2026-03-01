@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Rewrite Room</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="panel" aria-label="Controls">
+        <header class="panel__header">
+          <div class="kicker">Rewrite Room</div>
+          <div class="sub">
+            A small machine that replaces symbols, then draws the result. Step it, loop it, then export.
+          </div>
+        </header>
+
+        <section class="panel__section" aria-label="Preset">
+          <div class="row">
+            <label class="label" for="preset">Preset</label>
+            <select id="preset" class="select">
+              <option value="salt">Salt</option>
+              <option value="glass">Glass</option>
+              <option value="loom">Loom</option>
+              <option value="circuit">Circuit</option>
+            </select>
+          </div>
+          <div class="row">
+            <label class="label" for="seed">Seed</label>
+            <input id="seed" class="input" type="text" inputmode="numeric" value="20260301" />
+          </div>
+        </section>
+
+        <section class="panel__section" aria-label="System">
+          <div class="row">
+            <label class="label" for="axiom">Start</label>
+            <input id="axiom" class="input" type="text" value="A" />
+          </div>
+
+          <div class="rules" role="group" aria-label="Rules">
+            <div class="rules__head">Rules</div>
+
+            <div class="rule">
+              <div class="rule__lhs">A</div>
+              <div class="rule__arrow">→</div>
+              <input id="ruleA" class="input input--mono" type="text" value="ABAC" />
+            </div>
+            <div class="rule">
+              <div class="rule__lhs">B</div>
+              <div class="rule__arrow">→</div>
+              <input id="ruleB" class="input input--mono" type="text" value="CBA" />
+            </div>
+            <div class="rule">
+              <div class="rule__lhs">C</div>
+              <div class="rule__arrow">→</div>
+              <input id="ruleC" class="input input--mono" type="text" value="AACB" />
+            </div>
+            <div class="rule">
+              <div class="rule__lhs">D</div>
+              <div class="rule__arrow">→</div>
+              <input id="ruleD" class="input input--mono" type="text" value="D" />
+            </div>
+          </div>
+        </section>
+
+        <section class="panel__section" aria-label="Run">
+          <div class="buttons">
+            <button id="step" class="btn" type="button">Step</button>
+            <button id="toggle" class="btn" type="button" aria-pressed="false">Loop</button>
+            <button id="reset" class="btn btn--ghost" type="button">Reset</button>
+          </div>
+
+          <div class="row row--wide">
+            <label class="label" for="speed">Speed</label>
+            <input id="speed" class="range" type="range" min="0" max="100" value="35" />
+          </div>
+          <div class="row row--wide">
+            <label class="label" for="angle">Angle</label>
+            <input id="angle" class="range" type="range" min="0" max="100" value="48" />
+          </div>
+          <div class="row row--wide">
+            <label class="label" for="stepSize">Step</label>
+            <input id="stepSize" class="range" type="range" min="0" max="100" value="40" />
+          </div>
+        </section>
+
+        <section class="panel__section" aria-label="Stats">
+          <div class="stats">
+            <div class="stat">
+              <div class="stat__k">Iteration</div>
+              <div id="iter" class="stat__v">0</div>
+            </div>
+            <div class="stat">
+              <div class="stat__k">Length</div>
+              <div id="len" class="stat__v">1</div>
+            </div>
+            <div class="stat">
+              <div class="stat__k">Drawn</div>
+              <div id="drawn" class="stat__v">1</div>
+            </div>
+          </div>
+
+          <div class="buttons buttons--bottom">
+            <button id="export" class="btn btn--ghost" type="button">Export PNG</button>
+            <button id="clear" class="btn btn--ghost" type="button">Clear</button>
+          </div>
+        </section>
+
+        <footer class="panel__footer">
+          Tip: You can edit rules. Keep only A, B, C, D for the clearest drawings.
+        </footer>
+      </aside>
+
+      <main class="stage" aria-label="Canvas and text">
+        <canvas id="c" class="canvas" aria-label="Drawing canvas"></canvas>
+        <div class="text">
+          <div class="text__head">Current string (trimmed)</div>
+          <pre id="preview" class="preview"></pre>
+        </div>
+      </main>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

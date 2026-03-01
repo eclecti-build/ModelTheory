@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tessellation Garden</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #f5f0e8;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tile {
+  transform-origin: center;
+  transition: opacity 0.6s ease;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #8a7e6b;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  opacity: 0.6;
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+
+<svg id="garden" xmlns="http://www.w3.org/2000/svg"></svg>
+<div id="info">tap anywhere to scatter seeds</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svg = document.getElementById('garden');
+
+  const palettes = [
+    ['#c4a882','#d4b896','#a8c3a0','#8aad82','#d4a574','#b8966e','#9ab89a','#c9b898'],
+    ['#d4917a','#c7a08a','#a4b8a0','#8ca888','#c49880','#d4b090','#96b498','#b0a890'],
+    ['#b8a4c4','#c4a8b8','#a0b8a8','#90a898','#c4b0a0','#b4a0b4','#a8c0a8','#b8b0a0'],
+  ];
+
+  const bgGradients = [
+    ['#f5f0e8', '#ebe4d4'],
+    ['#f0ede6', '#e6e0d0'],
+    ['#f2efe8', '#e8e2d4'],
+  ];
+
+  const paletteIdx = Math.floor(Math.random() * palettes.length);
+  const colors = palettes[paletteIdx];
+  const bgGrad = bgGradients[paletteIdx];
+
+  let W, H, cx, cy;
+  const tiles = [];
+  let animFrame;
+  let time = 0;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    cx = W / 2;
+    cy = H / 2;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  }
+
+  function pickColor() {
+    return colors[Math.floor(Math.random() * colors.length)];
+  }
+
+  function hexToRgb(hex) {
+    const r = parseInt(hex.slice(1,3), 16);
+    const g = parseInt(hex.slice(3,5), 16);
+    const b = parseInt(hex.slice(5,7), 16);
+    return [r, g, b];
+  }
+
+  function rgbToHex(r, g, b) {
+    return '#' + [r,g,b].map(c => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2,'0')).join('');
+  }
+
+  function lerpColor(a, b, t) {
+    const [ar,ag,ab] = hexToRgb(a);
+    const [br,bg,bb] = hexToRgb(b);
+    return rgbToHex(
+      ar + (br - ar) * t,
+      ag + (bg - ag) * t,
+      ab + (bb - ab) * t
+    );
+  }
+
+  // Rhombus shapes for quasi-Penrose tiling
+  // Two rhombus types: thin (36/144 deg) and thick (72/108 deg)
+  function thinRhombus(size) {
+    const a1 = Math.PI / 5;   // 36 degrees
+    const a2 = Math.PI * 4/5; // 144 degrees
+    const dx1 = Math.cos(a1/2) * size;
+    const dy1 = Math.sin(a1/2) * size;
+    const dx2 = Math.cos(a1/2) * size;
+    const dy2 = -Math.sin(a1/2) * size;
+    return `M0,0 L${dx1},${-dy1} L${dx1+dx2},${-dy1+dy2} L${dx2},${dy2} Z`;
+  }
+
+  function thickRhombus(size) {
+    const a = Math.PI * 2 / 5; // 72 degrees
+    const dx1 = Math.cos(a/2) * size;
+    const dy1 = Math.sin(a/2) * size;
+    const dx2 = Math.cos(a/2) * size;
+    const dy2 = -Math.sin(a/2) * size;
+    return `M0,0 L${dx1},${-dy1} L${2*dx1},0 L${dx1},${dy1} Z`;
+  }
+
+  // Various polygon shapes
+  function hexagon(size) {
+    let pts = [];
+    for (let i = 0; i < 6; i++) {
+      const ang = Math.PI / 3 * i - Math.PI / 6;
+      pts.push(`${Math.cos(ang)*size},${Math.sin(ang)*size}`);
+    }
+    return `M${pts.join(' L')} Z`;
+  }
+
+  function triangle(size) {
+    const h = size * Math.sqrt(3) / 2;
+    return `M0,${-h*2/3} L${size/2},${h/3} L${-size/2},${h/3} Z`;
+  }
+
+  function diamond(size) {
+    return `M0,${-size} L${size*0.6},0 L0,${size} L${-size*0.6},0 Z`;
+  }
+
+  function petal(size) {
+    const r = size * 0.8;
+    return `M0,${-r} C${r*0.55},${-r} ${r},${-r*0.55} ${r},0 C${r},${r*0.55} ${r*0.55},${r} 0,${r} C${-r*0.55},${r} ${-r},${r*0.55} ${-r},0 C${-r},${-r*0.55} ${-r*0.55},${-r} 0,${-r} Z`;
+  }
+
+  function star(size) {
+    let pts = [];
+    for (let i = 0; i < 10; i++) {
+      const ang = Math.PI / 5 * i - Math.PI / 2;
+      const r = i % 2 === 0 ? size : size * 0.45;
+      pts.push(`${Math.cos(ang)*r},${Math.sin(ang)*r}`);
+    }
+    return `M${pts.join(' L')} Z`;
+  }
+
+  function cross(size) {
+    const w = size * 0.3;
+    return `M${-w},${-size} L${w},${-size} L${w},${-w} L${size},${-w} L${size},${w} L${w},${w} L${w},${size} L${-w},${size} L${-w},${w} L${-size},${w} L${-size},${-w} L${-w},${-w} Z`;
+  }
+
+  const shapeGenerators = [hexagon, triangle, diamond, petal, star, cross, thickRhombus];
+
+  function createTile(x, y, size, delay) {
+    const group = document.createElementNS(SVG_NS, 'g');
+    const path = document.createElementNS(SVG_NS, 'path');
+
+    const shapeGen = shapeGenerators[Math.floor(Math.random() * shapeGenerators.length)];
+    const rotation = Math.floor(Math.random() * 12) * 30;
+    const color1 = pickColor();
+    const color2 = pickColor();
+
+    const d = shapeGen(size);
+    path.setAttribute('d', d);
+    path.setAttribute('fill', color1);
+    path.setAttribute('stroke', lerpColor(color1, '#f5f0e8', 0.4));
+    path.setAttribute('stroke-width', '0.8');
+    path.setAttribute('opacity', '0');
+
+    group.setAttribute('transform', `translate(${x},${y}) rotate(${rotation})`);
+    group.appendChild(path);
+    svg.appendChild(group);
+
+    const tile = {
+      el: group,
+      path: path,
+      x, y, size,
+      rotation,
+      color1, color2,
+      phase: Math.random() * Math.PI * 2,
+      breathSpeed: 0.3 + Math.random() * 0.5,
+      colorSpeed: 0.15 + Math.random() * 0.3,
+      born: time,
+      delay: delay,
+      scaleBase: 0.85 + Math.random() * 0.3,
+      alive: true,
+      ripple: 0,
+      rippleDecay: 0,
+    };
+
+    tiles.push(tile);
+    return tile;
+  }
+
+  function generateGrid() {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    tiles.length = 0;
+
+    // Add background gradient
+    const defs = document.createElementNS(SVG_NS, 'defs');
+    const grad = document.createElementNS(SVG_NS, 'radialGradient');
+    grad.setAttribute('id', 'bg');
+    grad.setAttribute('cx', '50%');
+    grad.setAttribute('cy', '50%');
+    grad.setAttribute('r', '70%');
+    const stop1 = document.createElementNS(SVG_NS, 'stop');
+    stop1.setAttribute('offset', '0%');
+    stop1.setAttribute('stop-color', bgGrad[0]);
+    const stop2 = document.createElementNS(SVG_NS, 'stop');
+    stop2.setAttribute('offset', '100%');
+    stop2.setAttribute('stop-color', bgGrad[1]);
+    grad.appendChild(stop1);
+    grad.appendChild(stop2);
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+
+    const bgRect = document.createElementNS(SVG_NS, 'rect');
+    bgRect.setAttribute('width', W);
+    bgRect.setAttribute('height', H);
+    bgRect.setAttribute('fill', 'url(#bg)');
+    svg.appendChild(bgRect);
+
+    // Generate a quasi-random tiling
+    const baseSize = Math.min(W, H) / 18;
+    const spacing = baseSize * 1.8;
+
+    const cols = Math.ceil(W / spacing) + 2;
+    const rows = Math.ceil(H / spacing) + 2;
+    const offsetX = (W - (cols - 1) * spacing) / 2;
+    const offsetY = (H - (rows - 1) * spacing) / 2;
+
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const jitterX = (Math.random() - 0.5) * spacing * 0.35;
+        const jitterY = (Math.random() - 0.5) * spacing * 0.35;
+        const x = offsetX + col * spacing + jitterX + (row % 2 === 0 ? 0 : spacing * 0.4);
+        const y = offsetY + row * spacing + jitterY;
+
+        const dist = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
+        const maxDist = Math.sqrt(cx * cx + cy * cy);
+        const delay = (dist / maxDist) * 3.0;
+
+        const sizeVariation = baseSize * (0.6 + Math.random() * 0.6);
+
+        // Skip some tiles randomly for a more organic feel
+        if (Math.random() < 0.12) continue;
+
+        createTile(x, y, sizeVariation, delay);
+      }
+    }
+  }
+
+  function animate() {
+    time += 0.016;
+    const len = tiles.length;
+
+    for (let i = 0; i < len; i++) {
+      const t = tiles[i];
+      if (!t.alive) continue;
+
+      const age = time - t.born - t.delay;
+      if (age < 0) continue;
+
+      // Fade in
+      const fadeIn = Math.min(age / 1.2, 1);
+      const breathe = Math.sin(time * t.breathSpeed + t.phase);
+      const scale = t.scaleBase + breathe * 0.06 + t.ripple * 0.15;
+      const colorT = (Math.sin(time * t.colorSpeed + t.phase) + 1) / 2;
+      const currentColor = lerpColor(t.color1, t.color2, colorT);
+
+      // Gentle floating drift
+      const driftX = Math.sin(time * 0.2 + t.phase) * 1.5;
+      const driftY = Math.cos(time * 0.15 + t.phase * 1.3) * 1.5;
+      const rotDrift = Math.sin(time * 0.1 + t.phase * 0.7) * 3;
+
+      t.path.setAttribute('fill', currentColor);
+      t.path.setAttribute('stroke', lerpColor(currentColor, bgGrad[0], 0.45));
+      t.path.setAttribute('opacity', String(fadeIn * (0.55 + breathe * 0.12)));
+
+      t.el.setAttribute('transform',
+        `translate(${t.x + driftX},${t.y + driftY}) rotate(${t.rotation + rotDrift}) scale(${scale})`
+      );
+
+      // Decay ripple
+      if (t.ripple > 0.01) {
+        t.ripple *= 0.96;
+      } else {
+        t.ripple = 0;
+      }
+    }
+
+    animFrame = requestAnimationFrame(animate);
+  }
+
+  function triggerRipple(mx, my) {
+    const maxRadius = Math.min(W, H) * 0.35;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const dx = t.x - mx;
+      const dy = t.y - my;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < maxRadius) {
+        const strength = 1 - (dist / maxRadius);
+        t.ripple = Math.max(t.ripple, strength * strength);
+        // Nudge color
+        t.color2 = pickColor();
+      }
+    }
+  }
+
+  function seedBurst(mx, my) {
+    const count = 3 + Math.floor(Math.random() * 5);
+    const baseSize = Math.min(W, H) / 22;
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 20 + Math.random() * 60;
+      const x = mx + Math.cos(ang) * dist;
+      const y = my + Math.sin(ang) * dist;
+      const size = baseSize * (0.3 + Math.random() * 0.5);
+      createTile(x, y, size, 0);
+    }
+  }
+
+  function handleInteraction(e) {
+    let clientX, clientY;
+    if (e.touches) {
+      clientX = e.touches[0].clientX;
+      clientY = e.touches[0].clientY;
+    } else {
+      clientX = e.clientX;
+      clientY = e.clientY;
+    }
+
+    triggerRipple(clientX, clientY);
+    seedBurst(clientX, clientY);
+
+    // Fade out the hint
+    const info = document.getElementById('info');
+    if (info) info.style.opacity = '0';
+  }
+
+  window.addEventListener('resize', () => {
+    resize();
+    cancelAnimationFrame(animFrame);
+    generateGrid();
+    animate();
+  });
+
+  svg.addEventListener('click', handleInteraction);
+  svg.addEventListener('touchstart', handleInteraction, { passive: true });
+
+  // Gentle mousemove effect
+  let lastMoveTime = 0;
+  svg.addEventListener('mousemove', (e) => {
+    if (time - lastMoveTime < 0.15) return;
+    lastMoveTime = time;
+
+    const mx = e.clientX;
+    const my = e.clientY;
+    const radius = Math.min(W, H) * 0.12;
+
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const dx = t.x - mx;
+      const dy = t.y - my;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < radius) {
+        const strength = 1 - (dist / radius);
+        t.ripple = Math.max(t.ripple, strength * 0.3);
+      }
+    }
+  });
+
+  // Periodic color drift for variety
+  setInterval(() => {
+    const count = Math.floor(tiles.length * 0.08);
+    for (let i = 0; i < count; i++) {
+      const idx = Math.floor(Math.random() * tiles.length);
+      tiles[idx].color2 = pickColor();
+    }
+  }, 4000);
+
+  // Occasional new tile growth
+  setInterval(() => {
+    if (tiles.length > 600) return; // cap total tiles
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const baseSize = Math.min(W, H) / 22;
+    createTile(x, y, baseSize * (0.3 + Math.random() * 0.4), 0);
+  }, 3000);
+
+  resize();
+  generateGrid();
+  animate();
+
+})();
+</script>
+
+</body>
+</html>

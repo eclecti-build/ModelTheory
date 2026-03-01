@@ -1,0 +1,77 @@
+:root {
+    --bg-color: #fcfbf8;
+    --plant-color-base: #86a378;
+    --plant-color-accent: #6b8c63;
+    --shadow-color: rgba(189, 185, 175, 0.4);
+    --shadow-x: 5px;
+    --shadow-y: 5px;
+    --shadow-blur: 2px;
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--bg-color);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    user-select: none;
+    cursor: crosshair;
+}
+
+#instruction {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: #c0beb5;
+    font-size: 1.2rem;
+    pointer-events: none;
+    opacity: 1;
+    transition: opacity 2s ease-out;
+}
+
+#instruction.faded {
+    opacity: 0;
+}
+
+#garden {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+}
+
+.plant {
+    position: absolute;
+    bottom: 0;
+    pointer-events: none;
+    transform-origin: bottom center;
+    filter: drop-shadow(var(--shadow-x) var(--shadow-y) var(--shadow-blur) var(--shadow-color));
+    transition: filter 0.1s ease;
+    overflow: visible;
+}
+
+/* Growth animation handled via JS/SMIL or CSS on SVG paths */
+.stem {
+    fill: none;
+    stroke: var(--plant-color-base);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+@keyframes sway {
+    0% { transform: rotate(-2deg); }
+    50% { transform: rotate(2deg); }
+    100% { transform: rotate(-2deg); }
+}
+
+.swaying {
+    animation: sway 6s ease-in-out infinite;
+    /* Randomize start time */
+    animation-delay: calc(var(--delay) * -1s);
+}

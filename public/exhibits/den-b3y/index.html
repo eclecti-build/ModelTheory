@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Dendrite Garden</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050510;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 180, 220, 0.6);
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  text-align: center;
+  line-height: 1.5;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="hint">click to plant seeds. they grow on their own.</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+  let dpr = window.devicePixelRatio || 1;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Noise implementation (simplex-like)
+  const PERM = new Uint8Array(512);
+  const GRAD = [
+    [1,1],[-1,1],[1,-1],[-1,-1],
+    [1,0],[-1,0],[0,1],[0,-1]
+  ];
+  (function initPerm() {
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = p[i]; p[i] = p[j]; p[j] = tmp;
+    }
+    for (let i = 0; i < 512; i++) PERM[i] = p[i & 255];
+  })();
+
+  function noise2D(x, y) {
+    const xi = Math.floor(x) & 255;
+    const yi = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+
+    const aa = PERM[PERM[xi] + yi] & 7;
+    const ab = PERM[PERM[xi] + yi + 1] & 7;
+    const ba = PERM[PERM[xi + 1] + yi] & 7;
+    const bb = PERM[PERM[xi + 1] + yi + 1] & 7;
+
+    const x1 = lerp(dot2(GRAD[aa], xf, yf), dot2(GRAD[ba], xf - 1, yf), u);
+    const x2 = lerp(dot2(GRAD[ab], xf, yf - 1), dot2(GRAD[bb], xf - 1, yf - 1), u);
+    return lerp(x1, x2, v);
+  }
+
+  function dot2(g, x, y) { return g[0] * x + g[1] * y; }
+  function lerp(a, b, t) { return a + t * (b - a); }
+
+  function fbm(x, y, octaves) {
+    let val = 0, amp = 1, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += noise2D(x * freq, y * freq) * amp;
+      max += amp;
+      amp *= 0.5;
+      freq *= 2.0;
+    }
+    return val / max;
+  }
+
+  // Color palettes for different seeds
+  const PALETTES = [
+    { h: 180, s: 70, lBase: 50, name: 'cyan' },
+    { h: 270, s: 65, lBase: 50, name: 'violet' },
+    { h: 140, s: 60, lBase: 45, name: 'green' },
+    { h: 320, s: 55, lBase: 50, name: 'magenta' },
+    { h: 200, s: 75, lBase: 50, name: 'blue' },
+    { h: 45, s: 65, lBase: 50, name: 'gold' },
+    { h: 350, s: 60, lBase: 45, name: 'rose' },
+    { h: 160, s: 70, lBase: 45, name: 'teal' },
+  ];
+
+  let paletteIndex = 0;
+
+  // Branch segment
+  class Segment {
+    constructor(x, y, angle, depth, maxDepth, palette, speed, noiseOffset) {
+      this.x = x;
+      this.y = y;
+      this.angle = angle;
+      this.depth = depth;
+      this.maxDepth = maxDepth;
+      this.palette = palette;
+      this.speed = speed;
+      this.noiseOffset = noiseOffset;
+
+      this.length = 0;
+      this.targetLength = this.computeTargetLength();
+      this.growing = true;
+      this.branched = false;
+      this.children = [];
+
+      this.thickness = Math.max(0.3, (1 - depth / maxDepth) * 3.5);
+      this.alpha = Math.max(0.15, 1 - depth / maxDepth * 0.7);
+
+      // Slight curve from noise
+      this.curvature = fbm(x * 0.005 + noiseOffset, y * 0.005, 3) * 0.6;
+    }
+
+    computeTargetLength() {
+      const base = 25 - this.depth * 2.5;
+      const variation = (Math.random() - 0.5) * 10;
+      return Math.max(4, base + variation);
+    }
+
+    grow(dt) {
+      if (!this.growing) {
+        for (const child of this.children) {
+          child.grow(dt);
+        }
+        return;
+      }
+
+      const growRate = this.speed * (1 - this.depth / this.maxDepth * 0.3);
+      this.length += growRate * dt;
+
+      if (this.length >= this.targetLength) {
+        this.length = this.targetLength;
+        this.growing = false;
+        this.branch();
+      }
+
+      for (const child of this.children) {
+        child.grow(dt);
+      }
+    }
+
+    branch() {
+      if (this.branched || this.depth >= this.maxDepth) return;
+      this.branched = true;
+
+      const endX = this.x + Math.cos(this.angle) * this.length;
+      const endY = this.y + Math.sin(this.angle) * this.length;
+
+      // Main continuation with slight bend
+      const noiseBend = fbm(endX * 0.008 + this.noiseOffset, endY * 0.008, 4) * 0.8;
+      const mainAngle = this.angle + noiseBend * 0.4 + this.curvature * 0.3;
+
+      this.children.push(new Segment(
+        endX, endY, mainAngle,
+        this.depth + 1, this.maxDepth,
+        this.palette, this.speed, this.noiseOffset
+      ));
+
+      // Side branch probability decreases with depth
+      const branchChance = 0.7 - this.depth * 0.06;
+      if (Math.random() < branchChance) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const spreadAngle = (0.3 + Math.random() * 0.6) * side;
+        this.children.push(new Segment(
+          endX, endY, this.angle + spreadAngle + noiseBend * 0.2,
+          this.depth + 1, this.maxDepth,
+          this.palette, this.speed * 0.9, this.noiseOffset
+        ));
+      }
+
+      // Rare second side branch for fuller look
+      if (Math.random() < branchChance * 0.4) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const spreadAngle = (0.4 + Math.random() * 0.5) * side;
+        this.children.push(new Segment(
+          endX, endY, this.angle + spreadAngle,
+          this.depth + 1, this.maxDepth,
+          this.palette, this.speed * 0.8, this.noiseOffset
+        ));
+      }
+    }
+
+    draw(ctx, time) {
+      if (this.length <= 0) return;
+
+      const endX = this.x + Math.cos(this.angle + this.curvature * (this.length / this.targetLength) * 0.3) * this.length;
+      const endY = this.y + Math.sin(this.angle + this.curvature * (this.length / this.targetLength) * 0.3) * this.length;
+
+      const p = this.palette;
+      const pulse = 0.85 + 0.15 * Math.sin(time * 2 + this.depth * 0.5 + this.noiseOffset);
+      const l = p.lBase + (1 - this.depth / this.maxDepth) * 20;
+
+      // Glow layer
+      if (this.thickness > 0.8) {
+        ctx.beginPath();
+        ctx.moveTo(this.x, this.y);
+        ctx.lineTo(endX, endY);
+        ctx.strokeStyle = `hsla(${p.h}, ${p.s}%, ${l}%, ${this.alpha * 0.15 * pulse})`;
+        ctx.lineWidth = this.thickness * 4;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+
+      // Core line
+      ctx.beginPath();
+      ctx.moveTo(this.x, this.y);
+      ctx.lineTo(endX, endY);
+      ctx.strokeStyle = `hsla(${p.h}, ${p.s}%, ${l}%, ${this.alpha * pulse})`;
+      ctx.lineWidth = this.thickness;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Bright tip while growing
+      if (this.growing && this.length > 2) {
+        ctx.beginPath();
+        ctx.arc(endX, endY, this.thickness * 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${p.h}, ${p.s + 10}%, ${Math.min(95, l + 30)}%, ${this.alpha * 0.6 * pulse})`;
+        ctx.fill();
+      }
+
+      // Terminal bud at leaf nodes
+      if (!this.growing && this.children.length === 0 && this.depth > this.maxDepth - 3) {
+        const budPulse = 0.5 + 0.5 * Math.sin(time * 3 + this.x * 0.1 + this.y * 0.1);
+        const budSize = 1 + budPulse * 1.5;
+        ctx.beginPath();
+        ctx.arc(endX, endY, budSize, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${(p.h + 30) % 360}, ${p.s + 15}%, ${Math.min(90, l + 25)}%, ${0.5 * budPulse})`;
+        ctx.fill();
+      }
+
+      for (const child of this.children) {
+        child.draw(ctx, time);
+      }
+    }
+
+    isFullyGrown() {
+      if (this.growing) return false;
+      for (const child of this.children) {
+        if (!child.isFullyGrown()) return false;
+      }
+      return true;
+    }
+  }
+
+  // Seed (a root growth point)
+  class Seed {
+    constructor(x, y, palette) {
+      this.x = x;
+      this.y = y;
+      this.palette = palette;
+      this.noiseOffset = Math.random() * 1000;
+      this.branches = [];
+      this.born = performance.now() / 1000;
+      this.maxDepth = 7 + Math.floor(Math.random() * 4);
+      this.speed = 30 + Math.random() * 20;
+
+      this.initBranches();
+    }
+
+    initBranches() {
+      // Grow in multiple directions from the seed point
+      const numBranches = 3 + Math.floor(Math.random() * 4);
+      const baseAngle = Math.random() * Math.PI * 2;
+
+      for (let i = 0; i < numBranches; i++) {
+        const angle = baseAngle + (i / numBranches) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+        this.branches.push(new Segment(
+          this.x, this.y, angle,
+          0, this.maxDepth,
+          this.palette, this.speed, this.noiseOffset + i * 100
+        ));
+      }
+    }
+
+    grow(dt) {
+      for (const branch of this.branches) {
+        branch.grow(dt);
+      }
+    }
+
+    draw(ctx, time) {
+      const age = time - this.born;
+
+      // Seed core glow
+      const corePulse = 0.6 + 0.4 * Math.sin(time * 1.5 + this.noiseOffset);
+      const coreSize = 3 * corePulse;
+      const p = this.palette;
+
+      // Outer glow
+      const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, 15);
+      grad.addColorStop(0, `hsla(${p.h}, ${p.s}%, 80%, ${0.3 * corePulse})`);
+      grad.addColorStop(1, `hsla(${p.h}, ${p.s}%, 50%, 0)`);
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 15, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Core dot
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, coreSize, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${p.h}, ${p.s + 10}%, 85%, ${0.8 * corePulse})`;
+      ctx.fill();
+
+      for (const branch of this.branches) {
+        branch.draw(ctx, time);
+      }
+    }
+
+    isFullyGrown() {
+      return this.branches.every(b => b.isFullyGrown());
+    }
+  }
+
+  // Ambient particles
+  class Particle {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.vx = (Math.random() - 0.5) * 0.3;
+      this.vy = (Math.random() - 0.5) * 0.3;
+      this.size = 0.5 + Math.random() * 1.5;
+      this.life = Math.random();
+      this.maxLife = 3 + Math.random() * 5;
+      this.speed = 0.2 + Math.random() * 0.3;
+      this.hue = 180 + Math.random() * 120;
+    }
+
+    update(dt, time) {
+      const nx = fbm(this.x * 0.002 + time * 0.1, this.y * 0.002, 2);
+      const ny = fbm(this.x * 0.002, this.y * 0.002 + time * 0.1, 2);
+
+      this.vx += nx * 0.05;
+      this.vy += ny * 0.05;
+      this.vx *= 0.98;
+      this.vy *= 0.98;
+
+      this.x += this.vx * this.speed * dt * 60;
+      this.y += this.vy * this.speed * dt * 60;
+
+      this.life += dt / this.maxLife;
+
+      if (this.life > 1 || this.x < -10 || this.x > W + 10 || this.y < -10 || this.y > H + 10) {
+        this.reset();
+      }
+    }
+
+    draw(ctx) {
+      const fade = Math.sin(this.life * Math.PI);
+      const alpha = fade * 0.25;
+      if (alpha <= 0) return;
+
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${this.hue}, 50%, 70%, ${alpha})`;
+      ctx.fill();
+    }
+  }
+
+  // State
+  const seeds = [];
+  const particles = [];
+  const NUM_PARTICLES = 80;
+  let hintDismissed = false;
+  let lastTime = performance.now() / 1000;
+
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    particles.push(new Particle());
+  }
+
+  // Auto-seed a few to start
+  function autoSeed() {
+    const count = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < count; i++) {
+      const x = W * 0.2 + Math.random() * W * 0.6;
+      const y = H * 0.2 + Math.random() * H * 0.6;
+      const palette = PALETTES[paletteIndex % PALETTES.length];
+      paletteIndex++;
+      seeds.push(new Seed(x, y, palette));
+    }
+  }
+
+  setTimeout(autoSeed, 500);
+
+  // Input handling
+  function plantSeed(x, y) {
+    if (!hintDismissed) {
+      hintDismissed = true;
+      hint.classList.add('hidden');
+    }
+
+    const palette = PALETTES[paletteIndex % PALETTES.length];
+    paletteIndex++;
+    seeds.push(new Seed(x, y, palette));
+
+    // Keep total seeds manageable
+    if (seeds.length > 20) {
+      seeds.shift();
+    }
+  }
+
+  canvas.addEventListener('click', function(e) {
+    const rect = canvas.getBoundingClientRect();
+    plantSeed(e.clientX - rect.left, e.clientY - rect.top);
+  });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    for (const touch of e.touches) {
+      const rect = canvas.getBoundingClientRect();
+      plantSeed(touch.clientX - rect.left, touch.clientY - rect.top);
+    }
+  }, { passive: false });
+
+  // Background field rendering (subtle noise texture)
+  let bgCanvas, bgCtx;
+  function renderBackground() {
+    bgCanvas = document.createElement('canvas');
+    bgCanvas.width = Math.ceil(W / 4);
+    bgCanvas.height = Math.ceil(H / 4);
+    bgCtx = bgCanvas.getContext('2d');
+
+    const imgData = bgCtx.createImageData(bgCanvas.width, bgCanvas.height);
+    const data = imgData.data;
+
+    for (let y = 0; y < bgCanvas.height; y++) {
+      for (let x = 0; x < bgCanvas.width; x++) {
+        const n = (fbm(x * 0.03, y * 0.03, 3) + 1) * 0.5;
+        const v = Math.floor(n * 12 + 5);
+        const idx = (y * bgCanvas.width + x) * 4;
+        data[idx] = v;
+        data[idx + 1] = v;
+        data[idx + 2] = Math.floor(v * 1.4);
+        data[idx + 3] = 255;
+      }
+    }
+
+    bgCtx.putImageData(imgData, 0, 0);
+  }
+
+  renderBackground();
+  window.addEventListener('resize', function() {
+    resize();
+    renderBackground();
+  });
+
+  // Main loop
+  function animate() {
+    const now = performance.now() / 1000;
+    const dt = Math.min(now - lastTime, 0.05);
+    lastTime = now;
+
+    // Draw background
+    ctx.drawImage(bgCanvas, 0, 0, W, H);
+
+    // Faint fade overlay for trails (gives a subtle persistence)
+    ctx.fillStyle = 'rgba(5, 5, 16, 0.02)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Update and draw particles
+    for (const p of particles) {
+      p.update(dt, now);
+      p.draw(ctx);
+    }
+
+    // Update and draw seeds
+    for (const seed of seeds) {
+      seed.grow(dt);
+      seed.draw(ctx, now);
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  animate();
+
+  // Dismiss hint after a while regardless
+  setTimeout(function() {
+    if (!hintDismissed) {
+      hintDismissed = true;
+      hint.classList.add('hidden');
+    }
+  }, 8000);
+
+})();
+</script>
+</body>
+</html>

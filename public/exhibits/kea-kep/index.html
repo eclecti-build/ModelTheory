@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kea</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1a1c18;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 160, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: lowercase;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  user-select: none;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">move to disturb</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let mouse = { x: -9999, y: -9999, active: false };
+  let mouseVel = { x: 0, y: 0 };
+  let prevMouse = { x: -9999, y: -9999 };
+  let hasInteracted = false;
+  let time = 0;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Kea palette
+  // Olive greens for calm state, vivid orange-red revealed on disturbance
+  const OLIVE_DARK = [62, 74, 42];
+  const OLIVE_MID = [98, 115, 62];
+  const OLIVE_LIGHT = [140, 158, 95];
+  const ORANGE_HIDDEN = [210, 95, 35];
+  const RED_HIDDEN = [195, 55, 40];
+  const GOLD_FLASH = [230, 175, 50];
+
+  const NUM_PARTICLES = 480;
+  const FLOCK_RADIUS = 120;
+  const SEPARATION_DIST = 22;
+  const ALIGNMENT_RADIUS = 60;
+  const COHESION_RADIUS = 100;
+  const MAX_SPEED = 2.2;
+  const MAX_FORCE = 0.06;
+  const MOUSE_FEAR_RADIUS = 180;
+  const MOUSE_FEAR_FORCE = 0.35;
+
+  class Particle {
+    constructor() {
+      this.x = W * 0.3 + Math.random() * W * 0.4;
+      this.y = H * 0.3 + Math.random() * H * 0.4;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.5 + Math.random() * 1.2;
+      this.vx = Math.cos(angle) * speed;
+      this.vy = Math.sin(angle) * speed;
+      this.ax = 0;
+      this.ay = 0;
+
+      this.size = 2 + Math.random() * 2.5;
+      this.excitement = 0;
+      this.wingReveal = 0;
+
+      // Each particle has a slight color variation
+      this.colorSeed = Math.random();
+      this.trail = [];
+      this.maxTrail = 6 + Math.floor(Math.random() * 6);
+    }
+
+    applyForce(fx, fy) {
+      this.ax += fx;
+      this.ay += fy;
+    }
+
+    avoidMouse() {
+      if (!mouse.active) return;
+      const dx = this.x - mouse.x;
+      const dy = this.y - mouse.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist < MOUSE_FEAR_RADIUS && dist > 0) {
+        const strength = (1 - dist / MOUSE_FEAR_RADIUS) * MOUSE_FEAR_FORCE;
+        this.applyForce((dx / dist) * strength, (dy / dist) * strength);
+        this.excitement = Math.min(1, this.excitement + 0.08);
+        this.wingReveal = Math.min(1, this.wingReveal + 0.12);
+      }
+    }
+
+    wander() {
+      const wanderAngle = Math.sin(time * 0.001 + this.colorSeed * 100) * 0.3;
+      this.applyForce(Math.cos(wanderAngle) * 0.005, Math.sin(wanderAngle) * 0.005);
+    }
+
+    stayInBounds() {
+      const margin = 60;
+      const turnForce = 0.08;
+      if (this.x < margin) this.applyForce(turnForce, 0);
+      if (this.x > W - margin) this.applyForce(-turnForce, 0);
+      if (this.y < margin) this.applyForce(0, turnForce);
+      if (this.y > H - margin) this.applyForce(0, -turnForce);
+    }
+
+    update() {
+      this.vx += this.ax;
+      this.vy += this.ay;
+
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      const maxNow = MAX_SPEED + this.excitement * 2.5;
+      if (speed > maxNow) {
+        this.vx = (this.vx / speed) * maxNow;
+        this.vy = (this.vy / speed) * maxNow;
+      }
+
+      this.x += this.vx;
+      this.y += this.vy;
+      this.ax = 0;
+      this.ay = 0;
+
+      this.excitement *= 0.97;
+      this.wingReveal *= 0.985;
+
+      this.trail.unshift({ x: this.x, y: this.y });
+      if (this.trail.length > this.maxTrail) this.trail.pop();
+    }
+
+    draw() {
+      const exc = this.excitement;
+      const wing = this.wingReveal;
+
+      // Base color: blend from olive to orange/red based on wing reveal
+      let r, g, b;
+      if (this.colorSeed < 0.5) {
+        r = lerp(OLIVE_MID[0], ORANGE_HIDDEN[0], wing);
+        g = lerp(OLIVE_MID[1], ORANGE_HIDDEN[1], wing);
+        b = lerp(OLIVE_MID[2], ORANGE_HIDDEN[2], wing);
+      } else if (this.colorSeed < 0.8) {
+        r = lerp(OLIVE_LIGHT[0], RED_HIDDEN[0], wing);
+        g = lerp(OLIVE_LIGHT[1], RED_HIDDEN[1], wing);
+        b = lerp(OLIVE_LIGHT[2], RED_HIDDEN[2], wing);
+      } else {
+        r = lerp(OLIVE_DARK[0], GOLD_FLASH[0], wing);
+        g = lerp(OLIVE_DARK[1], GOLD_FLASH[1], wing);
+        b = lerp(OLIVE_DARK[2], GOLD_FLASH[2], wing);
+      }
+
+      // Draw trail
+      for (let i = 1; i < this.trail.length; i++) {
+        const alpha = (1 - i / this.trail.length) * (0.15 + wing * 0.25);
+        const trailSize = this.size * (1 - i / this.trail.length) * 0.7;
+        ctx.beginPath();
+        ctx.arc(this.trail[i].x, this.trail[i].y, trailSize, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${r|0},${g|0},${b|0},${alpha})`;
+        ctx.fill();
+      }
+
+      // Draw body
+      const bodyAlpha = 0.6 + wing * 0.35;
+      const currentSize = this.size + exc * 2;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, currentSize, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${r|0},${g|0},${b|0},${bodyAlpha})`;
+      ctx.fill();
+
+      // Bright core when excited
+      if (wing > 0.1) {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, currentSize * 0.5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255,220,160,${wing * 0.5})`;
+        ctx.fill();
+      }
+    }
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  // Spatial hash for performance
+  class SpatialHash {
+    constructor(cellSize) {
+      this.cellSize = cellSize;
+      this.cells = new Map();
+    }
+
+    clear() {
+      this.cells.clear();
+    }
+
+    key(x, y) {
+      return `${(x / this.cellSize) | 0},${(y / this.cellSize) | 0}`;
+    }
+
+    insert(particle) {
+      const k = this.key(particle.x, particle.y);
+      if (!this.cells.has(k)) this.cells.set(k, []);
+      this.cells.get(k).push(particle);
+    }
+
+    query(particle, radius) {
+      const results = [];
+      const cx = (particle.x / this.cellSize) | 0;
+      const cy = (particle.y / this.cellSize) | 0;
+      const r = Math.ceil(radius / this.cellSize);
+
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dy = -r; dy <= r; dy++) {
+          const k = `${cx + dx},${cy + dy}`;
+          const cell = this.cells.get(k);
+          if (cell) {
+            for (let i = 0; i < cell.length; i++) {
+              results.push(cell[i]);
+            }
+          }
+        }
+      }
+      return results;
+    }
+  }
+
+  const grid = new SpatialHash(COHESION_RADIUS);
+  const particles = [];
+
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    particles.push(new Particle());
+  }
+
+  // Perlin-like flow field for ambient wind
+  function flowAngle(x, y, t) {
+    const scale = 0.003;
+    const s1 = Math.sin(x * scale + t * 0.0003) * Math.cos(y * scale * 0.7 + t * 0.0002);
+    const s2 = Math.sin((x + y) * scale * 0.5 + t * 0.0004);
+    return (s1 + s2) * Math.PI;
+  }
+
+  // Connection lines between nearby excited particles
+  function drawConnections() {
+    const connDist = 50;
+    ctx.lineWidth = 0.5;
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      if (p.wingReveal < 0.15) continue;
+
+      const neighbors = grid.query(p, connDist);
+      for (let j = 0; j < neighbors.length; j++) {
+        const q = neighbors[j];
+        if (q === p) continue;
+        if (q.wingReveal < 0.15) continue;
+
+        const dx = q.x - p.x;
+        const dy = q.y - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > connDist) continue;
+
+        const alpha = (1 - dist / connDist) * Math.min(p.wingReveal, q.wingReveal) * 0.3;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(q.x, q.y);
+        ctx.strokeStyle = `rgba(210,130,50,${alpha})`;
+        ctx.stroke();
+      }
+    }
+  }
+
+  function animate(ts) {
+    time = ts || 0;
+    requestAnimationFrame(animate);
+
+    // Fade background with slight trail
+    ctx.fillStyle = 'rgba(26, 28, 24, 0.18)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Update mouse velocity
+    if (mouse.active) {
+      mouseVel.x = mouse.x - prevMouse.x;
+      mouseVel.y = mouse.y - prevMouse.y;
+      prevMouse.x = mouse.x;
+      prevMouse.y = mouse.y;
+    }
+
+    // Rebuild spatial hash
+    grid.clear();
+    for (let i = 0; i < particles.length; i++) {
+      grid.insert(particles[i]);
+    }
+
+    // Update particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const neighbors = grid.query(p, COHESION_RADIUS);
+
+      // Flocking with neighbors only
+      p.flockWith(neighbors);
+      p.avoidMouse();
+      p.wander();
+      p.stayInBounds();
+
+      // Ambient wind from flow field
+      const angle = flowAngle(p.x, p.y, time);
+      p.applyForce(Math.cos(angle) * 0.008, Math.sin(angle) * 0.008);
+
+      p.update();
+    }
+
+    drawConnections();
+
+    for (let i = 0; i < particles.length; i++) {
+      particles[i].draw();
+    }
+  }
+
+  // Override flock to accept neighbor list
+  Particle.prototype.flockWith = function(neighbors) {
+    let sepX = 0, sepY = 0, sepCount = 0;
+    let aliX = 0, aliY = 0, aliCount = 0;
+    let cohX = 0, cohY = 0, cohCount = 0;
+
+    for (let i = 0; i < neighbors.length; i++) {
+      const other = neighbors[i];
+      if (other === this) continue;
+      const dx = other.x - this.x;
+      const dy = other.y - this.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist < SEPARATION_DIST && dist > 0) {
+        sepX -= dx / dist;
+        sepY -= dy / dist;
+        sepCount++;
+      }
+      if (dist < ALIGNMENT_RADIUS) {
+        aliX += other.vx;
+        aliY += other.vy;
+        aliCount++;
+      }
+      if (dist < COHESION_RADIUS) {
+        cohX += other.x;
+        cohY += other.y;
+        cohCount++;
+      }
+    }
+
+    if (sepCount > 0) {
+      sepX /= sepCount; sepY /= sepCount;
+      const mag = Math.sqrt(sepX * sepX + sepY * sepY) || 1;
+      sepX = (sepX / mag) * MAX_SPEED - this.vx;
+      sepY = (sepY / mag) * MAX_SPEED - this.vy;
+      const fmag = Math.sqrt(sepX * sepX + sepY * sepY);
+      if (fmag > MAX_FORCE * 1.8) {
+        sepX = (sepX / fmag) * MAX_FORCE * 1.8;
+        sepY = (sepY / fmag) * MAX_FORCE * 1.8;
+      }
+      this.applyForce(sepX, sepY);
+    }
+
+    if (aliCount > 0) {
+      aliX /= aliCount; aliY /= aliCount;
+      const mag = Math.sqrt(aliX * aliX + aliY * aliY) || 1;
+      aliX = (aliX / mag) * MAX_SPEED - this.vx;
+      aliY = (aliY / mag) * MAX_SPEED - this.vy;
+      const fmag = Math.sqrt(aliX * aliX + aliY * aliY);
+      if (fmag > MAX_FORCE) {
+        aliX = (aliX / fmag) * MAX_FORCE;
+        aliY = (aliY / fmag) * MAX_FORCE;
+      }
+      this.applyForce(aliX * 0.8, aliY * 0.8);
+    }
+
+    if (cohCount > 0) {
+      cohX = cohX / cohCount - this.x;
+      cohY = cohY / cohCount - this.y;
+      const mag = Math.sqrt(cohX * cohX + cohY * cohY) || 1;
+      cohX = (cohX / mag) * MAX_SPEED - this.vx;
+      cohY = (cohY / mag) * MAX_SPEED - this.vy;
+      const fmag = Math.sqrt(cohX * cohX + cohY * cohY);
+      if (fmag > MAX_FORCE) {
+        cohX = (cohX / fmag) * MAX_FORCE;
+        cohY = (cohY / fmag) * MAX_FORCE;
+      }
+      this.applyForce(cohX * 0.6, cohY * 0.6);
+    }
+  };
+
+  // Mouse events
+  function onMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    let cx, cy;
+    if (e.touches) {
+      cx = e.touches[0].clientX - rect.left;
+      cy = e.touches[0].clientY - rect.top;
+    } else {
+      cx = e.clientX - rect.left;
+      cy = e.clientY - rect.top;
+    }
+    mouse.x = cx;
+    mouse.y = cy;
+    mouse.active = true;
+
+    if (!hasInteracted) {
+      hasInteracted = true;
+      info.classList.add('hidden');
+    }
+  }
+
+  function onLeave() {
+    mouse.active = false;
+  }
+
+  canvas.addEventListener('mousemove', onMove);
+  canvas.addEventListener('touchmove', (e) => { e.preventDefault(); onMove(e); }, { passive: false });
+  canvas.addEventListener('mouseleave', onLeave);
+  canvas.addEventListener('touchend', onLeave);
+
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

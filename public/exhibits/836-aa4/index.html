@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sympathetic Resonance</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a12;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 220, 0.5);
+  font-size: 13px;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+}
+#hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click and drag a node to disturb the lattice</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H, dpr;
+  const COLS = 18;
+  const ROWS = 12;
+  const REST_LENGTH_FACTOR = 0.85;
+  const SPRING_K = 0.012;
+  const DAMPING = 0.993;
+  const DIAGONAL_K = 0.005;
+
+  let nodes = [];
+  let springs = [];
+  let dragNode = null;
+  let mouseX = 0, mouseY = 0;
+  let interacted = false;
+  let trailCanvas, trailCtx;
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (trailCanvas) {
+      trailCanvas.width = W * dpr;
+      trailCanvas.height = H * dpr;
+      trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+
+  function init() {
+    trailCanvas = document.createElement('canvas');
+    trailCtx = trailCanvas.getContext('2d');
+    resize();
+
+    const spacingX = W / (COLS + 1);
+    const spacingY = H / (ROWS + 1);
+    const restLen = Math.min(spacingX, spacingY) * REST_LENGTH_FACTOR;
+
+    nodes = [];
+    springs = [];
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const x = (c + 1) * spacingX;
+        const y = (r + 1) * spacingY;
+        nodes.push({
+          x, y,
+          restX: x, restY: y,
+          vx: 0, vy: 0,
+          row: r, col: c,
+          radius: 3.5,
+          energy: 0,
+          pinned: false
+        });
+      }
+    }
+
+    function idx(r, c) { return r * COLS + c; }
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        // horizontal
+        if (c < COLS - 1) {
+          springs.push({ a: idx(r, c), b: idx(r, c + 1), rest: restLen, k: SPRING_K });
+        }
+        // vertical
+        if (r < ROWS - 1) {
+          springs.push({ a: idx(r, c), b: idx(r + 1, c), rest: restLen, k: SPRING_K });
+        }
+        // diagonal down-right
+        if (r < ROWS - 1 && c < COLS - 1) {
+          springs.push({ a: idx(r, c), b: idx(r + 1, c + 1), rest: restLen * Math.SQRT2, k: DIAGONAL_K });
+        }
+        // diagonal down-left
+        if (r < ROWS - 1 && c > 0) {
+          springs.push({ a: idx(r, c), b: idx(r + 1, c - 1), rest: restLen * Math.SQRT2, k: DIAGONAL_K });
+        }
+      }
+    }
+
+    // Anchor spring back to rest position
+    for (const n of nodes) {
+      n.anchorK = 0.0008;
+    }
+  }
+
+  function physics() {
+    // Spring forces
+    for (const s of springs) {
+      const a = nodes[s.a];
+      const b = nodes[s.b];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 0.001;
+      const displacement = dist - s.rest;
+      const force = s.k * displacement;
+      const fx = (dx / dist) * force;
+      const fy = (dy / dist) * force;
+
+      if (!a.pinned) { a.vx += fx; a.vy += fy; }
+      if (!b.pinned) { b.vx -= fx; b.vy -= fy; }
+    }
+
+    // Anchor springs (gentle pull back to rest)
+    for (const n of nodes) {
+      if (n.pinned) continue;
+      const dx = n.restX - n.x;
+      const dy = n.restY - n.y;
+      n.vx += dx * n.anchorK;
+      n.vy += dy * n.anchorK;
+    }
+
+    // Integrate
+    for (const n of nodes) {
+      if (n.pinned) continue;
+      n.vx *= DAMPING;
+      n.vy *= DAMPING;
+      n.x += n.vx;
+      n.y += n.vy;
+      n.energy = n.vx * n.vx + n.vy * n.vy;
+    }
+  }
+
+  function energyColor(energy) {
+    // Map energy to color: cool blue -> warm teal -> bright white
+    const t = Math.min(energy * 800, 1);
+    const t2 = t * t;
+
+    const r = Math.floor(60 + 195 * t2);
+    const g = Math.floor(80 + 175 * t);
+    const b_val = Math.floor(160 + 95 * Math.sqrt(t));
+    const a = 0.4 + 0.6 * t;
+
+    return `rgba(${r},${g},${b_val},${a})`;
+  }
+
+  function springColor(energyA, energyB) {
+    const e = (energyA + energyB) * 0.5;
+    const t = Math.min(e * 600, 1);
+    const alpha = 0.06 + 0.2 * t;
+    const r = Math.floor(50 + 140 * t * t);
+    const g = Math.floor(60 + 130 * t);
+    const b_val = Math.floor(120 + 80 * Math.sqrt(t));
+    return `rgba(${r},${g},${b_val},${alpha})`;
+  }
+
+  function draw() {
+    // Fade trails
+    trailCtx.fillStyle = 'rgba(10, 10, 18, 0.08)';
+    trailCtx.fillRect(0, 0, W, H);
+
+    // Draw energetic node trails on trail canvas
+    for (const n of nodes) {
+      if (n.energy > 0.0005) {
+        const t = Math.min(n.energy * 500, 1);
+        const radius = 2 + 4 * t;
+        trailCtx.beginPath();
+        trailCtx.arc(n.x, n.y, radius, 0, Math.PI * 2);
+        trailCtx.fillStyle = `rgba(100, 140, 220, ${0.03 + 0.12 * t})`;
+        trailCtx.fill();
+      }
+    }
+
+    // Main canvas
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0a0a12';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw trail layer
+    ctx.drawImage(trailCanvas, 0, 0, W, H);
+
+    // Draw springs
+    for (const s of springs) {
+      const a = nodes[s.a];
+      const b = nodes[s.b];
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = springColor(a.energy, b.energy);
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+
+    // Draw nodes
+    for (const n of nodes) {
+      const col = energyColor(n.energy);
+      const t = Math.min(n.energy * 800, 1);
+      const r = n.radius + 3 * t;
+
+      // Glow
+      if (t > 0.05) {
+        const glowR = r + 12 * t;
+        const grad = ctx.createRadialGradient(n.x, n.y, r * 0.3, n.x, n.y, glowR);
+        grad.addColorStop(0, `rgba(120, 170, 255, ${0.15 * t})`);
+        grad.addColorStop(1, 'rgba(120, 170, 255, 0)');
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, glowR, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+
+      // Node body
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+    }
+
+    // Draw drag indicator
+    if (dragNode) {
+      ctx.beginPath();
+      ctx.arc(dragNode.x, dragNode.y, 14, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(160, 200, 255, 0.25)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  function findClosestNode(x, y, maxDist) {
+    let closest = null;
+    let closestDist = maxDist * maxDist;
+    for (const n of nodes) {
+      const dx = n.x - x;
+      const dy = n.y - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < closestDist) {
+        closestDist = d2;
+        closest = n;
+      }
+    }
+    return closest;
+  }
+
+  // Mouse / touch handling
+  function getPos(e) {
+    if (e.touches) {
+      return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }
+    return { x: e.clientX, y: e.clientY };
+  }
+
+  function onDown(e) {
+    e.preventDefault();
+    const pos = getPos(e);
+    mouseX = pos.x;
+    mouseY = pos.y;
+    const node = findClosestNode(pos.x, pos.y, 50);
+    if (node) {
+      dragNode = node;
+      dragNode.pinned = true;
+      if (!interacted) {
+        interacted = true;
+        hint.classList.add('hidden');
+      }
+    }
+  }
+
+  function onMove(e) {
+    e.preventDefault();
+    const pos = getPos(e);
+    mouseX = pos.x;
+    mouseY = pos.y;
+    if (dragNode) {
+      dragNode.x = mouseX;
+      dragNode.y = mouseY;
+    }
+  }
+
+  function onUp(e) {
+    if (dragNode) {
+      dragNode.pinned = false;
+      // Give it a velocity impulse based on recent motion
+      const dx = mouseX - dragNode.restX;
+      const dy = mouseY - dragNode.restY;
+      dragNode.vx = dx * 0.05;
+      dragNode.vy = dy * 0.05;
+      dragNode = null;
+    }
+  }
+
+  canvas.addEventListener('mousedown', onDown);
+  canvas.addEventListener('mousemove', onMove);
+  canvas.addEventListener('mouseup', onUp);
+  canvas.addEventListener('mouseleave', onUp);
+  canvas.addEventListener('touchstart', onDown, { passive: false });
+  canvas.addEventListener('touchmove', onMove, { passive: false });
+  canvas.addEventListener('touchend', onUp);
+
+  window.addEventListener('resize', () => {
+    const oldW = W, oldH = H;
+    resize();
+    // Re-map node positions to new dimensions
+    const scaleX = W / oldW;
+    const scaleY = H / oldH;
+    for (const n of nodes) {
+      n.restX *= scaleX;
+      n.restY *= scaleY;
+      n.x *= scaleX;
+      n.y *= scaleY;
+    }
+    // Update spring rest lengths
+    const spacingX = W / (COLS + 1);
+    const spacingY = H / (ROWS + 1);
+    const restLen = Math.min(spacingX, spacingY) * REST_LENGTH_FACTOR;
+    for (const s of springs) {
+      const a = nodes[s.a];
+      const b = nodes[s.b];
+      const isDiag = (a.row !== b.row && a.col !== b.col);
+      s.rest = isDiag ? restLen * Math.SQRT2 : restLen;
+    }
+  });
+
+  // Gentle initial perturbation so it's not totally static on load
+  function initialBreeze() {
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    for (const n of nodes) {
+      const dx = n.x - cx;
+      const dy = n.y - cy;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const maxDist = Math.sqrt(W * W + H * H) * 0.5;
+      const falloff = Math.exp(-dist * 2 / maxDist);
+      const angle = Math.atan2(dy, dx) + Math.PI * 0.5;
+      const strength = 0.4 * falloff;
+      n.vx += Math.cos(angle) * strength + (Math.random() - 0.5) * 0.15;
+      n.vy += Math.sin(angle) * strength + (Math.random() - 0.5) * 0.15;
+    }
+  }
+
+  init();
+  initialBreeze();
+
+  function loop() {
+    physics();
+    physics(); // two substeps for stability
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  loop();
+})();
+</script>
+</body>
+</html>

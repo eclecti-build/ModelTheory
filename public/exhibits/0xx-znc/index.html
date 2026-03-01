@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #1a1612;
+  font-family: 'Courier New', monospace;
+  color: #a08060;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px;
+}
+#epoch-label {
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  opacity: 0.7;
+  transition: opacity 0.8s;
+}
+#time-display {
+  font-size: 13px;
+  opacity: 0.5;
+  text-align: right;
+  line-height: 1.6;
+}
+#interaction-hint {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  opacity: 0;
+  letter-spacing: 1px;
+  animation: fadeHint 6s ease-in-out 3s forwards;
+}
+@keyframes fadeHint {
+  0% { opacity: 0; }
+  20% { opacity: 0.4; }
+  80% { opacity: 0.4; }
+  100% { opacity: 0; }
+}
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<div id="overlay">
+  <div id="epoch-label"></div>
+  <div id="time-display"></div>
+  <div id="interaction-hint">click to seed uplift</div>
+</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('terrain');
+  const ctx = canvas.getContext('2d');
+
+  let W, H, cols, rows;
+  const CELL = 3;
+  let heightMap, waterMap, sedimentMap, hardnessMap;
+  let epoch = 0;
+  let totalYears = 0;
+  let yearsPerFrame = 800;
+  let currentEpochName = '';
+  let mouseX = -1, mouseY = -1;
+  let mouseDown = false;
+
+  // Perlin-like noise (simple value noise with interpolation)
+  const NOISE_SIZE = 256;
+  const noiseSeed = new Float64Array(NOISE_SIZE * NOISE_SIZE);
+  for (let i = 0; i < noiseSeed.length; i++) noiseSeed[i] = Math.random();
+
+  function noiseAt(x, y) {
+    const ix = ((x | 0) % NOISE_SIZE + NOISE_SIZE) % NOISE_SIZE;
+    const iy = ((y | 0) % NOISE_SIZE + NOISE_SIZE) % NOISE_SIZE;
+    const fx = x - Math.floor(x);
+    const fy = y - Math.floor(y);
+    const sx = fx * fx * (3 - 2 * fx);
+    const sy = fy * fy * (3 - 2 * fy);
+    const ix1 = (ix + 1) % NOISE_SIZE;
+    const iy1 = (iy + 1) % NOISE_SIZE;
+    const a = noiseSeed[iy * NOISE_SIZE + ix];
+    const b = noiseSeed[iy * NOISE_SIZE + ix1];
+    const c = noiseSeed[iy1 * NOISE_SIZE + ix];
+    const d = noiseSeed[iy1 * NOISE_SIZE + ix1];
+    return a + sx * (b - a) + sy * (c - a) + sx * sy * (a - b - c + d);
+  }
+
+  function fbm(x, y, octaves, lacunarity, gain) {
+    let val = 0, amp = 1, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += noiseAt(x * freq, y * freq) * amp;
+      max += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return val / max;
+  }
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cols = Math.ceil(W / CELL);
+    rows = Math.ceil(H / CELL);
+    initTerrain();
+  }
+
+  function initTerrain() {
+    const n = cols * rows;
+    heightMap = new Float64Array(n);
+    waterMap = new Float64Array(n);
+    sedimentMap = new Float64Array(n);
+    hardnessMap = new Float64Array(n);
+
+    for (let i = 0; i < noiseSeed.length; i++) noiseSeed[i] = Math.random();
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const idx = r * cols + c;
+        const nx = c / cols;
+        const ny = r / rows;
+
+        const base = fbm(nx * 8, ny * 8, 6, 2.0, 0.5);
+        const ridge = 1 - Math.abs(fbm(nx * 4 + 100, ny * 4 + 100, 4, 2.0, 0.55) * 2 - 1);
+        const detail = fbm(nx * 16 + 200, ny * 16 + 200, 3, 2.0, 0.4) * 0.15;
+
+        // Edge falloff
+        const edgeX = Math.min(nx, 1 - nx) * 4;
+        const edgeY = Math.min(ny, 1 - ny) * 4;
+        const edge = Math.min(1, Math.min(edgeX, edgeY));
+
+        heightMap[idx] = (base * 0.5 + ridge * 0.4 + detail) * edge;
+        hardnessMap[idx] = fbm(nx * 6 + 50, ny * 6 + 50, 3, 2.0, 0.5) * 0.8 + 0.2;
+        waterMap[idx] = 0;
+        sedimentMap[idx] = 0;
+      }
+    }
+    epoch++;
+    totalYears = 0;
+  }
+
+  // Hydraulic erosion step
+  function erodeStep() {
+    const n = cols * rows;
+    const newWater = new Float64Array(n);
+    const newSediment = new Float64Array(n);
+
+    // Rain
+    for (let i = 0; i < n; i++) {
+      waterMap[i] += 0.003 * (0.5 + 0.5 * Math.sin(i * 0.001 + epoch * 0.5));
+    }
+
+    // Flow simulation
+    for (let r = 1; r < rows - 1; r++) {
+      for (let c = 1; c < cols - 1; c++) {
+        const idx = r * cols + c;
+        const h = heightMap[idx] + waterMap[idx];
+
+        let totalDiff = 0;
+        const neighbors = [];
+        const dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+
+        for (const [dr, dc] of dirs) {
+          const nr = r + dr, nc = c + dc;
+          if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+          const ni = nr * cols + nc;
+          const nh = heightMap[ni] + waterMap[ni];
+          const diff = h - nh;
+          if (diff > 0) {
+            neighbors.push({ idx: ni, diff });
+            totalDiff += diff;
+          }
+        }
+
+        if (totalDiff > 0) {
+          const flowAmount = Math.min(waterMap[idx], totalDiff * 0.25);
+          for (const nb of neighbors) {
+            const fraction = nb.diff / totalDiff;
+            const flow = flowAmount * fraction;
+            newWater[nb.idx] += flow;
+            newWater[idx] -= flow;
+
+            // Carry sediment
+            const sedFlow = sedimentMap[idx] * fraction * 0.3;
+            newSediment[nb.idx] += sedFlow;
+            newSediment[idx] -= sedFlow;
+          }
+
+          // Erosion: pick up material based on flow speed and hardness
+          const speed = flowAmount;
+          const erosionRate = 0.002 * speed / (hardnessMap[idx] + 0.1);
+          const eroded = Math.min(erosionRate, heightMap[idx] * 0.01);
+          heightMap[idx] -= eroded;
+          sedimentMap[idx] += eroded;
+        }
+      }
+    }
+
+    // Apply flow changes
+    for (let i = 0; i < n; i++) {
+      waterMap[i] = Math.max(0, waterMap[i] + newWater[i]);
+      sedimentMap[i] = Math.max(0, sedimentMap[i] + newSediment[i]);
+
+      // Evaporation
+      waterMap[i] *= 0.96;
+
+      // Deposition
+      const capacity = waterMap[i] * 0.5;
+      if (sedimentMap[i] > capacity) {
+        const deposit = (sedimentMap[i] - capacity) * 0.1;
+        heightMap[i] += deposit;
+        sedimentMap[i] -= deposit;
+      }
+    }
+  }
+
+  // Thermal/wind erosion
+  function thermalErode() {
+    const talusAngle = 0.04;
+    for (let r = 1; r < rows - 1; r++) {
+      for (let c = 1; c < cols - 1; c++) {
+        const idx = r * cols + c;
+        const h = heightMap[idx];
+        const dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+        for (const [dr, dc] of dirs) {
+          const ni = (r + dr) * cols + (c + dc);
+          const diff = h - heightMap[ni];
+          if (diff > talusAngle) {
+            const move = (diff - talusAngle) * 0.25;
+            heightMap[idx] -= move;
+            heightMap[ni] += move;
+          }
+        }
+      }
+    }
+  }
+
+  // Tectonic uplift (slow, broad)
+  function tectonicUplift() {
+    const cx = (0.3 + 0.4 * Math.sin(epoch * 0.3)) * cols;
+    const cy = (0.3 + 0.4 * Math.cos(epoch * 0.2)) * rows;
+    const radius = Math.min(cols, rows) * 0.3;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const dx = c - cx, dy = r - cy;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < radius) {
+          const factor = (1 - dist / radius);
+          heightMap[r * cols + c] += factor * factor * 0.0004;
+        }
+      }
+    }
+  }
+
+  // Mouse-driven uplift
+  function mouseUplift() {
+    if (!mouseDown || mouseX < 0) return;
+    const mc = Math.floor(mouseX / CELL);
+    const mr = Math.floor(mouseY / CELL);
+    const radius = 25;
+    for (let r = Math.max(0, mr - radius); r < Math.min(rows, mr + radius); r++) {
+      for (let c = Math.max(0, mc - radius); c < Math.min(cols, mc + radius); c++) {
+        const dx = c - mc, dy = r - mr;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < radius) {
+          const factor = 1 - dist / radius;
+          heightMap[r * cols + c] += factor * factor * 0.003;
+        }
+      }
+    }
+  }
+
+  // Color palette: geological / earthy
+  function getColor(h, water, sediment, hardness) {
+    h = Math.max(0, Math.min(1, h));
+
+    // Deep ocean
+    if (h < 0.08) {
+      const t = h / 0.08;
+      return lerpColor(20, 25, 35, 30, 40, 55, t);
+    }
+    // Shallow water
+    if (h < 0.15) {
+      const t = (h - 0.08) / 0.07;
+      return lerpColor(30, 40, 55, 50, 65, 70, t);
+    }
+    // Coastal lowland
+    if (h < 0.22) {
+      const t = (h - 0.15) / 0.07;
+      return lerpColor(70, 80, 60, 100, 95, 70, t);
+    }
+    // Plains
+    if (h < 0.35) {
+      const t = (h - 0.22) / 0.13;
+      const r = 100 + t * 30 + sediment * 40;
+      const g = 90 + t * 15 + sediment * 20;
+      const b = 60 + sediment * 30;
+      return [r, g, b];
+    }
+    // Hills
+    if (h < 0.55) {
+      const t = (h - 0.35) / 0.20;
+      return lerpColor(130, 105, 75, 145, 120, 90, t);
+    }
+    // Mountain
+    if (h < 0.75) {
+      const t = (h - 0.55) / 0.20;
+      return lerpColor(140, 115, 85, 160, 145, 125, t);
+    }
+    // High peak / snow
+    const t = Math.min(1, (h - 0.75) / 0.25);
+    return lerpColor(160, 145, 125, 200, 195, 185, t);
+  }
+
+  function lerpColor(r1, g1, b1, r2, g2, b2, t) {
+    return [
+      r1 + (r2 - r1) * t,
+      g1 + (g2 - g1) * t,
+      b1 + (b2 - b1) * t
+    ];
+  }
+
+  // Render
+  function render() {
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const idx = r * cols + c;
+        const h = heightMap[idx];
+        const w = waterMap[idx];
+        const s = sedimentMap[idx];
+        const hard = hardnessMap[idx];
+
+        let [cr, cg, cb] = getColor(h, w, s, hard);
+
+        // Water tint
+        if (w > 0.01) {
+          const wt = Math.min(0.6, w * 8);
+          cr = cr * (1 - wt) + 30 * wt;
+          cg = cg * (1 - wt) + 50 * wt;
+          cb = cb * (1 - wt) + 80 * wt;
+        }
+
+        // Simple hillshading (light from top-left)
+        if (r > 0 && c > 0 && r < rows - 1 && c < cols - 1) {
+          const dzdx = heightMap[r * cols + (c + 1)] - heightMap[r * cols + (c - 1)];
+          const dzdy = heightMap[(r + 1) * cols + c] - heightMap[(r - 1) * cols + c];
+          const shade = 0.5 + (-dzdx + dzdy) * 8;
+          const sf = Math.max(0.4, Math.min(1.3, shade));
+          cr *= sf; cg *= sf; cb *= sf;
+        }
+
+        cr = Math.max(0, Math.min(255, cr | 0));
+        cg = Math.max(0, Math.min(255, cg | 0));
+        cb = Math.max(0, Math.min(255, cb | 0));
+
+        // Fill CELL x CELL block
+        for (let py = r * CELL; py < Math.min((r + 1) * CELL, H); py++) {
+          for (let px = c * CELL; px < Math.min((c + 1) * CELL, W); px++) {
+            const pi = (py * W + px) * 4;
+            data[pi] = cr;
+            data[pi + 1] = cg;
+            data[pi + 2] = cb;
+            data[pi + 3] = 255;
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  // Epoch names based on geological time
+  const epochNames = [
+    'Archean', 'Proterozoic', 'Cambrian', 'Ordovician', 'Silurian',
+    'Devonian', 'Carboniferous', 'Permian', 'Triassic', 'Jurassic',
+    'Cretaceous', 'Paleogene', 'Neogene', 'Quaternary'
+  ];
+
+  function getEpochName() {
+    return epochNames[(epoch - 1) % epochNames.length];
+  }
+
+  function formatYears(y) {
+    if (y >= 1e9) return (y / 1e9).toFixed(1) + ' billion years';
+    if (y >= 1e6) return (y / 1e6).toFixed(1) + ' million years';
+    if (y >= 1e3) return (y / 1e3).toFixed(0) + ' thousand years';
+    return y.toFixed(0) + ' years';
+  }
+
+  function updateUI() {
+    document.getElementById('epoch-label').textContent =
+      'Epoch ' + epoch + ': ' + getEpochName();
+    document.getElementById('time-display').textContent =
+      formatYears(totalYears) + ' elapsed';
+  }
+
+  // Check if terrain has gone flat, trigger new epoch
+  function checkReset() {
+    let maxH = 0, minH = 1;
+    const step = 20;
+    for (let i = 0; i < heightMap.length; i += step) {
+      if (heightMap[i] > maxH) maxH = heightMap[i];
+      if (heightMap[i] < minH) minH = heightMap[i];
+    }
+    if (maxH - minH < 0.03) {
+      // Reseed noise for new terrain
+      initTerrain();
+    }
+  }
+
+  let frameCount = 0;
+
+  function tick() {
+    frameCount++;
+
+    // Simulation steps
+    erodeStep();
+    if (frameCount % 3 === 0) thermalErode();
+    if (frameCount % 5 === 0) tectonicUplift();
+    mouseUplift();
+
+    totalYears += yearsPerFrame;
+
+    if (frameCount % 200 === 0) checkReset();
+    if (frameCount % 10 === 0) updateUI();
+
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  // Events
+  canvas.addEventListener('mousedown', (e) => {
+    mouseDown = true;
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+  canvas.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+  canvas.addEventListener('mouseup', () => { mouseDown = false; });
+  canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    mouseDown = true;
+    mouseX = e.touches[0].clientX;
+    mouseY = e.touches[0].clientY;
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    mouseX = e.touches[0].clientX;
+    mouseY = e.touches[0].clientY;
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+  window.addEventListener('resize', resize);
+  resize();
+  updateUI();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0e14;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  cursor: crosshair;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 180, 210, 0.5);
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  white-space: nowrap;
+}
+#info.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move to disturb the surface. click to anchor a source.</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  // Simulation grid (downsampled for performance)
+  const SCALE = 3;
+  let gw, gh;
+  let curr, prev, next;
+
+  // Wave sources
+  const anchors = [];
+  const MAX_ANCHORS = 12;
+
+  // Mouse state
+  let mx = -1, my = -1;
+  let mouseActive = false;
+  let lastInteraction = 0;
+  let infoHidden = false;
+
+  // Damping factor - controls how quickly waves fade
+  const DAMPING = 0.994;
+  // Propagation speed squared (< 0.5 for stability)
+  const C2 = 0.24;
+
+  function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    gw = Math.ceil(canvas.width / SCALE);
+    gh = Math.ceil(canvas.height / SCALE);
+
+    const len = gw * gh;
+    curr = new Float32Array(len);
+    prev = new Float32Array(len);
+    next = new Float32Array(len);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Pointer events
+  function onMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    mx = (clientX - rect.left) / SCALE;
+    my = (clientY - rect.top) / SCALE;
+    mouseActive = true;
+    lastInteraction = performance.now();
+    if (!infoHidden) {
+      info.classList.add('hidden');
+      infoHidden = true;
+    }
+  }
+
+  function onDown(e) {
+    onMove(e);
+    if (anchors.length >= MAX_ANCHORS) {
+      anchors.shift();
+    }
+    anchors.push({
+      x: mx,
+      y: my,
+      phase: Math.random() * Math.PI * 2,
+      freq: 0.06 + Math.random() * 0.04,
+      amp: 4 + Math.random() * 3,
+      birth: performance.now(),
+      life: 8000 + Math.random() * 12000
+    });
+  }
+
+  function onUp() {
+    mouseActive = false;
+  }
+
+  canvas.addEventListener('mousemove', onMove);
+  canvas.addEventListener('mousedown', onDown);
+  canvas.addEventListener('mouseup', onUp);
+  canvas.addEventListener('mouseleave', onUp);
+  canvas.addEventListener('touchmove', function(e) { e.preventDefault(); onMove(e); }, { passive: false });
+  canvas.addEventListener('touchstart', function(e) { e.preventDefault(); onDown(e); }, { passive: false });
+  canvas.addEventListener('touchend', onUp);
+
+  // Color mapping from wave height to pixel color
+  // Deep ocean palette: dark blue base, brighter crests, subtle warm highlights
+  function heightToColor(h) {
+    const abs = Math.abs(h);
+    const sign = h >= 0 ? 1 : -1;
+
+    // Base ocean color
+    let r = 10, g = 14, b = 22;
+
+    if (sign > 0) {
+      // Crests: cool blue-white
+      const t = Math.min(abs / 6, 1);
+      const t2 = t * t;
+      r += t * 40 + t2 * 140;
+      g += t * 70 + t2 * 160;
+      b += t * 110 + t2 * 180;
+    } else {
+      // Troughs: deeper blue-violet
+      const t = Math.min(abs / 6, 1);
+      r += t * 15 + t * t * 30;
+      g += t * 8;
+      b += t * 50 + t * t * 60;
+    }
+
+    return [Math.min(255, r | 0), Math.min(255, g | 0), Math.min(255, b | 0)];
+  }
+
+  let t = 0;
+
+  function step() {
+    const now = performance.now();
+
+    // Inject energy from mouse movement
+    if (mouseActive && mx >= 1 && mx < gw - 1 && my >= 1 && my < gh - 1) {
+      const ix = mx | 0;
+      const iy = my | 0;
+      const radius = 3;
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= radius * radius) {
+            const px = ix + dx;
+            const py = iy + dy;
+            if (px >= 0 && px < gw && py >= 0 && py < gh) {
+              const falloff = 1 - Math.sqrt(d2) / radius;
+              curr[py * gw + px] += 3.5 * falloff;
+            }
+          }
+        }
+      }
+    }
+
+    // Inject energy from anchored sources
+    for (let i = anchors.length - 1; i >= 0; i--) {
+      const a = anchors[i];
+      const age = now - a.birth;
+      if (age > a.life) {
+        anchors.splice(i, 1);
+        continue;
+      }
+      // Fade in and out
+      const fadeIn = Math.min(age / 500, 1);
+      const fadeOut = Math.min((a.life - age) / 2000, 1);
+      const envelope = fadeIn * fadeOut;
+      const val = Math.sin(a.phase + t * a.freq) * a.amp * envelope;
+
+      const ix = a.x | 0;
+      const iy = a.y | 0;
+      const radius = 2;
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const px = ix + dx;
+          const py = iy + dy;
+          if (px >= 0 && px < gw && py >= 0 && py < gh) {
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d <= radius) {
+              curr[py * gw + px] = val * (1 - d / radius);
+            }
+          }
+        }
+      }
+    }
+
+    // Wave equation: finite difference method
+    // next[i] = 2*curr[i] - prev[i] + C2*(neighbors - 4*curr[i])
+    for (let y = 1; y < gh - 1; y++) {
+      const row = y * gw;
+      for (let x = 1; x < gw - 1; x++) {
+        const i = row + x;
+        const laplacian = curr[i - 1] + curr[i + 1] + curr[i - gw] + curr[i + gw] - 4 * curr[i];
+        next[i] = (2 * curr[i] - prev[i] + C2 * laplacian) * DAMPING;
+      }
+    }
+
+    // Boundary: absorbing (set to zero)
+    for (let x = 0; x < gw; x++) {
+      next[x] = 0;
+      next[(gh - 1) * gw + x] = 0;
+    }
+    for (let y = 0; y < gh; y++) {
+      next[y * gw] = 0;
+      next[y * gw + gw - 1] = 0;
+    }
+
+    // Rotate buffers
+    const tmp = prev;
+    prev = curr;
+    curr = next;
+    next = tmp;
+
+    t++;
+  }
+
+  function render() {
+    const imgData = ctx.createImageData(canvas.width, canvas.height);
+    const pixels = imgData.data;
+
+    for (let sy = 0; sy < canvas.height; sy++) {
+      const gy = (sy / SCALE) | 0;
+      if (gy >= gh) continue;
+      const srcRow = gy * gw;
+      const dstRow = sy * canvas.width * 4;
+
+      for (let sx = 0; sx < canvas.width; sx++) {
+        const gx = (sx / SCALE) | 0;
+        if (gx >= gw) continue;
+
+        const h = curr[srcRow + gx];
+        const [r, g, b] = heightToColor(h);
+
+        const di = dstRow + sx * 4;
+        pixels[di] = r;
+        pixels[di + 1] = g;
+        pixels[di + 2] = b;
+        pixels[di + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+
+    // Draw subtle glow for anchor points
+    for (const a of anchors) {
+      const age = performance.now() - a.birth;
+      const fadeIn = Math.min(age / 500, 1);
+      const fadeOut = Math.min((a.life - age) / 2000, 1);
+      const alpha = fadeIn * fadeOut * 0.3;
+
+      const screenX = a.x * SCALE;
+      const screenY = a.y * SCALE;
+
+      ctx.beginPath();
+      ctx.arc(screenX, screenY, 6, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(120, 180, 220, ${alpha})`;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(screenX, screenY, 2, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(200, 230, 255, ${alpha * 1.5})`;
+      ctx.fill();
+    }
+  }
+
+  // Ambient sources: slow background waves that give the surface life
+  function addAmbient() {
+    const margin = 0.15;
+    anchors.push({
+      x: margin * gw + Math.random() * gw * (1 - 2 * margin),
+      y: margin * gh + Math.random() * gh * (1 - 2 * margin),
+      phase: Math.random() * Math.PI * 2,
+      freq: 0.02 + Math.random() * 0.02,
+      amp: 1.5 + Math.random() * 1,
+      birth: performance.now(),
+      life: 15000 + Math.random() * 10000
+    });
+  }
+
+  // Seed a few ambient sources
+  addAmbient();
+  addAmbient();
+
+  setInterval(function() {
+    if (anchors.length < 4) {
+      addAmbient();
+    }
+  }, 6000);
+
+  function loop() {
+    step();
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Model Lab</title>
+    <meta name="color-scheme" content="dark light" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="brand__title">Tiny Model Lab</div>
+          <div class="brand__subtitle">Edit a finite structure. Test a sentence. Get a witness or a counterexample.</div>
+        </div>
+        <div class="top__actions">
+          <button class="btn btn--ghost" id="btnReset" type="button" title="Reset to a small random model">
+            Reset
+          </button>
+          <button class="btn" id="btnSurprise" type="button" title="Randomize predicates and relation">
+            Surprise me
+          </button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel panel--controls" aria-label="Model controls">
+          <div class="card">
+            <div class="card__title">Domain</div>
+            <div class="row row--tight">
+              <label class="label" for="domainSize">Size</label>
+              <input id="domainSize" class="range" type="range" min="1" max="9" value="5" />
+              <div class="pill" id="domainSizeValue" aria-live="polite">5</div>
+            </div>
+            <div class="hint">
+              Elements are named <span class="mono">a0</span>, <span class="mono">a1</span>, and so on.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card__title">Unary predicates</div>
+            <div class="hint">Toggle <span class="mono">P(x)</span> and <span class="mono">Q(x)</span> on each element.</div>
+            <div id="unaryTable" class="table" role="group" aria-label="Unary predicates table"></div>
+          </div>
+
+          <div class="card">
+            <div class="card__title">Binary relation</div>
+            <div class="row row--split">
+              <div class="hint">Edit <span class="mono">R(x,y)</span> as a grid.</div>
+              <div class="miniActions">
+                <button class="btn btn--small btn--ghost" id="btnClearR" type="button">Clear</button>
+                <button class="btn btn--small btn--ghost" id="btnMakeSym" type="button">Symmetric</button>
+                <button class="btn btn--small btn--ghost" id="btnMakeRef" type="button">Reflexive</button>
+              </div>
+            </div>
+            <div id="binaryGrid" class="grid" role="group" aria-label="Binary relation grid"></div>
+          </div>
+        </section>
+
+        <section class="panel panel--view" aria-label="Model view and formula tester">
+          <div class="card card--canvas">
+            <div class="card__title">View</div>
+            <div class="canvasWrap">
+              <canvas id="modelCanvas"></canvas>
+              <div class="legend" aria-label="Legend">
+                <div class="legend__row">
+                  <span class="swatch swatch--p"></span><span class="mono">P</span>
+                  <span class="swatch swatch--q"></span><span class="mono">Q</span>
+                  <span class="swatch swatch--r"></span><span class="mono">R</span>
+                </div>
+                <div class="legend__row legend__row--small">
+                  <span class="mono">Tip:</span> drag the canvas to rotate the layout.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card__title">Test formulas</div>
+            <div class="hint">
+              One formula per line. Supported: <span class="mono">forall</span>, <span class="mono">exists</span>, <span class="mono">!</span>,
+              <span class="mono">&</span>, <span class="mono">|</span>, <span class="mono">-&gt;</span>, <span class="mono">&lt;-&gt;</span>,
+              predicates <span class="mono">P(x)</span>, <span class="mono">Q(x)</span>, <span class="mono">R(x,y)</span>, and equality <span class="mono">x=y</span>.
+            </div>
+            <textarea id="formulaInput" class="textarea" spellcheck="false"></textarea>
+            <div class="row row--split row--padTop">
+              <div class="hint mono" id="parseStatus" aria-live="polite"></div>
+              <button class="btn" id="btnCheck" type="button">Check</button>
+            </div>
+            <div class="results" id="results" role="status" aria-live="polite"></div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="foot__left">
+          This is a tiny evaluator. It brute-forces quantifiers over a small domain.
+        </div>
+        <div class="foot__right mono" id="perfNote"></div>
+      </footer>
+    </div>
+
+    <noscript>
+      <div style="padding: 16px; font-family: system-ui, sans-serif;">
+        This exhibit needs JavaScript.
+      </div>
+    </noscript>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

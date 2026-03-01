@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interference Field</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #000000;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  cursor: crosshair;
+}
+#hint {
+  position: fixed;
+  bottom: 24px;
+  left: 0; right: 0;
+  text-align: center;
+  color: rgba(255,255,255,0.2);
+  font: 11px/1.4 monospace;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  z-index: 10;
+  transition: opacity 3s ease;
+}
+#hint.hide { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hint">move to interfere / scroll to tune density / click to shift pattern</div>
+
+<script>
+const canvas = document.getElementById('gl');
+const hint = document.getElementById('hint');
+const gl = canvas.getContext('webgl', { antialias: false });
+
+if (!gl) {
+  document.body.style.cssText = 'display:flex;align-items:center;justify-content:center;background:#000';
+  document.body.innerHTML = '<p style="color:#444;font:14px monospace">WebGL required</p>';
+  throw new Error('no webgl');
+}
+
+gl.getExtension('OES_standard_derivatives');
+
+let W, H, dpr;
+let mouseX = 0.5, mouseY = 0.5;
+let targetMX = 0.5, targetMY = 0.5;
+let density = 40.0;
+let targetDensity = 40.0;
+let mode = 0;
+let startTime = performance.now();
+let interacted = false;
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+
+const VERT = `
+attribute vec2 a_pos;
+void main() {
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+const FRAG = `
+#extension GL_OES_standard_derivatives : enable
+precision highp float;
+
+uniform vec2 u_res;
+uniform vec2 u_mouse;
+uniform float u_time;
+uniform float u_density;
+uniform int u_mode;
+
+#define PI 3.14159265359
+#define TAU 6.28318530718
+
+float linegrid(vec2 p, float angle, float freq) {
+  float c = cos(angle), s = sin(angle);
+  float v = p.x * c + p.y * s;
+  float phase = v * freq;
+  float d = abs(fract(phase) - 0.5) * 2.0;
+  float fw = fwidth(phase);
+  return smoothstep(0.5 - fw * 1.5, 0.5 + fw * 1.5, d);
+}
+
+float ringset(vec2 p, vec2 center, float freq) {
+  float r = length(p - center);
+  float phase = r * freq;
+  float d = abs(fract(phase) - 0.5) * 2.0;
+  float fw = fwidth(phase);
+  return smoothstep(0.5 - fw * 1.5, 0.5 + fw * 1.5, d);
+}
+
+float spokeset(vec2 p, vec2 center, float count) {
+  float a = atan(p.y - center.y, p.x - center.x);
+  float phase = a / TAU * count;
+  float d = abs(fract(phase) - 0.5) * 2.0;
+  float fw = fwidth(phase);
+  return smoothstep(0.5 - fw * 1.5, 0.5 + fw * 1.5, d);
+}
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec2 p = (gl_FragCoord.xy - u_res * 0.5) / min(u_res.x, u_res.y);
+  float t = u_time;
+  float mx = u_mouse.x;
+  float my = u_mouse.y;
+
+  float baseAngle = mx * PI * 0.5;
+  float spread = my * 0.4;
+  float freq = u_density;
+
+  float v = 0.0;
+
+  if (u_mode == 0) {
+    // Two line grids with slight angle difference
+    float g1 = linegrid(p, baseAngle + 0.008 * sin(t * 0.23), freq);
+    float g2 = linegrid(p, baseAngle + spread + 0.008 * cos(t * 0.19), freq * (1.0 + my * 0.08));
+    v = g1 * g2;
+  } else if (u_mode == 1) {
+    // Two sets of concentric circles from offset centers
+    vec2 c1 = vec2(-mx * 0.25 + 0.015 * sin(t * 0.17), -0.08);
+    vec2 c2 = vec2(mx * 0.25 + 0.015 * cos(t * 0.14), 0.08);
+    v = ringset(p, c1, freq) * ringset(p, c2, freq);
+  } else if (u_mode == 2) {
+    // Spokes crossed with line grid
+    float g = linegrid(p, baseAngle, freq);
+    float s = spokeset(p, vec2(0.0), freq * 1.2);
+    v = g * s;
+  } else {
+    // Three grids at 60 degree intervals
+    float a1 = baseAngle;
+    float a2 = baseAngle + PI / 3.0 + spread;
+    float a3 = baseAngle + PI * 2.0 / 3.0 - spread * 0.6;
+    float g1 = linegrid(p, a1, freq);
+    float g2 = linegrid(p, a2, freq * (1.0 + 0.015 * sin(t * 0.11)));
+    float g3 = linegrid(p, a3, freq);
+    v = g1 * g2 * g3;
+  }
+
+  // Subtle warm/cool color shift
+  vec3 warm = vec3(1.0, 0.96, 0.90);
+  vec3 cool = vec3(0.90, 0.94, 1.0);
+  float colorPhase = float(u_mode) * 0.3 + t * 0.015 + p.x * 0.08;
+  vec3 tint = mix(warm, cool, 0.5 + 0.5 * sin(colorPhase));
+
+  vec3 col = v * tint;
+
+  // Vignette
+  float vig = 1.0 - 0.2 * pow(length(uv - 0.5) * 1.4, 2.0);
+  col *= max(vig, 0.0);
+
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+function makeShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error('Shader error:', gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+function buildProgram() {
+  const vs = makeShader(gl.VERTEX_SHADER, VERT);
+  const fs = makeShader(gl.FRAGMENT_SHADER, FRAG);
+  if (!vs || !fs) return null;
+
+  const p = gl.createProgram();
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error('Link error:', gl.getProgramInfoLog(p));
+    return null;
+  }
+  return p;
+}
+
+const prog = buildProgram();
+if (!prog) {
+  document.body.style.cssText = 'display:flex;align-items:center;justify-content:center;background:#000';
+  document.body.innerHTML = '<p style="color:#444;font:14px monospace">Shader compilation failed</p>';
+  throw new Error('shader failed');
+}
+
+gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+
+const aPos = gl.getAttribLocation(prog, 'a_pos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+const loc = {
+  res: gl.getUniformLocation(prog, 'u_res'),
+  mouse: gl.getUniformLocation(prog, 'u_mouse'),
+  time: gl.getUniformLocation(prog, 'u_time'),
+  density: gl.getUniformLocation(prog, 'u_density'),
+  mode: gl.getUniformLocation(prog, 'u_mode'),
+};
+
+function frame() {
+  const t = (performance.now() - startTime) / 1000.0;
+
+  mouseX += (targetMX - mouseX) * 0.04;
+  mouseY += (targetMY - mouseY) * 0.04;
+  density += (targetDensity - density) * 0.06;
+
+  gl.uniform2f(loc.res, canvas.width, canvas.height);
+  gl.uniform2f(loc.mouse, mouseX, mouseY);
+  gl.uniform1f(loc.time, t);
+  gl.uniform1f(loc.density, density);
+  gl.uniform1i(loc.mode, mode);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(frame);
+}
+
+function onInteract() {
+  if (!interacted) {
+    interacted = true;
+    hint.classList.add('hide');
+  }
+}
+
+canvas.addEventListener('mousemove', e => {
+  targetMX = e.clientX / W;
+  targetMY = 1.0 - e.clientY / H;
+  onInteract();
+});
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const touch = e.touches[0];
+  targetMX = touch.clientX / W;
+  targetMY = 1.0 - touch.clientY / H;
+  onInteract();
+}, { passive: false });
+
+canvas.addEventListener('click', () => {
+  mode = (mode + 1) % 4;
+});
+
+window.addEventListener('wheel', e => {
+  targetDensity = Math.max(8, Math.min(120, targetDensity + e.deltaY * 0.05));
+  onInteract();
+}, { passive: true });
+
+window.addEventListener('resize', resize);
+
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

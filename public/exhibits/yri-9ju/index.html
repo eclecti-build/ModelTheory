@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050510;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 170, 220, 0.5);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  white-space: nowrap;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">touch the surface</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Wave sources: each interaction creates a source that expands and fades
+  const sources = [];
+  const MAX_SOURCES = 80;
+
+  // Memory traces: old wave patterns that linger as faint echoes
+  const traces = [];
+  const MAX_TRACES = 200;
+
+  // Ambient drift sources that move slowly across the field
+  const drifters = [];
+  const NUM_DRIFTERS = 3;
+
+  for (let i = 0; i < NUM_DRIFTERS; i++) {
+    drifters.push({
+      x: Math.random() * 2000,
+      y: Math.random() * 2000,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: (Math.random() - 0.5) * 0.3,
+      freq: 0.008 + Math.random() * 0.006,
+      amp: 0.15 + Math.random() * 0.1,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+
+  let hintHidden = false;
+  let lastInteraction = 0;
+  let mouseDown = false;
+  let mouseX = 0, mouseY = 0;
+
+  function addSource(x, y, strength) {
+    if (!hintHidden) {
+      hintHidden = true;
+      hint.classList.add('hidden');
+    }
+    lastInteraction = performance.now();
+
+    if (sources.length >= MAX_SOURCES) {
+      sources.shift();
+    }
+    sources.push({
+      x: x,
+      y: y,
+      birth: performance.now(),
+      strength: strength || 1,
+      radius: 0,
+      hue: 200 + Math.random() * 40
+    });
+  }
+
+  function addTrace(x, y, radius, alpha, hue) {
+    if (traces.length >= MAX_TRACES) {
+      traces.shift();
+    }
+    traces.push({
+      x: x,
+      y: y,
+      radius: radius,
+      alpha: alpha,
+      hue: hue,
+      birth: performance.now()
+    });
+  }
+
+  // Mouse/touch handlers
+  canvas.addEventListener('mousedown', function(e) {
+    mouseDown = true;
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    addSource(e.clientX, e.clientY, 1.2);
+  });
+
+  canvas.addEventListener('mousemove', function(e) {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    if (mouseDown) {
+      let dx = e.movementX || 0;
+      let dy = e.movementY || 0;
+      let speed = Math.sqrt(dx * dx + dy * dy);
+      if (speed > 3) {
+        addSource(e.clientX, e.clientY, 0.4 + Math.min(speed * 0.05, 0.8));
+      }
+    }
+  });
+
+  canvas.addEventListener('mouseup', function() { mouseDown = false; });
+  canvas.addEventListener('mouseleave', function() { mouseDown = false; });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    for (let t of e.changedTouches) {
+      addSource(t.clientX, t.clientY, 1.2);
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    for (let t of e.changedTouches) {
+      addSource(t.clientX, t.clientY, 0.5);
+    }
+  }, { passive: false });
+
+  // Click creates a stronger burst
+  canvas.addEventListener('dblclick', function(e) {
+    for (let i = 0; i < 5; i++) {
+      let angle = (i / 5) * Math.PI * 2;
+      let dist = 20;
+      addSource(e.clientX + Math.cos(angle) * dist, e.clientY + Math.sin(angle) * dist, 1.5);
+    }
+  });
+
+  // Simulation parameters
+  const WAVE_SPEED = 120; // pixels per second
+  const WAVE_DECAY = 3.5; // seconds to full fade
+  const TRACE_DECAY = 12; // seconds for traces to fade
+
+  // Pixel grid for the wave heightfield
+  // We use a coarser grid and interpolate for performance
+  const CELL = 6;
+  let cols, rows;
+  let grid;
+
+  function initGrid() {
+    cols = Math.ceil(W / CELL) + 1;
+    rows = Math.ceil(H / CELL) + 1;
+    grid = new Float32Array(cols * rows);
+  }
+  initGrid();
+  window.addEventListener('resize', function() {
+    resize();
+    initGrid();
+  });
+
+  function computeGrid(now) {
+    grid.fill(0);
+    const nowSec = now / 1000;
+
+    // Drifter ambient waves
+    for (let d of drifters) {
+      d.x += d.vx;
+      d.y += d.vy;
+      // Wrap around
+      if (d.x < -200) d.x = W + 200;
+      if (d.x > W + 200) d.x = -200;
+      if (d.y < -200) d.y = H + 200;
+      if (d.y > H + 200) d.y = -200;
+    }
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        let px = c * CELL;
+        let py = r * CELL;
+        let val = 0;
+
+        // Ambient waves from drifters
+        for (let d of drifters) {
+          let dx = px - d.x;
+          let dy = py - d.y;
+          let dist = Math.sqrt(dx * dx + dy * dy);
+          val += Math.sin(dist * d.freq + nowSec * 1.2 + d.phase) * d.amp;
+        }
+
+        // Active wave sources
+        for (let s of sources) {
+          let age = (now - s.birth) / 1000;
+          if (age > WAVE_DECAY) continue;
+          let dx = px - s.x;
+          let dy = py - s.y;
+          let dist = Math.sqrt(dx * dx + dy * dy);
+          let waveRadius = age * WAVE_SPEED;
+          let ringDist = Math.abs(dist - waveRadius);
+          let envelope = Math.exp(-ringDist * 0.04) * (1 - age / WAVE_DECAY);
+          let wave = Math.sin(dist * 0.06 - age * 8) * envelope * s.strength;
+          val += wave;
+        }
+
+        grid[r * cols + c] = val;
+      }
+    }
+  }
+
+  // Color palette: deep ocean blues, teal, with warm highlights
+  function waveColor(val, x, y) {
+    let abs = Math.abs(val);
+    let sign = val >= 0 ? 1 : -1;
+
+    // Base color shifts with wave height
+    let r, g, b;
+
+    if (sign > 0) {
+      // Positive: blue-teal highlights
+      r = 15 + abs * 60;
+      g = 25 + abs * 120;
+      b = 60 + abs * 160;
+    } else {
+      // Negative: deep indigo
+      r = 8 + abs * 30;
+      g = 10 + abs * 40;
+      b = 30 + abs * 100;
+    }
+
+    // Bright crests get a warm tint
+    if (abs > 0.7) {
+      let bright = (abs - 0.7) / 0.3;
+      r += bright * 80;
+      g += bright * 50;
+    }
+
+    return [
+      Math.min(255, Math.max(0, r | 0)),
+      Math.min(255, Math.max(0, g | 0)),
+      Math.min(255, Math.max(0, b | 0))
+    ];
+  }
+
+  // Render the wave field
+  let imgData;
+
+  function render(now) {
+    // Clear
+    ctx.fillStyle = '#050510';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw memory traces first (underneath)
+    let traceI = traces.length;
+    while (traceI--) {
+      let tr = traces[traceI];
+      let age = (now - tr.birth) / 1000;
+      if (age > TRACE_DECAY) {
+        traces.splice(traceI, 1);
+        continue;
+      }
+      let alpha = (1 - age / TRACE_DECAY) * tr.alpha * 0.12;
+      if (alpha < 0.005) continue;
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, tr.radius, 0, Math.PI * 2);
+      ctx.strokeStyle = 'hsla(' + tr.hue + ', 60%, 50%, ' + alpha + ')';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Compute wave heightfield
+    computeGrid(now);
+
+    // Render wave as shaded cells
+    // Use imageData for performance on the coarse grid
+    if (!imgData || imgData.width !== cols || imgData.height !== rows) {
+      imgData = ctx.createImageData(cols, rows);
+    }
+    let data = imgData.data;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        let val = grid[r * cols + c];
+        let [cr, cg, cb] = waveColor(val, c * CELL, r * CELL);
+        let idx = (r * cols + c) * 4;
+        data[idx] = cr;
+        data[idx + 1] = cg;
+        data[idx + 2] = cb;
+        data[idx + 3] = 255;
+      }
+    }
+
+    // Draw the small imageData scaled up
+    // Use a temp canvas for nearest-neighbor scaling
+    if (!render.tmpCanvas || render.tmpCanvas.width !== cols) {
+      render.tmpCanvas = document.createElement('canvas');
+      render.tmpCanvas.width = cols;
+      render.tmpCanvas.height = rows;
+      render.tmpCtx = render.tmpCanvas.getContext('2d');
+    }
+    if (render.tmpCanvas.height !== rows) {
+      render.tmpCanvas.height = rows;
+    }
+    render.tmpCtx.putImageData(imgData, 0, 0);
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(render.tmpCanvas, 0, 0, cols, rows, 0, 0, W, H);
+
+    // Draw glowing dots at recent source locations
+    for (let s of sources) {
+      let age = (now - s.birth) / 1000;
+      if (age > 1.5) continue;
+      let alpha = (1 - age / 1.5) * 0.6 * s.strength;
+      let radius = 2 + age * 15;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, radius, 0, Math.PI * 2);
+      let grad = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, radius);
+      grad.addColorStop(0, 'hsla(' + s.hue + ', 80%, 75%, ' + alpha + ')');
+      grad.addColorStop(1, 'hsla(' + s.hue + ', 80%, 75%, 0)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+
+    // Spawn traces from active waves that are at the right age
+    for (let s of sources) {
+      let age = (now - s.birth) / 1000;
+      // Leave a trace ring at specific radii
+      let nextTraceRadius = (s._lastTrace || 0) + 40;
+      let currentRadius = age * WAVE_SPEED;
+      if (currentRadius > nextTraceRadius && age < WAVE_DECAY * 0.7) {
+        addTrace(s.x, s.y, currentRadius, s.strength * 0.8, s.hue);
+        s._lastTrace = currentRadius;
+      }
+    }
+
+    // Clean up dead sources
+    let i = sources.length;
+    while (i--) {
+      if ((now - sources[i].birth) / 1000 > WAVE_DECAY) {
+        sources.splice(i, 1);
+      }
+    }
+  }
+
+  // Light caustics overlay for extra depth
+  function drawCaustics(now) {
+    let t = now / 1000;
+    ctx.globalCompositeOperation = 'screen';
+
+    for (let i = 0; i < 4; i++) {
+      let cx = W * 0.5 + Math.sin(t * 0.2 + i * 1.7) * W * 0.3;
+      let cy = H * 0.5 + Math.cos(t * 0.15 + i * 2.1) * H * 0.3;
+      let radius = 150 + Math.sin(t * 0.3 + i) * 50;
+      let alpha = 0.015 + Math.sin(t * 0.4 + i * 0.8) * 0.008;
+
+      let grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+      grad.addColorStop(0, 'rgba(60, 140, 200, ' + alpha + ')');
+      grad.addColorStop(0.5, 'rgba(40, 100, 180, ' + (alpha * 0.5) + ')');
+      grad.addColorStop(1, 'rgba(20, 60, 120, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // Subtle vignette
+  function drawVignette() {
+    let grad = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+    grad.addColorStop(0, 'rgba(5, 5, 16, 0)');
+    grad.addColorStop(1, 'rgba(5, 5, 16, 0.4)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function loop(now) {
+    render(now);
+    drawCaustics(now);
+    drawVignette();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

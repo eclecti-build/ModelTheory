@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Satisfaction Field</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="c" aria-label="Generative field canvas"></canvas>
+
+      <section id="hud" aria-label="Controls">
+        <header class="hud-top">
+          <div class="title">
+            <div class="h1">Satisfaction Field</div>
+            <div class="sub">
+              Paint a constraint. The field tries to make it true.
+            </div>
+          </div>
+          <div class="hud-actions">
+            <button id="btnHelp" class="btn" type="button" aria-pressed="true" title="Toggle help">
+              Help
+            </button>
+            <button id="btnMode" class="btn" type="button" aria-pressed="false" title="Toggle paint or erase">
+              Mode: Paint
+            </button>
+            <button id="btnReset" class="btn" type="button" title="Reset field">
+              Reset
+            </button>
+          </div>
+        </header>
+
+        <div id="help">
+          <div class="help-line"><span class="k">Drag</span> paint, <span class="k">right drag</span> erase, or tap <span class="k">Mode</span>.</div>
+          <div class="help-line"><span class="k">Space</span> pause, <span class="k">H</span> hide panel.</div>
+          <div class="help-line">Audio needs a click. It stays local.</div>
+        </div>
+
+        <div class="grid">
+          <label class="row">
+            <span>Brush</span>
+            <input id="brush" type="range" min="2" max="64" step="1" value="18" />
+            <span class="readout" id="brushOut"></span>
+          </label>
+
+          <label class="row">
+            <span>Diffusion</span>
+            <input id="diffusion" type="range" min="0" max="1" step="0.001" value="0.18" />
+            <span class="readout" id="diffusionOut"></span>
+          </label>
+
+          <label class="row">
+            <span>Reaction</span>
+            <input id="reaction" type="range" min="0" max="1" step="0.001" value="0.62" />
+            <span class="readout" id="reactionOut"></span>
+          </label>
+
+          <label class="row">
+            <span>Entropy</span>
+            <input id="entropy" type="range" min="0" max="1" step="0.001" value="0.06" />
+            <span class="readout" id="entropyOut"></span>
+          </label>
+
+          <label class="row">
+            <span>Speed</span>
+            <input id="speed" type="range" min="1" max="12" step="1" value="6" />
+            <span class="readout" id="speedOut"></span>
+          </label>
+
+          <div class="row split">
+            <button id="btnAudio" class="btn" type="button" aria-pressed="false" title="Toggle audio">
+              Audio
+            </button>
+            <select id="palette" class="select" aria-label="Palette">
+              <option value="ink">Ink</option>
+              <option value="ember">Ember</option>
+              <option value="glacier">Glacier</option>
+              <option value="orchard">Orchard</option>
+            </select>
+          </div>
+        </div>
+
+        <footer class="hud-bottom">
+          <div class="meter">
+            <div class="meter-label">Tension</div>
+            <div class="bar"><div id="tensionBar" class="fill"></div></div>
+            <div id="tensionText" class="meter-text">0.00</div>
+          </div>
+          <div id="status" class="status">Starting…</div>
+        </footer>
+      </section>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

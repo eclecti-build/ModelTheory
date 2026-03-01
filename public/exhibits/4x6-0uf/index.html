@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0e17;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 170, 210, 0.5);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  transition: opacity 1.5s ease;
+}
+
+#info.faded { opacity: 0; }
+
+#title-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 10;
+  opacity: 1;
+  transition: opacity 3s ease;
+}
+
+#title-overlay.faded { opacity: 0; }
+
+#title-overlay h1 {
+  color: rgba(160, 200, 240, 0.7);
+  font-size: clamp(24px, 5vw, 48px);
+  font-weight: 300;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+#title-overlay p {
+  color: rgba(120, 160, 200, 0.4);
+  font-size: clamp(10px, 1.5vw, 14px);
+  letter-spacing: 0.15em;
+}
+</style>
+</head>
+<body>
+
+<div id="title-overlay">
+  <h1>Tidal Memory</h1>
+  <p>click to place attractors &middot; hold to pull</p>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<div id="info">click anywhere</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const titleOverlay = document.getElementById('title-overlay');
+  const infoEl = document.getElementById('info');
+
+  let W, H, dpr;
+  let particles = [];
+  let attractors = [];
+  let mouse = { x: -1000, y: -1000, down: false, active: false };
+  let time = 0;
+  let interacted = false;
+  let frameCount = 0;
+
+  const PARTICLE_COUNT = 2800;
+  const TRAIL_ALPHA = 0.012;
+  const BASE_SPEED = 0.3;
+  const ATTRACTOR_STRENGTH = 120;
+  const ATTRACTOR_DECAY = 0.997;
+  const ATTRACTOR_MIN = 5;
+  const MOUSE_STRENGTH = 200;
+  const NOISE_SCALE = 0.0015;
+  const NOISE_TIME_SCALE = 0.0003;
+
+  // Simple value noise
+  const PERM = new Uint8Array(512);
+  const GRAD = new Float32Array(512);
+  (function initNoise() {
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = p[i]; p[i] = p[j]; p[j] = tmp;
+    }
+    for (let i = 0; i < 512; i++) {
+      PERM[i] = p[i & 255];
+      GRAD[i] = (Math.random() - 0.5) * 2;
+    }
+  })();
+
+  function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+  function lerp(a, b, t) { return a + t * (b - a); }
+
+  function noise2d(x, y) {
+    const xi = Math.floor(x) & 255;
+    const yi = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = fade(xf);
+    const v = fade(yf);
+
+    const aa = PERM[PERM[xi] + yi];
+    const ab = PERM[PERM[xi] + yi + 1];
+    const ba = PERM[PERM[xi + 1] + yi];
+    const bb = PERM[PERM[xi + 1] + yi + 1];
+
+    return lerp(
+      lerp(GRAD[aa] * xf + GRAD[aa + 128] * yf,
+           GRAD[ba] * (xf - 1) + GRAD[ba + 128] * yf, u),
+      lerp(GRAD[ab] * xf + GRAD[ab + 128] * (yf - 1),
+           GRAD[bb] * (xf - 1) + GRAD[bb + 128] * (yf - 1), u),
+      v
+    );
+  }
+
+  function noise3d(x, y, z) {
+    return noise2d(x + z * 31.7, y + z * 17.3) * 0.6 +
+           noise2d(x * 2.1 + z * 7.9, y * 2.1) * 0.3 +
+           noise2d(x * 4.3, y * 4.3 + z * 3.1) * 0.1;
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // Color palette: deep ocean blues, teals, hints of silver
+  const PALETTE = [
+    [60, 130, 190],
+    [40, 100, 160],
+    [80, 160, 200],
+    [100, 180, 220],
+    [50, 90, 140],
+    [120, 190, 210],
+    [70, 120, 170],
+    [140, 200, 230],
+    [30, 80, 130],
+    [90, 150, 190],
+  ];
+
+  function createParticle() {
+    const c = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: 0,
+      vy: 0,
+      r: c[0],
+      g: c[1],
+      b: c[2],
+      alpha: 0.15 + Math.random() * 0.45,
+      size: 0.6 + Math.random() * 1.4,
+      life: Math.random(),
+      speed: 0.5 + Math.random() * 1.0,
+    };
+  }
+
+  function initParticles() {
+    particles = [];
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      particles.push(createParticle());
+    }
+  }
+
+  function addAttractor(x, y, strength) {
+    attractors.push({
+      x: x,
+      y: y,
+      strength: strength || ATTRACTOR_STRENGTH,
+      birth: time,
+      // Each attractor pulses with its own phase
+      phase: Math.random() * Math.PI * 2,
+    });
+    // Keep attractor count manageable
+    if (attractors.length > 20) {
+      attractors.shift();
+    }
+  }
+
+  function getFlowField(px, py, t) {
+    const n1 = noise3d(px * NOISE_SCALE, py * NOISE_SCALE, t * NOISE_TIME_SCALE);
+    const n2 = noise3d(px * NOISE_SCALE + 100, py * NOISE_SCALE + 100, t * NOISE_TIME_SCALE);
+
+    // Tidal oscillation layered onto noise
+    const tide = Math.sin(t * 0.0008 + py * 0.002) * 0.5;
+    const crossTide = Math.cos(t * 0.0006 + px * 0.001) * 0.3;
+
+    const angle = (n1 + tide) * Math.PI * 2;
+    const magnitude = (0.5 + n2 * 0.5 + crossTide * 0.3) * BASE_SPEED;
+
+    return {
+      fx: Math.cos(angle) * magnitude,
+      fy: Math.sin(angle) * magnitude,
+    };
+  }
+
+  function updateParticle(p, dt) {
+    const flow = getFlowField(p.x, p.y, time);
+
+    let ax = flow.fx * p.speed;
+    let ay = flow.fy * p.speed;
+
+    // Attractor forces
+    for (let i = 0; i < attractors.length; i++) {
+      const a = attractors[i];
+      const dx = a.x - p.x;
+      const dy = a.y - p.y;
+      const distSq = dx * dx + dy * dy + 100;
+      const dist = Math.sqrt(distSq);
+      const pulse = 1 + 0.3 * Math.sin(time * 0.003 + a.phase);
+      const force = (a.strength * pulse) / distSq;
+      ax += (dx / dist) * force;
+      ay += (dy / dist) * force;
+    }
+
+    // Mouse interaction
+    if (mouse.active) {
+      const dx = mouse.x - p.x;
+      const dy = mouse.y - p.y;
+      const distSq = dx * dx + dy * dy + 200;
+      const dist = Math.sqrt(distSq);
+      const strength = mouse.down ? MOUSE_STRENGTH : MOUSE_STRENGTH * 0.3;
+      const force = strength / distSq;
+      ax += (dx / dist) * force;
+      ay += (dy / dist) * force;
+    }
+
+    p.vx += ax * dt;
+    p.vy += ay * dt;
+
+    // Damping
+    p.vx *= 0.96;
+    p.vy *= 0.96;
+
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // Wrap edges with margin
+    const margin = 20;
+    if (p.x < -margin) p.x = W + margin;
+    if (p.x > W + margin) p.x = -margin;
+    if (p.y < -margin) p.y = H + margin;
+    if (p.y > H + margin) p.y = -margin;
+
+    p.life += 0.0005;
+  }
+
+  function drawParticles() {
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const speedBoost = Math.min(speed * 0.3, 0.4);
+      const alpha = p.alpha * (0.6 + speedBoost);
+
+      ctx.fillStyle = `rgba(${p.r},${p.g},${p.b},${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size + speedBoost * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Draw a faint tail in the direction of motion
+      if (speed > 0.3) {
+        const tailLen = Math.min(speed * 3, 8);
+        const nx = p.vx / speed;
+        const ny = p.vy / speed;
+        ctx.strokeStyle = `rgba(${p.r},${p.g},${p.b},${(alpha * 0.4).toFixed(3)})`;
+        ctx.lineWidth = p.size * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - nx * tailLen, p.y - ny * tailLen);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawAttractors() {
+    for (let i = 0; i < attractors.length; i++) {
+      const a = attractors[i];
+      const age = (time - a.birth) * 0.001;
+      const fadeIn = Math.min(age * 2, 1);
+      const pulse = 1 + 0.2 * Math.sin(time * 0.004 + a.phase);
+      const opacity = Math.min(a.strength / ATTRACTOR_STRENGTH, 1) * 0.3 * fadeIn;
+      const radius = (8 + a.strength * 0.05) * pulse;
+
+      const gradient = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, radius * 3);
+      gradient.addColorStop(0, `rgba(100, 180, 220, ${(opacity * 0.6).toFixed(3)})`);
+      gradient.addColorStop(0.5, `rgba(60, 130, 190, ${(opacity * 0.2).toFixed(3)})`);
+      gradient.addColorStop(1, 'rgba(60, 130, 190, 0)');
+
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, radius * 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Core dot
+      ctx.fillStyle = `rgba(180, 220, 240, ${(opacity * 0.8).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, 1.5 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function updateAttractors() {
+    for (let i = attractors.length - 1; i >= 0; i--) {
+      attractors[i].strength *= ATTRACTOR_DECAY;
+      if (attractors[i].strength < ATTRACTOR_MIN) {
+        attractors.splice(i, 1);
+      }
+    }
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+
+    frameCount++;
+    const dt = 16; // fixed timestep for consistency
+    time += dt;
+
+    // Fade the trail slowly, creating "memory"
+    ctx.fillStyle = `rgba(10, 14, 23, ${TRAIL_ALPHA})`;
+    ctx.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < particles.length; i++) {
+      updateParticle(particles[i], 1);
+    }
+
+    updateAttractors();
+    drawParticles();
+    drawAttractors();
+
+    // Fade title overlay after first interaction
+    if (interacted && frameCount > 10) {
+      titleOverlay.classList.add('faded');
+    }
+  }
+
+  // Input handling
+  function onPointerDown(e) {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+    mouse.down = true;
+    mouse.active = true;
+
+    if (!interacted) {
+      interacted = true;
+      infoEl.classList.add('faded');
+    }
+
+    addAttractor(mouse.x, mouse.y, ATTRACTOR_STRENGTH);
+  }
+
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+    mouse.active = true;
+
+    if (mouse.down && Math.random() < 0.15) {
+      addAttractor(mouse.x, mouse.y, ATTRACTOR_STRENGTH * 0.6);
+    }
+  }
+
+  function onPointerUp() {
+    mouse.down = false;
+  }
+
+  function onPointerLeave() {
+    mouse.active = false;
+    mouse.down = false;
+  }
+
+  // Touch support
+  function touchHandler(handler) {
+    return function(e) {
+      if (e.touches && e.touches.length > 0) {
+        const touch = e.touches[0];
+        handler({ clientX: touch.clientX, clientY: touch.clientY, preventDefault: function() { e.preventDefault(); } });
+      }
+    };
+  }
+
+  canvas.addEventListener('mousedown', onPointerDown);
+  canvas.addEventListener('mousemove', onPointerMove);
+  canvas.addEventListener('mouseup', onPointerUp);
+  canvas.addEventListener('mouseleave', onPointerLeave);
+
+  canvas.addEventListener('touchstart', touchHandler(onPointerDown), { passive: false });
+  canvas.addEventListener('touchmove', touchHandler(onPointerMove), { passive: false });
+  canvas.addEventListener('touchend', onPointerUp);
+
+  window.addEventListener('resize', function() {
+    resize();
+    // Re-scatter particles that ended up out of bounds
+    for (let i = 0; i < particles.length; i++) {
+      if (particles[i].x < 0 || particles[i].x > W || particles[i].y < 0 || particles[i].y > H) {
+        particles[i].x = Math.random() * W;
+        particles[i].y = Math.random() * H;
+      }
+    }
+  });
+
+  resize();
+  initParticles();
+
+  // Clear to background before starting
+  ctx.fillStyle = '#0a0e17';
+  ctx.fillRect(0, 0, W, H);
+
+  animate();
+
+})();
+</script>
+
+</body>
+</html>

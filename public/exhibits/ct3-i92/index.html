@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 170, 155, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 1.5s;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#age {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  color: rgba(180, 170, 155, 0.35);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  text-align: right;
+  line-height: 1.6;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="age"></div>
+<div id="info">click to reshape the land</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const ageEl = document.getElementById('age');
+  const infoEl = document.getElementById('info');
+
+  let W, H;
+  let terrain = [];
+  let particles = [];
+  let sediment = [];
+  let age = 0;
+  let epoch = 0;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  const TERRAIN_COLS = 400;
+  const MAX_PARTICLES = 3000;
+  const EROSION_RATE = 0.12;
+  const GRAVITY = 0.15;
+  const WIND_STRENGTH = 0.03;
+  const SEDIMENT_DECAY = 0.997;
+
+  const palette = {
+    sky: [
+      { stop: 0.0, color: [10, 10, 18] },
+      { stop: 0.3, color: [18, 16, 28] },
+      { stop: 0.55, color: [35, 28, 38] },
+      { stop: 0.75, color: [55, 40, 35] },
+      { stop: 1.0, color: [80, 55, 40] },
+    ],
+    rock: [
+      [90, 75, 60],
+      [110, 90, 68],
+      [75, 65, 55],
+      [100, 82, 62],
+      [120, 95, 70],
+    ],
+    dust: [
+      [160, 140, 110, 0.7],
+      [140, 120, 95, 0.6],
+      [130, 110, 85, 0.5],
+      [170, 150, 120, 0.65],
+    ],
+    water: [45, 55, 75, 0.3],
+  };
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // Simplex-like noise via layered sine
+  function noise(x, octaves) {
+    let val = 0;
+    let amp = 1;
+    let freq = 1;
+    let max = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += amp * Math.sin(x * freq * 0.01 + i * 1.7 + epoch * 0.3);
+      val += amp * 0.5 * Math.sin(x * freq * 0.023 + i * 3.1 + epoch * 0.7);
+      max += amp;
+      amp *= 0.5;
+      freq *= 2.1;
+    }
+    return val / max;
+  }
+
+  function generateTerrain() {
+    terrain = [];
+    const baseH = H * 0.45;
+    const amplitude = H * 0.28;
+
+    for (let i = 0; i <= TERRAIN_COLS; i++) {
+      const x = (i / TERRAIN_COLS) * W;
+      let h = baseH;
+
+      // Large shapes
+      h += noise(x + epoch * 100, 6) * amplitude;
+
+      // Occasional peaks
+      const peakFactor = Math.pow(Math.abs(Math.sin(x * 0.005 + epoch * 2.3)), 8);
+      h -= peakFactor * amplitude * 0.6;
+
+      // Valleys
+      const valleyFactor = Math.pow(Math.abs(Math.cos(x * 0.003 + epoch * 1.1)), 12);
+      h += valleyFactor * amplitude * 0.4;
+
+      terrain.push({
+        x: x,
+        baseY: H - h,
+        y: H - h,
+        originalY: H - h,
+        rockColor: palette.rock[Math.floor(Math.random() * palette.rock.length)],
+        eroded: 0,
+      });
+    }
+
+    particles = [];
+    sediment = [];
+    age = 0;
+  }
+
+  function getTerrainY(px) {
+    const col = (px / W) * TERRAIN_COLS;
+    const i = Math.floor(col);
+    const f = col - i;
+    if (i < 0) return terrain[0].y;
+    if (i >= TERRAIN_COLS) return terrain[TERRAIN_COLS].y;
+    return terrain[i].y * (1 - f) + terrain[Math.min(i + 1, TERRAIN_COLS)].y * f;
+  }
+
+  function erode() {
+    const windDir = Math.sin(age * 0.0003) * WIND_STRENGTH;
+
+    for (let k = 0; k < 3; k++) {
+      const i = Math.floor(Math.random() * (TERRAIN_COLS + 1));
+      const t = terrain[i];
+
+      if (t.y > H - 10) continue;
+      if (t.eroded > 0.95) continue;
+
+      // Higher points erode faster
+      const heightFactor = 1 - (t.y / H);
+      const erosionChance = EROSION_RATE * heightFactor * (0.5 + Math.random() * 0.5);
+
+      // Exposed edges erode faster
+      let exposure = 0;
+      if (i > 0 && terrain[i - 1].y > t.y + 2) exposure += 0.3;
+      if (i < TERRAIN_COLS && terrain[i + 1].y > t.y + 2) exposure += 0.3;
+      exposure = Math.min(exposure + 0.4, 1);
+
+      if (Math.random() < erosionChance * exposure) {
+        const erodeAmount = 0.3 + Math.random() * 0.7;
+        t.y += erodeAmount;
+        t.eroded = Math.min(t.eroded + 0.01, 1);
+
+        if (particles.length < MAX_PARTICLES) {
+          const dustColor = palette.dust[Math.floor(Math.random() * palette.dust.length)];
+          particles.push({
+            x: t.x + (Math.random() - 0.5) * (W / TERRAIN_COLS),
+            y: t.y - erodeAmount,
+            vx: windDir * 5 + (Math.random() - 0.5) * 0.8,
+            vy: -0.2 - Math.random() * 0.5,
+            size: 0.8 + Math.random() * 1.8,
+            color: dustColor,
+            life: 1.0,
+            decay: 0.992 + Math.random() * 0.006,
+            settled: false,
+          });
+        }
+      }
+    }
+  }
+
+  function updateParticles() {
+    const windDir = Math.sin(age * 0.0003) * WIND_STRENGTH;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+
+      if (p.settled) {
+        p.life *= 0.98;
+        if (p.life < 0.02) {
+          particles.splice(i, 1);
+        }
+        continue;
+      }
+
+      p.vy += GRAVITY;
+      p.vx += windDir * 0.3 + (Math.random() - 0.5) * 0.1;
+      p.vx *= 0.99;
+
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life *= p.decay;
+
+      const groundY = getTerrainY(p.x);
+      if (p.y >= groundY - 1) {
+        p.y = groundY - 1;
+        p.settled = true;
+        p.life = Math.min(p.life, 0.6);
+
+        sediment.push({
+          x: p.x,
+          y: p.y,
+          alpha: 0.3 + Math.random() * 0.2,
+          size: p.size * 0.8,
+          color: p.color,
+        });
+      }
+
+      if (p.y > H + 10 || p.x < -20 || p.x > W + 20 || p.life < 0.02) {
+        particles.splice(i, 1);
+      }
+    }
+
+    // Fade sediment
+    for (let i = sediment.length - 1; i >= 0; i--) {
+      sediment[i].alpha *= SEDIMENT_DECAY;
+      if (sediment[i].alpha < 0.01) {
+        sediment.splice(i, 1);
+      }
+    }
+
+    if (sediment.length > 5000) {
+      sediment.splice(0, sediment.length - 5000);
+    }
+  }
+
+  function drawSky() {
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    for (const s of palette.sky) {
+      const [r, g, b] = s.color;
+      grad.addColorStop(s.stop, `rgb(${r},${g},${b})`);
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Stars
+    const starSeed = epoch * 1000;
+    ctx.fillStyle = 'rgba(200, 190, 170, 0.4)';
+    for (let i = 0; i < 80; i++) {
+      const sx = ((Math.sin(i * 127.1 + starSeed) * 0.5 + 0.5) * W);
+      const sy = ((Math.cos(i * 311.7 + starSeed) * 0.5 + 0.5) * H * 0.5);
+      const twinkle = 0.3 + 0.7 * Math.abs(Math.sin(age * 0.002 + i * 2.3));
+      ctx.globalAlpha = twinkle * 0.5;
+      ctx.fillRect(sx, sy, 1.2, 1.2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawTerrain() {
+    // Rock layers
+    for (let layer = 3; layer >= 0; layer--) {
+      ctx.beginPath();
+      const offset = layer * 3;
+      const darken = layer * 8;
+
+      ctx.moveTo(-2, H + 2);
+
+      for (let i = 0; i <= TERRAIN_COLS; i++) {
+        const t = terrain[i];
+        const y = t.y + offset + Math.sin(t.x * 0.02 + layer * 1.5) * 2;
+        if (i === 0) {
+          ctx.lineTo(t.x, y);
+        } else {
+          const prev = terrain[i - 1];
+          const cpx = (prev.x + t.x) / 2;
+          ctx.quadraticCurveTo(cpx, (prev.y + offset + Math.sin(prev.x * 0.02 + layer * 1.5) * 2 + y) / 2, t.x, y);
+        }
+      }
+
+      ctx.lineTo(W + 2, H + 2);
+      ctx.closePath();
+
+      const baseColor = palette.rock[layer % palette.rock.length];
+      const r = Math.max(0, baseColor[0] - darken);
+      const g = Math.max(0, baseColor[1] - darken);
+      const b = Math.max(0, baseColor[2] - darken);
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fill();
+    }
+
+    // Surface detail line
+    ctx.beginPath();
+    ctx.moveTo(terrain[0].x, terrain[0].y);
+    for (let i = 1; i <= TERRAIN_COLS; i++) {
+      const t = terrain[i];
+      const prev = terrain[i - 1];
+      const cpx = (prev.x + t.x) / 2;
+      ctx.quadraticCurveTo(cpx, (prev.y + t.y) / 2, t.x, t.y);
+    }
+    ctx.strokeStyle = 'rgba(60, 50, 40, 0.5)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Erosion scars
+    for (let i = 0; i <= TERRAIN_COLS; i++) {
+      const t = terrain[i];
+      const erosion = t.y - t.originalY;
+      if (erosion > 3) {
+        const alpha = Math.min(erosion / 30, 0.4);
+        ctx.fillStyle = `rgba(40, 30, 25, ${alpha})`;
+        ctx.fillRect(t.x - 0.5, t.originalY, 1, erosion);
+      }
+    }
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      if (p.settled) continue;
+      const [r, g, b, a] = p.color;
+      ctx.fillStyle = `rgba(${r},${g},${b},${a * p.life})`;
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+
+    for (const s of sediment) {
+      const [r, g, b] = s.color;
+      ctx.fillStyle = `rgba(${r},${g},${b},${s.alpha})`;
+      ctx.fillRect(s.x - s.size / 2, s.y - s.size / 2, s.size, s.size);
+    }
+  }
+
+  function drawHaze() {
+    const hazeGrad = ctx.createLinearGradient(0, H * 0.6, 0, H);
+    hazeGrad.addColorStop(0, 'rgba(30, 25, 20, 0)');
+    hazeGrad.addColorStop(1, 'rgba(30, 25, 20, 0.25)');
+    ctx.fillStyle = hazeGrad;
+    ctx.fillRect(0, H * 0.6, W, H * 0.4);
+  }
+
+  function formatAge(ticks) {
+    const years = Math.floor(ticks * 0.1);
+    if (years < 1000) return years + ' years';
+    if (years < 1000000) return (years / 1000).toFixed(1) + ' thousand years';
+    if (years < 1000000000) return (years / 1000000).toFixed(1) + ' million years';
+    return (years / 1000000000).toFixed(2) + ' billion years';
+  }
+
+  function updateAge() {
+    const totalErosion = terrain.reduce((sum, t) => sum + (t.y - t.originalY), 0);
+    const maxPossible = terrain.length * H * 0.3;
+    const progress = Math.min(totalErosion / maxPossible, 1);
+
+    ageEl.textContent = formatAge(age) + '\n' + (progress * 100).toFixed(1) + '% eroded';
+    ageEl.style.whiteSpace = 'pre';
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    drawSky();
+    drawTerrain();
+    drawParticles();
+    drawHaze();
+  }
+
+  function loop() {
+    age++;
+
+    erode();
+    updateParticles();
+
+    if (age % 30 === 0) updateAge();
+
+    draw();
+
+    requestAnimationFrame(loop);
+  }
+
+  // Fade info text after a few seconds
+  setTimeout(function() {
+    infoEl.style.opacity = '0';
+  }, 4000);
+
+  canvas.addEventListener('click', function(e) {
+    epoch++;
+    generateTerrain();
+    infoEl.style.opacity = '0';
+  });
+
+  window.addEventListener('resize', function() {
+    resize();
+    generateTerrain();
+  });
+
+  resize();
+  generateTerrain();
+  loop();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VBA 2-up</title>
+    <meta
+      name="description"
+      content="Two panels share one field. Adjust the split, reseed it, or run a small pulse. Optional sound."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="wrap" aria-label="VBA 2-up">
+      <header class="hud">
+        <div class="title">
+          <div class="name">VBA 2-up</div>
+          <div class="hint">
+            Two panels, one field. Drag to steer. Press R to run, S to shuffle, M to mute.
+          </div>
+        </div>
+
+        <div class="controls" aria-label="Controls">
+          <button id="runBtn" class="btn" type="button">Run</button>
+          <button id="shuffleBtn" class="btn btn--quiet" type="button">Shuffle</button>
+          <button id="soundBtn" class="btn btn--quiet" type="button" aria-pressed="false">
+            Sound off
+          </button>
+
+          <label class="slider">
+            <span class="slider__label">Split</span>
+            <input
+              id="split"
+              type="range"
+              min="0.2"
+              max="0.8"
+              step="0.01"
+              value="0.5"
+              aria-label="Split between panels"
+            />
+          </label>
+
+          <label class="slider">
+            <span class="slider__label">Tempo</span>
+            <input id="tempo" type="range" min="0.25" max="2" step="0.01" value="1" aria-label="Tempo" />
+          </label>
+        </div>
+      </header>
+
+      <section class="stage" role="application" aria-label="Generative two-up field">
+        <canvas id="gl" class="gl" aria-hidden="true"></canvas>
+
+        <div class="overlay" aria-hidden="true">
+          <section class="panel panel--left">
+            <div class="panel__label">Immediate</div>
+            <div class="panel__stack">
+              <div class="chip">Option Explicit</div>
+              <div class="chip">Debug.Print "pulse", t</div>
+              <div class="chip">x = x + a * 0.37</div>
+              <div class="chip">If k &gt; 6 Then Exit</div>
+              <div class="chip">seed = seed + 1</div>
+            </div>
+          </section>
+
+          <section class="panel panel--right">
+            <div class="panel__label">Objects</div>
+            <div class="panel__stack">
+              <div class="chip">Range("A1").Value</div>
+              <div class="chip">Cells(i, j)</div>
+              <div class="chip">Application.ScreenUpdating</div>
+              <div class="chip">Shapes("note")</div>
+              <div class="chip">WorksheetFunction</div>
+            </div>
+          </section>
+        </div>
+
+        <div id="fallback" class="fallback" hidden>
+          <div class="fallbackCard">
+            <div class="fallbackTitle">No WebGL here.</div>
+            <div class="fallbackBody">You are seeing a lightweight fallback. The full piece uses WebGL.</div>
+            <svg class="fallbackSvg" viewBox="0 0 800 420" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#f6c1c7" />
+                  <stop offset="0.55" stop-color="#b7e3e8" />
+                  <stop offset="1" stop-color="#f3efc4" />
+                </linearGradient>
+                <linearGradient id="g2" x1="1" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#c7d5ff" />
+                  <stop offset="0.6" stop-color="#f6e0b6" />
+                  <stop offset="1" stop-color="#bde7cc" />
+                </linearGradient>
+                <filter id="blur">
+                  <feGaussianBlur stdDeviation="14" />
+                </filter>
+              </defs>
+
+              <rect x="0" y="0" width="800" height="420" fill="#f7f1e6" />
+
+              <g opacity="0.95">
+                <rect x="52" y="40" width="330" height="340" rx="18" fill="url(#g1)" />
+                <rect x="418" y="40" width="330" height="340" rx="18" fill="url(#g2)" />
+              </g>
+
+              <g filter="url(#blur)" opacity="0.85">
+                <circle cx="250" cy="160" r="90" fill="#ffffff" />
+                <circle cx="580" cy="250" r="110" fill="#ffffff" />
+              </g>
+
+              <g opacity="0.65">
+                <path
+                  d="M84,322 C148,260 230,312 290,250 C350,188 424,230 468,196 C536,144 636,210 716,120"
+                  fill="none"
+                  stroke="#3b3b3b"
+                  stroke-width="2.25"
+                />
+                <path
+                  d="M84,96 C164,154 252,92 324,134 C380,168 436,116 512,160 C596,210 672,152 716,212"
+                  fill="none"
+                  stroke="#3b3b3b"
+                  stroke-width="2.25"
+                />
+              </g>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <div class="note">
+          Left and right share one clock. They do not share a point of view. Touch changes the flow. Run adds a brief
+          push.
+        </div>
+      </footer>
+    </main>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

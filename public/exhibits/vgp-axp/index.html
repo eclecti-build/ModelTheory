@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050a12;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 180, 210, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 2s ease;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#info.faded { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move to disturb the surface. click to anchor a source.</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let time = 0;
+  let mouseX = -1000, mouseY = -1000;
+  let mouseActive = false;
+  let sources = [];
+  let driftSources = [];
+  let fadeInfoTimer = null;
+
+  const MAX_SOURCES = 40;
+  const MAX_DRIFT = 8;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Wave source: a point that emits circular waves
+  function createSource(x, y, strength, decay, hueShift) {
+    return {
+      x: x,
+      y: y,
+      birth: time,
+      strength: strength || 1,
+      decay: decay || 0.0008,
+      hueShift: hueShift || 0,
+      alive: true
+    };
+  }
+
+  // Autonomous drifting sources that wander the canvas
+  function createDriftSource() {
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.4,
+      vy: (Math.random() - 0.5) * 0.4,
+      birth: time,
+      strength: 0.3 + Math.random() * 0.4,
+      frequency: 0.015 + Math.random() * 0.01,
+      hueShift: Math.random() * 60 - 30,
+      phase: Math.random() * Math.PI * 2
+    };
+  }
+
+  // Seed some initial drift sources
+  for (let i = 0; i < 4; i++) {
+    driftSources.push(createDriftSource());
+  }
+
+  // Evaluate wave amplitude at a point from all sources
+  function waveAt(px, py, t) {
+    let val = 0;
+
+    // Contribution from click sources (decaying)
+    for (let i = 0; i < sources.length; i++) {
+      const s = sources[i];
+      if (!s.alive) continue;
+      const age = t - s.birth;
+      const amp = s.strength * Math.exp(-age * s.decay);
+      if (amp < 0.001) { s.alive = false; continue; }
+
+      const dx = px - s.x;
+      const dy = py - s.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const wave = Math.sin(dist * 0.04 - age * 0.06 + s.hueShift * 0.1);
+      val += wave * amp * Math.exp(-dist * 0.001);
+    }
+
+    // Contribution from drifting sources (persistent)
+    for (let i = 0; i < driftSources.length; i++) {
+      const s = driftSources[i];
+      const dx = px - s.x;
+      const dy = py - s.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const wave = Math.sin(dist * s.frequency - t * 0.03 + s.phase);
+      val += wave * s.strength * Math.exp(-dist * 0.0015);
+    }
+
+    // Mouse influence (when active)
+    if (mouseActive) {
+      const dx = px - mouseX;
+      const dy = py - mouseY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const wave = Math.sin(dist * 0.05 - t * 0.08);
+      val += wave * 0.8 * Math.exp(-dist * 0.003);
+    }
+
+    return val;
+  }
+
+  // Color mapping: deep ocean tones with slow hue drift
+  function waveColor(val, px, py, t) {
+    const baseHue = 200 + Math.sin(t * 0.0003) * 30;
+    const spatialHue = Math.sin(px * 0.001 + py * 0.001) * 15;
+    const hue = baseHue + val * 25 + spatialHue;
+
+    const lightness = 8 + (val + 1) * 18;
+    const saturation = 50 + val * 20;
+
+    return 'hsl(' + (hue | 0) + ',' + (saturation | 0) + '%,' + (lightness | 0) + '%)';
+  }
+
+  // Render using a grid of sampled points with interpolated fills
+  const CELL = 6;
+
+  function render() {
+    // Fade trail
+    ctx.fillStyle = 'rgba(5, 10, 18, 0.08)';
+    ctx.fillRect(0, 0, W, H);
+
+    const cols = Math.ceil(W / CELL) + 1;
+    const rows = Math.ceil(H / CELL) + 1;
+
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const px = col * CELL;
+        const py = row * CELL;
+        const val = waveAt(px, py, time);
+        ctx.fillStyle = waveColor(val, px, py, time);
+        ctx.fillRect(px, py, CELL, CELL);
+      }
+    }
+
+    // Draw bright points at source locations
+    ctx.globalAlpha = 0.6;
+    for (let i = 0; i < sources.length; i++) {
+      const s = sources[i];
+      if (!s.alive) continue;
+      const age = time - s.birth;
+      const amp = s.strength * Math.exp(-age * s.decay);
+      if (amp < 0.01) continue;
+
+      const radius = 2 + amp * 3;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(180, 220, 255, ' + (amp * 0.8) + ')';
+      ctx.fill();
+    }
+
+    // Small glow at drift sources
+    for (let i = 0; i < driftSources.length; i++) {
+      const s = driftSources[i];
+      const pulse = 0.3 + 0.2 * Math.sin(time * 0.02 + s.phase);
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(100, 160, 200, ' + pulse + ')';
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Faint caustic overlay for depth
+    drawCaustics(time);
+  }
+
+  function drawCaustics(t) {
+    ctx.globalAlpha = 0.03;
+    ctx.strokeStyle = 'rgba(150, 200, 255, 1)';
+    ctx.lineWidth = 0.5;
+
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath();
+      const startX = (Math.sin(t * 0.0005 + i) * 0.5 + 0.5) * W;
+      const startY = (Math.cos(t * 0.0004 + i * 1.3) * 0.5 + 0.5) * H;
+      ctx.moveTo(startX, startY);
+
+      for (let j = 1; j <= 30; j++) {
+        const angle = t * 0.001 + i * 0.7 + j * 0.4;
+        const r = j * 12;
+        const cx = startX + Math.cos(angle) * r;
+        const cy = startY + Math.sin(angle * 1.1) * r;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function updateDriftSources() {
+    for (let i = 0; i < driftSources.length; i++) {
+      const s = driftSources[i];
+      s.x += s.vx;
+      s.y += s.vy;
+
+      // Gentle boundary wrapping with margin
+      const margin = 100;
+      if (s.x < -margin) s.x = W + margin;
+      if (s.x > W + margin) s.x = -margin;
+      if (s.y < -margin) s.y = H + margin;
+      if (s.y > H + margin) s.y = -margin;
+
+      // Slight random drift in velocity
+      s.vx += (Math.random() - 0.5) * 0.01;
+      s.vy += (Math.random() - 0.5) * 0.01;
+      const speed = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
+      if (speed > 0.6) {
+        s.vx *= 0.6 / speed;
+        s.vy *= 0.6 / speed;
+      }
+    }
+
+    // Occasionally spawn a new drift source
+    if (driftSources.length < MAX_DRIFT && Math.random() < 0.0005) {
+      driftSources.push(createDriftSource());
+    }
+  }
+
+  function cleanSources() {
+    sources = sources.filter(function(s) { return s.alive; });
+  }
+
+  // Input handling
+  document.addEventListener('mousemove', function(e) {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    mouseActive = true;
+
+    if (!fadeInfoTimer) {
+      fadeInfoTimer = setTimeout(function() {
+        info.classList.add('faded');
+      }, 3000);
+    }
+  });
+
+  document.addEventListener('mouseleave', function() {
+    mouseActive = false;
+  });
+
+  document.addEventListener('click', function(e) {
+    if (sources.length >= MAX_SOURCES) {
+      // Kill oldest
+      sources.shift();
+    }
+    sources.push(createSource(
+      e.clientX,
+      e.clientY,
+      0.6 + Math.random() * 0.6,
+      0.0003 + Math.random() * 0.0005,
+      Math.random() * 40 - 20
+    ));
+  });
+
+  document.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouseX = touch.clientX;
+    mouseY = touch.clientY;
+    mouseActive = true;
+
+    if (sources.length >= MAX_SOURCES) sources.shift();
+    sources.push(createSource(
+      touch.clientX,
+      touch.clientY,
+      0.6 + Math.random() * 0.6,
+      0.0003 + Math.random() * 0.0005,
+      Math.random() * 40 - 20
+    ));
+
+    if (!fadeInfoTimer) {
+      fadeInfoTimer = setTimeout(function() {
+        info.classList.add('faded');
+      }, 2000);
+    }
+  }, { passive: false });
+
+  document.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouseX = touch.clientX;
+    mouseY = touch.clientY;
+  }, { passive: false });
+
+  document.addEventListener('touchend', function() {
+    mouseActive = false;
+  });
+
+  // Main loop
+  function frame() {
+    time++;
+    updateDriftSources();
+    render();
+
+    if (time % 120 === 0) cleanSources();
+
+    requestAnimationFrame(frame);
+  }
+
+  // Initial full paint to avoid flash
+  ctx.fillStyle = '#050a12';
+  ctx.fillRect(0, 0, W, H);
+
+  frame();
+})();
+</script>
+</body>
+</html>

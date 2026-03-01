@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interference Patterns</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #000;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  cursor: crosshair;
+}
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255,255,255,0.5);
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  text-align: center;
+  white-space: nowrap;
+}
+#hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click to place wave sources / drag to move them</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H, imgData, buf;
+  let scale = 1;
+  const MAX_SCALE = 3;
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = Math.ceil(window.innerWidth / MAX_SCALE);
+    H = Math.ceil(window.innerHeight / MAX_SCALE);
+    scale = MAX_SCALE;
+    canvas.width = W;
+    canvas.height = H;
+    canvas.style.imageRendering = 'pixelated';
+    imgData = ctx.createImageData(W, H);
+    buf = new Uint32Array(imgData.data.buffer);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Wave sources
+  const sources = [];
+  let time = 0;
+
+  function addSource(x, y) {
+    sources.push({
+      x: x / scale,
+      y: y / scale,
+      phase: time,
+      freq: 0.15 + Math.random() * 0.1,
+      speed: 2.5 + Math.random() * 1.0
+    });
+  }
+
+  // Start with 3 sources in a triangle
+  function initSources() {
+    const cx = (W * scale) / 2;
+    const cy = (H * scale) / 2;
+    const r = Math.min(cx, cy) * 0.35;
+    for (let i = 0; i < 3; i++) {
+      const angle = (i / 3) * Math.PI * 2 - Math.PI / 2;
+      addSource(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r);
+    }
+  }
+  initSources();
+
+  // Interaction
+  let dragging = null;
+  const GRAB_RADIUS = 30;
+  let hintTimer = null;
+  let interacted = false;
+
+  function screenToCanvas(ex, ey) {
+    const rect = canvas.getBoundingClientRect();
+    return [
+      (ex - rect.left) / rect.width * W * scale,
+      (ey - rect.top) / rect.height * H * scale
+    ];
+  }
+
+  function findSource(sx, sy) {
+    for (let i = sources.length - 1; i >= 0; i--) {
+      const s = sources[i];
+      const dx = s.x * scale - sx;
+      const dy = s.y * scale - sy;
+      if (Math.sqrt(dx * dx + dy * dy) < GRAB_RADIUS) return i;
+    }
+    return -1;
+  }
+
+  canvas.addEventListener('pointerdown', function(e) {
+    if (!interacted) {
+      interacted = true;
+      hint.classList.add('hidden');
+    }
+    const [sx, sy] = screenToCanvas(e.clientX, e.clientY);
+    const idx = findSource(sx, sy);
+    if (idx >= 0) {
+      dragging = idx;
+      canvas.setPointerCapture(e.pointerId);
+    }
+  });
+
+  canvas.addEventListener('pointermove', function(e) {
+    if (dragging !== null) {
+      const [sx, sy] = screenToCanvas(e.clientX, e.clientY);
+      sources[dragging].x = sx / scale;
+      sources[dragging].y = sy / scale;
+    }
+  });
+
+  canvas.addEventListener('pointerup', function(e) {
+    if (dragging !== null) {
+      dragging = null;
+    } else {
+      const [sx, sy] = screenToCanvas(e.clientX, e.clientY);
+      if (sources.length < 12) {
+        addSource(sx, sy);
+      }
+    }
+  });
+
+  // Color palette: deep ocean blues to bright cyans and whites
+  function waveColor(val, t) {
+    // val is roughly -1 to 1
+    const v = val * 0.5 + 0.5; // 0 to 1
+    const hueShift = t * 0.003;
+
+    // Base hue cycles slowly between blue and violet
+    const hue = (210 + Math.sin(hueShift) * 40 + v * 60) % 360;
+    const sat = 0.6 + v * 0.4;
+    const lum = v * v * 0.85;
+
+    return hslToRgb(hue / 360, sat, lum);
+  }
+
+  function hslToRgb(h, s, l) {
+    let r, g, b;
+    if (s === 0) {
+      r = g = b = l;
+    } else {
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1/3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1/3);
+    }
+    return [(r * 255) | 0, (g * 255) | 0, (b * 255) | 0];
+  }
+
+  function hue2rgb(p, q, t) {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1/6) return p + (q - p) * 6 * t;
+    if (t < 1/2) return q;
+    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+    return p;
+  }
+
+  // Precompute lookup table for sqrt to speed up rendering
+  const SQRT_TABLE_SIZE = 4096;
+  const sqrtTable = new Float32Array(SQRT_TABLE_SIZE);
+  for (let i = 0; i < SQRT_TABLE_SIZE; i++) {
+    sqrtTable[i] = Math.sqrt(i);
+  }
+
+  function fastSqrt(x) {
+    if (x < SQRT_TABLE_SIZE) {
+      const lo = x | 0;
+      const frac = x - lo;
+      if (lo + 1 < SQRT_TABLE_SIZE) {
+        return sqrtTable[lo] + frac * (sqrtTable[lo + 1] - sqrtTable[lo]);
+      }
+      return sqrtTable[lo];
+    }
+    return Math.sqrt(x);
+  }
+
+  // Render loop
+  function render() {
+    const n = sources.length;
+    const t = time;
+
+    // Precompute source data for inner loop
+    const sx = new Float32Array(n);
+    const sy = new Float32Array(n);
+    const sf = new Float32Array(n);
+    const sp = new Float32Array(n);
+    const ss = new Float32Array(n);
+
+    for (let i = 0; i < n; i++) {
+      sx[i] = sources[i].x;
+      sy[i] = sources[i].y;
+      sf[i] = sources[i].freq;
+      sp[i] = sources[i].phase;
+      ss[i] = sources[i].speed;
+    }
+
+    const hueShift = t * 0.003;
+    const baseHue = (210 + Math.sin(hueShift) * 40) / 360;
+
+    for (let py = 0; py < H; py++) {
+      const rowOffset = py * W;
+      for (let px = 0; px < W; px++) {
+        let sum = 0;
+        for (let i = 0; i < n; i++) {
+          const dx = px - sx[i];
+          const dy = py - sy[i];
+          const dist = fastSqrt(dx * dx + dy * dy);
+          const wave = Math.sin((dist * sf[i] - (t - sp[i]) * ss[i]) * 0.5);
+          const amp = 1.0 / (1.0 + dist * 0.008);
+          sum += wave * amp;
+        }
+
+        // Normalize
+        sum = sum / (n * 0.6);
+        if (sum > 1) sum = 1;
+        if (sum < -1) sum = -1;
+
+        const v = sum * 0.5 + 0.5;
+        const hue = (baseHue + v * (60 / 360)) % 1.0;
+        const sat = 0.6 + v * 0.4;
+        const lum = v * v * 0.85;
+
+        // Inline HSL to RGB
+        let r, g, b;
+        const q = lum < 0.5 ? lum * (1 + sat) : lum + sat - lum * sat;
+        const p = 2 * lum - q;
+        let th = hue + 1/3;
+        if (th > 1) th -= 1;
+        r = th < 1/6 ? p + (q - p) * 6 * th : th < 0.5 ? q : th < 2/3 ? p + (q - p) * (2/3 - th) * 6 : p;
+        let tg = hue;
+        g = tg < 1/6 ? p + (q - p) * 6 * tg : tg < 0.5 ? q : tg < 2/3 ? p + (q - p) * (2/3 - tg) * 6 : p;
+        let tb = hue - 1/3;
+        if (tb < 0) tb += 1;
+        b = tb < 1/6 ? p + (q - p) * 6 * tb : tb < 0.5 ? q : tb < 2/3 ? p + (q - p) * (2/3 - tb) * 6 : p;
+
+        buf[rowOffset + px] = 0xFF000000 | ((b * 255) << 16) | ((g * 255) << 8) | (r * 255);
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    time += 1;
+    requestAnimationFrame(render);
+  }
+
+  // Fade hint after a few seconds
+  setTimeout(function() {
+    if (!interacted) {
+      hintTimer = setTimeout(function() {
+        hint.classList.add('hidden');
+      }, 8000);
+    }
+  }, 5000);
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

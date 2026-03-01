@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Finite Witness</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Finite Witness</div>
+          <div class="subtitle">Write a sentence. Get a small model and a witness.</div>
+        </div>
+        <div class="right">
+          <button id="eval" class="btn primary" type="button">Evaluate</button>
+          <button id="rand" class="btn" type="button">Random</button>
+          <button id="findTrue" class="btn" type="button">Find true</button>
+          <button id="findFalse" class="btn" type="button">Find false</button>
+          <label class="switch">
+            <input id="mute" type="checkbox" />
+            <span>Mute</span>
+          </label>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel">
+          <div class="field">
+            <label for="formula">Formula</label>
+            <textarea id="formula" spellcheck="false">
+forall x. exists y. (E(x,y) & !E(y,y))
+            </textarea>
+            <div class="hint">
+              Language: quantifiers <code>forall</code>, <code>exists</code>; connectives <code>!</code> <code>&</code>
+              <code>|</code> <code>-></code>; predicates <code>E(x,y)</code>, <code>P(x)</code>; equality <code>x=y</code>.
+            </div>
+          </div>
+
+          <div class="field row">
+            <div class="col">
+              <label for="n">Domain size</label>
+              <input id="n" type="range" min="2" max="9" value="6" />
+              <div class="hint"><span id="nLabel">6</span> elements</div>
+            </div>
+            <div class="col">
+              <label for="edgeP">Edge density</label>
+              <input id="edgeP" type="range" min="0" max="100" value="28" />
+              <div class="hint"><span id="edgePLabel">28</span>%</div>
+            </div>
+            <div class="col">
+              <label for="predP">P density</label>
+              <input id="predP" type="range" min="0" max="100" value="40" />
+              <div class="hint"><span id="predPLabel">40</span>%</div>
+            </div>
+          </div>
+
+          <div class="field row tight">
+            <button id="toggleEdit" class="btn" type="button">Edit matrix</button>
+            <button id="clear" class="btn" type="button">Clear</button>
+            <button id="examples" class="btn" type="button">Examples</button>
+          </div>
+
+          <div class="status">
+            <div class="statusLine" id="statusLine">Ready.</div>
+            <div class="statusSub" id="statusSub"></div>
+          </div>
+
+          <div class="matrixWrap" id="matrixWrap" aria-label="Structure editor">
+            <div class="matrixTitle">E adjacency, click to toggle. P row below.</div>
+            <div id="matrix" class="matrix" role="grid" aria-label="Adjacency matrix"></div>
+            <div id="prow" class="prow" aria-label="Unary predicate P"></div>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Graph view">
+          <canvas id="c"></canvas>
+          <div class="overlay">
+            <div class="pill" id="truthPill">-</div>
+            <div class="pill dim" id="witnessPill">No witness yet.</div>
+          </div>
+          <div class="footerNote">
+            Tip: click the canvas once to enable sound, then evaluate again.
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>
+

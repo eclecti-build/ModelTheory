@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Temporal Strata</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            color: #555;
+            font-family: 'Courier New', monospace;
+            font-size: 10px;
+            pointer-events: none;
+            text-align: right;
+            line-height: 1.5;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="ui">
+        // TEMPORAL STRATA //<br>
+        SYNC: <span id="sync">ESTABLISHED</span><br>
+        DRIFT: <span id="drift">0.000</span>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const gl = canvas.getContext('webgl');
+        const uiDrift = document.getElementById('drift');
+
+        if (!gl) {
+            console.error('WebGL not supported');
+            document.body.style.backgroundColor = '#111';
+            document.body.innerHTML = '<div style="color:white; padding:20px;">WebGL required for this exhibit.</div>';
+            throw new Error('WebGL not supported');
+        }
+
+        const vsSource = `
+            attribute vec2 position;
+            void main() {
+                gl_Position = vec4(position, 0.0, 1.0);
+            }
+        `;
+
+        const fsSource = `
+            precision highp float;
+            uniform vec2 u_resolution;
+            uniform float u_time;
+            uniform vec2 u_mouse;
+            
+            // Random function
+            float random(vec2 st) {
+                return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
+            }
+
+            // Noise function
+            float noise(float x) {
+                float i = floor(x);
+                float f = fract(x);
+                return mix(random(vec2(i, 1.0)), random(vec2(i + 1.0, 1.0)), smoothstep(0.0, 1.0, f));
+            }
+
+            void main() {
+                vec2 st = gl_FragCoord.xy / u_resolution.xy;
+                
+                // Mouse interaction
+                vec2 mouse = u_mouse / u_resolution.xy;
+                float dist = distance(st, mouse);
+                float interact = smoothstep(0.4, 0.0, dist);
+                
+                // Quantize Y to create strata (layers)
+                float layers = 60.0;
+                float row = floor(st.y * layers);
+                
+                // Each row has a unique speed and direction
+                float speed = (random(vec2(row, 1.0)) - 0.5) * 0.2;
+                float row_time = u_time * speed;
+                
+                // Horizontal displacement
+                // Base movement + Mouse warp + Glitch jitter
+                float jitter = step(0.99, random(vec2(row, floor(u_time * 5.0)))) * 0.05;
+                float warp = (st.x - mouse.x) * interact * 0.5;
+                
+                float x = st.x + row_time + warp + jitter;
+                
+                // Color generation based on position and row
+                vec3 col = vec3(0.0);
+                
+                // Pattern within the band
+                float val = noise(x * 10.0 + row);
+                
+                // Thresholding for "digital" look
+                val = step(0.5, val);
+                
+                // Palette
+                vec3 c1 = vec3(0.1, 0.1, 0.2); // Dark Blue
+                vec3 c2 = vec3(0.9, 0.2, 0.3); // Red
+                vec3 c3 = vec3(0.0, 0.8, 0.8); // Cyan
+                
+                float mix_factor = noise(row * 0.1 + u_time * 0.1);
+                
+                if (val > 0.5) {
+                    col = mix(c1, c2, mix_factor);
+                } else {
+                    col = mix(c1, c3, 1.0 - mix_factor);
+                }
+                
+                // Scanline darkening
+                if (mod(gl_FragCoord.y, 4.0) < 2.0) {
+                    col *= 0.7;
+                }
+                
+                // Vignette
+                col *= 1.0 - distance(st, vec2(0.5)) * 0.8;
+
+                gl_FragColor = vec4(col, 1.0);
+            }
+        `;
+
+        function createShader(gl, type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                console.error('Shader compile error:', gl.getShaderInfoLog(shader));
+                gl.deleteShader(shader);
+                return null;
+            }
+            return shader;
+        }
+
+        const program = gl.createProgram();
+        const vs = createShader(gl, gl.VERTEX_SHADER, vsSource);
+        const fs = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
+        
+        if (!vs || !fs) {
+            throw new Error("Shader compilation failed");
+        }
+
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            console.error('Program link error:', gl.getProgramInfoLog(program));
+            throw new Error("Shader linking failed");
+        }
+
+        gl.useProgram(program);
+
+        // Full screen quad
+        const vertices = new Float32Array([
+            -1, -1,
+             1, -1,
+            -1,  1,
+             1,  1,
+        ]);
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+
+        const positionLoc = gl.getAttribLocation(program, 'position');
+        gl.enableVertexAttribArray(positionLoc);
+        gl.vertexAttribPointer(positionLoc, 2, gl.FLOAT, false, 0, 0);
+
+        const uResolution = gl.getUniformLocation(program, 'u_resolution');
+        const uTime = gl.getUniformLocation(program, 'u_time');
+        const uMouse = gl.getUniformLocation(program, 'u_mouse');
+
+        let mouse = { x: 0, y: 0 };
+
+        window.addEventListener('mousemove', e => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.clientX - rect.left;
+            mouse.y = rect.height - (e.clientY - rect.top);
+        });
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            gl.viewport(0, 0, canvas.width, canvas.height);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function render(time) {
+            time *= 0.001;
+            
+            gl.uniform2f(uResolution, canvas.width, canvas.height);
+            gl.uniform1f(uTime, time);
+            gl.uniform2f(uMouse, mouse.x, mouse.y);
+
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+            uiDrift.innerText = time.toFixed(3);
+            requestAnimationFrame(render);
+        }
+
+        requestAnimationFrame(render);
+    </script>
+</body>
+</html>

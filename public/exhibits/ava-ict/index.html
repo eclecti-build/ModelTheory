@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AVA ICT: Packet Garden</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="c" aria-hidden="true"></canvas>
+
+    <div id="ui" role="application" aria-label="Packet Garden controls">
+      <header>
+        <div class="kicker">AVA ICT</div>
+        <h1>Packet Garden</h1>
+        <p class="lede">
+          Send a short message through a noisy relay network. Tune the channel. See what
+          survives.
+        </p>
+      </header>
+
+      <section class="panel">
+        <div class="row">
+          <label for="msg">Message</label>
+          <input
+            id="msg"
+            type="text"
+            inputmode="text"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="96"
+            value="hello from inside the iframe"
+          />
+          <button id="send" type="button">Send</button>
+        </div>
+
+        <div class="grid">
+          <div class="ctl">
+            <div class="ctl-top">
+              <label for="noise">Noise</label>
+              <output id="noiseOut" for="noise">0.06</output>
+            </div>
+            <input id="noise" type="range" min="0" max="0.25" value="0.06" step="0.005" />
+          </div>
+
+          <div class="ctl">
+            <div class="ctl-top">
+              <label for="redundancy">Redundancy</label>
+              <output id="redOut" for="redundancy">3</output>
+            </div>
+            <input id="redundancy" type="range" min="1" max="9" value="3" step="1" />
+          </div>
+
+          <div class="ctl">
+            <div class="ctl-top">
+              <label for="bps">Bit rate</label>
+              <output id="bpsOut" for="bps">60</output>
+            </div>
+            <input id="bps" type="range" min="10" max="180" value="60" step="1" />
+          </div>
+
+          <div class="ctl">
+            <div class="ctl-top">
+              <label for="speed">Speed</label>
+              <output id="speedOut" for="speed">1.0</output>
+            </div>
+            <input id="speed" type="range" min="0.35" max="2.2" value="1.0" step="0.05" />
+          </div>
+        </div>
+
+        <div class="buttons">
+          <button id="audio" type="button" class="ghost" aria-pressed="false">Enable audio</button>
+          <button id="pause" type="button" class="ghost" aria-pressed="false">Pause</button>
+          <button id="reset" type="button" class="ghost">New layout</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="stats" aria-live="polite">
+          <div><span class="lab">Sent</span><span id="sent">0</span></div>
+          <div><span class="lab">Arrived</span><span id="arrived">0</span></div>
+          <div><span class="lab">Flips</span><span id="flips">0</span></div>
+          <div><span class="lab">Errors</span><span id="errors">0</span></div>
+        </div>
+
+        <div class="decode">
+          <div class="decode-top">
+            <div class="decode-title">Decoded</div>
+            <div class="decode-sub" id="quality">Waiting</div>
+          </div>
+          <pre id="decoded" tabindex="0"></pre>
+        </div>
+
+        <div class="hint">
+          Click or tap the canvas to move the sender. The receiver stays on the right edge.
+        </div>
+      </section>
+
+      <footer>
+        <div class="fine">
+          If audio fails, keep going. Some browsers block sound until a click.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

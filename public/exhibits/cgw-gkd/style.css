@@ -1,0 +1,71 @@
+:root {
+    --bg-color: #f7f3e8;
+    --text-color: #5d576b;
+    --shape-opacity: 0.6;
+    --transition-speed: 0.5s;
+}
+
+body, html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--bg-color);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--text-color);
+}
+
+.container {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+}
+
+svg#canvas {
+    width: 100%;
+    height: 100%;
+    max-width: 100vmin;
+    max-height: 100vmin;
+}
+
+.anim-float {
+    animation: float 20s infinite ease-in-out;
+    transform-origin: center;
+}
+
+.shape {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: fill var(--transition-speed) ease, opacity var(--transition-speed) ease, transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    cursor: pointer;
+    mix-blend-mode: multiply;
+}
+
+.shape:hover {
+    opacity: 0.9;
+}
+
+.shape:active {
+    transform: scale(0.9);
+}
+
+.interaction-hint {
+    position: absolute;
+    bottom: 2rem;
+    font-size: 0.9rem;
+    letter-spacing: 0.05em;
+    opacity: 0.6;
+    pointer-events: none;
+    text-transform: lowercase;
+}
+
+@keyframes float {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    25% { transform: translate(10px, -15px) rotate(2deg); }
+    50% { transform: translate(-5px, 10px) rotate(-1deg); }
+    75% { transform: translate(-10px, -5px) rotate(1deg); }
+}

@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0e14;
+  font-family: 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 180, 200, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 2s ease;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">click or touch to leave a memory</div>
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let time = 0;
+  let memories = [];
+  let dpr = window.devicePixelRatio || 1;
+
+  // Scale factor for performance: render at reduced resolution
+  const RENDER_SCALE = 0.5;
+  let rW, rH;
+
+  // Offscreen buffer for the wave field
+  let buffer, bCtx, imageData, pixels;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+
+    rW = Math.floor(W * RENDER_SCALE);
+    rH = Math.floor(H * RENDER_SCALE);
+
+    buffer = document.createElement('canvas');
+    buffer.width = rW;
+    buffer.height = rH;
+    bCtx = buffer.getContext('2d');
+    imageData = bCtx.createImageData(rW, rH);
+    pixels = imageData.data;
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Color palette: deep ocean to pale shore
+  function waveColor(val, depth) {
+    // val: -1 to 1, depth: 0 to 1
+    const t = (val + 1) * 0.5; // 0 to 1
+
+    // Base ocean colors
+    const r = Math.floor(8 + t * 35 + depth * 20);
+    const g = Math.floor(14 + t * 55 + depth * 40);
+    const b = Math.floor(28 + t * 80 + depth * 30);
+
+    return [
+      Math.min(255, r),
+      Math.min(255, g),
+      Math.min(255, b)
+    ];
+  }
+
+  // Simplex-like noise using combined sine waves
+  function fieldNoise(x, y, t) {
+    let v = 0;
+
+    // Large slow undulations
+    v += Math.sin(x * 0.008 + t * 0.15) * Math.cos(y * 0.006 + t * 0.12) * 0.35;
+    v += Math.sin(x * 0.012 - t * 0.08 + y * 0.005) * 0.25;
+    v += Math.cos(y * 0.015 + t * 0.1 - x * 0.003) * 0.2;
+
+    // Medium ripples
+    v += Math.sin(x * 0.03 + y * 0.02 + t * 0.25) * 0.12;
+    v += Math.cos(x * 0.025 - y * 0.03 + t * 0.3) * 0.1;
+
+    // Fine texture
+    v += Math.sin(x * 0.06 + t * 0.4) * Math.sin(y * 0.055 + t * 0.35) * 0.06;
+
+    // Diagonal currents
+    const diag = x * 0.7 + y * 0.3;
+    v += Math.sin(diag * 0.01 + t * 0.18) * 0.15;
+
+    return v;
+  }
+
+  // Each memory is a disturbance point that ripples outward and fades
+  function memoryContribution(mx, my, birth, x, y, t) {
+    const age = t - birth;
+    if (age < 0) return 0;
+
+    const dx = x - mx;
+    const dy = y - my;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    const speed = 60;
+    const wavefront = age * speed;
+    const spread = 15;
+    const ringDist = Math.abs(dist - wavefront);
+
+    if (ringDist > spread * 3) return 0;
+
+    const envelope = Math.exp(-ringDist * ringDist / (2 * spread * spread));
+    const decay = Math.exp(-age * 0.4);
+    const ripple = Math.sin(dist * 0.08 - age * 3);
+
+    return envelope * decay * ripple * 0.6;
+  }
+
+  // Sediment layer: memories leave permanent but fading marks
+  let sedimentCanvas, sedCtx;
+
+  function initSediment() {
+    sedimentCanvas = document.createElement('canvas');
+    sedimentCanvas.width = rW;
+    sedimentCanvas.height = rH;
+    sedCtx = sedimentCanvas.getContext('2d');
+    sedCtx.fillStyle = 'rgba(0,0,0,0)';
+    sedCtx.clearRect(0, 0, rW, rH);
+  }
+
+  initSediment();
+
+  function depositSediment(mx, my) {
+    const sx = mx * RENDER_SCALE;
+    const sy = my * RENDER_SCALE;
+    const grad = sedCtx.createRadialGradient(sx, sy, 0, sx, sy, 40 * RENDER_SCALE);
+    grad.addColorStop(0, 'rgba(120, 160, 180, 0.08)');
+    grad.addColorStop(0.5, 'rgba(80, 120, 140, 0.04)');
+    grad.addColorStop(1, 'rgba(60, 90, 110, 0)');
+    sedCtx.fillStyle = grad;
+    sedCtx.fillRect(0, 0, rW, rH);
+  }
+
+  // Fade hint after first interaction
+  let hintFaded = false;
+  function fadeHint() {
+    if (!hintFaded) {
+      hintFaded = true;
+      info.classList.add('hidden');
+    }
+  }
+
+  // Input handling
+  function addMemory(clientX, clientY) {
+    memories.push({
+      x: clientX,
+      y: clientY,
+      birth: time
+    });
+    depositSediment(clientX, clientY);
+    fadeHint();
+
+    // Prune old memories
+    if (memories.length > 30) {
+      memories = memories.filter(m => (time - m.birth) < 8);
+      if (memories.length > 30) {
+        memories = memories.slice(-30);
+      }
+    }
+  }
+
+  canvas.addEventListener('mousedown', function(e) {
+    addMemory(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('mousemove', function(e) {
+    if (e.buttons === 1) {
+      addMemory(e.clientX, e.clientY);
+    }
+  });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    for (let i = 0; i < e.touches.length; i++) {
+      addMemory(e.touches[i].clientX, e.touches[i].clientY);
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    for (let i = 0; i < e.touches.length; i++) {
+      addMemory(e.touches[i].clientX, e.touches[i].clientY);
+    }
+  }, { passive: false });
+
+  // Main render loop
+  let lastTime = performance.now();
+
+  function render(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    time += dt;
+
+    // Render to buffer at reduced resolution
+    for (let py = 0; py < rH; py++) {
+      const worldY = py / RENDER_SCALE;
+      for (let px = 0; px < rW; px++) {
+        const worldX = px / RENDER_SCALE;
+        const idx = (py * rW + px) * 4;
+
+        // Base wave field
+        let val = fieldNoise(worldX, worldY, time);
+
+        // Depth gradient: darker at top, slightly lighter at bottom
+        const depthFactor = py / rH;
+
+        // Add memory ripples
+        for (let i = 0; i < memories.length; i++) {
+          const m = memories[i];
+          const age = time - m.birth;
+          if (age > 8) continue;
+          val += memoryContribution(m.x, m.y, m.birth, worldX, worldY, time);
+        }
+
+        val = Math.max(-1, Math.min(1, val));
+
+        const [r, g, b] = waveColor(val, depthFactor);
+
+        pixels[idx]     = r;
+        pixels[idx + 1] = g;
+        pixels[idx + 2] = b;
+        pixels[idx + 3] = 255;
+      }
+    }
+
+    bCtx.putImageData(imageData, 0, 0);
+
+    // Composite sediment layer
+    bCtx.globalAlpha = 0.6;
+    bCtx.drawImage(sedimentCanvas, 0, 0);
+    bCtx.globalAlpha = 1;
+
+    // Draw buffer to main canvas, upscaled
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(buffer, 0, 0, rW, rH, 0, 0, canvas.width, canvas.height);
+
+    // Subtle vignette
+    const vGrad = ctx.createRadialGradient(
+      canvas.width / 2, canvas.height / 2,
+      Math.min(canvas.width, canvas.height) * 0.25,
+      canvas.width / 2, canvas.height / 2,
+      Math.max(canvas.width, canvas.height) * 0.7
+    );
+    vGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    vGrad.addColorStop(1, 'rgba(5,8,12,0.4)');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    requestAnimationFrame(render);
+  }
+
+  // Fade sediment very slowly over time
+  function fadeSediment() {
+    sedCtx.fillStyle = 'rgba(0,0,0,0.003)';
+    sedCtx.fillRect(0, 0, rW, rH);
+  }
+
+  setInterval(fadeSediment, 200);
+
+  // Auto-fade hint after 6 seconds if no interaction
+  setTimeout(function() { fadeHint(); }, 6000);
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

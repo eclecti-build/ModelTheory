@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pebble Game: Two Graphs</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;750&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Pebble game on two graphs</div>
+          <div class="subtitle">
+            You play Spoiler. The computer plays Duplicator. Try to break partial
+            isomorphism in k rounds.
+          </div>
+        </div>
+        <div class="status" id="status" aria-live="polite"></div>
+      </header>
+
+      <section class="controls" aria-label="Game controls">
+        <div class="control">
+          <label for="n">Vertices</label>
+          <input id="n" type="range" min="4" max="14" step="1" value="8" />
+          <div class="value"><span id="nVal"></span></div>
+        </div>
+        <div class="control">
+          <label for="density">Edge density</label>
+          <input
+            id="density"
+            type="range"
+            min="0.05"
+            max="0.95"
+            step="0.05"
+            value="0.25"
+          />
+          <div class="value"><span id="densityVal"></span></div>
+        </div>
+        <div class="control">
+          <label for="k">Rounds</label>
+          <input id="k" type="range" min="1" max="8" step="1" value="4" />
+          <div class="value"><span id="kVal"></span></div>
+        </div>
+        <div class="control seed">
+          <label for="seed">Seed</label>
+          <input id="seed" type="number" inputmode="numeric" />
+          <button id="newSeed" class="btn" type="button">New seed</button>
+        </div>
+        <div class="control actions">
+          <label>Move</label>
+          <div class="seg" role="group" aria-label="Spoiler move side">
+            <button id="moveA" class="segBtn isOn" type="button">in A</button>
+            <button id="moveB" class="segBtn" type="button">in B</button>
+          </div>
+          <div class="row">
+            <button id="regen" class="btn primary" type="button">
+              Regenerate graphs
+            </button>
+            <button id="reset" class="btn" type="button">Reset game</button>
+          </div>
+        </div>
+      </section>
+
+      <main class="stage" aria-label="Graphs">
+        <section class="panel">
+          <div class="panelTop">
+            <div class="panelTitle">Graph A</div>
+            <div class="panelHint" id="hintA"></div>
+          </div>
+          <canvas id="canvasA" class="canvas" aria-label="Graph A canvas"></canvas>
+          <div class="panelFooter">
+            <div class="small">
+              Click a vertex to place your pebble when the move is in A.
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panelTop">
+            <div class="panelTitle">Graph B</div>
+            <div class="panelHint" id="hintB"></div>
+          </div>
+          <canvas id="canvasB" class="canvas" aria-label="Graph B canvas"></canvas>
+          <div class="panelFooter">
+            <div class="small">
+              Click a vertex to place your pebble when the move is in B.
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <section class="logWrap" aria-label="Move log">
+        <div class="logTop">
+          <div class="logTitle">Moves</div>
+          <button id="clearLog" class="btn ghost" type="button">Clear</button>
+        </div>
+        <ol id="log" class="log"></ol>
+      </section>
+
+      <footer class="foot">
+        <details>
+          <summary>What is this game?</summary>
+          <div class="help">
+            <p>
+              Each round, Spoiler picks a vertex in one graph. Duplicator must
+              answer by picking a vertex in the other graph. The pebbled pairs
+              should look like a partial isomorphism: equalities match, and
+              edges between pebbled vertices match.
+            </p>
+            <p>
+              If the condition fails after any round, Spoiler wins. If
+              Duplicator survives for k rounds, Duplicator wins.
+            </p>
+            <p class="small">
+              This is a small slice of the Ehrenfeucht-Fraisse story, shown on
+              finite graphs.
+            </p>
+          </div>
+        </details>
+      </footer>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

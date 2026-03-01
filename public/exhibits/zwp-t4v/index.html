@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axiom Drift</title>
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="Type a sentence. It becomes a rule. Watch a grid find its own models."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Axiom Drift">
+      <header class="top">
+        <div class="brand">
+          <div class="mark" aria-hidden="true"></div>
+          <div class="titleWrap">
+            <h1 class="title">Axiom Drift</h1>
+            <p class="subtitle">A sentence becomes a rule. The grid does the rest.</p>
+          </div>
+        </div>
+
+        <section class="panel" aria-label="Controls">
+          <label class="field">
+            <span class="label">Axiom</span>
+            <input
+              id="axiomInput"
+              class="input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="160"
+              value="Every model hides a small universe."
+            />
+          </label>
+
+          <div class="row">
+            <button id="newModelBtn" class="btn" type="button">New model</button>
+            <button id="pauseBtn" class="btn" type="button" aria-pressed="false">Pause</button>
+            <button id="stepBtn" class="btn" type="button">Step</button>
+            <button id="clearBtn" class="btn" type="button">Clear</button>
+          </div>
+
+          <div class="row tight">
+            <label class="field inline">
+              <span class="label">Speed</span>
+              <input id="speed" class="range" type="range" min="0" max="100" value="45" />
+            </label>
+            <label class="field inline">
+              <span class="label">Density</span>
+              <input id="density" class="range" type="range" min="0" max="100" value="22" />
+            </label>
+          </div>
+
+          <div class="row tight">
+            <label class="toggle">
+              <input id="wrap" type="checkbox" checked />
+              <span>Wrap edges</span>
+            </label>
+            <label class="toggle">
+              <input id="trail" type="checkbox" checked />
+              <span>Trails</span>
+            </label>
+            <label class="toggle">
+              <input id="sound" type="checkbox" />
+              <span>Sound</span>
+            </label>
+          </div>
+
+          <div class="meta" aria-live="polite">
+            <div class="chip">
+              <span class="k">Rule</span>
+              <span id="ruleText" class="v">B?/S?</span>
+            </div>
+            <div class="chip">
+              <span class="k">Stability</span>
+              <span id="stabilityText" class="v">0%</span>
+            </div>
+            <div class="chip">
+              <span class="k">Entropy</span>
+              <span id="entropyText" class="v">0.00</span>
+            </div>
+          </div>
+
+          <p class="hint">
+            Drag to paint. Shift-drag to erase. Click to place a spark.
+          </p>
+        </section>
+      </header>
+
+      <section class="stage" aria-label="Simulation">
+        <canvas id="c" class="canvas" aria-label="Canvas"></canvas>
+        <div class="hud" aria-hidden="true">
+          <div class="hudLine" id="hudLine"></div>
+        </div>
+      </section>
+
+      <footer class="bottom">
+        <button id="exportBtn" class="linkBtn" type="button">Export PNG</button>
+        <span class="sep" aria-hidden="true">·</span>
+        <button id="helpBtn" class="linkBtn" type="button">Help</button>
+        <span class="sep" aria-hidden="true">·</span>
+        <span class="small">
+          Runs locally. Saves nothing unless you export.
+        </span>
+      </footer>
+
+      <dialog id="help" class="dialog">
+        <form method="dialog" class="dialogInner">
+          <h2 class="dialogTitle">How it works</h2>
+          <p>
+            Your axiom is hashed into a Life-like rule and a palette. Each cell holds a small
+            amount of memory, so patterns can leave traces.
+          </p>
+          <ul class="dialogList">
+            <li><strong>New model</strong> reseeds the grid with your axiom.</li>
+            <li><strong>Density</strong> controls the reseed amount.</li>
+            <li><strong>Speed</strong> controls how many steps run per second.</li>
+            <li><strong>Wrap edges</strong> toggles a torus world.</li>
+            <li><strong>Trails</strong> keeps fading history.</li>
+          </ul>
+          <p class="dialogNote">
+            If sound is on, the grid makes a quiet tone from its own statistics. Click once to
+            unlock audio.
+          </p>
+          <menu class="dialogMenu">
+            <button class="btn" value="close" type="submit">Close</button>
+          </menu>
+        </form>
+      </dialog>
+    </main>
+
+    <script src="./main.js" type="module"></script>
+  </body>
+</html>

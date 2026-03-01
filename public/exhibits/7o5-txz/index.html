@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Lock</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #05060a;
+    font-family: 'Courier New', monospace;
+    cursor: crosshair;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #info {
+    position: fixed;
+    bottom: 16px;
+    left: 16px;
+    color: rgba(140, 160, 200, 0.5);
+    font-size: 11px;
+    line-height: 1.6;
+    pointer-events: none;
+    user-select: none;
+    z-index: 10;
+  }
+
+  #title-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    pointer-events: none;
+    z-index: 20;
+    opacity: 1;
+    transition: opacity 2s ease-out;
+  }
+
+  #title-overlay.hidden {
+    opacity: 0;
+  }
+
+  #title-overlay h1 {
+    color: rgba(180, 200, 240, 0.7);
+    font-size: clamp(24px, 5vw, 56px);
+    font-weight: 300;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  #title-overlay p {
+    color: rgba(140, 160, 200, 0.35);
+    font-size: clamp(10px, 1.5vw, 14px);
+    letter-spacing: 0.15em;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="title-overlay">
+  <h1>Tidal Lock</h1>
+  <p>click or drag to disturb the field</p>
+</div>
+
+<div id="info">
+  <span id="particle-count"></span>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('title-overlay');
+  const countEl = document.getElementById('particle-count');
+
+  let W, H, cx, cy, dpr;
+  const TAU = Math.PI * 2;
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx = W / 2;
+    cy = H / 2;
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // --- Gravitational bodies ---
+
+  const bodies = [];
+  const BODY_COLORS = [
+    [100, 160, 255],
+    [255, 130, 80],
+    [120, 255, 180],
+    [255, 200, 100],
+    [200, 130, 255],
+  ];
+
+  function createOrbitalPair() {
+    const orbitRadius = Math.min(W, H) * 0.12;
+    const mass1 = 600;
+    const mass2 = 400;
+    const totalMass = mass1 + mass2;
+
+    const r1 = orbitRadius * mass2 / totalMass;
+    const r2 = orbitRadius * mass1 / totalMass;
+
+    const angularVelocity = 0.3;
+
+    bodies.push({
+      x: cx, y: cy,
+      ox: cx, oy: cy,
+      orbitRadius: r1,
+      angle: 0,
+      angularVelocity: angularVelocity,
+      mass: mass1,
+      color: BODY_COLORS[0],
+      radius: 5,
+      isCentral: true,
+    });
+
+    bodies.push({
+      x: cx, y: cy,
+      ox: cx, oy: cy,
+      orbitRadius: r2,
+      angle: Math.PI,
+      angularVelocity: angularVelocity,
+      mass: mass2,
+      color: BODY_COLORS[1],
+      radius: 4,
+      isCentral: true,
+    });
+  }
+
+  createOrbitalPair();
+
+  // --- Particles ---
+
+  const PARTICLE_COUNT = 6000;
+  const particles = [];
+
+  function spawnParticle(x, y, vx, vy) {
+    return {
+      x: x,
+      y: y,
+      vx: vx || (Math.random() - 0.5) * 0.5,
+      vy: vy || (Math.random() - 0.5) * 0.5,
+      life: 1,
+      decay: 0.0002 + Math.random() * 0.0003,
+      hue: 0,
+      sat: 0,
+      brightness: 0,
+    };
+  }
+
+  function initParticles() {
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const angle = Math.random() * TAU;
+      const dist = 40 + Math.random() * Math.min(W, H) * 0.45;
+      const x = cx + Math.cos(angle) * dist;
+      const y = cy + Math.sin(angle) * dist;
+
+      const orbitalSpeed = 0.6 + Math.random() * 0.8;
+      const vx = -Math.sin(angle) * orbitalSpeed + (Math.random() - 0.5) * 0.3;
+      const vy = Math.cos(angle) * orbitalSpeed + (Math.random() - 0.5) * 0.3;
+
+      particles.push(spawnParticle(x, y, vx, vy));
+    }
+  }
+
+  initParticles();
+
+  // --- Interaction ---
+
+  let mouseDown = false;
+  let mouseX = 0, mouseY = 0;
+  let userBodies = [];
+  let interacted = false;
+
+  canvas.addEventListener('mousedown', function (e) {
+    mouseDown = true;
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    if (!interacted) {
+      interacted = true;
+      overlay.classList.add('hidden');
+    }
+  });
+
+  canvas.addEventListener('mousemove', function (e) {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+
+  canvas.addEventListener('mouseup', function () {
+    mouseDown = false;
+  });
+
+  canvas.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    mouseDown = true;
+    mouseX = e.touches[0].clientX;
+    mouseY = e.touches[0].clientY;
+    if (!interacted) {
+      interacted = true;
+      overlay.classList.add('hidden');
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    mouseX = e.touches[0].clientX;
+    mouseY = e.touches[0].clientY;
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', function () {
+    mouseDown = false;
+  });
+
+  // --- Physics ---
+
+  const G = 1.2;
+  const SOFTENING = 20;
+  const DAMPING = 0.998;
+  const MAX_SPEED = 6;
+
+  function updateBodies(dt) {
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (!b.isCentral) continue;
+      b.angle += b.angularVelocity * dt;
+      b.x = cx + Math.cos(b.angle) * b.orbitRadius;
+      b.y = cy + Math.sin(b.angle) * b.orbitRadius;
+    }
+  }
+
+  function updateParticles(dt) {
+    const allBodies = bodies.concat(userBodies);
+    const nbodies = allBodies.length;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+
+      let ax = 0, ay = 0;
+
+      for (let j = 0; j < nbodies; j++) {
+        const b = allBodies[j];
+        const dx = b.x - p.x;
+        const dy = b.y - p.y;
+        const distSq = dx * dx + dy * dy + SOFTENING * SOFTENING;
+        const dist = Math.sqrt(distSq);
+        const force = G * b.mass / distSq;
+        ax += force * dx / dist;
+        ay += force * dy / dist;
+      }
+
+      p.vx += ax * dt;
+      p.vy += ay * dt;
+
+      p.vx *= DAMPING;
+      p.vy *= DAMPING;
+
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      if (speed > MAX_SPEED) {
+        p.vx *= MAX_SPEED / speed;
+        p.vy *= MAX_SPEED / speed;
+      }
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      p.life -= p.decay * dt;
+
+      // Color based on velocity and nearest body
+      let nearestDist = Infinity;
+      let nearestColor = BODY_COLORS[0];
+      for (let j = 0; j < nbodies; j++) {
+        const b = allBodies[j];
+        const dx = b.x - p.x;
+        const dy = b.y - p.y;
+        const d = dx * dx + dy * dy;
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestColor = b.color;
+        }
+      }
+
+      p.hue = nearestColor;
+      p.brightness = Math.min(1, speed / 3);
+
+      // Respawn dead or out-of-bounds particles
+      if (p.life <= 0 || p.x < -100 || p.x > W + 100 || p.y < -100 || p.y > H + 100) {
+        const angle = Math.random() * TAU;
+        const dist = 30 + Math.random() * Math.min(W, H) * 0.42;
+        p.x = cx + Math.cos(angle) * dist;
+        p.y = cy + Math.sin(angle) * dist;
+        const orbitalSpeed = 0.5 + Math.random() * 0.7;
+        p.vx = -Math.sin(angle) * orbitalSpeed + (Math.random() - 0.5) * 0.2;
+        p.vy = Math.cos(angle) * orbitalSpeed + (Math.random() - 0.5) * 0.2;
+        p.life = 1;
+        p.decay = 0.0002 + Math.random() * 0.0003;
+      }
+    }
+  }
+
+  // --- User gravity wells ---
+
+  let userGravFrame = 0;
+
+  function updateUserGravity() {
+    if (mouseDown) {
+      userGravFrame++;
+      if (userGravFrame % 3 === 0 || userBodies.length === 0) {
+        userBodies.push({
+          x: mouseX,
+          y: mouseY,
+          mass: 250,
+          life: 1,
+          color: BODY_COLORS[2 + (userBodies.length % 3)],
+        });
+      }
+    }
+
+    for (let i = userBodies.length - 1; i >= 0; i--) {
+      userBodies[i].life -= 0.008;
+      userBodies[i].mass *= 0.995;
+      if (userBodies[i].life <= 0) {
+        userBodies.splice(i, 1);
+      }
+    }
+  }
+
+  // --- Rendering ---
+
+  const trailCanvas = document.createElement('canvas');
+  const trailCtx = trailCanvas.getContext('2d');
+
+  function resizeTrail() {
+    trailCanvas.width = canvas.width;
+    trailCanvas.height = canvas.height;
+    trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resizeTrail();
+  window.addEventListener('resize', resizeTrail);
+
+  function render() {
+    // Fade trails
+    trailCtx.globalCompositeOperation = 'source-over';
+    trailCtx.fillStyle = 'rgba(5, 6, 10, 0.06)';
+    trailCtx.fillRect(0, 0, W, H);
+
+    trailCtx.globalCompositeOperation = 'lighter';
+
+    // Draw particles on trail canvas
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const alpha = p.life * p.brightness * 0.6;
+      if (alpha < 0.01) continue;
+
+      const c = p.hue;
+      const r = c[0];
+      const g = c[1];
+      const b = c[2];
+
+      trailCtx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + alpha.toFixed(3) + ')';
+      trailCtx.fillRect(p.x, p.y, 1.5, 1.5);
+    }
+
+    // Draw bodies glow on trail canvas
+    const allBodies = bodies.concat(userBodies);
+    for (let i = 0; i < allBodies.length; i++) {
+      const b = allBodies[i];
+      const lifeAlpha = b.life !== undefined ? b.life : 1;
+      const c = b.color;
+      const rad = (b.radius || 3) * 3;
+
+      const gradient = trailCtx.createRadialGradient(b.x, b.y, 0, b.x, b.y, rad);
+      gradient.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.8 * lifeAlpha).toFixed(3) + ')');
+      gradient.addColorStop(0.4, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.2 * lifeAlpha).toFixed(3) + ')');
+      gradient.addColorStop(1, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
+
+      trailCtx.fillStyle = gradient;
+      trailCtx.beginPath();
+      trailCtx.arc(b.x, b.y, rad, 0, TAU);
+      trailCtx.fill();
+    }
+
+    // Composite to main canvas
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#05060a';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(trailCanvas, 0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+
+    // Draw body cores
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      const c = b.color;
+      ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.9)';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius, 0, TAU);
+      ctx.fill();
+    }
+
+    // Gravitational field visualization (subtle)
+    drawFieldLines();
+  }
+
+  function drawFieldLines() {
+    const step = 50;
+    const allBodies = bodies.concat(userBodies);
+
+    ctx.globalAlpha = 0.04;
+    ctx.strokeStyle = '#6080b0';
+    ctx.lineWidth = 0.5;
+
+    for (let x = 0; x < W; x += step) {
+      for (let y = 0; y < H; y += step) {
+        let fx = 0, fy = 0;
+        for (let j = 0; j < allBodies.length; j++) {
+          const b = allBodies[j];
+          const dx = b.x - x;
+          const dy = b.y - y;
+          const distSq = dx * dx + dy * dy + 400;
+          const dist = Math.sqrt(distSq);
+          const force = b.mass / distSq;
+          fx += force * dx / dist;
+          fy += force * dy / dist;
+        }
+
+        const mag = Math.sqrt(fx * fx + fy * fy);
+        if (mag < 0.001) continue;
+
+        const len = Math.min(mag * 300, 15);
+        const nx = fx / mag;
+        const ny = fy / mag;
+
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + nx * len, y + ny * len);
+        ctx.stroke();
+      }
+    }
+
+    ctx.globalAlpha = 1;
+  }
+
+  // --- Animation loop ---
+
+  let lastTime = performance.now();
+  let frameCount = 0;
+
+  function loop(time) {
+    const rawDt = (time - lastTime) / 16.667;
+    const dt = Math.min(rawDt, 3);
+    lastTime = time;
+
+    updateBodies(dt);
+    updateUserGravity();
+    updateParticles(dt);
+    render();
+
+    frameCount++;
+    if (frameCount % 60 === 0) {
+      countEl.textContent = particles.length + ' particles';
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+
+  // Fade title after a few seconds regardless
+  setTimeout(function () {
+    if (!interacted) {
+      overlay.classList.add('hidden');
+    }
+  }, 6000);
+})();
+</script>
+</body>
+</html>

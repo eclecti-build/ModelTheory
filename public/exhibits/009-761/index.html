@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>009-761 // ENTROPY</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #050505; font-family: 'Courier New', Courier, monospace; }
+        #meta {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            color: #444;
+            font-size: 11px;
+            pointer-events: none;
+            user-select: none;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            line-height: 1.5;
+            z-index: 10;
+        }
+        #meta span { color: #888; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <div id="meta">
+        009-761<br>
+        <span>Model Theory</span><br>
+        Status: <span>Observing</span>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'https://cdn.skypack.dev/three@0.136.0';
+
+        // --- Config ---
+        const COUNT = 12000;
+        const ATLAS_SIZE = 1024;
+        const CHAR_SIZE = 64;
+        const COLS = 16;
+        
+        // --- Setup ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050505);
+        scene.fog = new THREE.FogExp2(0x050505, 0.035);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 25;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.body.appendChild(renderer.domElement);
+
+        // --- Texture Atlas ---
+        const canvas = document.createElement('canvas');
+        canvas.width = ATLAS_SIZE;
+        canvas.height = ATLAS_SIZE;
+        const ctx = canvas.getContext('2d');
+        
+        // Background for atlas (transparent)
+        ctx.fillStyle = 'rgba(0,0,0,0)';
+        ctx.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
+        
+        ctx.font = 'bold 48px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+
+        // Mix of Latin, Greek, Math, and Braille/Box drawing for "glitch" feel
+        const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>{}[];:!@#$%^&*=+~?|αβγδεζηθικλμνξοπρστυφχψω";
+        const numChars = chars.length;
+        
+        for (let i = 0; i < 256; i++) {
+            const char = chars[i % numChars];
+            const col = i % COLS;
+            const row = Math.floor(i / COLS);
+            const x = col * CHAR_SIZE + CHAR_SIZE / 2;
+            const y = row * CHAR_SIZE + CHAR_SIZE / 2;
+            ctx.fillText(char, x, y);
+        }
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.minFilter = THREE.LinearMipMapLinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+
+        // --- Geometry ---
+        const baseGeometry = new THREE.PlaneGeometry(1, 1);
+        const geometry = new THREE.InstancedBufferGeometry();
+        geometry.index = baseGeometry.index;
+        geometry.attributes = baseGeometry.attributes;
+        geometry.instanceCount = COUNT;
+
+        // --- Attributes ---
+        const offsets = new Float32Array(COUNT * 3);
+        const randoms = new Float32Array(COUNT * 3);
+        const uvs = new Float32Array(COUNT * 2);
+        const phases = new Float32Array(COUNT);
+        const speeds = new Float32Array(COUNT);
+
+        for (let i = 0; i < COUNT; i++) {
+            // Ordered State: Spiral Sphere
+            const phi = Math.acos(-1 + (2 * i) / COUNT);
+            const theta = Math.sqrt(COUNT * Math.PI) * phi;
+            
+            const r = 10 + Math.random() * 2; // Slight variation in radius
+            offsets[i * 3] = r * Math.cos(theta) * Math.sin(phi);
+            offsets[i * 3 + 1] = r * Math.sin(theta) * Math.sin(phi);
+            offsets[i * 3 + 2] = r * Math.cos(phi);
+
+            // Chaos State: Scattered
+            randoms[i * 3] = (Math.random() - 0.5) * 80;
+            randoms[i * 3 + 1] = (Math.random() - 0.5) * 80;
+            randoms[i * 3 + 2] = (Math.random() - 0.5) * 80;
+
+            // Atlas UV Offset
+            const charIdx = Math.floor(Math.random() * 256);
+            const col = charIdx % COLS;
+            const row = Math.floor(charIdx / COLS);
+            uvs[i * 2] = col / COLS;
+            uvs[i * 2 + 1] = 1.0 - ((row + 1) / COLS); // Flip Y for texture coords
+
+            phases[i] = Math.random() * Math.PI * 2;
+            speeds[i] = 0.5 + Math.random();
+        }
+
+        geometry.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offsets, 3));
+        geometry.setAttribute('aRandom', new THREE.InstancedBufferAttribute(randoms, 3));
+        geometry.setAttribute('aAtlasUV', new THREE.InstancedBufferAttribute(uvs, 2));
+        geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
+        geometry.setAttribute('aSpeed', new THREE.InstancedBufferAttribute(speeds, 1));
+
+        // --- Shader ---
+        const material = new THREE.ShaderMaterial({
+            uniforms: {
+                uTime: { value: 0 },
+                uMap: { value: texture },
+                uMouse: { value: new THREE.Vector3(999, 999, 999) },
+                uInteraction: { value: 0 }
+            },
+            vertexShader: `
+                precision highp float;
+                
+                uniform float uTime;
+                uniform vec3 uMouse;
+                uniform float uInteraction;
+                
+                attribute vec3 aOffset;
+                attribute vec3 aRandom;
+                attribute vec2 aAtlasUV;
+                attribute float aPhase;
+                attribute float aSpeed;
+                
+                varying vec2 vUv;
+                varying float vAlpha;
+                varying float vDist;
+                
+                void main() {
+                    // UV Calculation
+                    float cellSize = 1.0 / 16.0;
+                    vUv = uv * cellSize + aAtlasUV;
+                    
+                    // Interaction
+                    float d = distance(aOffset, uMouse);
+                    // Influence is high near mouse
+                    float influence = smoothstep(12.0, 2.0, d) * uInteraction;
+                    
+                    // Base movement (breathing)
+                    float breath = sin(uTime * aSpeed + aPhase) * 0.5;
+                    
+                    // Target Position Calculation
+                    // Mix between ordered (aOffset) and chaos (aRandom) based on influence
+                    vec3 targetPos = mix(aOffset, aRandom, influence);
+                    
+                    // Add noise/jitter when chaotic
+                    if (influence > 0.01) {
+                        targetPos.x += sin(uTime * 5.0 + aPhase) * influence * 2.0;
+                        targetPos.y += cos(uTime * 4.0 + aPhase) * influence * 2.0;
+                        targetPos.z += sin(uTime * 3.0 + aPhase) * influence * 2.0;
+                    } else {
+                        // Gentle float in ordered state
+                        targetPos.y += breath * 0.2;
+                    }
+                    
+                    // Vertex Position (Quad)
+                    // Scale quad based on distance to camera or influence
+                    float scale = 0.5 + influence * 0.5;
+                    vec3 vertexPos = position * scale;
+                    
+                    // Final Position
+                    vec4 mvPosition = modelViewMatrix * vec4(targetPos, 1.0);
+                    
+                    // Billboarding: Ensure quads face camera
+                    // We can just add the vertex offset in View Space (except for rotation)
+                    // But simpler: just add vertexPos to targetPos in World Space implies they share rotation.
+                    // To billboard: 
+                    // mvPosition.xy += position.xy * scale; 
+                    // (This works if position is just x/y plane and we want it facing camera)
+                    
+                    mvPosition.xyz += vertexPos;
+                    
+                    gl_Position = projectionMatrix * mvPosition;
+                    
+                    // Pass to fragment
+                    vDist = influence;
+                    vAlpha = 1.0 - smoothstep(30.0, 60.0, -mvPosition.z);
+                }
+            `,
+            fragmentShader: `
+                precision highp float;
+                
+                uniform sampler2D uMap;
+                uniform float uTime;
+                
+                varying vec2 vUv;
+                varying float vAlpha;
+                varying float vDist;
+                
+                void main() {
+                    vec4 tex = texture2D(uMap, vUv);
+                    
+                    // Alpha test
+                    if (tex.a < 0.1) discard;
+                    
+                    // Color
+                    // Ordered: Cool White/Blue
+                    // Chaos: Hot Orange/Pink
+                    
+                    vec3 colorOrder = vec3(0.85, 0.9, 0.95);
+                    vec3 colorChaos = vec3(1.0, 0.3, 0.2);
+                    
+                    vec3 finalColor = mix(colorOrder, colorChaos, vDist);
+                    
+                    // Pulse intensity
+                    float pulse = 0.8 + 0.2 * sin(uTime * 2.0);
+                    
+                    gl_FragColor = vec4(finalColor * pulse, vAlpha * tex.a * (0.5 + vDist * 0.5));
+                }
+            `,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide
+        });
+
+        const mesh = new THREE.Mesh(geometry, material);
+        // Frustum culling can be tricky with vertex displacement, so we expand bounds or disable it
+        mesh.frustumCulled = false;
+        scene.add(mesh);
+
+        // --- Mouse Interaction ---
+        const raycaster = new THREE.Raycaster();
+        const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0); // Plane at Z=0
+        const mouseVec = new THREE.Vector2();
+        let targetInteraction = 0;
+
+        document.addEventListener('mousemove', (e) => {
+            mouseVec.x = (e.clientX / window.innerWidth) * 2 - 1;
+            mouseVec.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            targetInteraction = 1.0;
+        });
+        
+        // Decay interaction when mouse stops
+        let interactionTimer;
+        document.addEventListener('mousemove', () => {
+            clearTimeout(interactionTimer);
+            interactionTimer = setTimeout(() => { targetInteraction = 0; }, 1000);
+        });
+
+        // --- Animation Loop ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            const time = clock.getElapsedTime();
+            const delta = clock.getDelta();
+            
+            material.uniforms.uTime.value = time;
+            
+            // Interaction smoothing
+            const currentInteraction = material.uniforms.uInteraction.value;
+            material.uniforms.uInteraction.value += (targetInteraction - currentInteraction) * 0.05;
+            
+            // Raycast for world mouse position
+            raycaster.setFromCamera(mouseVec, camera);
+            const intersectPoint = new THREE.Vector3();
+            raycaster.ray.intersectPlane(plane, intersectPoint);
+            
+            if (intersectPoint) {
+                // Smoothly move the focus point
+                material.uniforms.uMouse.value.lerp(intersectPoint, 0.1);
+            }
+
+            // Camera movement
+            camera.position.x = Math.sin(time * 0.15) * 8;
+            camera.position.y = Math.cos(time * 0.1) * 8;
+            camera.lookAt(0, 0, 0);
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>

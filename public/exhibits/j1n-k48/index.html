@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sympathetic Strings</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#050508;cursor:crosshair}
+canvas{display:block;width:100%;height:100%}
+#hint{
+  position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
+  color:rgba(255,255,255,0.25);font:13px/1.4 'Courier New',monospace;
+  text-align:center;pointer-events:none;user-select:none;
+  transition:opacity 2s ease-out;letter-spacing:0.05em;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">drag across the strings</div>
+<script>
+(() => {
+'use strict';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+// --- Audio setup (lazy, on first interaction) ---
+let audioCtx = null;
+let masterGain = null;
+let reverbNode = null;
+let audioReady = false;
+
+function initAudio() {
+  if (audioReady) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.35;
+
+  // Simple convolution reverb approximation using delay network
+  const convolver = audioCtx.createConvolver();
+  const rate = audioCtx.sampleRate;
+  const len = rate * 2.5;
+  const impulse = audioCtx.createBuffer(2, len, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+    }
+  }
+  convolver.buffer = impulse;
+
+  const dryGain = audioCtx.createGain();
+  dryGain.gain.value = 0.7;
+  const wetGain = audioCtx.createGain();
+  wetGain.gain.value = 0.3;
+
+  masterGain.connect(dryGain);
+  masterGain.connect(convolver);
+  convolver.connect(wetGain);
+  dryGain.connect(audioCtx.destination);
+  wetGain.connect(audioCtx.destination);
+
+  reverbNode = masterGain;
+  audioReady = true;
+}
+
+// --- Physics constants ---
+const NUM_STRINGS = 9;
+const POINTS_PER_STRING = 80;
+const DAMPING = 0.9985;
+const TENSION = 0.38;
+const SYMPATHETIC_COUPLING = 0.0003;
+
+// Tuning: a set of harmonically related frequencies (open tuning in D)
+const BASE_FREQS = [73.42, 98.0, 110.0, 146.83, 196.0, 220.0, 293.66, 349.23, 440.0];
+
+// String colors: warm metallic gradient
+const STRING_COLORS = [
+  [220, 180, 130],
+  [200, 170, 140],
+  [190, 165, 150],
+  [180, 175, 160],
+  [170, 180, 175],
+  [165, 185, 190],
+  [160, 180, 200],
+  [155, 170, 210],
+  [150, 160, 220],
+];
+
+let W, H;
+let strings = [];
+let mouseDown = false;
+let lastMx = -1, lastMy = -1;
+let hintVisible = true;
+
+class StringModel {
+  constructor(index, total) {
+    this.index = index;
+    this.total = total;
+    this.freq = BASE_FREQS[index];
+    this.color = STRING_COLORS[index];
+    this.n = POINTS_PER_STRING;
+
+    this.y = new Float64Array(this.n);
+    this.vy = new Float64Array(this.n);
+    this.prevY = new Float64Array(this.n);
+
+    this.energy = 0;
+    this.peakEnergy = 0;
+
+    // Audio oscillator state
+    this.oscNode = null;
+    this.oscGain = null;
+    this.filterNode = null;
+    this.lastPluckTime = 0;
+  }
+
+  getScreenY() {
+    const margin = H * 0.08;
+    const spacing = (H - margin * 2) / (this.total - 1);
+    return margin + this.index * spacing;
+  }
+
+  getStringThickness() {
+    return 1.0 + (this.total - 1 - this.index) * 0.15;
+  }
+
+  pluck(normalizedX, velocity) {
+    const pointIdx = Math.floor(normalizedX * (this.n - 1));
+    const radius = Math.max(3, Math.floor(this.n * 0.08));
+    const strength = Math.min(12, Math.abs(velocity) * 0.15);
+
+    for (let i = Math.max(1, pointIdx - radius); i < Math.min(this.n - 1, pointIdx + radius); i++) {
+      const dist = Math.abs(i - pointIdx) / radius;
+      const envelope = Math.cos(dist * Math.PI * 0.5);
+      this.vy[i] += strength * envelope * (velocity > 0 ? 1 : -1);
+    }
+
+    this.playSound(normalizedX, strength);
+  }
+
+  playSound(pluckPosition, strength) {
+    if (!audioReady) return;
+    const now = audioCtx.currentTime;
+
+    // Don't retrigger too fast
+    if (now - this.lastPluckTime < 0.05) return;
+    this.lastPluckTime = now;
+
+    // Karplus-Strong inspired: noise burst through tuned delay
+    const bufLen = Math.round(audioCtx.sampleRate / this.freq);
+    const buf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+    const data = buf.getChannelData(0);
+
+    // Shape the initial excitation based on pluck position
+    for (let i = 0; i < bufLen; i++) {
+      const phase = i / bufLen;
+      // Emphasize harmonics based on where you pluck
+      let val = 0;
+      for (let h = 1; h <= 8; h++) {
+        const harmAmp = Math.sin(Math.PI * h * pluckPosition) / h;
+        val += harmAmp * Math.sin(2 * Math.PI * h * phase);
+      }
+      data[i] = val * 0.5;
+    }
+
+    const source = audioCtx.createBufferSource();
+    source.buffer = buf;
+    source.loop = true;
+
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(this.freq * 6, now);
+    filter.frequency.exponentialRampToValueAtTime(this.freq * 1.5, now + 2.5);
+    filter.Q.value = 0.5;
+
+    const gain = audioCtx.createGain();
+    const vol = Math.min(0.2, strength * 0.03);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.5);
+
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(reverbNode);
+
+    source.start(now);
+    source.stop(now + 4);
+  }
+
+  applySympatheticForce(otherString) {
+    // Couple energy from other strings at harmonic ratios
+    const ratio = this.freq / otherString.freq;
+    const nearestHarmonic = Math.round(ratio);
+    const harmonicDist = Math.abs(ratio - nearestHarmonic);
+
+    if (harmonicDist < 0.05 && nearestHarmonic <= 4 && otherString.energy > 0.5) {
+      const coupling = SYMPATHETIC_COUPLING * (1 - harmonicDist / 0.05) * otherString.energy;
+      for (let i = 1; i < this.n - 1; i++) {
+        const otherIdx = Math.min(otherString.n - 2, Math.max(1, Math.floor(i * otherString.n / this.n)));
+        this.vy[i] += otherString.y[otherIdx] * coupling;
+      }
+    }
+  }
+
+  step() {
+    // Wave equation on a string: acceleration proportional to curvature
+    const tension = TENSION;
+    for (let i = 1; i < this.n - 1; i++) {
+      const accel = tension * (this.y[i - 1] + this.y[i + 1] - 2 * this.y[i]);
+      this.vy[i] += accel;
+      this.vy[i] *= DAMPING;
+    }
+
+    this.energy = 0;
+    for (let i = 1; i < this.n - 1; i++) {
+      this.y[i] += this.vy[i];
+      this.energy += this.vy[i] * this.vy[i] + this.y[i] * this.y[i] * 0.1;
+    }
+
+    this.peakEnergy = Math.max(this.peakEnergy * 0.995, this.energy);
+
+    // Fixed endpoints
+    this.y[0] = 0;
+    this.y[this.n - 1] = 0;
+  }
+}
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+
+function init() {
+  resize();
+  strings = [];
+  for (let i = 0; i < NUM_STRINGS; i++) {
+    strings.push(new StringModel(i, NUM_STRINGS));
+  }
+}
+
+function handlePluck(mx, my) {
+  const margin = W * 0.06;
+
+  for (const s of strings) {
+    const sy = s.getScreenY();
+    const dist = Math.abs(my - sy);
+    const maxDist = H / (NUM_STRINGS * 1.5);
+
+    if (dist < maxDist) {
+      const normalizedX = Math.max(0.05, Math.min(0.95, (mx - margin) / (W - margin * 2)));
+      const velocity = my - sy;
+      s.pluck(normalizedX, velocity / maxDist * 8);
+
+      if (hintVisible) {
+        hintVisible = false;
+        hint.style.opacity = '0';
+      }
+    }
+  }
+}
+
+function step() {
+  // Sympathetic coupling
+  for (let i = 0; i < strings.length; i++) {
+    for (let j = 0; j < strings.length; j++) {
+      if (i !== j) strings[i].applySympatheticForce(strings[j]);
+    }
+  }
+
+  for (const s of strings) {
+    s.step();
+  }
+}
+
+function draw() {
+  ctx.fillStyle = '#050508';
+  ctx.fillRect(0, 0, W, H);
+
+  const margin = W * 0.06;
+
+  for (const s of strings) {
+    const baseY = s.getScreenY();
+    const thickness = s.getStringThickness();
+    const [cr, cg, cb] = s.color;
+    const energyBright = Math.min(1, s.energy * 0.08);
+
+    // Draw the string shadow/glow when vibrating
+    if (s.energy > 0.3) {
+      const glowAlpha = Math.min(0.15, s.energy * 0.01);
+      ctx.strokeStyle = `rgba(${cr},${cg},${cb},${glowAlpha})`;
+      ctx.lineWidth = thickness + 6 + energyBright * 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < s.n; i++) {
+        const x = margin + (W - margin * 2) * (i / (s.n - 1));
+        const y = baseY + s.y[i] * (H * 0.04);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Draw the actual string
+    const bright = 0.4 + energyBright * 0.6;
+    ctx.strokeStyle = `rgba(${Math.floor(cr * bright)},${Math.floor(cg * bright)},${Math.floor(cb * bright)},${0.6 + energyBright * 0.4})`;
+    ctx.lineWidth = thickness;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < s.n; i++) {
+      const x = margin + (W - margin * 2) * (i / (s.n - 1));
+      const y = baseY + s.y[i] * (H * 0.04);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Draw anchor points
+    const anchorR = thickness + 1;
+    ctx.fillStyle = `rgba(${cr},${cg},${cb},0.5)`;
+    ctx.beginPath();
+    ctx.arc(margin, baseY, anchorR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(W - margin, baseY, anchorR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function loop() {
+  for (let i = 0; i < 3; i++) step();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// --- Input handling ---
+function getPos(e) {
+  if (e.touches) return [e.touches[0].clientX, e.touches[0].clientY];
+  return [e.clientX, e.clientY];
+}
+
+function onDown(e) {
+  e.preventDefault();
+  initAudio();
+  mouseDown = true;
+  const [mx, my] = getPos(e);
+  lastMx = mx;
+  lastMy = my;
+  handlePluck(mx, my);
+}
+
+function onMove(e) {
+  if (!mouseDown) return;
+  e.preventDefault();
+  const [mx, my] = getPos(e);
+
+  // Check if we crossed any strings since last position
+  if (lastMx >= 0) {
+    const steps = Math.max(1, Math.ceil(Math.abs(my - lastMy) / 4));
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      const interpX = lastMx + (mx - lastMx) * t;
+      const interpY = lastMy + (my - lastMy) * t;
+      handlePluck(interpX, interpY);
+    }
+  }
+
+  lastMx = mx;
+  lastMy = my;
+}
+
+function onUp() {
+  mouseDown = false;
+  lastMx = -1;
+  lastMy = -1;
+}
+
+canvas.addEventListener('mousedown', onDown);
+canvas.addEventListener('mousemove', onMove);
+canvas.addEventListener('mouseup', onUp);
+canvas.addEventListener('mouseleave', onUp);
+
+canvas.addEventListener('touchstart', onDown, { passive: false });
+canvas.addEventListener('touchmove', onMove, { passive: false });
+canvas.addEventListener('touchend', onUp);
+
+window.addEventListener('resize', resize);
+
+init();
+loop();
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #f4efe8;
+  font-family: 'EB Garamond', Georgia, serif;
+}
+
+#world {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.branch {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.leaf-node {
+  opacity: 0;
+  animation: leafAppear 2s ease forwards;
+}
+
+@keyframes leafAppear {
+  0% { opacity: 0; transform: scale(0.3); }
+  60% { opacity: 0.9; }
+  100% { opacity: 0.7; transform: scale(1); }
+}
+
+.branch-line {
+  stroke-dasharray: 300;
+  stroke-dashoffset: 300;
+  animation: drawBranch 3s ease forwards;
+}
+
+@keyframes drawBranch {
+  to { stroke-dashoffset: 0; }
+}
+
+.wave-group {
+  animation: drift 20s ease-in-out infinite alternate;
+  transform-origin: center center;
+}
+
+@keyframes drift {
+  0% { transform: translateY(0px) rotate(0deg); }
+  25% { transform: translateY(-8px) rotate(0.3deg); }
+  50% { transform: translateY(4px) rotate(-0.2deg); }
+  75% { transform: translateY(-12px) rotate(0.5deg); }
+  100% { transform: translateY(6px) rotate(-0.1deg); }
+}
+
+.sway {
+  animation: sway 12s ease-in-out infinite alternate;
+  transform-origin: 50% 100%;
+}
+
+@keyframes sway {
+  0% { transform: rotate(-2deg); }
+  100% { transform: rotate(2deg); }
+}
+
+.pulse-ring {
+  animation: pulseRing 6s ease-in-out infinite;
+  transform-origin: center center;
+}
+
+@keyframes pulseRing {
+  0%, 100% { opacity: 0.15; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(1.08); }
+}
+
+#title-overlay {
+  position: absolute;
+  bottom: 24px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#title-overlay h1 {
+  font-size: clamp(14px, 2.5vw, 22px);
+  font-weight: 400;
+  color: #8a7e72;
+  letter-spacing: 0.15em;
+  text-transform: lowercase;
+  opacity: 0;
+  animation: fadeTitle 3s 2s ease forwards;
+}
+
+@keyframes fadeTitle {
+  to { opacity: 0.6; }
+}
+
+.glyph-text {
+  font-family: 'EB Garamond', Georgia, serif;
+  fill: #a89888;
+  opacity: 0;
+  animation: glyphFade 4s ease forwards;
+  user-select: none;
+}
+
+@keyframes glyphFade {
+  0% { opacity: 0; }
+  50% { opacity: 0.5; }
+  100% { opacity: 0.35; }
+}

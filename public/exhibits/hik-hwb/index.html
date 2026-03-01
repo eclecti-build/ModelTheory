@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 210, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 2s ease;
+  white-space: nowrap;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+
+#title-overlay {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  color: rgba(180, 190, 210, 0.25);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="title-overlay">Tidal Memory</div>
+<div id="hint">click to place an attractor</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H, dpr;
+  const PARTICLE_COUNT = 6000;
+  const TRAIL_ALPHA = 0.012;
+  const MAX_ATTRACTORS = 12;
+
+  // Particle arrays (SoA for performance)
+  const px = new Float32Array(PARTICLE_COUNT);
+  const py = new Float32Array(PARTICLE_COUNT);
+  const vx = new Float32Array(PARTICLE_COUNT);
+  const vy = new Float32Array(PARTICLE_COUNT);
+  const life = new Float32Array(PARTICLE_COUNT);
+  const maxLife = new Float32Array(PARTICLE_COUNT);
+  const hue = new Float32Array(PARTICLE_COUNT);
+
+  // Attractors
+  const attractors = [];
+  let globalTime = 0;
+  let hueOffset = 0;
+  let clickCount = 0;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function rand(a, b) {
+    return a + Math.random() * (b - a);
+  }
+
+  function initParticle(i) {
+    px[i] = rand(0, W);
+    py[i] = rand(0, H);
+    vx[i] = rand(-0.2, 0.2);
+    vy[i] = rand(-0.2, 0.2);
+    life[i] = 0;
+    maxLife[i] = rand(200, 800);
+    hue[i] = rand(0, 360);
+  }
+
+  function respawnParticle(i) {
+    // Spawn from edges or near attractors
+    if (attractors.length > 0 && Math.random() < 0.4) {
+      const a = attractors[Math.floor(Math.random() * attractors.length)];
+      const angle = rand(0, Math.PI * 2);
+      const dist = rand(80, 200);
+      px[i] = a.x + Math.cos(angle) * dist;
+      py[i] = a.y + Math.sin(angle) * dist;
+    } else {
+      const edge = Math.floor(Math.random() * 4);
+      switch (edge) {
+        case 0: px[i] = rand(0, W); py[i] = -5; break;
+        case 1: px[i] = W + 5; py[i] = rand(0, H); break;
+        case 2: px[i] = rand(0, W); py[i] = H + 5; break;
+        case 3: px[i] = -5; py[i] = rand(0, H); break;
+      }
+    }
+    vx[i] = rand(-0.3, 0.3);
+    vy[i] = rand(-0.3, 0.3);
+    life[i] = 0;
+    maxLife[i] = rand(200, 800);
+    hue[i] = (hueOffset + rand(-30, 30)) % 360;
+  }
+
+  function addAttractor(x, y) {
+    if (attractors.length >= MAX_ATTRACTORS) {
+      attractors.shift();
+    }
+    const strength = rand(40, 90);
+    const orbit = rand(30, 60);
+    attractors.push({
+      x: x,
+      y: y,
+      strength: strength,
+      orbit: orbit,
+      birth: globalTime,
+      lifespan: rand(600, 1800),
+      rotDir: Math.random() < 0.5 ? 1 : -1
+    });
+  }
+
+  // Seed some initial attractors
+  function seedAttractors() {
+    addAttractor(W * 0.3, H * 0.4);
+    addAttractor(W * 0.7, H * 0.6);
+    addAttractor(W * 0.5, H * 0.3);
+  }
+
+  function init() {
+    resize();
+    seedAttractors();
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      initParticle(i);
+      life[i] = rand(0, maxLife[i]); // stagger start
+    }
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function updateParticles() {
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      life[i]++;
+
+      if (life[i] > maxLife[i] || px[i] < -50 || px[i] > W + 50 || py[i] < -50 || py[i] > H + 50) {
+        respawnParticle(i);
+        continue;
+      }
+
+      let ax = 0, ay = 0;
+
+      for (let j = 0; j < attractors.length; j++) {
+        const a = attractors[j];
+        const age = globalTime - a.birth;
+        const fadeIn = Math.min(age / 60, 1);
+        const fadeOut = age > a.lifespan - 120 ? Math.max(0, (a.lifespan - age) / 120) : 1;
+        const power = a.strength * fadeIn * fadeOut;
+
+        const dx = a.x - px[i];
+        const dy = a.y - py[i];
+        const distSq = dx * dx + dy * dy + 100;
+        const dist = Math.sqrt(distSq);
+        const invDist = 1 / dist;
+
+        // Radial pull
+        const pullStrength = power / (dist + a.orbit);
+        ax += dx * invDist * pullStrength;
+        ay += dy * invDist * pullStrength;
+
+        // Tangential orbit force
+        const tangentScale = power * 0.4 * a.rotDir / (dist + a.orbit * 0.5);
+        ax += -dy * invDist * tangentScale;
+        ay += dx * invDist * tangentScale;
+      }
+
+      // Global slow drift (like a current)
+      const driftAngle = globalTime * 0.0003 + py[i] * 0.001;
+      ax += Math.cos(driftAngle) * 0.008;
+      ay += Math.sin(driftAngle * 1.3) * 0.006;
+
+      // Noise-like turbulence
+      const noiseX = Math.sin(px[i] * 0.005 + globalTime * 0.002) * Math.cos(py[i] * 0.003) * 0.03;
+      const noiseY = Math.cos(py[i] * 0.005 + globalTime * 0.0015) * Math.sin(px[i] * 0.004) * 0.03;
+      ax += noiseX;
+      ay += noiseY;
+
+      vx[i] += ax * 0.15;
+      vy[i] += ay * 0.15;
+
+      // Damping
+      vx[i] *= 0.985;
+      vy[i] *= 0.985;
+
+      // Speed limit
+      const speed = Math.sqrt(vx[i] * vx[i] + vy[i] * vy[i]);
+      if (speed > 3) {
+        vx[i] = (vx[i] / speed) * 3;
+        vy[i] = (vy[i] / speed) * 3;
+      }
+
+      px[i] += vx[i];
+      py[i] += vy[i];
+    }
+  }
+
+  function removeDeadAttractors() {
+    for (let i = attractors.length - 1; i >= 0; i--) {
+      if (globalTime - attractors[i].birth > attractors[i].lifespan) {
+        attractors.splice(i, 1);
+      }
+    }
+    // Keep at least one attractor alive
+    if (attractors.length === 0) {
+      addAttractor(rand(W * 0.2, W * 0.8), rand(H * 0.2, H * 0.8));
+    }
+  }
+
+  function drawParticles() {
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const t = life[i] / maxLife[i];
+      if (t <= 0 || t >= 1) continue;
+
+      // Fade in and out
+      const alpha = Math.sin(t * Math.PI) * 0.6;
+      if (alpha < 0.01) continue;
+
+      const speed = Math.sqrt(vx[i] * vx[i] + vy[i] * vy[i]);
+      const speedAlpha = Math.min(speed * 0.5, 1);
+      const finalAlpha = alpha * (0.3 + speedAlpha * 0.7);
+
+      const h = (hue[i] + globalTime * 0.05) % 360;
+      const s = 50 + speed * 15;
+      const l = 45 + speed * 10;
+
+      ctx.fillStyle = `hsla(${h}, ${Math.min(s, 85)}%, ${Math.min(l, 75)}%, ${finalAlpha})`;
+
+      const size = 1 + speed * 0.4;
+      ctx.fillRect(px[i], py[i], size, size);
+    }
+  }
+
+  function drawAttractorGlow() {
+    for (let j = 0; j < attractors.length; j++) {
+      const a = attractors[j];
+      const age = globalTime - a.birth;
+      const fadeIn = Math.min(age / 120, 1);
+      const fadeOut = age > a.lifespan - 200 ? Math.max(0, (a.lifespan - age) / 200) : 1;
+      const alpha = fadeIn * fadeOut * 0.04;
+
+      if (alpha < 0.002) continue;
+
+      const pulse = 1 + Math.sin(globalTime * 0.01 + j) * 0.15;
+      const radius = a.orbit * 1.5 * pulse;
+
+      const gradient = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, radius);
+      const h = (hueOffset + j * 50) % 360;
+      gradient.addColorStop(0, `hsla(${h}, 60%, 70%, ${alpha * 2})`);
+      gradient.addColorStop(0.5, `hsla(${h}, 50%, 50%, ${alpha})`);
+      gradient.addColorStop(1, `hsla(${h}, 40%, 30%, 0)`);
+
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function frame() {
+    globalTime++;
+    hueOffset = (hueOffset + 0.08) % 360;
+
+    // Trail fade
+    ctx.fillStyle = `rgba(10, 10, 15, ${TRAIL_ALPHA})`;
+    ctx.fillRect(0, 0, W, H);
+
+    if (globalTime % 30 === 0) {
+      removeDeadAttractors();
+    }
+
+    // Occasionally spawn a wandering attractor
+    if (globalTime % 400 === 0 && attractors.length < 5) {
+      addAttractor(rand(W * 0.1, W * 0.9), rand(H * 0.1, H * 0.9));
+    }
+
+    updateParticles();
+    drawAttractorGlow();
+    drawParticles();
+
+    requestAnimationFrame(frame);
+  }
+
+  // Input handling
+  function onPointer(e) {
+    e.preventDefault();
+    let x, y;
+    if (e.touches) {
+      x = e.touches[0].clientX;
+      y = e.touches[0].clientY;
+    } else {
+      x = e.clientX;
+      y = e.clientY;
+    }
+    addAttractor(x, y);
+    clickCount++;
+    if (clickCount === 1) {
+      hint.classList.add('hidden');
+    }
+  }
+
+  canvas.addEventListener('click', onPointer, { passive: false });
+  canvas.addEventListener('touchstart', onPointer, { passive: false });
+
+  // Also support drag to create a trail of attractors
+  let dragging = false;
+  let lastDragTime = 0;
+
+  canvas.addEventListener('mousedown', function(e) {
+    dragging = true;
+  });
+
+  canvas.addEventListener('mousemove', function(e) {
+    if (!dragging) return;
+    const now = Date.now();
+    if (now - lastDragTime < 200) return;
+    lastDragTime = now;
+    addAttractor(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('mouseup', function() {
+    dragging = false;
+  });
+
+  window.addEventListener('resize', function() {
+    resize();
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, W, H);
+  });
+
+  // Hide hint after a few seconds regardless
+  setTimeout(function() {
+    hint.classList.add('hidden');
+  }, 6000);
+
+  init();
+  requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

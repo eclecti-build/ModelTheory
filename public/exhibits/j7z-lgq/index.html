@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Finite Structure Playground</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="world" aria-label="Finite structure canvas"></canvas>
+
+    <div class="hud" role="application" aria-label="Formula controls">
+      <header class="top">
+        <div class="title">
+          <div class="name">Finite Structure Playground</div>
+          <div class="sub">Type a formula. Watch it try to fit the structure.</div>
+        </div>
+        <div class="status" aria-live="polite">
+          <div class="statusLine">
+            <span class="label">Result</span>
+            <span id="truth" class="value">…</span>
+          </div>
+          <div class="statusLine">
+            <span class="label">Free vars</span>
+            <span id="freevars" class="value">…</span>
+          </div>
+        </div>
+      </header>
+
+      <section class="panel">
+        <label class="block">
+          <span class="labelRow">
+            <span class="label">Formula</span>
+            <span class="hint">Examples: <code>forall x . exists y . R(x,y)</code> or <code>P(x) &amp; not (x = y)</code></span>
+          </span>
+          <textarea id="formula" spellcheck="false" autocomplete="off" autocapitalize="off" rows="3"></textarea>
+        </label>
+
+        <div class="row">
+          <button id="randomize" type="button">Randomize</button>
+          <button id="step" type="button">Mutate</button>
+          <button id="run" type="button" aria-pressed="false">Run</button>
+          <button id="sound" type="button" aria-pressed="false">Sound</button>
+        </div>
+
+        <div class="grid">
+          <label class="ctrl">
+            <span class="ctrlLabel">Domain</span>
+            <input id="n" type="range" min="2" max="10" step="1" value="6" />
+            <span id="nVal" class="ctrlVal">6</span>
+          </label>
+          <label class="ctrl">
+            <span class="ctrlLabel">R density</span>
+            <input id="rd" type="range" min="0" max="1" step="0.01" value="0.28" />
+            <span id="rdVal" class="ctrlVal">0.28</span>
+          </label>
+          <label class="ctrl">
+            <span class="ctrlLabel">P density</span>
+            <input id="pd" type="range" min="0" max="1" step="0.01" value="0.35" />
+            <span id="pdVal" class="ctrlVal">0.35</span>
+          </label>
+        </div>
+
+        <details class="help">
+          <summary>Syntax</summary>
+          <div class="helpBody">
+            <div class="helpLine"><span class="mono">forall x .</span> and <span class="mono">exists x .</span></div>
+            <div class="helpLine"><span class="mono">and</span>, <span class="mono">or</span>, <span class="mono">not</span> (also <span class="mono">&amp;</span>, <span class="mono">|</span>, <span class="mono">!</span>)</div>
+            <div class="helpLine"><span class="mono">R(x,y)</span> is a binary relation, <span class="mono">P(x)</span> is unary</div>
+            <div class="helpLine"><span class="mono">x = y</span> or <span class="mono">x != y</span></div>
+            <div class="helpLine">If you leave free variables, it shows the fraction of assignments that satisfy the formula.</div>
+          </div>
+        </details>
+      </section>
+
+      <footer class="foot">
+        <div class="legend" aria-label="Variable colors">
+          <span class="chip x">x</span>
+          <span class="chip y">y</span>
+          <span class="chip z">z</span>
+          <span class="chip w">w</span>
+        </div>
+        <div class="note">Tip: click the canvas to focus it, then use the controls.</div>
+      </footer>
+    </div>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

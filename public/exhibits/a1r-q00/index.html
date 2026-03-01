@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #050510;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+  #info {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(180, 200, 255, 0.4);
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+    transition: opacity 2s ease;
+    text-align: center;
+  }
+  #info.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">touch to disturb the surface</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false });
+  const info = document.getElementById('info');
+
+  if (!gl) {
+    document.body.innerHTML = '<p style="color:#889;text-align:center;margin-top:40vh">WebGL not available</p>';
+    return;
+  }
+
+  // --- Shader sources ---
+
+  const vertSrc = `
+    attribute vec2 a_position;
+    void main() {
+      gl_Position = vec4(a_position, 0.0, 1.0);
+    }
+  `;
+
+  // The fragment shader computes wave interference from up to 48 emitters
+  const fragSrc = `
+    precision highp float;
+
+    uniform vec2 u_resolution;
+    uniform float u_time;
+    uniform int u_count;
+    uniform vec3 u_emitters[48]; // xy = position (0-1), z = birth time
+    uniform float u_strengths[48];
+
+    // Attempt a warm color palette from interference
+    vec3 palette(float t) {
+      // cycle through deep blue -> cyan -> warm white -> violet
+      vec3 a = vec3(0.08, 0.07, 0.18);
+      vec3 b = vec3(0.4, 0.45, 0.6);
+      vec3 c = vec3(1.0, 1.0, 1.0);
+      vec3 d = vec3(0.0, 0.15, 0.35);
+      return a + b * cos(6.28318 * (c * t + d));
+    }
+
+    void main() {
+      vec2 uv = gl_FragCoord.xy / u_resolution;
+      float aspect = u_resolution.x / u_resolution.y;
+      vec2 p = vec2(uv.x * aspect, uv.y);
+
+      float totalWave = 0.0;
+      float energy = 0.0;
+
+      for (int i = 0; i < 48; i++) {
+        if (i >= u_count) break;
+
+        vec2 center = vec2(u_emitters[i].x * aspect, u_emitters[i].y);
+        float birth = u_emitters[i].z;
+        float age = u_time - birth;
+        float strength = u_strengths[i];
+
+        if (age < 0.0 || strength <= 0.001) continue;
+
+        float dist = distance(p, center);
+
+        // Wave propagation speed and frequency
+        float speed = 0.35;
+        float freq = 12.0;
+        float waveRadius = age * speed;
+
+        // Only render if the wavefront has reached this point
+        float delta = dist - waveRadius;
+
+        // Gaussian envelope around the wavefront (ring shape)
+        float ringWidth = 0.06 + age * 0.04;
+        float envelope = exp(-delta * delta / (2.0 * ringWidth * ringWidth));
+
+        // Also a broader standing-wave pattern inside the ring
+        float inner = 0.0;
+        if (dist < waveRadius) {
+          float phase = dist * freq - age * speed * freq;
+          inner = sin(phase) * exp(-age * 0.5) * 0.6;
+          // Fade inner waves with distance from center
+          inner *= exp(-dist * 1.5);
+        }
+
+        // The sharp wavefront ring
+        float ring = cos(delta * freq * 3.0) * envelope;
+
+        // Decay with age
+        float decay = exp(-age * 0.8) * strength;
+
+        totalWave += (ring * 0.7 + inner * 0.3) * decay;
+        energy += envelope * decay * 0.5 + abs(inner) * decay * 0.3;
+      }
+
+      // Base color from interference
+      vec3 col = palette(totalWave * 0.5 + 0.5);
+
+      // Modulate brightness by wave amplitude
+      float brightness = 0.02 + abs(totalWave) * 0.8 + energy * 0.3;
+      col *= brightness;
+
+      // Add subtle highlight on wave peaks
+      float peak = smoothstep(0.4, 0.9, totalWave);
+      col += vec3(0.15, 0.2, 0.35) * peak;
+
+      // Negative waves get a deep violet tint
+      float trough = smoothstep(-0.9, -0.3, -totalWave) * 0.3;
+      col += vec3(0.12, 0.02, 0.18) * trough * abs(totalWave);
+
+      // Soft vignette
+      float vig = 1.0 - length((uv - 0.5) * 1.4);
+      vig = smoothstep(0.0, 0.7, vig);
+      col *= vig * 0.85 + 0.15;
+
+      // Subtle noise/grain to avoid banding
+      float grain = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.02;
+      col += grain;
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  // --- Compile shaders ---
+  function createShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(s));
+      return null;
+    }
+    return s;
+  }
+
+  const vs = createShader(gl.VERTEX_SHADER, vertSrc);
+  const fs = createShader(gl.FRAGMENT_SHADER, fragSrc);
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(prog));
+    return;
+  }
+  gl.useProgram(prog);
+
+  // --- Geometry: fullscreen quad ---
+  const posBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(prog, 'a_position');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  // --- Uniforms ---
+  const uRes = gl.getUniformLocation(prog, 'u_resolution');
+  const uTime = gl.getUniformLocation(prog, 'u_time');
+  const uCount = gl.getUniformLocation(prog, 'u_count');
+  const uEmitters = [];
+  const uStrengths = [];
+  for (let i = 0; i < 48; i++) {
+    uEmitters.push(gl.getUniformLocation(prog, `u_emitters[${i}]`));
+    uStrengths.push(gl.getUniformLocation(prog, `u_strengths[${i}]`));
+  }
+
+  // --- Emitter state ---
+  const MAX_EMITTERS = 48;
+  const emitters = []; // { x, y, birth, strength }
+
+  function addEmitter(x, y) {
+    const now = performance.now() / 1000;
+    if (emitters.length >= MAX_EMITTERS) {
+      // Replace the oldest/weakest
+      let minIdx = 0, minStr = Infinity;
+      for (let i = 0; i < emitters.length; i++) {
+        if (emitters[i].strength < minStr) { minStr = emitters[i].strength; minIdx = i; }
+      }
+      emitters[minIdx] = { x, y, birth: now, strength: 1.0 };
+    } else {
+      emitters.push({ x, y, birth: now, strength: 1.0 });
+    }
+  }
+
+  // --- Input handling ---
+  let interacted = false;
+  let isPointerDown = false;
+  let lastEmitTime = 0;
+
+  function handleInteraction(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX - rect.left) / rect.width;
+    const y = 1.0 - (clientY - rect.top) / rect.height;
+    const now = performance.now() / 1000;
+    // Throttle continuous emitters while dragging
+    if (now - lastEmitTime < 0.08) return;
+    lastEmitTime = now;
+    addEmitter(x, y);
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    isPointerDown = true;
+    if (!interacted) { interacted = true; info.classList.add('hidden'); }
+    handleInteraction(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (isPointerDown) handleInteraction(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('pointerup', () => { isPointerDown = false; });
+  canvas.addEventListener('pointerleave', () => { isPointerDown = false; });
+
+  // Touch support
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (!interacted) { interacted = true; info.classList.add('hidden'); }
+    for (const t of e.changedTouches) handleInteraction(t.clientX, t.clientY);
+    isPointerDown = true;
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) handleInteraction(t.clientX, t.clientY);
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => { isPointerDown = false; });
+
+  // Seed a few initial emitters so the page isn't totally blank
+  setTimeout(() => {
+    if (!interacted) {
+      addEmitter(0.35, 0.6);
+      setTimeout(() => { if (!interacted) addEmitter(0.65, 0.45); }, 1200);
+      setTimeout(() => { if (!interacted) addEmitter(0.5, 0.3); }, 2800);
+    }
+  }, 800);
+
+  // --- Resize ---
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = canvas.clientWidth * dpr;
+    canvas.height = canvas.clientHeight * dpr;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // --- Render loop ---
+  const startTime = performance.now() / 1000;
+
+  function frame() {
+    const now = performance.now() / 1000;
+    const t = now - startTime;
+
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+    gl.uniform1f(uTime, t);
+
+    // Decay strengths and upload emitters
+    let activeCount = 0;
+    for (let i = 0; i < emitters.length; i++) {
+      const e = emitters[i];
+      const age = now - e.birth;
+      e.strength = Math.exp(-age * 0.3);
+
+      if (e.strength > 0.001) {
+        gl.uniform3f(uEmitters[activeCount], e.x, e.y, e.birth - startTime);
+        gl.uniform1f(uStrengths[activeCount], e.strength);
+        activeCount++;
+      }
+    }
+
+    // Clean up dead emitters periodically
+    if (emitters.length > MAX_EMITTERS / 2) {
+      for (let i = emitters.length - 1; i >= 0; i--) {
+        if (emitters[i].strength <= 0.001) emitters.splice(i, 1);
+      }
+    }
+
+    gl.uniform1i(uCount, activeCount);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>9qn-orc</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="wrap" id="wrap">
+      <aside id="ui">
+        <div class="panel">
+          <h1>Small models</h1>
+          <p>
+            Pick constraints. I try to build a tiny structure that fits. The arrows are a relation R. The
+            nodes can be in Q, and some also in P.
+          </p>
+        </div>
+
+        <div class="panel">
+          <div class="row">
+            <label for="seed">Seed</label>
+            <input id="seed" type="text" maxlength="80" spellcheck="false" />
+          </div>
+          <div class="row">
+            <button id="scramble" type="button">Scramble</button>
+            <button id="restart" type="button">Restart</button>
+            <button id="hide" type="button">Hide UI</button>
+          </div>
+
+          <div class="row" style="margin-top: 10px">
+            <label for="n">Domain size</label>
+            <span class="pill"><b id="nValue">6</b></span>
+          </div>
+          <input id="n" type="range" min="3" max="9" step="1" value="6" />
+
+          <div class="row" style="margin-top: 10px">
+            <label for="speed">Effort</label>
+            <span class="pill"><b id="speedValue">2500</b></span>
+          </div>
+          <input id="speed" type="range" min="500" max="12000" step="250" value="2500" />
+
+          <div class="meta">
+            <div class="stat"><span>Cost</span><strong id="cost">…</strong></div>
+            <div class="stat"><span>Found</span><strong id="found">…</strong></div>
+            <div class="stat"><span>Steps</span><strong id="steps">0</strong></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <p>Constraints</p>
+          <div class="grid" role="group" aria-label="Constraints">
+            <label class="check"><input id="c_reflexive" type="checkbox" /> <span>Reflexive</span></label>
+            <label class="check"><input id="c_irreflexive" type="checkbox" /> <span>Irreflexive</span></label>
+            <label class="check"><input id="c_symmetric" type="checkbox" /> <span>Symmetric</span></label>
+            <label class="check"><input id="c_antisymmetric" type="checkbox" /> <span>Antisymmetric</span></label>
+            <label class="check"><input id="c_transitive" type="checkbox" /> <span>Transitive</span></label>
+            <label class="check"><input id="c_total" type="checkbox" /> <span>Total</span></label>
+            <label class="check"><input id="c_functional" type="checkbox" /> <span>Functional</span></label>
+            <label class="check"><input id="c_acyclic" type="checkbox" /> <span>Acyclic</span></label>
+            <label class="check"><input id="c_has3cycle" type="checkbox" /> <span>Has 3-cycle</span></label>
+            <label class="check"><input id="c_existsP" type="checkbox" /> <span>Exists P</span></label>
+            <label class="check"><input id="c_psubsetq" type="checkbox" /> <span>P subset Q</span></label>
+            <label class="check"><input id="c_existssink" type="checkbox" /> <span>Exists sink</span></label>
+          </div>
+
+          <div class="footer">
+            Tip: try pairs that fight. Reflexive with irreflexive, or acyclic with has 3-cycle.
+            Move your pointer to tilt the layout.
+          </div>
+        </div>
+
+        <div class="panel">
+          <p>Checks</p>
+          <pre id="details" style="margin: 10px 0 0 0; color: rgba(255,255,255,0.72); font-size: 12px; line-height: 1.35; white-space: pre-wrap"></pre>
+        </div>
+      </aside>
+
+      <main>
+        <canvas id="scene" aria-label="Model canvas"></canvas>
+      </main>
+    </div>
+
+    <button id="peek" class="peek" type="button">Show UI</button>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Entropy of Memory</title>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #050505; 
+            font-family: 'Courier New', Courier, monospace;
+        }
+        canvas { display: block; }
+        #overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #fff;
+            text-align: center;
+            pointer-events: none;
+            mix-blend-mode: difference;
+            transition: opacity 1s;
+        }
+        #instruction {
+            font-size: 12px;
+            opacity: 0.7;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div id="overlay">
+        <h1>ENTROPY</h1>
+        <div id="instruction">Click to Initialize System<br>Move Mouse to Stabilize</div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // --- Configuration ---
+        const PARTICLE_COUNT = 15000;
+        const WORLD_SIZE = 40;
+        
+        // --- State ---
+        let initialized = false;
+        let mouseX = 0;
+        let mouseY = 0;
+        let coherence = 0; // 0 = chaos, 1 = order
+        let time = 0;
+
+        // --- Setup Scene ---
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x050505, 0.02);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 20;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.body.appendChild(renderer.domElement);
+
+        // --- Texture Generation (Code Characters) ---
+        function createCharTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, 512, 512);
+            
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 40px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            const chars = "01{}[]<>/\\*+~^";
+            const grid = 8;
+            const step = 512 / grid;
+            
+            for(let y = 0; y < grid; y++) {
+                for(let x = 0; x < grid; x++) {
+                    const char = chars[Math.floor(Math.random() * chars.length)];
+                    ctx.fillText(char, x * step + step/2, y * step + step/2);
+                }
+            }
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.magFilter = THREE.NearestFilter;
+            return texture;
+        }
+
+        const charTexture = createCharTexture();
+
+        // --- Particle System ---
+        const geometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(PARTICLE_COUNT * 3);
+        const targets = new Float32Array(PARTICLE_COUNT * 3);
+        const randoms = new Float32Array(PARTICLE_COUNT);
+        const sizes = new Float32Array(PARTICLE_COUNT);
+        const colors = new Float32Array(PARTICLE_COUNT * 3);
+
+        const colorPalette = [
+            new THREE.Color(0x00ffcc), // Cyan
+            new THREE.Color(0xff00ff), // Magenta
+            new THREE.Color(0xffffff), // White
+            new THREE.Color(0x333333)  // Dark Grey
+        ];
+
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+            // Random chaotic position
+            positions[i * 3] = (Math.random() - 0.5) * WORLD_SIZE * 3;
+            positions[i * 3 + 1] = (Math.random() - 0.5) * WORLD_SIZE * 3;
+            positions[i * 3 + 2] = (Math.random() - 0.5) * WORLD_SIZE * 3;
+
+            // Target structure (A sphere + ring)
+            const phi = Math.acos(-1 + (2 * i) / PARTICLE_COUNT);
+            const theta = Math.sqrt(PARTICLE_COUNT * Math.PI) * phi;
+            
+            if (i < PARTICLE_COUNT * 0.7) {
+                // Sphere
+                const r = 10;
+                targets[i * 3] = r * Math.cos(theta) * Math.sin(phi);
+                targets[i * 3 + 1] = r * Math.sin(theta) * Math.sin(phi);
+                targets[i * 3 + 2] = r * Math.cos(phi);
+            } else {
+                // Ring
+                const angle = (i / (PARTICLE_COUNT * 0.3)) * Math.PI * 2;
+                const r = 15 + Math.random() * 2;
+                targets[i * 3] = Math.cos(angle) * r;
+                targets[i * 3 + 1] = (Math.random() - 0.5) * 2;
+                targets[i * 3 + 2] = Math.sin(angle) * r;
+            }
+
+            randoms[i] = Math.random();
+            sizes[i] = Math.random() * 0.5 + 0.5;
+
+            const color = colorPalette[Math.floor(Math.random() * colorPalette.length)];
+            colors[i * 3] = color.r;
+            colors[i * 3 + 1] = color.g;
+            colors[i * 3 + 2] = color.b;
+        }
+
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('target', new THREE.BufferAttribute(targets, 3));
+        geometry.setAttribute('aRandom', new THREE.BufferAttribute(randoms, 1));
+        geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            // --- Custom Shader ---
+            const material = new THREE.ShaderMaterial({
+                uniforms: {
+                    time: { value: 0 },
+                    coherence: { value: 0 },
+                    pointTexture: { value: charTexture },
+                    pixelRatio: { value: window.devicePixelRatio }
+                },
+                vertexShader: `
+                    attribute float size;
+                    attribute float aRandom;
+                    attribute vec3 color;
+                    attribute vec3 target;
+                    
+                    varying vec3 vColor;
+                    varying float vAlpha;
+                    varying float vRandom;
+                    
+                    uniform float time;
+                    uniform float coherence;
+                    uniform float pixelRatio;
+    
+                    void main() {
+                        vColor = color;
+                        vRandom = aRandom;
+                        
+                        // Chaotic position based on noise and time
+                        vec3 noisePos = position + vec3(
+                            sin(time * 0.5 + position.y * 0.1) * 10.0,
+                            cos(time * 0.3 + position.x * 0.1) * 10.0,
+                            sin(time * 0.7 + position.z * 0.1) * 10.0
+                        );
+                        
+                        // Interpolate between chaos and order
+                        // coherence 0 = chaos (noisePos), 1 = order (target)
+                        vec3 finalPos = mix(noisePos, target, coherence * coherence); // Quadratic ease for snap effect
+                        
+                        // Glitch displacement (jitter)
+                        if (coherence < 0.8) {
+                            float jitter = sin(time * 50.0 + aRandom * 100.0);
+                            if (jitter > 0.9) {
+                                finalPos += vec3(
+                                    (fract(sin(time) * 43758.5453) - 0.5) * 2.0,
+                                    0.0,
+                                    0.0
+                                );
+                            }
+                        }
+    
+                        vec4 mvPosition = modelViewMatrix * vec4(finalPos, 1.0);
+                        gl_Position = projectionMatrix * mvPosition;
+    
+                        // Size attenuation
+                        gl_PointSize = size * pixelRatio * (400.0 / -mvPosition.z);
+                        
+                        // Fade out based on distance/chaos
+                        vAlpha = 0.4 + 0.6 * coherence;
+                    }
+                `,
+                fragmentShader: `
+                    uniform sampler2D pointTexture;
+                    varying vec3 vColor;
+                    varying float vAlpha;
+                    varying float vRandom;
+    
+                    void main() {
+                        // Select a random character from the 8x8 grid
+                        // vRandom is 0..1
+                        float charIndex = floor(vRandom * 64.0);
+                        float col = mod(charIndex, 8.0);
+                        float row = floor(charIndex / 8.0);
+                        
+                    // Calculate UVs for the single character
+                    vec2 cellUV = vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y) / 8.0;
+                    vec2 offsetUV = vec2(col / 8.0, row / 8.0);
+                    vec2 finalUV = cellUV + offsetUV;
+                        
+                        vec4 texColor = texture2D(pointTexture, finalUV);
+                        
+                        if (texColor.r < 0.3) discard; // Alpha mask
+                        
+                        gl_FragColor = vec4(vColor, vAlpha * texColor.r);
+                    }
+                `,
+                transparent: true,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            });
+
+        const particles = new THREE.Points(geometry, material);
+        scene.add(particles);
+
+        // --- Audio System ---
+        let audioCtx;
+        let droneOsc;
+        let droneGain;
+        let noiseNode;
+        let noiseGain;
+        let filter;
+
+        function initAudio() {
+            if (initialized) return;
+            
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+
+            // Drone (Low frequency pad)
+            droneOsc = audioCtx.createOscillator();
+            droneOsc.type = 'sawtooth';
+            droneOsc.frequency.value = 55;
+            
+            droneGain = audioCtx.createGain();
+            droneGain.gain.value = 0;
+
+            // Lowpass filter for drone
+            filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 200;
+
+            droneOsc.connect(filter);
+            filter.connect(droneGain);
+            droneGain.connect(audioCtx.destination);
+            droneOsc.start();
+
+            // Noise (White noise for chaos)
+            const bufferSize = 2 * audioCtx.sampleRate;
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const output = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                output[i] = Math.random() * 2 - 1;
+            }
+
+            noiseNode = audioCtx.createBufferSource();
+            noiseNode.buffer = buffer;
+            noiseNode.loop = true;
+            
+            noiseGain = audioCtx.createGain();
+            noiseGain.gain.value = 0;
+            
+            // Highpass for noise to make it "hissy"
+            const noiseFilter = audioCtx.createBiquadFilter();
+            noiseFilter.type = 'highpass';
+            noiseFilter.frequency.value = 1000;
+
+            noiseNode.connect(noiseFilter);
+            noiseFilter.connect(noiseGain);
+            noiseGain.connect(audioCtx.destination);
+            noiseNode.start();
+
+            initialized = true;
+            document.getElementById('overlay').style.opacity = 0;
+            
+            // Resume context if suspended
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        // --- Interaction ---
+        document.addEventListener('click', initAudio);
+
+        document.addEventListener('mousemove', (e) => {
+            const cx = window.innerWidth / 2;
+            const cy = window.innerHeight / 2;
+            
+            // Normalize mouse from -1 to 1
+            const nx = (e.clientX - cx) / cx;
+            const ny = (e.clientY - cy) / cy;
+            
+            // Distance from center (0 to ~1.4)
+            const dist = Math.sqrt(nx*nx + ny*ny);
+            
+            // Coherence is high at center, low at edges
+            // Clamp between 0 and 1
+            const targetCoherence = Math.max(0, Math.min(1, 1 - dist));
+            
+            // Smoothly interpolate current coherence
+            coherence += (targetCoherence - coherence) * 0.1;
+            
+            // Rotate camera slightly based on mouse
+            camera.rotation.y = nx * 0.2;
+            camera.rotation.x = ny * 0.2;
+        });
+
+        // --- Animation Loop ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            time += clock.getDelta();
+            
+            // Update Uniforms
+            material.uniforms.time.value = time;
+            material.uniforms.coherence.value = coherence;
+            
+            // Rotate the entire particle system slowly
+            particles.rotation.y += 0.001 * (1 + (1-coherence)*5); // Spin faster when chaotic
+            particles.rotation.z += 0.0005;
+
+            // Update Audio
+            if (initialized && audioCtx) {
+                const now = audioCtx.currentTime;
+                
+                // Ordered: Drone loud, Noise quiet, Filter open
+                // Chaotic: Drone quiet, Noise loud, Filter closed
+                
+                // Drone volume follows coherence
+                droneGain.gain.setTargetAtTime(coherence * 0.3, now, 0.1);
+                
+                // Filter opens up with coherence
+                filter.frequency.setTargetAtTime(200 + coherence * 800, now, 0.1);
+                
+                // Noise volume follows chaos (1 - coherence)
+                noiseGain.gain.setTargetAtTime((1 - coherence) * 0.15, now, 0.1);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            material.uniforms.pixelRatio.value = window.devicePixelRatio;
+        });
+
+        animate();
+    </script>
+</body>
+</html>

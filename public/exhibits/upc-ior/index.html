@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0c10;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#ui {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 160, 190, 0.6);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  line-height: 1.6;
+}
+
+#ui.faded { opacity: 0; }
+
+#title {
+  position: fixed;
+  top: 20px;
+  left: 24px;
+  color: rgba(140, 160, 190, 0.35);
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+#well-count {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  color: rgba(140, 160, 190, 0.3);
+  font-size: 11px;
+  letter-spacing: 1px;
+  pointer-events: none;
+}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+<div id="title">Tidal Memory</div>
+<div id="well-count"></div>
+<div id="ui">click to place a gravity well. right-click to remove nearest. scroll to change strength.</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const ui = document.getElementById('ui');
+  const wellCountEl = document.getElementById('well-count');
+
+  let W, H;
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * DPR;
+    canvas.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Particles
+  const PARTICLE_COUNT = 6000;
+  const particles = [];
+
+  // Gravity wells
+  const wells = [];
+  let globalStrengthMod = 1.0;
+
+  // Color palette for wells
+  const WELL_COLORS = [
+    [70, 130, 200],   // steel blue
+    [180, 90, 140],   // dusty rose
+    [100, 180, 130],  // sage
+    [200, 160, 80],   // amber
+    [130, 100, 190],  // lavender
+    [80, 170, 190],   // teal
+    [190, 120, 90],   // terracotta
+    [140, 180, 80],   // olive
+  ];
+
+  let nextColorIdx = 0;
+
+  function createParticle() {
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: (Math.random() - 0.5) * 0.3,
+      memory: 0,         // accumulated pull count
+      age: 0,
+      maxAge: 800 + Math.random() * 1200,
+      baseAlpha: 0.15 + Math.random() * 0.25,
+    };
+  }
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    particles.push(createParticle());
+  }
+
+  function resetParticle(p) {
+    // Respawn along edges or random position
+    const edge = Math.random();
+    if (edge < 0.25) { p.x = 0; p.y = Math.random() * H; }
+    else if (edge < 0.5) { p.x = W; p.y = Math.random() * H; }
+    else if (edge < 0.75) { p.x = Math.random() * W; p.y = 0; }
+    else { p.x = Math.random() * W; p.y = H; }
+    p.vx = (Math.random() - 0.5) * 0.3;
+    p.vy = (Math.random() - 0.5) * 0.3;
+    p.memory = 0;
+    p.age = 0;
+    p.maxAge = 800 + Math.random() * 1200;
+  }
+
+  // Ambient drift field (slow, large-scale noise approximation)
+  function driftField(x, y, t) {
+    const scale = 0.0008;
+    const sx = Math.sin(x * scale + t * 0.05) * Math.cos(y * scale * 1.3 + t * 0.03);
+    const sy = Math.cos(x * scale * 1.1 - t * 0.04) * Math.sin(y * scale + t * 0.06);
+    return { dx: sx * 0.15, dy: sy * 0.15 };
+  }
+
+  // Trail canvas for persistent marks
+  const trailCanvas = document.createElement('canvas');
+  const trailCtx = trailCanvas.getContext('2d');
+
+  function resizeTrail() {
+    trailCanvas.width = canvas.width;
+    trailCanvas.height = canvas.height;
+    trailCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  resizeTrail();
+
+  const origResize = resize;
+  resize = function() {
+    origResize();
+    resizeTrail();
+  };
+  window.removeEventListener('resize', origResize);
+  window.addEventListener('resize', resize);
+
+  let time = 0;
+  let interacted = false;
+  let fadeUITimer = null;
+
+  function scheduleUIFade() {
+    if (fadeUITimer) clearTimeout(fadeUITimer);
+    fadeUITimer = setTimeout(() => { ui.classList.add('faded'); }, 6000);
+  }
+  scheduleUIFade();
+
+  function updateWellCount() {
+    if (wells.length === 0) {
+      wellCountEl.textContent = '';
+    } else {
+      wellCountEl.textContent = wells.length + ' well' + (wells.length === 1 ? '' : 's');
+    }
+  }
+
+  // Interaction: place wells
+  canvas.addEventListener('click', function(e) {
+    if (!interacted) {
+      interacted = true;
+      ui.classList.add('faded');
+    }
+
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    const color = WELL_COLORS[nextColorIdx % WELL_COLORS.length];
+    nextColorIdx++;
+
+    wells.push({
+      x: x,
+      y: y,
+      strength: 120,
+      color: color,
+      birth: time,
+      pulsePhase: Math.random() * Math.PI * 2,
+    });
+
+    updateWellCount();
+  });
+
+  canvas.addEventListener('contextmenu', function(e) {
+    e.preventDefault();
+    if (wells.length === 0) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    let closest = 0;
+    let closestDist = Infinity;
+    for (let i = 0; i < wells.length; i++) {
+      const dx = wells[i].x - mx;
+      const dy = wells[i].y - my;
+      const d = dx * dx + dy * dy;
+      if (d < closestDist) {
+        closestDist = d;
+        closest = i;
+      }
+    }
+
+    wells.splice(closest, 1);
+    updateWellCount();
+  });
+
+  canvas.addEventListener('wheel', function(e) {
+    e.preventDefault();
+    globalStrengthMod = Math.max(0.2, Math.min(3.0, globalStrengthMod - e.deltaY * 0.001));
+  }, { passive: false });
+
+  // Render well indicators
+  function drawWells() {
+    for (let i = 0; i < wells.length; i++) {
+      const w = wells[i];
+      const age = time - w.birth;
+      const fadeIn = Math.min(1, age / 60);
+      const pulse = 1 + 0.15 * Math.sin(time * 0.03 + w.pulsePhase);
+      const r = 4 * pulse * fadeIn;
+      const alpha = 0.3 * fadeIn;
+
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${w.color[0]}, ${w.color[1]}, ${w.color[2]}, ${alpha})`;
+      ctx.fill();
+
+      // Faint ring
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, r * 5 * pulse, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${w.color[0]}, ${w.color[1]}, ${w.color[2]}, ${alpha * 0.15})`;
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+    }
+  }
+
+  // Determine particle color from its state and nearest well
+  function particleColor(p) {
+    const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    const memoryFactor = Math.min(1, p.memory / 200);
+    const ageFactor = p.age / p.maxAge;
+    const fadeOut = ageFactor > 0.8 ? 1 - (ageFactor - 0.8) / 0.2 : 1;
+    const fadeIn = Math.min(1, p.age / 30);
+
+    // Base: cool blue-gray
+    let r = 120, g = 150, b = 190;
+
+    // Blend toward nearest well's color based on memory
+    if (wells.length > 0 && p.memory > 5) {
+      let closestWell = null;
+      let closestDist = Infinity;
+      for (let i = 0; i < wells.length; i++) {
+        const dx = wells[i].x - p.x;
+        const dy = wells[i].y - p.y;
+        const d = dx * dx + dy * dy;
+        if (d < closestDist) {
+          closestDist = d;
+          closestWell = wells[i];
+        }
+      }
+      if (closestWell) {
+        const blend = memoryFactor * 0.7;
+        r = r * (1 - blend) + closestWell.color[0] * blend;
+        g = g * (1 - blend) + closestWell.color[1] * blend;
+        b = b * (1 - blend) + closestWell.color[2] * blend;
+      }
+    }
+
+    // Brighten with speed
+    const speedBoost = Math.min(1, speed * 0.5);
+    r = Math.min(255, r + speedBoost * 40);
+    g = Math.min(255, g + speedBoost * 30);
+    b = Math.min(255, b + speedBoost * 20);
+
+    const alpha = p.baseAlpha * fadeIn * fadeOut * (0.5 + memoryFactor * 0.5);
+
+    return `rgba(${r|0}, ${g|0}, ${b|0}, ${alpha.toFixed(3)})`;
+  }
+
+  function update() {
+    time++;
+
+    const friction = 0.997;
+    const maxSpeed = 4;
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = particles[i];
+      p.age++;
+
+      if (p.age > p.maxAge || p.x < -50 || p.x > W + 50 || p.y < -50 || p.y > H + 50) {
+        resetParticle(p);
+        continue;
+      }
+
+      // Ambient drift
+      const drift = driftField(p.x, p.y, time);
+      p.vx += drift.dx;
+      p.vy += drift.dy;
+
+      // Gravity wells
+      for (let j = 0; j < wells.length; j++) {
+        const w = wells[j];
+        const dx = w.x - p.x;
+        const dy = w.y - p.y;
+        const distSq = dx * dx + dy * dy + 100; // softening
+        const dist = Math.sqrt(distSq);
+        const force = (w.strength * globalStrengthMod) / distSq;
+
+        p.vx += (dx / dist) * force;
+        p.vy += (dy / dist) * force;
+
+        if (dist < 200) {
+          p.memory += 0.1;
+        }
+      }
+
+      // Friction
+      p.vx *= friction;
+      p.vy *= friction;
+
+      // Speed limit
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      if (speed > maxSpeed) {
+        p.vx = (p.vx / speed) * maxSpeed;
+        p.vy = (p.vy / speed) * maxSpeed;
+      }
+
+      p.x += p.vx;
+      p.y += p.vy;
+    }
+  }
+
+  function drawTrails() {
+    trailCtx.globalCompositeOperation = 'source-over';
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = particles[i];
+      if (p.age < 2) continue;
+
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const memoryFactor = Math.min(1, p.memory / 200);
+
+      // Only leave trail marks when under gravitational influence and moving
+      if (p.memory > 3 && speed > 0.3) {
+        const trailAlpha = Math.min(0.02, memoryFactor * 0.015 + speed * 0.003);
+        trailCtx.fillStyle = particleColor(p).replace(/[\d.]+\)$/, trailAlpha.toFixed(4) + ')');
+        trailCtx.fillRect(p.x - 0.5, p.y - 0.5, 1, 1);
+      }
+    }
+  }
+
+  function render() {
+    // Slowly fade the background to create a ghostly persistence
+    ctx.fillStyle = 'rgba(10, 12, 16, 0.08)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw accumulated trail layer (very subtle)
+    ctx.globalAlpha = 0.6;
+    ctx.drawImage(trailCanvas, 0, 0, W, H);
+    ctx.globalAlpha = 1;
+
+    // Slowly fade the trail canvas
+    if (time % 4 === 0) {
+      trailCtx.fillStyle = 'rgba(10, 12, 16, 0.003)';
+      trailCtx.fillRect(0, 0, W, H);
+    }
+
+    // Draw particles
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = particles[i];
+      if (p.age < 1) continue;
+
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const size = 1 + Math.min(1.5, speed * 0.3);
+
+      ctx.fillStyle = particleColor(p);
+      ctx.fillRect(p.x - size * 0.5, p.y - size * 0.5, size, size);
+    }
+
+    drawWells();
+  }
+
+  function loop() {
+    update();
+    drawTrails();
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Initial clear
+  ctx.fillStyle = '#0a0c10';
+  ctx.fillRect(0, 0, W, H);
+  trailCtx.fillStyle = '#0a0c10';
+  trailCtx.fillRect(0, 0, W, H);
+
+  loop();
+
+})();
+</script>
+</body>
+</html>

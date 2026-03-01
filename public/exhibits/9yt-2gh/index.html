@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Back-and-forth game">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Back-and-Forth</div>
+          <div class="subtitle">A small mapping game between two finite graphs.</div>
+        </div>
+
+        <div class="status" id="status" aria-live="polite"></div>
+      </header>
+
+      <section class="controls" aria-label="Controls">
+        <div class="row">
+          <label class="field">
+            <span class="label">Role</span>
+            <select id="role">
+              <option value="duplicator" selected>You play Duplicator</option>
+              <option value="spoiler">You play Spoiler</option>
+              <option value="free">Free mapping</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="label">Nodes</span>
+            <input id="n" type="range" min="6" max="18" step="1" value="10" />
+            <span class="value" id="nVal">10</span>
+          </label>
+
+          <label class="field">
+            <span class="label">Edge density</span>
+            <input id="density" type="range" min="0" max="1" step="0.01" value="0.28" />
+            <span class="value" id="densityVal">0.28</span>
+          </label>
+
+          <label class="field">
+            <span class="label">Colors</span>
+            <input id="colors" type="range" min="2" max="6" step="1" value="3" />
+            <span class="value" id="colorsVal">3</span>
+          </label>
+
+          <label class="field">
+            <span class="label">Rounds</span>
+            <input id="rounds" type="range" min="1" max="10" step="1" value="5" />
+            <span class="value" id="roundsVal">5</span>
+          </label>
+
+          <label class="field">
+            <span class="label">Similarity</span>
+            <input id="similarity" type="range" min="0" max="1" step="0.01" value="0.72" />
+            <span class="value" id="similarityVal">0.72</span>
+          </label>
+        </div>
+
+        <div class="row actions">
+          <button id="regen" class="btn primary" type="button">Generate</button>
+          <button id="restart" class="btn" type="button">Restart game</button>
+          <button id="undo" class="btn" type="button">Undo</button>
+          <button id="hint" class="btn" type="button">Hint</button>
+        </div>
+
+        <details class="help">
+          <summary>How it works</summary>
+          <div class="helpBody">
+            <p>
+              Each node has a color (a unary predicate). Each graph has edges (a binary relation).
+              A move adds one pair to a partial matching between the left and right graphs.
+            </p>
+            <p>
+              The matching must respect color and adjacency among already matched nodes.
+              If a new pair breaks that, Spoiler wins.
+              If you survive all rounds, Duplicator wins.
+            </p>
+            <p>
+              In free mapping mode, you can build a matching and watch where it fails.
+            </p>
+          </div>
+        </details>
+      </section>
+
+      <section class="stage" aria-label="Graphs">
+        <canvas id="c" class="canvas" role="img" aria-label="Two graphs side by side"></canvas>
+        <div class="legend" aria-label="Legend">
+          <div class="pill"><span class="dot left"></span>Left graph</div>
+          <div class="pill"><span class="dot right"></span>Right graph</div>
+          <div class="pill"><span class="dot map"></span>Mapped node</div>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <div class="micro">
+          Tip: click nodes. Use Hint if you get stuck. Similarity makes the right graph closer to a noisy copy of the left.
+        </div>
+        <noscript>
+          This exhibit needs JavaScript.
+        </noscript>
+      </footer>
+    </main>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pollen</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #f5efe6;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+svg.field {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.label {
+  position: fixed;
+  bottom: 1.5rem;
+  right: 2rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: #b8a88a;
+  pointer-events: none;
+  user-select: none;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+
+<svg class="field" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter id="morph-a" x="-50%" y="-50%" width="200%" height="200%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.015" numOctaves="3" seed="7" result="noise">
+        <animate attributeName="seed" values="7;19;31;7" dur="40s" repeatCount="indefinite" />
+      </feTurbulence>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="30" xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+
+    <filter id="morph-b" x="-50%" y="-50%" width="200%" height="200%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="4" seed="42" result="noise">
+        <animate attributeName="seed" values="42;58;73;42" dur="35s" repeatCount="indefinite" />
+      </feTurbulence>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="24" xChannelSelector="G" yChannelSelector="B" />
+    </filter>
+
+    <filter id="morph-c" x="-50%" y="-50%" width="200%" height="200%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="2" seed="91" result="noise">
+        <animate attributeName="seed" values="91;103;120;91" dur="50s" repeatCount="indefinite" />
+      </feTurbulence>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="40" xChannelSelector="R" yChannelSelector="B" />
+    </filter>
+
+    <filter id="soft-blur">
+      <feGaussianBlur stdDeviation="1.2" />
+    </filter>
+
+    <filter id="grain" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="1" stitchTiles="stitch" result="grain" />
+      <feColorMatrix type="saturate" values="0" in="grain" result="gray-grain" />
+      <feBlend in="SourceGraphic" in2="gray-grain" mode="multiply" result="blended" />
+      <feComponentTransfer in="blended">
+        <feFuncA type="linear" slope="1" />
+      </feComponentTransfer>
+    </filter>
+
+    <radialGradient id="glow-warm" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fceabb" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#f5efe6" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="glow-rose" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f0c6b4" stop-opacity="0.5" />
+      <stop offset="100%" stop-color="#f5efe6" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="glow-sage" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#c8d5b9" stop-opacity="0.5" />
+      <stop offset="100%" stop-color="#f5efe6" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="glow-lavender" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#d4c4e0" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#f5efe6" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+</svg>
+
+<div class="label">pollen</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const svg = document.querySelector('svg.field');
+  const ns = 'http://www.w3.org/2000/svg';
+
+  const palettes = [
+    { fill: '#e8c170', gradient: 'url(#glow-warm)', filter: 'url(#morph-a)' },
+    { fill: '#d4956b', gradient: 'url(#glow-rose)', filter: 'url(#morph-b)' },
+    { fill: '#8fa87e', gradient: 'url(#glow-sage)', filter: 'url(#morph-a)' },
+    { fill: '#b49ac2', gradient: 'url(#glow-lavender)', filter: 'url(#morph-c)' },
+    { fill: '#c9a96e', gradient: 'url(#glow-warm)', filter: 'url(#morph-b)' },
+    { fill: '#c47d6d', gradient: 'url(#glow-rose)', filter: 'url(#morph-c)' },
+    { fill: '#7ea08e', gradient: 'url(#glow-sage)', filter: 'url(#morph-c)' },
+    { fill: '#a08db5', gradient: 'url(#glow-lavender)', filter: 'url(#morph-a)' },
+  ];
+
+  function rand(min, max) {
+    return Math.random() * (max - min) + min;
+  }
+
+  function createGrainOverlay() {
+    const rect = document.createElementNS(ns, 'rect');
+    rect.setAttribute('width', '100%');
+    rect.setAttribute('height', '100%');
+    rect.setAttribute('fill', '#f5efe6');
+    rect.setAttribute('opacity', '0.06');
+    rect.setAttribute('filter', 'url(#grain)');
+    svg.appendChild(rect);
+  }
+
+  // Each grain is a cluster of organic shapes
+  function createPollen(cx, cy, size, palette, delay) {
+    const g = document.createElementNS(ns, 'g');
+    g.style.opacity = '0';
+    g.style.transition = `opacity ${rand(2, 5).toFixed(1)}s ease-in`;
+
+    // Soft glow behind
+    const glow = document.createElementNS(ns, 'ellipse');
+    glow.setAttribute('cx', cx);
+    glow.setAttribute('cy', cy);
+    glow.setAttribute('rx', size * 1.8);
+    glow.setAttribute('ry', size * 1.6);
+    glow.setAttribute('fill', palette.gradient);
+    glow.setAttribute('opacity', '0.4');
+    g.appendChild(glow);
+
+    // Core body: a few overlapping ellipses with displacement filter
+    const lobes = Math.floor(rand(3, 7));
+    for (let i = 0; i < lobes; i++) {
+      const angle = (Math.PI * 2 * i) / lobes + rand(-0.3, 0.3);
+      const dist = rand(0, size * 0.4);
+      const lx = cx + Math.cos(angle) * dist;
+      const ly = cy + Math.sin(angle) * dist;
+      const rx = rand(size * 0.3, size * 0.8);
+      const ry = rand(size * 0.25, size * 0.7);
+      const rot = rand(0, 360);
+
+      const el = document.createElementNS(ns, 'ellipse');
+      el.setAttribute('cx', lx);
+      el.setAttribute('cy', ly);
+      el.setAttribute('rx', rx);
+      el.setAttribute('ry', ry);
+      el.setAttribute('transform', `rotate(${rot.toFixed(1)} ${lx.toFixed(1)} ${ly.toFixed(1)})`);
+      el.setAttribute('fill', palette.fill);
+      el.setAttribute('opacity', rand(0.15, 0.45).toFixed(2));
+      el.setAttribute('filter', palette.filter);
+      g.appendChild(el);
+    }
+
+    // Small inner details: tiny circles suggesting structure
+    const details = Math.floor(rand(4, 12));
+    for (let i = 0; i < details; i++) {
+      const angle = rand(0, Math.PI * 2);
+      const dist = rand(0, size * 0.5);
+      const dx = cx + Math.cos(angle) * dist;
+      const dy = cy + Math.sin(angle) * dist;
+      const r = rand(1, size * 0.12);
+
+      const dot = document.createElementNS(ns, 'circle');
+      dot.setAttribute('cx', dx);
+      dot.setAttribute('cy', dy);
+      dot.setAttribute('r', r);
+      dot.setAttribute('fill', palette.fill);
+      dot.setAttribute('opacity', rand(0.1, 0.35).toFixed(2));
+      dot.setAttribute('filter', 'url(#soft-blur)');
+      g.appendChild(dot);
+    }
+
+    svg.appendChild(g);
+
+    // Drift animation
+    const driftX = rand(-60, 60);
+    const driftY = rand(-40, 40);
+    const driftDur = rand(60, 120);
+    const breathDur = rand(8, 16);
+
+    g.animate([
+      { transform: `translate(0px, 0px)` },
+      { transform: `translate(${driftX}px, ${driftY}px)` },
+      { transform: `translate(${-driftX * 0.5}px, ${-driftY * 0.3}px)` },
+      { transform: `translate(0px, 0px)` },
+    ], {
+      duration: driftDur * 1000,
+      iterations: Infinity,
+      easing: 'ease-in-out',
+    });
+
+    // Breathing scale
+    g.animate([
+      { scale: '1' },
+      { scale: `${rand(1.02, 1.08).toFixed(3)}` },
+      { scale: '1' },
+    ], {
+      duration: breathDur * 1000,
+      iterations: Infinity,
+      easing: 'ease-in-out',
+    });
+
+    // Fade in after delay
+    setTimeout(() => {
+      g.style.opacity = rand(0.5, 1).toFixed(2);
+    }, delay);
+
+    return g;
+  }
+
+  // Filament lines connecting nearby pollen
+  function createFilaments(positions) {
+    const filamentGroup = document.createElementNS(ns, 'g');
+    filamentGroup.setAttribute('opacity', '0.08');
+    filamentGroup.setAttribute('filter', 'url(#soft-blur)');
+
+    for (let i = 0; i < positions.length; i++) {
+      for (let j = i + 1; j < positions.length; j++) {
+        const a = positions[i];
+        const b = positions[j];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (dist < 350) {
+          const midX = (a.x + b.x) / 2 + rand(-40, 40);
+          const midY = (a.y + b.y) / 2 + rand(-40, 40);
+
+          const path = document.createElementNS(ns, 'path');
+          path.setAttribute('d', `M${a.x},${a.y} Q${midX},${midY} ${b.x},${b.y}`);
+          path.setAttribute('stroke', '#c8b88a');
+          path.setAttribute('stroke-width', rand(0.5, 1.5).toFixed(1));
+          path.setAttribute('fill', 'none');
+          path.setAttribute('opacity', rand(0.3, 0.8).toFixed(2));
+          filamentGroup.appendChild(path);
+        }
+      }
+    }
+
+    svg.appendChild(filamentGroup);
+
+    // Gentle sway of the filament network
+    filamentGroup.animate([
+      { transform: 'translate(0px, 0px)' },
+      { transform: `translate(${rand(-8, 8)}px, ${rand(-6, 6)}px)` },
+      { transform: 'translate(0px, 0px)' },
+    ], {
+      duration: rand(20, 40) * 1000,
+      iterations: Infinity,
+      easing: 'ease-in-out',
+    });
+  }
+
+  // Tiny floating spores in the background
+  function createSpores(count) {
+    for (let i = 0; i < count; i++) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const x = rand(0, w);
+      const y = rand(0, h);
+      const r = rand(0.8, 3);
+
+      const c = document.createElementNS(ns, 'circle');
+      c.setAttribute('cx', x);
+      c.setAttribute('cy', y);
+      c.setAttribute('r', r);
+      c.setAttribute('fill', ['#d4c0a0', '#c8b88a', '#bfa87a', '#d0b89a', '#c0a87a'][Math.floor(rand(0, 5))]);
+      c.setAttribute('opacity', rand(0.08, 0.25).toFixed(2));
+      svg.appendChild(c);
+
+      // Slow float
+      c.animate([
+        { transform: `translate(0px, 0px)`, opacity: c.getAttribute('opacity') },
+        { transform: `translate(${rand(-30, 30)}px, ${rand(-50, -10)}px)`, opacity: '0' },
+      ], {
+        duration: rand(15, 40) * 1000,
+        iterations: Infinity,
+        easing: 'ease-in-out',
+        delay: rand(0, 10) * 1000,
+      });
+    }
+  }
+
+  function init() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+
+    // Spawn spores first (background layer)
+    createSpores(80);
+
+    // Generate pollen positions with some spacing
+    const positions = [];
+    const count = Math.max(8, Math.floor((w * h) / 80000));
+
+    for (let i = 0; i < count; i++) {
+      let x, y, valid;
+      let attempts = 0;
+      do {
+        x = rand(w * 0.08, w * 0.92);
+        y = rand(h * 0.08, h * 0.92);
+        valid = positions.every(p => Math.hypot(p.x - x, p.y - y) > 120);
+        attempts++;
+      } while (!valid && attempts < 50);
+
+      positions.push({ x, y });
+    }
+
+    // Create filaments before pollen so they sit behind
+    createFilaments(positions);
+
+    // Create each pollen grain
+    positions.forEach((pos, i) => {
+      const palette = palettes[Math.floor(rand(0, palettes.length))];
+      const size = rand(25, 65);
+      const delay = i * rand(200, 600);
+      createPollen(pos.x, pos.y, size, palette, delay);
+    });
+
+    // Grain texture overlay on top
+    createGrainOverlay();
+  }
+
+  // Handle resize
+  let resizeTimeout;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimeout);
+    resizeTimeout = setTimeout(() => {
+      while (svg.childNodes.length > 1) {
+        if (svg.lastChild !== svg.querySelector('defs')) {
+          svg.removeChild(svg.lastChild);
+        } else {
+          break;
+        }
+      }
+      init();
+    }, 500);
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>

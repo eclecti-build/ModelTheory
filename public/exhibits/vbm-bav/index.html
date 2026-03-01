@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Afterimage</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #e8e4df;
+  overflow: hidden;
+  cursor: crosshair;
+}
+#scene {
+  position: fixed;
+  inset: 0;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.04;
+  mix-blend-mode: multiply;
+}
+#hint {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(90, 80, 70, 0.35);
+  font: 11px/1 Georgia, serif;
+  letter-spacing: 0.18em;
+  text-transform: lowercase;
+  pointer-events: none;
+  transition: opacity 3s ease;
+  white-space: nowrap;
+}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<canvas id="grain"></canvas>
+<div id="hint">click to blink</div>
+<script>
+(() => {
+'use strict';
+
+const scene = document.getElementById('scene');
+const ctx = scene.getContext('2d');
+const grainCanvas = document.getElementById('grain');
+const grainCtx = grainCanvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+let W, H, dpr;
+let time = 0;
+let phase = 'draw';
+let phaseTime = 0;
+let cycleCount = 0;
+let drawDuration = 5;
+let afterimageDuration = 1.8;
+
+let layers = [];
+const MAX_LAYERS = 15;
+let currentComp = null;
+
+const BG = [232, 228, 223];
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  scene.width = W * dpr;
+  scene.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  generateGrain();
+}
+
+function generateGrain() {
+  grainCanvas.width = 256;
+  grainCanvas.height = 256;
+  const img = grainCtx.createImageData(256, 256);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = Math.random() * 255;
+    d[i] = v; d[i+1] = v; d[i+2] = v; d[i+3] = 255;
+  }
+  grainCtx.putImageData(img, 0, 0);
+}
+
+// Attempt real complementary via hue rotation, not naive RGB inversion
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h, s, l = (max + min) / 2;
+  if (max === min) { h = s = 0; }
+  else {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  return [h * 360, s * 100, l * 100];
+}
+
+function hslToRgb(h, s, l) {
+  h /= 360; s /= 100; l /= 100;
+  if (s === 0) { const v = Math.round(l * 255); return [v, v, v]; }
+  const hue2rgb = (p, q, t) => {
+    if (t < 0) t++; if (t > 1) t--;
+    if (t < 1/6) return p + (q - p) * 6 * t;
+    if (t < 1/2) return q;
+    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    Math.round(hue2rgb(p, q, h + 1/3) * 255),
+    Math.round(hue2rgb(p, q, h) * 255),
+    Math.round(hue2rgb(p, q, h - 1/3) * 255),
+  ];
+}
+
+function complementColor(r, g, b) {
+  let [h, s, l] = rgbToHsl(r, g, b);
+  h = (h + 180) % 360;
+  // Desaturate and lighten slightly for the ghostly afterimage feel
+  s = Math.max(15, s * 0.6);
+  l = Math.min(85, l + 15);
+  return hslToRgb(h, s, l);
+}
+
+function rgb(c) { return `rgb(${c[0]},${c[1]},${c[2]})`; }
+
+// Easing
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+function easeInOutSine(t) { return -(Math.cos(Math.PI * t) - 1) / 2; }
+
+// Composition generation
+function generateComposition() {
+  const hue = Math.random() * 360;
+  const sat = 50 + Math.random() * 30;
+  const shapes = [];
+  const kind = Math.floor(Math.random() * 6);
+
+  if (kind === 0) {
+    // Large concentric arcs, like a target or eye
+    const cx = W * (0.3 + Math.random() * 0.4);
+    const cy = H * (0.25 + Math.random() * 0.5);
+    const n = 3 + Math.floor(Math.random() * 4);
+    const maxR = Math.min(W, H) * (0.2 + Math.random() * 0.2);
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      shapes.push({
+        kind: 'arc',
+        cx, cy,
+        radius: maxR * (1 - t * 0.75),
+        lineWidth: 4 + Math.random() * 14,
+        color: hslToRgb((hue + t * 50) % 360, sat, 40 + t * 20),
+        startAngle: Math.random() * Math.PI,
+        sweep: Math.PI * (0.8 + Math.random() * 1.2),
+        alpha: 0.7 + Math.random() * 0.3,
+        drawOrder: i * 0.12,
+      });
+    }
+  } else if (kind === 1) {
+    // Bold overlapping rectangles (Rothko-ish)
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      const w = W * (0.35 + Math.random() * 0.3);
+      const h = H * (0.12 + Math.random() * 0.2);
+      shapes.push({
+        kind: 'rect',
+        x: (W - w) / 2 + (Math.random() - 0.5) * W * 0.15,
+        y: H * 0.15 + t * H * 0.55,
+        w, h,
+        color: hslToRgb((hue + i * 35) % 360, sat, 38 + Math.random() * 20),
+        rotation: (Math.random() - 0.5) * 0.06,
+        alpha: 0.65 + Math.random() * 0.25,
+        drawOrder: i * 0.15,
+      });
+    }
+  } else if (kind === 2) {
+    // Radial wedges (like a fragmented color wheel)
+    const cx = W * (0.35 + Math.random() * 0.3);
+    const cy = H * (0.35 + Math.random() * 0.3);
+    const n = 5 + Math.floor(Math.random() * 7);
+    const r = Math.min(W, H) * (0.18 + Math.random() * 0.2);
+    for (let i = 0; i < n; i++) {
+      const angle = (i / n) * Math.PI * 2 + Math.random() * 0.2;
+      const sweep = (Math.PI * 2 / n) * (0.5 + Math.random() * 0.4);
+      shapes.push({
+        kind: 'wedge',
+        cx, cy, radius: r * (0.7 + Math.random() * 0.6),
+        startAngle: angle,
+        sweep,
+        color: hslToRgb((hue + i * (360/n)) % 360, sat, 40 + Math.random() * 20),
+        alpha: 0.5 + Math.random() * 0.35,
+        drawOrder: i * 0.05,
+      });
+    }
+  } else if (kind === 3) {
+    // Floating circles, different sizes
+    const n = 4 + Math.floor(Math.random() * 6);
+    for (let i = 0; i < n; i++) {
+      const r = 15 + Math.random() * Math.min(W, H) * 0.15;
+      shapes.push({
+        kind: 'circle',
+        cx: W * (0.15 + Math.random() * 0.7),
+        cy: H * (0.15 + Math.random() * 0.7),
+        radius: r,
+        color: hslToRgb((hue + Math.random() * 80) % 360, sat, 35 + Math.random() * 25),
+        alpha: 0.35 + Math.random() * 0.45,
+        drawOrder: i * 0.08,
+      });
+    }
+  } else if (kind === 4) {
+    // Vertical or horizontal bands
+    const vertical = Math.random() > 0.5;
+    const n = 3 + Math.floor(Math.random() * 5);
+    const totalSpan = vertical ? W : H;
+    const bandSize = totalSpan / n;
+    for (let i = 0; i < n; i++) {
+      shapes.push({
+        kind: 'rect',
+        x: vertical ? bandSize * i + Math.random() * bandSize * 0.1 : W * 0.05,
+        y: vertical ? H * 0.05 : bandSize * i + Math.random() * bandSize * 0.1,
+        w: vertical ? bandSize * (0.6 + Math.random() * 0.35) : W * 0.9,
+        h: vertical ? H * 0.9 : bandSize * (0.6 + Math.random() * 0.35),
+        color: hslToRgb((hue + i * 25) % 360, sat, 35 + i * 8),
+        rotation: 0,
+        alpha: 0.4 + Math.random() * 0.35,
+        drawOrder: i * 0.1,
+      });
+    }
+  } else {
+    // Single dominant shape with a small satellite
+    const big = Math.random() > 0.5;
+    const mainR = Math.min(W, H) * (0.2 + Math.random() * 0.15);
+    const cx = W * (0.3 + Math.random() * 0.4);
+    const cy = H * (0.3 + Math.random() * 0.4);
+    if (big) {
+      shapes.push({
+        kind: 'circle',
+        cx, cy, radius: mainR,
+        color: hslToRgb(hue, sat, 42),
+        alpha: 0.75, drawOrder: 0,
+      });
+    } else {
+      shapes.push({
+        kind: 'rect',
+        x: cx - mainR, y: cy - mainR * 0.6,
+        w: mainR * 2, h: mainR * 1.2,
+        color: hslToRgb(hue, sat, 42),
+        rotation: (Math.random() - 0.5) * 0.15,
+        alpha: 0.75, drawOrder: 0,
+      });
+    }
+    // Small satellite
+    const satAngle = Math.random() * Math.PI * 2;
+    const satDist = mainR * 1.4;
+    shapes.push({
+      kind: 'circle',
+      cx: cx + Math.cos(satAngle) * satDist,
+      cy: cy + Math.sin(satAngle) * satDist,
+      radius: mainR * (0.2 + Math.random() * 0.2),
+      color: hslToRgb((hue + 60) % 360, sat, 50),
+      alpha: 0.6, drawOrder: 0.2,
+    });
+  }
+
+  return { shapes, progress: 0, kind };
+}
+
+function drawShape(shape, progress, globalAlpha) {
+  const entry = easeOutCubic(Math.max(0, Math.min(1, (progress - shape.drawOrder) * 3)));
+  const a = (shape.alpha || 1) * globalAlpha * entry;
+  if (a < 0.005) return;
+
+  ctx.save();
+  ctx.globalAlpha = a;
+
+  if (shape.kind === 'arc') {
+    ctx.strokeStyle = rgb(shape.color);
+    ctx.lineWidth = shape.lineWidth;
+    ctx.lineCap = 'round';
+    const sweepDraw = shape.sweep * entry;
+    ctx.beginPath();
+    ctx.arc(shape.cx, shape.cy, shape.radius, shape.startAngle, shape.startAngle + sweepDraw);
+    ctx.stroke();
+  } else if (shape.kind === 'rect') {
+    const cx = shape.x + shape.w / 2;
+    const cy = shape.y + shape.h / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate(shape.rotation || 0);
+    ctx.fillStyle = rgb(shape.color);
+    const sw = shape.w * entry;
+    const sh = shape.h * entry;
+    ctx.fillRect(-sw/2, -sh/2, sw, sh);
+  } else if (shape.kind === 'circle') {
+    ctx.fillStyle = rgb(shape.color);
+    ctx.beginPath();
+    ctx.arc(shape.cx, shape.cy, shape.radius * entry, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (shape.kind === 'wedge') {
+    ctx.fillStyle = rgb(shape.color);
+    const sweepDraw = shape.sweep * entry;
+    ctx.beginPath();
+    ctx.moveTo(shape.cx, shape.cy);
+    ctx.arc(shape.cx, shape.cy, shape.radius * entry, shape.startAngle, shape.startAngle + sweepDraw);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawComplementShape(shape, globalAlpha) {
+  const compColor = complementColor(...shape.color);
+  const compShape = Object.assign({}, shape, { color: compColor });
+  drawShape(compShape, 1, globalAlpha);
+}
+
+function triggerBlink() {
+  if (phase !== 'draw' || !currentComp) return;
+
+  layers.push({ comp: currentComp, birthTime: time });
+  if (layers.length > MAX_LAYERS) layers.shift();
+
+  phase = 'afterimage';
+  phaseTime = 0;
+  afterimageDuration = 1.5 + Math.random() * 1.0;
+}
+
+function newCycle() {
+  currentComp = generateComposition();
+  phase = 'draw';
+  phaseTime = 0;
+  drawDuration = 4 + Math.random() * 5;
+  cycleCount++;
+}
+
+// Init
+resize();
+window.addEventListener('resize', resize);
+window.addEventListener('click', triggerBlink);
+window.addEventListener('touchstart', e => { e.preventDefault(); triggerBlink(); }, { passive: false });
+
+setTimeout(() => { hint.style.opacity = '0'; }, 7000);
+
+newCycle();
+let lastT = performance.now();
+
+function frame(now) {
+  const dt = Math.min((now - lastT) / 1000, 0.05);
+  lastT = now;
+  time += dt;
+  phaseTime += dt;
+
+  // Clear to paper
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = `rgb(${BG[0]},${BG[1]},${BG[2]})`;
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw accumulated afterimage layers (ghostly complements)
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const layer = layers[i];
+    const age = time - layer.birthTime;
+    // Layers fade slowly: full strength for 2s, then fade over 20s
+    const fade = age < 2 ? 1 : Math.max(0, 1 - (age - 2) / 22);
+    const depthFade = 0.15 + 0.85 * (i / Math.max(1, layers.length - 1));
+    const alpha = fade * depthFade * 0.3;
+
+    if (alpha < 0.005) continue;
+    for (const shape of layer.comp.shapes) {
+      drawComplementShape(shape, alpha);
+    }
+  }
+
+  // Cull dead layers
+  layers = layers.filter(l => {
+    const age = time - l.birthTime;
+    return age < 24;
+  });
+
+  // Current phase
+  if (phase === 'draw' && currentComp) {
+    currentComp.progress = Math.min(1, phaseTime / (drawDuration * 0.6));
+    for (const shape of currentComp.shapes) {
+      drawShape(shape, currentComp.progress, 0.9);
+    }
+    if (phaseTime >= drawDuration) triggerBlink();
+
+  } else if (phase === 'afterimage') {
+    const t = phaseTime / afterimageDuration;
+    const alpha = easeInOutSine(1 - Math.min(1, t)) * 0.55;
+
+    if (currentComp) {
+      for (const shape of currentComp.shapes) {
+        drawComplementShape(shape, alpha);
+      }
+    }
+
+    if (t >= 1) {
+      phase = 'pause';
+      phaseTime = 0;
+    }
+  } else if (phase === 'pause') {
+    if (phaseTime >= 0.6) newCycle();
+  }
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

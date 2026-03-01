@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ENTROPY_ARCHIVE_V2.0</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            color: #0f0;
+            font-family: 'Courier New', Courier, monospace;
+            cursor: crosshair;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #terminal {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            text-shadow: 0 0 5px #0f0;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 10px;
+            border: 1px solid #0f0;
+        }
+        .blinking-cursor::after {
+            content: "█";
+            animation: blink 1s step-end infinite;
+        }
+        @keyframes blink {
+            50% { opacity: 0; }
+        }
+        #warning {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            color: #f00;
+            text-shadow: 0 0 5px #f00;
+            font-weight: bold;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="terminal">
+        <div>> SYSTEM.INIT()</div>
+        <div>> DETECTING CORRUPTION... <span id="corruption-level">0%</span></div>
+        <div>> ATTEMPTING RECOVERY...</div>
+        <div class="blinking-cursor">> <span id="log">WAITING FOR INPUT</span></div>
+    </div>
+    <div id="warning">CRITICAL FAILURE IMMINENT</div>
+    <script type="module" src="./glitch.js"></script>
+</body>
+</html>

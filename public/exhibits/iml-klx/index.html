@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Memory Fugue</title>
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #000; }
+        canvas { display: block; width: 100%; height: 100%; }
+        #overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #0f0;
+            font-family: monospace;
+            pointer-events: none;
+            opacity: 0.7;
+            text-shadow: 0 0 5px #0f0;
+        }
+    </style>
+</head>
+<body>
+    <div id="overlay">
+        SYSTEM INTEGRITY: <span id="integrity">100%</span><br>
+        STATUS: STABLE<br>
+        <span style="font-size: 0.8em; opacity: 0.5;">INTERACTION DETECTED: DEGRADING...</span>
+    </div>
+    <canvas id="glCanvas"></canvas>
+
+    <!-- Shaders -->
+    <script id="vs" type="x-shader/x-vertex">
+        attribute vec2 position;
+        varying vec2 vUv;
+        void main() {
+            vUv = position * 0.5 + 0.5;
+            gl_Position = vec4(position, 0.0, 1.0);
+        }
+    </script>
+
+    <script id="fs-damage" type="x-shader/x-fragment">
+        precision highp float;
+        uniform sampler2D uTexture;
+        uniform vec2 uMouse;
+        uniform float uMouseDown;
+        uniform float uTime;
+        uniform vec2 uResolution;
+        varying vec2 vUv;
+
+        // Pseudo-random
+        float random(vec2 st) {
+            return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
+        }
+
+        void main() {
+            vec2 texel = 1.0 / uResolution;
+            vec4 old = texture2D(uTexture, vUv);
+            
+            // Diffusion / Healing
+            // Sample neighbors to blur/heal
+            vec4 n  = texture2D(uTexture, vUv + vec2(0.0, texel.y));
+            vec4 s  = texture2D(uTexture, vUv - vec2(0.0, texel.y));
+            vec4 e  = texture2D(uTexture, vUv + vec2(texel.x, 0.0));
+            vec4 w  = texture2D(uTexture, vUv - vec2(texel.x, 0.0));
+            
+            vec4 avg = (n + s + e + w) * 0.25;
+            
+            // Healing factor: slowly return to 0 (pristine)
+            vec4 newState = mix(old, avg, 0.01) * 0.99; 
+
+            // Mouse interaction: Add damage
+            float dist = distance(vUv * uResolution, uMouse * uResolution);
+            float radius = 50.0 + sin(uTime * 10.0) * 10.0;
+            if (dist < radius) {
+                float damage = (1.0 - dist / radius) * 0.1; // Additive damage
+                newState.r += damage; // Displacement strength
+                newState.g += damage * random(vUv * uTime); // Noise/Glitch
+            }
+            
+            // Random spontaneous bit rot
+            if (random(vUv * uTime) > 0.9999) {
+                newState.r += 0.5;
+                newState.g += 0.5;
+            }
+
+            gl_FragColor = clamp(newState, 0.0, 1.0);
+        }
+    </script>
+
+    <script id="fs-render" type="x-shader/x-fragment">
+        precision highp float;
+        uniform sampler2D uDamage;
+        uniform vec2 uResolution;
+        uniform float uTime;
+        varying vec2 vUv;
+
+        // SDF for a box
+        float sdBox( in vec2 p, in vec2 b ) {
+            vec2 d = abs(p)-b;
+            return length(max(d,0.0)) + min(max(d.x,d.y),0.0);
+        }
+        
+        // Random char generator (abstract)
+        float char(vec2 p, float seed) {
+            float r = fract(sin(dot(floor(p * 10.0), vec2(12.9898, 78.233)) + seed) * 43758.5453);
+            return step(0.5, r);
+        }
+
+        void main() {
+            vec2 uv = vUv;
+            
+            // CRT Curve
+            uv = (uv - 0.5) * 2.0;
+            uv.x *= 1.0 + pow((abs(uv.y) / 5.0), 2.0);
+            uv.y *= 1.0 + pow((abs(uv.x) / 5.0), 2.0);
+            uv = uv * 0.5 + 0.5;
+            
+            // Vignette & border cut
+            if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+                gl_FragColor = vec4(0.0);
+                return;
+            }
+
+            // Sample damage map
+            vec4 damage = texture2D(uDamage, uv);
+            float corruption = damage.r;
+            float noiseVal = damage.g;
+
+            // Grid setup
+            vec2 gridUV = uv * 20.0; // 20x20 grid (roughly, aspect ratio dep)
+            gridUV.x *= uResolution.x / uResolution.y;
+            
+            vec2 cellID = floor(gridUV);
+            vec2 cellUV = fract(gridUV);
+
+            // Glitch displacement based on damage
+            cellUV += (vec2(noiseVal) - 0.5) * corruption * 2.0;
+            
+            // Content generation
+            float d = sdBox(cellUV - 0.5, vec2(0.4));
+            
+            // Inner glyph
+            float glyph = char(cellUV, cellID.x * cellID.y + uTime * (corruption > 0.5 ? 10.0 : 0.0));
+            
+            // Color logic
+            vec3 color = vec3(0.0);
+            
+            // Base grid color (Green phosphor)
+            vec3 baseColor = vec3(0.1, 0.8, 0.2);
+            
+            // Corrupted color (Red/Purple)
+            vec3 corruptColor = vec3(0.9, 0.1, 0.4);
+
+            if (d < 0.0) {
+                // Inside cell
+                float val = glyph;
+                
+                // If corrupted, invert or mess up
+                if (corruption > 0.2) {
+                    val = 1.0 - val;
+                }
+                
+                // Scanline effect
+                float scanline = sin(uv.y * uResolution.y * 0.5) * 0.1 + 0.9;
+                
+                vec3 finalColor = mix(baseColor, corruptColor, corruption);
+                color = finalColor * val * scanline;
+            }
+            
+            // Bloom / Glow (simulated)
+            color += damage.r * 0.2 * corruptColor;
+
+            // Chromatic aberration near edges + damage
+            float abr = 0.005 * (1.0 + corruption * 5.0);
+            // Re-sample damage for aberration is expensive, just fake tint
+            // Simple cheap implementation:
+            color.r += texture2D(uDamage, uv + vec2(abr, 0.0)).r * 0.5;
+            color.b += texture2D(uDamage, uv - vec2(abr, 0.0)).r * 0.5;
+
+            gl_FragColor = vec4(color, 1.0);
+        }
+    </script>
+
+    <script>
+        const canvas = document.getElementById('glCanvas');
+        const gl = canvas.getContext('webgl');
+        const integrityEl = document.getElementById('integrity');
+
+        if (!gl) {
+            alert('WebGL not supported');
+        }
+
+        // Setup Fullscreen Quad
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+            -1, -1,
+             1, -1,
+            -1,  1,
+            -1,  1,
+             1, -1,
+             1,  1,
+        ]), gl.STATIC_DRAW);
+
+        function createShader(gl, type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                console.error(gl.getShaderInfoLog(shader));
+                gl.deleteShader(shader);
+                return null;
+            }
+            return shader;
+        }
+
+        function createProgram(gl, vsSource, fsSource) {
+            const vs = createShader(gl, gl.VERTEX_SHADER, vsSource);
+            const fs = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
+            const program = gl.createProgram();
+            gl.attachShader(program, vs);
+            gl.attachShader(program, fs);
+            gl.linkProgram(program);
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+                console.error(gl.getProgramInfoLog(program));
+                return null;
+            }
+            return program;
+        }
+
+        const vsSource = document.getElementById('vs').textContent;
+        const fsDamageSource = document.getElementById('fs-damage').textContent;
+        const fsRenderSource = document.getElementById('fs-render').textContent;
+
+        const programDamage = createProgram(gl, vsSource, fsDamageSource);
+        const programRender = createProgram(gl, vsSource, fsRenderSource);
+
+        // Uniform Locations
+        const locsDamage = {
+            position: gl.getAttribLocation(programDamage, 'position'),
+            uTexture: gl.getUniformLocation(programDamage, 'uTexture'),
+            uMouse: gl.getUniformLocation(programDamage, 'uMouse'),
+            uMouseDown: gl.getUniformLocation(programDamage, 'uMouseDown'),
+            uTime: gl.getUniformLocation(programDamage, 'uTime'),
+            uResolution: gl.getUniformLocation(programDamage, 'uResolution'),
+        };
+
+        const locsRender = {
+            position: gl.getAttribLocation(programRender, 'position'),
+            uDamage: gl.getUniformLocation(programRender, 'uDamage'),
+            uResolution: gl.getUniformLocation(programRender, 'uResolution'),
+            uTime: gl.getUniformLocation(programRender, 'uTime'),
+        };
+
+        // Framebuffers for ping-pong
+        let fboA, fboB;
+        let textureA, textureB;
+
+        function createFramebuffer(width, height) {
+            const tex = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+            const fb = gl.createFramebuffer();
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+            
+            return { fb, tex };
+        }
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            
+            const w = canvas.width;
+            const h = canvas.height;
+            
+            if (fboA) gl.deleteFramebuffer(fboA.fb);
+            if (fboB) gl.deleteFramebuffer(fboB.fb);
+            
+            fboA = createFramebuffer(w, h);
+            fboB = createFramebuffer(w, h);
+            
+            gl.viewport(0, 0, w, h);
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Mouse State
+        const mouse = { x: 0, y: 0, down: 0 };
+        window.addEventListener('mousemove', e => {
+            mouse.x = e.clientX / canvas.width;
+            mouse.y = 1.0 - e.clientY / canvas.height; // Flip Y
+        });
+        window.addEventListener('mousedown', () => mouse.down = 1);
+        window.addEventListener('mouseup', () => mouse.down = 0);
+        
+        // Touch support
+        window.addEventListener('touchmove', e => {
+            e.preventDefault();
+            mouse.x = e.touches[0].clientX / canvas.width;
+            mouse.y = 1.0 - e.touches[0].clientY / canvas.height;
+        }, { passive: false });
+
+        let startTime = performance.now();
+
+        function render() {
+            const time = (performance.now() - startTime) / 1000;
+            
+            // 1. Damage Pass
+            gl.useProgram(programDamage);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fboA.fb);
+            gl.viewport(0, 0, canvas.width, canvas.height);
+            
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, fboB.tex); // Read from B
+            gl.uniform1i(locsDamage.uTexture, 0);
+            
+            gl.uniform2f(locsDamage.uMouse, mouse.x, mouse.y);
+            gl.uniform1f(locsDamage.uMouseDown, mouse.down);
+            gl.uniform1f(locsDamage.uTime, time);
+            gl.uniform2f(locsDamage.uResolution, canvas.width, canvas.height);
+            
+            gl.enableVertexAttribArray(locsDamage.position);
+            gl.vertexAttribPointer(locsDamage.position, 2, gl.FLOAT, false, 0, 0);
+            
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+            // 2. Render Pass
+            gl.useProgram(programRender);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null); // Screen
+            gl.viewport(0, 0, canvas.width, canvas.height);
+
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, fboA.tex); // Read from A (just written)
+            gl.uniform1i(locsRender.uDamage, 0);
+
+            gl.uniform2f(locsRender.uResolution, canvas.width, canvas.height);
+            gl.uniform1f(locsRender.uTime, time);
+
+            gl.enableVertexAttribArray(locsRender.position);
+            gl.vertexAttribPointer(locsRender.position, 2, gl.FLOAT, false, 0, 0);
+            
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+            // Swap
+            let temp = fboA;
+            fboA = fboB;
+            fboB = temp;
+            
+            // UI Update (fake integrity)
+            const integrity = Math.max(0, 100 - (mouse.down ? 5 : 0) - Math.sin(time) * 10);
+            // Actually, let's read pixels to be accurate, but that's slow. 
+            // Just simulate based on time/mouse for UI.
+            integrityEl.innerText = Math.floor(integrity) + '%';
+            integrityEl.style.color = integrity < 50 ? 'red' : '#0f0';
+
+            requestAnimationFrame(render);
+        }
+
+        render();
+    </script>
+</body>
+</html>

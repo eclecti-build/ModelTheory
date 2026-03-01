@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Asemic Strata</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0d0d0d;
+            font-family: monospace;
+            cursor: crosshair;
+        }
+        canvas {
+            display: block;
+        }
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #444;
+            pointer-events: none;
+            font-size: 10px;
+            line-height: 1.5;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <div>Asemic Strata v2.0</div>
+        <div>Move: Navigate Layers</div>
+        <div>Click: Stabilize/Erode</div>
+    </div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Audio setup
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContext();
+        const masterGain = audioCtx.createGain();
+        masterGain.connect(audioCtx.destination);
+        masterGain.gain.value = 0.5;
+
+        let width, height;
+        let layers = [];
+        const numLayers = 12;
+        let mouseX = 0;
+        let mouseY = 0;
+        let activeLayerIndex = -1;
+        let oscillators = []; // Array of { osc, gain }
+
+        class Layer {
+            constructor(y, height, index) {
+                this.y = y;
+                this.height = height;
+                this.index = index;
+                this.glyphs = [];
+                this.speed = (Math.random() - 0.5) * 0.5;
+                this.offset = Math.random() * 1000;
+                this.color = `hsl(${Math.random() * 60 + 180}, 20%, ${Math.random() * 30 + 10}%)`;
+                this.stability = Math.random(); // 0 = unstable, 1 = stable
+                this.baseFreq = 50 + (index * 30); // Lower layers = lower freq? No, let's map index to pitch
+                
+                this.generateGlyphs();
+                this.initAudio();
+            }
+
+            initAudio() {
+                // Create oscillator for this layer
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = this.baseFreq;
+                gain.gain.value = 0;
+                osc.connect(gain);
+                gain.connect(masterGain);
+                osc.start();
+                oscillators[this.index] = { osc, gain };
+            }
+
+            generateGlyphs() {
+                const glyphWidth = 30;
+                const numGlyphs = Math.ceil(width / glyphWidth) + 5;
+                for (let i = 0; i < numGlyphs; i++) {
+                    this.glyphs.push(this.createGlyph());
+                }
+            }
+
+            createGlyph() {
+                // Generate a random path for a glyph
+                const points = [];
+                const numPoints = Math.floor(Math.random() * 5) + 3;
+                for (let i = 0; i < numPoints; i++) {
+                    points.push({
+                        x: (Math.random() - 0.5) * 20,
+                        y: (Math.random() - 0.5) * this.height * 0.6
+                    });
+                }
+                return { points, chaos: Math.random() };
+            }
+
+            update() {
+                // Drift
+                let currentSpeed = this.speed;
+                
+                // Mouse influence
+                if (activeLayerIndex === this.index) {
+                     const mouseFactor = (mouseX / width - 0.5) * 2; // -1 to 1
+                     currentSpeed += mouseFactor * 2;
+                     
+                     // Audio feedback
+                     const targetGain = 0.2 * (1 - Math.abs(mouseFactor) * 0.5); 
+                     oscillators[this.index].gain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.1);
+                     
+                     // Frequency modulation based on stability
+                     const detune = (1 - this.stability) * 100;
+                     oscillators[this.index].osc.detune.setTargetAtTime(detune, audioCtx.currentTime, 0.1);
+
+                } else {
+                     oscillators[this.index].gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.5);
+                }
+
+                this.offset += currentSpeed;
+
+                // Stability decay/growth
+                if (Math.random() < 0.01) {
+                    this.stability += (Math.random() - 0.5) * 0.05;
+                    this.stability = Math.max(0, Math.min(1, this.stability));
+                }
+            }
+
+            draw() {
+                const layerCenter = this.y + this.height / 2;
+                
+                // Background for layer
+                ctx.fillStyle = this.color;
+                // Add highlight if active
+                if (activeLayerIndex === this.index) {
+                    ctx.fillStyle = `hsl(${200}, 30%, 15%)`;
+                }
+                ctx.fillRect(0, this.y, width, this.height);
+                
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(0, this.y, width, this.height);
+                ctx.clip();
+
+                const glyphWidth = 40;
+                const startIdx = Math.floor(this.offset / glyphWidth);
+                const localOffset = this.offset % glyphWidth;
+
+                ctx.strokeStyle = `rgba(200, 220, 255, ${this.stability * 0.8 + 0.2})`;
+                ctx.lineWidth = 1.5;
+
+                for (let i = -1; i < Math.ceil(width / glyphWidth) + 1; i++) {
+                    const glyphIdx = (startIdx + i) % this.glyphs.length;
+                    // Handle negative indices for wrapping
+                    const actualGlyphIdx = glyphIdx < 0 ? this.glyphs.length + glyphIdx : glyphIdx;
+                    
+                    const glyph = this.glyphs[actualGlyphIdx];
+                    if (!glyph) continue;
+
+                    const gx = i * glyphWidth - localOffset;
+                    const gy = layerCenter;
+
+                    ctx.beginPath();
+                    if (glyph.points.length > 0) {
+                        ctx.moveTo(gx + glyph.points[0].x, gy + glyph.points[0].y);
+                        for (let j = 1; j < glyph.points.length; j++) {
+                            // Add jitter based on stability
+                            const jitter = (1 - this.stability) * 5;
+                            const jx = (Math.random() - 0.5) * jitter;
+                            const jy = (Math.random() - 0.5) * jitter;
+                            ctx.lineTo(gx + glyph.points[j].x + jx, gy + glyph.points[j].y + jy);
+                        }
+                    }
+                    ctx.stroke();
+                }
+
+                ctx.restore();
+                
+                // Draw separator line
+                ctx.strokeStyle = '#1a1a1a';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(0, this.y + this.height);
+                ctx.lineTo(width, this.y + this.height);
+                ctx.stroke();
+            }
+        }
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            initLayers();
+        }
+
+        function cleanupAudio() {
+            oscillators.forEach(o => {
+                if (o.osc) {
+                    try { o.osc.stop(); o.osc.disconnect(); } catch(e){}
+                }
+                if (o.gain) {
+                    try { o.gain.disconnect(); } catch(e){}
+                }
+            });
+            oscillators = [];
+        }
+
+        function initLayers() {
+            cleanupAudio();
+            layers = [];
+            const layerHeight = height / numLayers;
+            for (let i = 0; i < numLayers; i++) {
+                layers.push(new Layer(i * layerHeight, layerHeight, i));
+            }
+        }
+
+        function animate() {
+            ctx.fillStyle = '#0d0d0d';
+            ctx.fillRect(0, 0, width, height);
+
+            // Determine active layer based on mouse Y
+            if (mouseY >= 0 && mouseY <= height) {
+                const layerHeight = height / numLayers;
+                activeLayerIndex = Math.floor(mouseY / layerHeight);
+            } else {
+                activeLayerIndex = -1;
+            }
+
+            layers.forEach(layer => {
+                layer.update();
+                layer.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        });
+        
+        window.addEventListener('mousedown', () => {
+             if (activeLayerIndex !== -1 && layers[activeLayerIndex]) {
+                 // Invert stability on click
+                 layers[activeLayerIndex].stability = layers[activeLayerIndex].stability > 0.5 ? 0.2 : 0.9;
+                 // Trigger sound effect
+                 const osc = audioCtx.createOscillator();
+                 const gain = audioCtx.createGain();
+                 osc.frequency.value = layers[activeLayerIndex].baseFreq * 4;
+                 osc.type = 'triangle';
+                 gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                 gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+                 osc.connect(gain);
+                 gain.connect(masterGain);
+                 osc.start();
+                 osc.stop(audioCtx.currentTime + 0.3);
+             }
+        });
+
+        // Initial setup
+        resize();
+        animate();
+
+    </script>
+</body>
+</html>

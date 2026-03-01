@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a12;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 220, 0.5);
+  font-size: 12px;
+  letter-spacing: 0.15em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  text-transform: lowercase;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">touch to remember</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+  let simW, simH;
+  const SCALE = 2; // simulation runs at half resolution
+
+  // Wave fields: two buffers for ping-pong
+  let curr, prev, next;
+  // Memory field: persistent color traces
+  let memR, memG, memB;
+
+  // Active wave sources
+  const sources = [];
+  let sourceIdCounter = 0;
+
+  // Color palette - deep oceanic tones shifting to warm memory hues
+  const palette = [
+    { r: 40,  g: 120, b: 200 },  // deep blue
+    { r: 80,  g: 200, b: 180 },  // teal
+    { r: 200, g: 100, b: 160 },  // rose
+    { r: 220, g: 180, b: 80  },  // amber
+    { r: 120, g: 80,  b: 220 },  // violet
+    { r: 60,  g: 200, b: 120 },  // seafoam
+    { r: 220, g: 120, b: 60  },  // copper
+    { r: 100, g: 140, b: 220 },  // sky
+  ];
+
+  let nextPaletteIndex = 0;
+  let interactionCount = 0;
+  let hintHidden = false;
+  let time = 0;
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W;
+    canvas.height = H;
+
+    simW = Math.ceil(W / SCALE);
+    simH = Math.ceil(H / SCALE);
+
+    const len = simW * simH;
+    curr = new Float32Array(len);
+    prev = new Float32Array(len);
+    next = new Float32Array(len);
+    memR = new Float32Array(len);
+    memG = new Float32Array(len);
+    memB = new Float32Array(len);
+  }
+
+  function addSource(x, y) {
+    const col = palette[nextPaletteIndex % palette.length];
+    nextPaletteIndex++;
+    sources.push({
+      id: sourceIdCounter++,
+      x: Math.floor(x / SCALE),
+      y: Math.floor(y / SCALE),
+      color: col,
+      age: 0,
+      maxAge: 180 + Math.random() * 120,
+      freq: 0.08 + Math.random() * 0.06,
+      amplitude: 1.5 + Math.random() * 0.5,
+      phase: Math.random() * Math.PI * 2,
+    });
+
+    interactionCount++;
+    if (!hintHidden && interactionCount >= 2) {
+      hint.classList.add('hidden');
+      hintHidden = true;
+    }
+  }
+
+  // Seed a few initial sources
+  function seedInitial() {
+    setTimeout(() => {
+      addSource(W * 0.3, H * 0.4);
+    }, 500);
+    setTimeout(() => {
+      addSource(W * 0.7, H * 0.6);
+    }, 1800);
+    setTimeout(() => {
+      addSource(W * 0.5, H * 0.3);
+    }, 3500);
+  }
+
+  function stepWave() {
+    const damping = 0.996;
+    const c2 = 0.24; // wave speed squared
+
+    for (let y = 1; y < simH - 1; y++) {
+      for (let x = 1; x < simW - 1; x++) {
+        const i = y * simW + x;
+        const laplacian =
+          curr[i - 1] + curr[i + 1] +
+          curr[i - simW] + curr[i + simW] -
+          4 * curr[i];
+
+        next[i] = (2 * curr[i] - prev[i] + c2 * laplacian) * damping;
+      }
+    }
+
+    // Inject active sources
+    for (let s = sources.length - 1; s >= 0; s--) {
+      const src = sources[s];
+      src.age++;
+      if (src.age > src.maxAge) {
+        sources.splice(s, 1);
+        continue;
+      }
+
+      const envelope = Math.sin(Math.PI * src.age / src.maxAge);
+      const val = src.amplitude * envelope * Math.sin(src.freq * src.age + src.phase);
+      const si = src.y * simW + src.x;
+      if (si >= 0 && si < next.length) {
+        next[si] += val;
+      }
+
+      // Deposit color into memory field based on wave amplitude at source
+      const radius = 3;
+      const intensity = Math.abs(val) * 0.015;
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const nx = src.x + dx;
+          const ny = src.y + dy;
+          if (nx >= 0 && nx < simW && ny >= 0 && ny < simH) {
+            const ni = ny * simW + nx;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const falloff = Math.max(0, 1 - dist / (radius + 1));
+            memR[ni] = Math.min(255, memR[ni] + src.color.r * intensity * falloff);
+            memG[ni] = Math.min(255, memG[ni] + src.color.g * intensity * falloff);
+            memB[ni] = Math.min(255, memB[ni] + src.color.b * intensity * falloff);
+          }
+        }
+      }
+    }
+
+    // Swap buffers
+    const tmp = prev;
+    prev = curr;
+    curr = next;
+    next = tmp;
+  }
+
+  function depositWaveColor() {
+    // Spread color from wave amplitude into memory field
+    for (let y = 1; y < simH - 1; y++) {
+      for (let x = 1; x < simW - 1; x++) {
+        const i = y * simW + x;
+        const amp = Math.abs(curr[i]);
+        if (amp > 0.05) {
+          // Find nearest active source for color
+          let bestDist = Infinity;
+          let bestColor = null;
+          for (const src of sources) {
+            const dx = x - src.x;
+            const dy = y - src.y;
+            const d = dx * dx + dy * dy;
+            if (d < bestDist) {
+              bestDist = d;
+              bestColor = src.color;
+            }
+          }
+          if (bestColor) {
+            const deposit = amp * 0.008;
+            memR[i] = Math.min(255, memR[i] + bestColor.r * deposit);
+            memG[i] = Math.min(255, memG[i] + bestColor.g * deposit);
+            memB[i] = Math.min(255, memB[i] + bestColor.b * deposit);
+          }
+        }
+      }
+    }
+  }
+
+  function decayMemory() {
+    const decay = 0.9985;
+    for (let i = 0; i < memR.length; i++) {
+      memR[i] *= decay;
+      memG[i] *= decay;
+      memB[i] *= decay;
+    }
+  }
+
+  function render() {
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+
+    // Background base color
+    const bgR = 10, bgG = 10, bgB = 18;
+
+    for (let y = 0; y < H; y++) {
+      const sy = Math.floor(y / SCALE);
+      for (let x = 0; x < W; x++) {
+        const sx = Math.floor(x / SCALE);
+        const si = sy * simW + sx;
+        const di = (y * W + x) * 4;
+
+        const waveVal = curr[si] || 0;
+
+        // Wave visualization: bright white/blue ripples
+        const waveAbs = Math.abs(waveVal);
+        const waveSign = waveVal > 0 ? 1 : -1;
+
+        // Positive waves lean blue-white, negative waves lean deeper blue
+        let wR, wG, wB;
+        if (waveSign > 0) {
+          wR = waveAbs * 60;
+          wG = waveAbs * 80;
+          wB = waveAbs * 140;
+        } else {
+          wR = waveAbs * 20;
+          wG = waveAbs * 30;
+          wB = waveAbs * 80;
+        }
+
+        // Memory layer
+        const mr = memR[si] || 0;
+        const mg = memG[si] || 0;
+        const mb = memB[si] || 0;
+
+        // Composite: bg + memory + wave
+        const r = Math.min(255, bgR + mr + wR);
+        const g = Math.min(255, bgG + mg + wG);
+        const b = Math.min(255, bgB + mb + wB);
+
+        data[di]     = r;
+        data[di + 1] = g;
+        data[di + 2] = b;
+        data[di + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  // Ambient source spawner - occasionally adds a source to keep things alive
+  let lastAmbient = 0;
+  function maybeSpawnAmbient() {
+    time++;
+    if (time - lastAmbient > 400 && sources.length < 3) {
+      const margin = 0.15;
+      const x = (margin + Math.random() * (1 - 2 * margin)) * W;
+      const y = (margin + Math.random() * (1 - 2 * margin)) * H;
+      addSource(x, y);
+      lastAmbient = time;
+    }
+  }
+
+  function loop() {
+    stepWave();
+    depositWaveColor();
+    decayMemory();
+    maybeSpawnAmbient();
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Interaction
+  function onPointer(e) {
+    e.preventDefault();
+    let x, y;
+    if (e.touches) {
+      x = e.touches[0].clientX;
+      y = e.touches[0].clientY;
+    } else {
+      x = e.clientX;
+      y = e.clientY;
+    }
+    addSource(x, y);
+  }
+
+  canvas.addEventListener('mousedown', onPointer);
+  canvas.addEventListener('touchstart', onPointer, { passive: false });
+
+  // Dragging creates trails of sources
+  let dragging = false;
+  let lastDragTime = 0;
+
+  canvas.addEventListener('mousedown', () => { dragging = true; });
+  canvas.addEventListener('mouseup', () => { dragging = false; });
+  canvas.addEventListener('mouseleave', () => { dragging = false; });
+
+  canvas.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const now = performance.now();
+    if (now - lastDragTime < 120) return;
+    lastDragTime = now;
+    addSource(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const now = performance.now();
+    if (now - lastDragTime < 120) return;
+    lastDragTime = now;
+    addSource(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: false });
+
+  window.addEventListener('resize', () => {
+    resize();
+  });
+
+  resize();
+  seedInitial();
+  loop();
+})();
+</script>
+</body>
+</html>

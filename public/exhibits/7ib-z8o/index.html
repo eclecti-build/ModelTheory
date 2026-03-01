@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Small Model Finder</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Small Model Finder</div>
+          <div class="subtitle">
+            Write a few axioms. It searches for a finite structure that satisfies them.
+          </div>
+        </div>
+
+        <div class="controls" aria-label="controls">
+          <label class="ctl">
+            <div class="ctlLabel">size</div>
+            <input id="size" type="range" min="2" max="9" value="6" />
+            <div id="sizeVal" class="ctlVal">6</div>
+          </label>
+
+          <label class="ctl">
+            <div class="ctlLabel">seed</div>
+            <input id="seed" class="text" type="text" inputmode="numeric" value="7" />
+          </label>
+
+          <div class="btnRow">
+            <button id="run" class="btn" type="button">Start</button>
+            <button id="stop" class="btn subtle" type="button" disabled>Stop</button>
+            <button id="shuffle" class="btn subtle" type="button">New seed</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="grid">
+        <section class="panel left" aria-label="axioms">
+          <div class="panelHead">
+            <div class="panelTitle">Axioms</div>
+            <div class="panelHint">
+              One formula per line. Use `forall`, `exists`, `!`, `&`, `|`, `->`.
+            </div>
+          </div>
+          <textarea id="axioms" spellcheck="false"></textarea>
+          <div class="panelFoot">
+            <div class="mini">
+              Relation: <code>E(x,y)</code>. Equality: <code>x=y</code>. Comment: <code>#</code>.
+            </div>
+            <button id="share" class="btn subtle" type="button">Copy link</button>
+          </div>
+        </section>
+
+        <section class="panel right" aria-label="model">
+          <div class="panelHead">
+            <div class="panelTitle">Found structure</div>
+            <div id="score" class="panelHint">Idle</div>
+          </div>
+
+          <div class="vizWrap">
+            <canvas id="viz"></canvas>
+            <div id="hover" class="hover" aria-hidden="true"></div>
+          </div>
+
+          <div class="stats" aria-label="stats">
+            <div class="stat">
+              <div class="k">status</div>
+              <div id="status" class="v">Ready</div>
+            </div>
+            <div class="stat">
+              <div class="k">iterations</div>
+              <div id="iters" class="v">0</div>
+            </div>
+            <div class="stat">
+              <div class="k">elapsed</div>
+              <div id="elapsed" class="v">0.0s</div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <footer class="foot">
+        <div class="footLeft">
+          Tip: keep the size small, and write axioms that can be true.
+        </div>
+        <div class="footRight">
+          This is a search toy. It can fail. That is part of it.
+        </div>
+      </footer>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resonance Chamber</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #f0f0f0; /* Light background as requested */
+            font-family: sans-serif;
+            user-select: none;
+        }
+        svg {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        .oscillator {
+            stroke: #333;
+            stroke-width: 2;
+            stroke-linecap: round;
+            transition: stroke 0.2s;
+        }
+        #instruction {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #666;
+            pointer-events: none;
+            opacity: 0.7;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 5px 10px;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div id="instruction">Click to enable audio &bull; Move to disturb</div>
+    <svg id="canvas" preserveAspectRatio="xMidYMid slice"></svg>
+
+    <script>
+        const svg = document.getElementById('canvas');
+        const instruction = document.getElementById('instruction');
+        let width, height;
+        let oscillators = [];
+        const gap = 40;
+        
+        // Audio context
+        let audioCtx;
+        let masterGain;
+        let isAudioEnabled = false;
+
+        function initAudio() {
+            if (isAudioEnabled) return;
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+            masterGain = audioCtx.createGain();
+            masterGain.gain.value = 0.3;
+            masterGain.connect(audioCtx.destination);
+            isAudioEnabled = true;
+            instruction.style.opacity = 0;
+        }
+
+        class Oscillator {
+            constructor(x, y, r, c) {
+                this.x = x;
+                this.y = y;
+                this.r = r;
+                this.c = c;
+                this.baseLen = 10;
+                this.currentLen = this.baseLen;
+                this.targetLen = this.baseLen;
+                this.angle = 0;
+                
+                this.el = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                this.updateElement();
+                svg.appendChild(this.el);
+                
+                // Audio
+                this.osc = null;
+                this.gain = null;
+            }
+
+            updateElement() {
+                const x1 = this.x + Math.cos(this.angle) * this.currentLen;
+                const y1 = this.y + Math.sin(this.angle) * this.currentLen;
+                const x2 = this.x - Math.cos(this.angle) * this.currentLen;
+                const y2 = this.y - Math.sin(this.angle) * this.currentLen;
+                
+                this.el.setAttribute("x1", x1);
+                this.el.setAttribute("y1", y1);
+                this.el.setAttribute("x2", x2);
+                this.el.setAttribute("y2", y2);
+                
+                // Color based on length
+                const intensity = (this.currentLen - this.baseLen) / 30;
+                const r = 51 + intensity * 200;
+                const g = 51;
+                const b = 51 + intensity * 100;
+                this.el.setAttribute("stroke", `rgb(${Math.min(255, r)}, ${g}, ${Math.min(255, b)})`);
+                this.el.setAttribute("stroke-width", 2 + intensity * 3);
+            }
+
+            disturb(dx, dy, dist) {
+                const force = Math.max(0, 100 - dist) / 100;
+                if (force > 0) {
+                    this.targetLen = this.baseLen + force * 40;
+                    this.angle = Math.atan2(dy, dx);
+                    this.playTone(force);
+                }
+            }
+
+            update() {
+                this.currentLen += (this.targetLen - this.currentLen) * 0.1;
+                this.targetLen += (this.baseLen - this.targetLen) * 0.05;
+                this.updateElement();
+            }
+            
+            playTone(force) {
+                if (!isAudioEnabled) return;
+                
+                if (!this.osc) {
+                    this.osc = audioCtx.createOscillator();
+                    this.gain = audioCtx.createGain();
+                    
+                    // Pentatonic scale frequency based on grid position
+                    const baseFreq = 220;
+                    const scale = [1, 1.125, 1.25, 1.5, 1.667]; // Major pentatonic ratios
+                    const octave = Math.floor(this.r / 5);
+                    const note = scale[this.c % 5];
+                    const freq = baseFreq * note * Math.pow(2, octave % 3);
+                    
+                    this.osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                    this.osc.type = 'sine';
+                    
+                    this.osc.connect(this.gain);
+                    this.gain.connect(masterGain);
+                    this.osc.start();
+                }
+                
+                const now = audioCtx.currentTime;
+                this.gain.gain.cancelScheduledValues(now);
+                this.gain.gain.setValueAtTime(0, now);
+                this.gain.gain.linearRampToValueAtTime(force * 0.1, now + 0.01);
+                this.gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+            }
+        }
+
+        function createGrid() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            
+            // Clear existing
+            while (svg.firstChild) {
+                svg.removeChild(svg.firstChild);
+            }
+            oscillators = [];
+
+            const cols = Math.floor(width / gap);
+            const rows = Math.floor(height / gap);
+            const offsetX = (width - cols * gap) / 2 + gap/2;
+            const offsetY = (height - rows * gap) / 2 + gap/2;
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const x = offsetX + c * gap;
+                    const y = offsetY + r * gap;
+                    oscillators.push(new Oscillator(x, y, r, c));
+                }
+            }
+        }
+
+        window.addEventListener('resize', createGrid);
+        
+        // Initial creation
+        createGrid();
+
+        window.addEventListener('mousemove', (e) => {
+            const mx = e.clientX;
+            const my = e.clientY;
+            
+            oscillators.forEach(osc => {
+                const dx = osc.x - mx;
+                const dy = osc.y - my;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                osc.disturb(dx, dy, dist);
+            });
+        });
+        
+        window.addEventListener('click', initAudio);
+
+        function animate() {
+            oscillators.forEach(osc => osc.update());
+            requestAnimationFrame(animate);
+        }
+        animate();
+    </script>
+</body>
+</html>

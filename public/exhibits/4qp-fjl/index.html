@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Taut</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0b0b0f;
+  touch-action: none;
+  cursor: crosshair;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 180, 200, 0.4);
+  font: 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  transition: opacity 2s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hint">press and drag</div>
+<script>
+const canvas = document.getElementById('gl');
+const hint = document.getElementById('hint');
+const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
+
+if (!gl) {
+  document.body.innerHTML = '<p style="color:#666;text-align:center;margin-top:40vh;font-family:sans-serif">WebGL not available</p>';
+  throw new Error('No WebGL');
+}
+
+const SIM_W = 512;
+const SIM_H = 512;
+
+let W, H;
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  gl.viewport(0, 0, W, H);
+}
+resize();
+window.addEventListener('resize', resize);
+
+function createShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    gl.deleteShader(s);
+    return null;
+  }
+  return s;
+}
+
+function createProgram(vSrc, fSrc) {
+  const v = createShader(gl.VERTEX_SHADER, vSrc);
+  const f = createShader(gl.FRAGMENT_SHADER, fSrc);
+  const p = gl.createProgram();
+  gl.attachShader(p, v);
+  gl.attachShader(p, f);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(p));
+    return null;
+  }
+  return p;
+}
+
+const quadVerts = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+const quadBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
+
+// Wave simulation shader (ping-pong between two textures)
+const simVert = `
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+const simFrag = `
+precision highp float;
+varying vec2 v_uv;
+uniform sampler2D u_current;
+uniform sampler2D u_previous;
+uniform vec2 u_texelSize;
+uniform float u_damping;
+uniform int u_touchCount;
+uniform vec2 u_touchPos[8];
+uniform float u_touchStrength[8];
+uniform float u_touchRadius[8];
+
+void main() {
+  vec2 uv = v_uv;
+  
+  // Sample neighbors for wave equation
+  float c = texture2D(u_current, uv).r;
+  float l = texture2D(u_current, uv + vec2(-u_texelSize.x, 0.0)).r;
+  float r = texture2D(u_current, uv + vec2( u_texelSize.x, 0.0)).r;
+  float t = texture2D(u_current, uv + vec2(0.0,  u_texelSize.y)).r;
+  float b = texture2D(u_current, uv + vec2(0.0, -u_texelSize.y)).r;
+  
+  // Diagonal neighbors for better wave shape
+  float tl = texture2D(u_current, uv + vec2(-u_texelSize.x,  u_texelSize.y)).r;
+  float tr = texture2D(u_current, uv + vec2( u_texelSize.x,  u_texelSize.y)).r;
+  float bl = texture2D(u_current, uv + vec2(-u_texelSize.x, -u_texelSize.y)).r;
+  float br = texture2D(u_current, uv + vec2( u_texelSize.x, -u_texelSize.y)).r;
+  
+  float prev = texture2D(u_previous, uv).r;
+  
+  // 2D wave equation with diagonal contribution
+  float laplacian = (l + r + t + b) * 0.2 + (tl + tr + bl + br) * 0.05 - c * 1.0;
+  float next = 2.0 * c - prev + laplacian;
+  
+  // Damping
+  next *= u_damping;
+  
+  // Touch input
+  for (int i = 0; i < 8; i++) {
+    if (i >= u_touchCount) break;
+    float dist = length(uv - u_touchPos[i]);
+    float influence = u_touchStrength[i] * smoothstep(u_touchRadius[i], 0.0, dist);
+    next += influence;
+  }
+  
+  // Boundary absorption
+  float edgeDist = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+  float edgeDamp = smoothstep(0.0, 0.05, edgeDist);
+  next *= edgeDamp;
+  
+  gl_FragColor = vec4(next, 0.0, 0.0, 1.0);
+}`;
+
+// Display shader
+const dispVert = `
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+const dispFrag = `
+precision highp float;
+varying vec2 v_uv;
+uniform sampler2D u_heightmap;
+uniform vec2 u_texelSize;
+uniform float u_time;
+uniform vec2 u_resolution;
+
+vec3 getNormal(vec2 uv) {
+  float l = texture2D(u_heightmap, uv + vec2(-u_texelSize.x, 0.0)).r;
+  float r = texture2D(u_heightmap, uv + vec2( u_texelSize.x, 0.0)).r;
+  float t = texture2D(u_heightmap, uv + vec2(0.0,  u_texelSize.y)).r;
+  float b = texture2D(u_heightmap, uv + vec2(0.0, -u_texelSize.y)).r;
+  return normalize(vec3(l - r, b - t, 0.15));
+}
+
+void main() {
+  vec2 uv = v_uv;
+  float aspect = u_resolution.x / u_resolution.y;
+  
+  float height = texture2D(u_heightmap, uv).r;
+  vec3 normal = getNormal(uv);
+  
+  // Light from above-left, slowly orbiting
+  float lAngle = u_time * 0.15;
+  vec3 lightDir = normalize(vec3(sin(lAngle) * 0.5, cos(lAngle) * 0.5, 1.0));
+  
+  float diffuse = max(dot(normal, lightDir), 0.0);
+  
+  // Specular highlight
+  vec3 viewDir = vec3(0.0, 0.0, 1.0);
+  vec3 halfDir = normalize(lightDir + viewDir);
+  float spec = pow(max(dot(normal, halfDir), 0.0), 64.0);
+  
+  // Refraction-like color shift based on normal
+  vec2 refractOffset = normal.xy * 0.03;
+  float r_val = texture2D(u_heightmap, uv + refractOffset * 1.0).r;
+  float g_val = texture2D(u_heightmap, uv + refractOffset * 0.6).r;
+  float b_val = texture2D(u_heightmap, uv + refractOffset * 0.3).r;
+  
+  // Base surface color: deep blue-black with warm displacement tones
+  vec3 baseColor = vec3(0.04, 0.04, 0.07);
+  
+  // Height-based coloring
+  float absH = abs(height);
+  vec3 posColor = vec3(0.6, 0.3, 0.15); // warm amber for peaks
+  vec3 negColor = vec3(0.1, 0.2, 0.5);  // cool blue for troughs
+  vec3 heightColor = height > 0.0 ? posColor : negColor;
+  
+  vec3 color = baseColor;
+  color += heightColor * absH * 3.0;
+  color += vec3(1.0, 0.95, 0.85) * diffuse * 0.15;
+  color += vec3(1.0, 0.9, 0.7) * spec * absH * 8.0;
+  
+  // Chromatic edge glow from refraction
+  float chromatic = abs(r_val - b_val) * 2.0;
+  color += vec3(0.3, 0.1, 0.4) * chromatic;
+  
+  // Subtle fresnel-like edge brightening based on displacement gradient
+  float gradient = length(normal.xy);
+  color += vec3(0.15, 0.12, 0.25) * gradient * 0.5;
+  
+  // Vignette
+  vec2 center = uv - 0.5;
+  center.x *= aspect;
+  float vig = 1.0 - dot(center, center) * 0.8;
+  color *= vig;
+  
+  // Tone mapping
+  color = color / (1.0 + color);
+  color = pow(color, vec3(0.9));
+  
+  gl_FragColor = vec4(color, 1.0);
+}`;
+
+const simProg = createProgram(simVert, simFrag);
+const dispProg = createProgram(dispVert, dispFrag);
+
+// Simulation uniforms
+const sim_a_pos = gl.getAttribLocation(simProg, 'a_pos');
+const sim_u_current = gl.getUniformLocation(simProg, 'u_current');
+const sim_u_previous = gl.getUniformLocation(simProg, 'u_previous');
+const sim_u_texelSize = gl.getUniformLocation(simProg, 'u_texelSize');
+const sim_u_damping = gl.getUniformLocation(simProg, 'u_damping');
+const sim_u_touchCount = gl.getUniformLocation(simProg, 'u_touchCount');
+const sim_u_touchPos = [];
+const sim_u_touchStrength = [];
+const sim_u_touchRadius = [];
+for (let i = 0; i < 8; i++) {
+  sim_u_touchPos.push(gl.getUniformLocation(simProg, `u_touchPos[${i}]`));
+  sim_u_touchStrength.push(gl.getUniformLocation(simProg, `u_touchStrength[${i}]`));
+  sim_u_touchRadius.push(gl.getUniformLocation(simProg, `u_touchRadius[${i}]`));
+}
+
+// Display uniforms
+const disp_a_pos = gl.getAttribLocation(dispProg, 'a_pos');
+const disp_u_heightmap = gl.getUniformLocation(dispProg, 'u_heightmap');
+const disp_u_texelSize = gl.getUniformLocation(dispProg, 'u_texelSize');
+const disp_u_time = gl.getUniformLocation(dispProg, 'u_time');
+const disp_u_resolution = gl.getUniformLocation(dispProg, 'u_resolution');
+
+// Create simulation textures and framebuffers (3 for ping-pong)
+function createSimTexture() {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, SIM_W, SIM_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return tex;
+}
+
+function createFBO(tex) {
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return fbo;
+}
+
+// We need OES_texture_float or OES_texture_half_float for proper wave sim
+// Fall back to UNSIGNED_BYTE if not available (less precision but still works)
+const floatExt = gl.getExtension('OES_texture_float');
+const floatLinearExt = gl.getExtension('OES_texture_float_linear');
+const halfFloatExt = gl.getExtension('OES_texture_half_float');
+const halfFloatLinearExt = gl.getExtension('OES_texture_half_float_linear');
+
+let texType = gl.UNSIGNED_BYTE;
+let texInternalFormat = gl.RGBA;
+if (floatExt) {
+  texType = gl.FLOAT;
+} else if (halfFloatExt) {
+  texType = halfFloatExt.HALF_FLOAT_OES;
+}
+
+function createFloatTexture() {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, SIM_W, SIM_H, 0, gl.RGBA, texType, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return tex;
+}
+
+// Check if float textures work with framebuffers
+function testFloatFBO() {
+  const testTex = createFloatTexture();
+  const testFBO = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, testFBO);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, testTex, 0);
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(testFBO);
+  gl.deleteTexture(testTex);
+  return status === gl.FRAMEBUFFER_COMPLETE;
+}
+
+if (!testFloatFBO()) {
+  texType = gl.UNSIGNED_BYTE;
+}
+
+const texA = createFloatTexture();
+const texB = createFloatTexture();
+const texC = createFloatTexture();
+const fboA = createFBO(texA);
+const fboB = createFBO(texB);
+const fboC = createFBO(texC);
+
+let states = [
+  { tex: texA, fbo: fboA },
+  { tex: texB, fbo: fboB },
+  { tex: texC, fbo: fboC }
+];
+let currentIdx = 0;
+let prevIdx = 1;
+let nextIdx = 2;
+
+// Input handling
+const touches = [];
+let mouseDown = false;
+let mousePos = { x: 0, y: 0 };
+let prevMousePos = { x: 0, y: 0 };
+let hintDismissed = false;
+
+function dismissHint() {
+  if (!hintDismissed) {
+    hintDismissed = true;
+    hint.style.opacity = '0';
+  }
+}
+
+function screenToUV(x, y) {
+  return {
+    x: x / W,
+    y: 1.0 - y / H
+  };
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  mouseDown = true;
+  mousePos = { x: e.clientX, y: e.clientY };
+  prevMousePos = { ...mousePos };
+  dismissHint();
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  prevMousePos = { ...mousePos };
+  mousePos = { x: e.clientX, y: e.clientY };
+});
+
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  dismissHint();
+  for (const t of e.changedTouches) {
+    touches.push({ id: t.identifier, x: t.clientX, y: t.clientY, px: t.clientX, py: t.clientY });
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    const existing = touches.find(tt => tt.id === t.identifier);
+    if (existing) {
+      existing.px = existing.x;
+      existing.py = existing.y;
+      existing.x = t.clientX;
+      existing.y = t.clientY;
+    }
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+  for (const t of e.changedTouches) {
+    const idx = touches.findIndex(tt => tt.id === t.identifier);
+    if (idx >= 0) touches.splice(idx, 1);
+  }
+});
+
+canvas.addEventListener('touchcancel', (e) => {
+  for (const t of e.changedTouches) {
+    const idx = touches.findIndex(tt => tt.id === t.identifier);
+    if (idx >= 0) touches.splice(idx, 1);
+  }
+});
+
+// Ambient ripple sources that pulse slowly
+const ambientSources = [];
+for (let i = 0; i < 3; i++) {
+  ambientSources.push({
+    x: 0.2 + Math.random() * 0.6,
+    y: 0.2 + Math.random() * 0.6,
+    phase: Math.random() * Math.PI * 2,
+    freq: 0.3 + Math.random() * 0.5,
+    amplitude: 0.003
+  });
+}
+
+let time = 0;
+const STEPS_PER_FRAME = 3;
+
+function simulate() {
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.useProgram(simProg);
+  gl.enableVertexAttribArray(sim_a_pos);
+  gl.vertexAttribPointer(sim_a_pos, 2, gl.FLOAT, false, 0, 0);
+
+  for (let step = 0; step < STEPS_PER_FRAME; step++) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, states[nextIdx].fbo);
+    gl.viewport(0, 0, SIM_W, SIM_H);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, states[currentIdx].tex);
+    gl.uniform1i(sim_u_current, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, states[prevIdx].tex);
+    gl.uniform1i(sim_u_previous, 1);
+
+    gl.uniform2f(sim_u_texelSize, 1.0 / SIM_W, 1.0 / SIM_H);
+    gl.uniform1f(sim_u_damping, 0.997);
+
+    // Collect touch inputs
+    let touchInputs = [];
+
+    if (mouseDown) {
+      const uv = screenToUV(mousePos.x, mousePos.y);
+      const dx = mousePos.x - prevMousePos.x;
+      const dy = mousePos.y - prevMousePos.y;
+      const velocity = Math.sqrt(dx * dx + dy * dy);
+      const strength = 0.02 + Math.min(velocity * 0.002, 0.08);
+      touchInputs.push({ x: uv.x, y: uv.y, strength: strength, radius: 0.04 });
+    }
+
+    for (const t of touches) {
+      const uv = screenToUV(t.x, t.y);
+      const dx = t.x - t.px;
+      const dy = t.y - t.py;
+      const velocity = Math.sqrt(dx * dx + dy * dy);
+      const strength = 0.02 + Math.min(velocity * 0.002, 0.08);
+      touchInputs.push({ x: uv.x, y: uv.y, strength: strength, radius: 0.04 });
+    }
+
+    // Ambient ripples
+    for (const src of ambientSources) {
+      const pulse = Math.sin(time * src.freq + src.phase);
+      if (pulse > 0.95) {
+        touchInputs.push({ x: src.x, y: src.y, strength: src.amplitude, radius: 0.02 });
+      }
+    }
+
+    const count = Math.min(touchInputs.length, 8);
+    gl.uniform1i(sim_u_touchCount, count);
+    for (let i = 0; i < 8; i++) {
+      if (i < count) {
+        gl.uniform2f(sim_u_touchPos[i], touchInputs[i].x, touchInputs[i].y);
+        gl.uniform1f(sim_u_touchStrength[i], touchInputs[i].strength);
+        gl.uniform1f(sim_u_touchRadius[i], touchInputs[i].radius);
+      } else {
+        gl.uniform2f(sim_u_touchPos[i], -10.0, -10.0);
+        gl.uniform1f(sim_u_touchStrength[i], 0.0);
+        gl.uniform1f(sim_u_touchRadius[i], 0.0);
+      }
+    }
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // Rotate indices
+    const tmp = prevIdx;
+    prevIdx = currentIdx;
+    currentIdx = nextIdx;
+    nextIdx = tmp;
+  }
+}
+
+function display() {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+
+  gl.useProgram(dispProg);
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.enableVertexAttribArray(disp_a_pos);
+  gl.vertexAttribPointer(disp_a_pos, 2, gl.FLOAT, false, 0, 0);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, states[currentIdx].tex);
+  gl.uniform1i(disp_u_heightmap, 0);
+
+  gl.uniform2f(disp_u_texelSize, 1.0 / SIM_W, 1.0 / SIM_H);
+  gl.uniform1f(disp_u_time, time);
+  gl.uniform2f(disp_u_resolution, W, H);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+function frame() {
+  time += 0.016;
+  simulate();
+  display();
+  requestAnimationFrame(frame);
+}
+
+frame();
+</script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  background-color: #f4efe6;
+}
+
+body {
+  background-color: #f4efe6;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  position: relative;
+}
+
+#field {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.tidal-form {
+  opacity: 0;
+  animation: emerge var(--emerge-dur, 8s) var(--emerge-delay, 0s) ease-in-out forwards;
+  transform-origin: center center;
+  will-change: opacity, transform;
+}
+
+.tidal-form.drifting {
+  animation:
+    emerge var(--emerge-dur, 8s) var(--emerge-delay, 0s) ease-in-out forwards,
+    drift var(--drift-dur, 30s) var(--drift-delay, 0s) ease-in-out infinite alternate,
+    breathe var(--breathe-dur, 12s) var(--breathe-delay, 0s) ease-in-out infinite alternate;
+}
+
+.tidal-form.fading {
+  animation: recede 6s ease-in-out forwards;
+}
+
+@keyframes emerge {
+  0% { opacity: 0; transform: scale(0.7); }
+  100% { opacity: var(--final-opacity, 0.35); transform: scale(1); }
+}
+
+@keyframes drift {
+  0% { transform: translate(0, 0) rotate(0deg); }
+  25% { transform: translate(var(--dx1, 10px), var(--dy1, -8px)) rotate(var(--rot1, 2deg)); }
+  50% { transform: translate(var(--dx2, -5px), var(--dy2, 12px)) rotate(var(--rot2, -1deg)); }
+  75% { transform: translate(var(--dx3, 8px), var(--dy3, 5px)) rotate(var(--rot3, 3deg)); }
+  100% { transform: translate(var(--dx4, -10px), var(--dy4, -6px)) rotate(var(--rot4, -2deg)); }
+}
+
+@keyframes breathe {
+  0% { transform: scale(1); }
+  50% { transform: scale(var(--breathe-scale, 1.06)); }
+  100% { transform: scale(1); }
+}
+
+@keyframes recede {
+  0% { opacity: var(--final-opacity, 0.35); transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.85); }
+}

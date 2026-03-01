@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Witness Finder</title>
+    <meta
+      name="description"
+      content="Build a tiny structure and watch sentences flip between true and false. It shows witnesses and counterexamples as you toggle the predicate and relation."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Witness Finder</div>
+          <div class="subtitle">
+            A finite-structure playground. Toggle <span class="mono">P</span> and <span class="mono">R</span>, then read the truth table.
+          </div>
+        </div>
+
+        <div class="controls" aria-label="Structure controls">
+          <label class="field">
+            <span class="label">Domain size</span>
+            <input id="n" type="range" min="1" max="7" step="1" value="4" />
+            <span class="value"><span id="nValue">4</span></span>
+          </label>
+
+          <div class="buttons">
+            <button id="clear" type="button">Clear</button>
+            <button id="randomize" type="button">Randomize</button>
+            <button id="shuffle" type="button">Shuffle names</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="card" aria-labelledby="pTitle">
+          <div class="cardHeader">
+            <h2 id="pTitle">Unary predicate <span class="mono">P(x)</span></h2>
+            <div class="hint">Click elements to toggle membership.</div>
+          </div>
+          <div id="pToggles" class="pToggles" role="group" aria-label="Predicate P toggles"></div>
+          <div class="legend">
+            <div class="chip"><span class="dot dotP"></span>In <span class="mono">P</span></div>
+            <div class="chip"><span class="dot dotNot"></span>Not in <span class="mono">P</span></div>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="rTitle">
+          <div class="cardHeader">
+            <h2 id="rTitle">Binary relation <span class="mono">R(x,y)</span></h2>
+            <div class="hint">Toggle cells. Rows are <span class="mono">x</span>, columns are <span class="mono">y</span>.</div>
+          </div>
+          <div class="matrixWrap">
+            <div id="matrix" class="matrix" aria-label="Relation matrix"></div>
+          </div>
+          <div class="matrixFooter">
+            <div class="mini">
+              <button id="makeReflexive" type="button" class="ghost">Add all loops</button>
+              <button id="clearDiagonal" type="button" class="ghost">Clear diagonal</button>
+            </div>
+            <div class="mini">
+              <button id="transpose" type="button" class="ghost">Transpose</button>
+              <button id="complement" type="button" class="ghost">Complement</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="sentencesTitle">
+          <div class="cardHeader">
+            <h2 id="sentencesTitle">Sentences</h2>
+            <div class="hint">Each line is a first-order sentence over <span class="mono">P</span> and <span class="mono">R</span>.</div>
+          </div>
+          <div id="sentences" class="sentences" role="list"></div>
+          <div class="footerNote">
+            Tip: when a sentence is false, the app tries to show a specific counterexample. When it is true, it often shows a witness.
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <template id="sentenceRow">
+      <div class="row" role="listitem">
+        <div class="left">
+          <div class="name"></div>
+          <div class="formula mono"></div>
+          <div class="explain"></div>
+        </div>
+        <div class="right">
+          <div class="badge" aria-label="Truth value"></div>
+        </div>
+      </div>
+    </template>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

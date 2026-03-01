@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Soft Proofs</title>
+    <meta
+      name="description"
+      content="A responsive WebGL field of contours that follows your hand. Optional sound."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="stage" aria-label="Soft Proofs">
+      <canvas id="gl" aria-hidden="true"></canvas>
+
+      <div class="hud" role="group" aria-label="Controls and caption">
+        <div class="hud__top">
+          <div class="titleBlock">
+            <div class="title">Soft Proofs</div>
+            <div class="subtitle">
+              Touch or move your pointer. Click to toggle a quiet tone.
+            </div>
+          </div>
+
+          <div class="controls">
+            <button id="soundBtn" class="btn" type="button" aria-pressed="false">
+              Sound: off
+            </button>
+            <button id="resetBtn" class="btn btn--ghost" type="button">
+              Reseed
+            </button>
+          </div>
+        </div>
+
+        <div class="hud__bottom">
+          <div id="status" class="status" aria-live="polite"></div>
+          <div class="fineprint">
+            No tracking. Stored state stays in this tab.
+          </div>
+        </div>
+      </div>
+
+      <div id="fallback" class="fallback" hidden>
+        <div class="fallback__panel">
+          <div class="fallback__title">Soft Proofs</div>
+          <div class="fallback__text">
+            This browser did not start WebGL. Here is a lighter fallback.
+          </div>
+
+          <div class="fallback__art" aria-hidden="true">
+            <svg
+              viewBox="0 0 900 540"
+              width="900"
+              height="540"
+              preserveAspectRatio="xMidYMid slice"
+            >
+              <defs>
+                <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#f7f0e6" />
+                  <stop offset="0.5" stop-color="#eaf2f7" />
+                  <stop offset="1" stop-color="#f7efe9" />
+                </linearGradient>
+                <filter id="soft">
+                  <feGaussianBlur stdDeviation="6" />
+                </filter>
+              </defs>
+              <rect width="900" height="540" fill="url(#g)" />
+              <g filter="url(#soft)" opacity="0.75">
+                <path
+                  class="w w1"
+                  d="M-20,320 C120,200 260,410 400,280 C520,170 660,340 820,250 C940,200 1030,320 980,420"
+                  fill="none"
+                  stroke="#7aa6c2"
+                  stroke-width="22"
+                  stroke-linecap="round"
+                />
+                <path
+                  class="w w2"
+                  d="M-40,210 C110,120 220,260 370,180 C510,105 640,250 780,160 C910,100 1035,160 1000,270"
+                  fill="none"
+                  stroke="#c79aa5"
+                  stroke-width="18"
+                  stroke-linecap="round"
+                />
+                <path
+                  class="w w3"
+                  d="M-30,420 C130,470 250,320 430,410 C610,500 720,350 860,440 C990,520 1050,480 990,360"
+                  fill="none"
+                  stroke="#a5b883"
+                  stroke-width="16"
+                  stroke-linecap="round"
+                />
+              </g>
+              <g opacity="0.55">
+                <circle class="orb o1" cx="170" cy="210" r="90" fill="#fff2b6" />
+                <circle class="orb o2" cx="660" cy="320" r="120" fill="#d7f0ff" />
+                <circle class="orb o3" cx="460" cy="420" r="80" fill="#ffdbe2" />
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

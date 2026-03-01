@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Confabulation</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html {
+  background: #f5f0e8;
+  color: #2a2520;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 17px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  max-width: 38em;
+  margin: 0 auto;
+  padding: 8vh 1.5em 12vh;
+}
+h1 {
+  font-size: 1.1em;
+  font-weight: normal;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8a8078;
+  margin-bottom: 4vh;
+  text-align: center;
+}
+.fragment {
+  margin-bottom: 1.6em;
+  cursor: default;
+  transition: color 0.8s ease;
+  position: relative;
+}
+.fragment.watched {
+  color: #2a2520;
+}
+.fragment.unwatched {
+  color: #2a2520;
+}
+.mutation-flash {
+  animation: subtle-flash 0.6s ease;
+}
+@keyframes subtle-flash {
+  0% { background-color: rgba(180, 160, 130, 0.08); }
+  100% { background-color: transparent; }
+}
+.footnote {
+  margin-top: 8vh;
+  font-size: 0.75em;
+  color: #b0a898;
+  text-align: center;
+  letter-spacing: 0.05em;
+  user-select: none;
+}
+.counter {
+  position: fixed;
+  bottom: 12px;
+  right: 16px;
+  font-size: 0.65em;
+  color: #c8c0b4;
+  font-family: 'Courier New', monospace;
+  user-select: none;
+  pointer-events: none;
+}
+::selection {
+  background: rgba(160, 140, 110, 0.25);
+}
+</style>
+</head>
+<body>
+<h1>Confabulation</h1>
+<div id="fragments"></div>
+<div class="footnote">This text is not stable.</div>
+<div class="counter" id="counter"></div>
+
+<script>
+(function() {
+
+// Each fragment has an array of variants. The piece cycles through them
+// when the reader isn't looking directly at that paragraph.
+const corpus = [
+  {
+    variants: [
+      "I remember the house had a red door. We painted it the summer before everything changed. My mother chose the color from a small paper swatch she kept in her purse.",
+      "I remember the house had a blue door. We painted it the spring before everything changed. My mother chose the color from a hardware store circular she found on the counter.",
+      "I remember the house had a green door. We never painted it. My mother said the color was fine the way it was. She kept a swatch of it in her wallet for years.",
+      "I remember the house had a red door. Or maybe it was the neighbor's house. My mother chose the color, or maybe my father did. Someone kept a swatch. I think.",
+    ]
+  },
+  {
+    variants: [
+      "The dog's name was Charlie. He was a golden retriever, the kind that knocks things over with his tail and doesn't notice. He died on a Tuesday in March.",
+      "The dog's name was Chester. He was a lab mix, dark around the eyes. He had a habit of sleeping in doorways. He died on a Wednesday, I think, in early spring.",
+      "The dog's name was Charlie. Or Chester. Some name like that. He was golden, or dark. He slept in strange places and died on a weekday. Spring. Probably March.",
+      "We had a dog. I can see his shape in the doorway but not his face. He died in spring. I remember being surprised by how quiet the house became.",
+    ]
+  },
+  {
+    variants: [
+      "She told me the secret on the porch. It was September, still warm enough for bare feet. I can hear the creak of the swing but I can't remember what she said.",
+      "She told me something important in the kitchen. It was fall. The light was yellow and came through the window sideways. I remember the feeling but not the words.",
+      "She told me a secret somewhere. I remember feeling the weight of it. The season, the room, the light. All of it shifting now. The words are gone.",
+      "Someone told me something I was supposed to remember. I wrote it down, I think. Or I meant to. The paper is blank or lost. The feeling remains.",
+    ]
+  },
+  {
+    variants: [
+      "The accident happened at the corner of Elm and Third. A blue sedan ran the light. I was there but I was looking at my phone. I heard it before I saw it.",
+      "The accident happened at an intersection. I don't remember which one. A car ran a light. I was nearby, maybe across the street. I heard brakes, then nothing, then everything.",
+      "There was an accident. I was there, or near there. The details have been replaced by the story I told about it afterward. The telling became the memory.",
+      "There was an accident. I'm sure of that. The rest is reconstruction. Every time I describe it, the colors shift. The car changes. The street name moves.",
+    ]
+  },
+  {
+    variants: [
+      "My grandmother's kitchen smelled like cinnamon and something else I've never been able to name. The floor was yellow linoleum. She hummed while she cooked.",
+      "My grandmother's kitchen smelled like cloves and burnt sugar. The floor was checkered, black and white. She was always quiet when she cooked. Focused.",
+      "My grandmother's kitchen smelled like something warm. The floor was some color. She did something while she cooked. I want to say she hummed but maybe I'm inventing that.",
+      "I can smell something when I think about that kitchen. But the smell might belong to a different room, a different person. Memory borrows from everywhere.",
+    ]
+  },
+  {
+    variants: [
+      "He wore a gray coat the last time I saw him. We were at the train station. He said he'd call when he arrived. He called, or he didn't. I can't be sure now.",
+      "He wore a dark jacket the last time I saw him. We were outside somewhere. He said something about calling. The train was loud. His mouth moved but I'm filling in the words.",
+      "The last time I saw him he was wearing something dark. We were somewhere public. There was noise. He spoke. I nodded. Neither of us knew it was the last time.",
+      "I have a picture in my mind of the last time. But the picture has been opened and edited so many times. The coat, the station, the words. All approximations.",
+    ]
+  },
+  {
+    variants: [
+      "The teacher's name was Mrs. Alderman. She had short gray hair and glasses on a chain. She read to us after lunch every day. I loved her completely, the way children do.",
+      "The teacher's name was Mrs. Alderman. Or Alderton. She had glasses, I think. She read to us sometimes. I remember the feeling of the carpet and her voice above me.",
+      "There was a teacher who read to us. Her name started with A. She was kind in a way I can still feel but can't describe. Her face is gone.",
+      "A woman read to me when I was small. I sat on a floor and looked up. That's all that's left. A direction. Up. A voice. No face, no name. Just up, and a voice.",
+    ]
+  },
+  {
+    variants: [
+      "We drove to the lake every July. The car was a station wagon, brown, with wood paneling. My sister and I fought in the back seat. The drive took four hours.",
+      "We drove somewhere every summer. The car was large and old. My sister slept and I watched the highway. The drive took a long time. Three hours. Maybe five.",
+      "We went somewhere in summer. By car. The seats were hot. Someone was with me. The drive was long enough that I fell asleep and woke up in a different place.",
+      "There are summers I can feel but not locate. Heat through a car window. The particular boredom of being young and trapped in transit. The destination is gone.",
+    ]
+  },
+  {
+    variants: [
+      "I broke my arm falling from the oak tree in the backyard. It was August. I remember the sound more than the pain. A dry snap, like a stick.",
+      "I broke something falling from a tree. My arm or my wrist. Summer. The snap was loud. Or maybe it was quiet and the loudness came later, in the retelling.",
+      "I fell from something when I was young. There was a break, a hospital, a cast that people signed. The tree, if it was a tree, is gone now. Cut down or imagined.",
+      "My body remembers an impact the rest of me can't place. A falling feeling. Something gave way. The story I tell about it is neat and complete. The memory is not.",
+    ]
+  },
+  {
+    variants: [
+      "The first time I heard that song I was in the back of someone's car. Night. Highway lights sliding across the ceiling. I didn't know the name of the song or the driver.",
+      "A song I loved played in a car at night. I was young. The highway was dark except for passing lights. I knew the driver's name then. I don't anymore.",
+      "There was a night in a car and a song. The song became the memory and the memory became the song. I can't hear one without entering the other.",
+      "A song I can almost hear. A car I can almost see. Night. The memory lives in the gap between almost and there. It won't come any closer.",
+    ]
+  },
+  {
+    variants: [
+      "I keep a list of things I'm sure about. The list gets shorter every year. Not because I learn I was wrong, but because certainty has a half-life, like everything else.",
+      "I used to keep a list of things I knew for certain. I stopped updating it. Not because I lost interest but because the items kept changing when I looked away.",
+      "Certainty is a feeling, not a fact. I know this now. The things I was most sure about turned out to be the most revised. The confident memories were the liars.",
+      "What I know for certain: something happened, to someone, somewhere. The rest is negotiable. The rest has always been negotiable. I just didn't notice until now.",
+    ]
+  },
+];
+
+const container = document.getElementById('fragments');
+const counterEl = document.getElementById('counter');
+let totalMutations = 0;
+
+const state = corpus.map((entry, i) => ({
+  index: i,
+  currentVariant: 0,
+  element: null,
+  isVisible: true,
+  isNearMouse: false,
+  lastMutationTime: 0,
+  mutationCount: 0,
+}));
+
+// Render initial fragments
+state.forEach((s, i) => {
+  const div = document.createElement('div');
+  div.className = 'fragment';
+  div.textContent = corpus[i].variants[0];
+  container.appendChild(div);
+  s.element = div;
+});
+
+// Track which fragments are in viewport
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    const idx = state.findIndex(s => s.element === entry.target);
+    if (idx >= 0) {
+      state[idx].isVisible = entry.isIntersecting;
+    }
+  });
+}, { threshold: 0.5 });
+
+state.forEach(s => observer.observe(s.element));
+
+// Track mouse proximity to fragments
+let mouseY = -1000;
+let mouseX = -1000;
+document.addEventListener('mousemove', (e) => {
+  mouseY = e.clientY;
+  mouseX = e.clientX;
+});
+document.addEventListener('mouseleave', () => {
+  mouseY = -1000;
+  mouseX = -1000;
+});
+
+function isNearElement(el) {
+  const rect = el.getBoundingClientRect();
+  const elCenterY = rect.top + rect.height / 2;
+  const distance = Math.abs(mouseY - elCenterY);
+  return distance < rect.height * 1.5;
+}
+
+// Mutation engine
+// Only mutate fragments that are:
+// 1. In the viewport (visible) but not near the mouse cursor
+// 2. OR not in the viewport at all
+// Never mutate what you're staring directly at.
+
+function tryMutate(s) {
+  const now = Date.now();
+  const timeSince = now - s.lastMutationTime;
+  const minDelay = 4000 + Math.random() * 8000;
+  
+  if (timeSince < minDelay) return;
+
+  const near = isNearElement(s.element);
+  
+  // Only mutate when the reader isn't looking directly
+  if (near) return;
+
+  const variants = corpus[s.index].variants;
+  const nextVariant = (s.currentVariant + 1) % variants.length;
+  
+  if (nextVariant === s.currentVariant) return;
+
+  s.currentVariant = nextVariant;
+  s.lastMutationTime = now;
+  s.mutationCount++;
+  totalMutations++;
+
+  // Perform the swap without fanfare
+  s.element.textContent = variants[nextVariant];
+  
+  // Optional: extremely subtle flash that you'd only notice if watching
+  // (removed for maximum gaslighting effect)
+  
+  counterEl.textContent = totalMutations + (totalMutations === 1 ? ' change' : ' changes');
+}
+
+function tick() {
+  state.forEach(s => {
+    if (s.isVisible) {
+      tryMutate(s);
+    } else {
+      // Off-screen fragments mutate more aggressively
+      const now = Date.now();
+      if (now - s.lastMutationTime > 2000) {
+        const variants = corpus[s.index].variants;
+        s.currentVariant = (s.currentVariant + 1) % variants.length;
+        s.lastMutationTime = now;
+        s.mutationCount++;
+        totalMutations++;
+        s.element.textContent = variants[s.currentVariant];
+        counterEl.textContent = totalMutations + (totalMutations === 1 ? ' change' : ' changes');
+      }
+    }
+  });
+
+  requestAnimationFrame(tick);
+}
+
+// Stagger initial mutations
+state.forEach((s, i) => {
+  s.lastMutationTime = Date.now() + i * 1500;
+});
+
+requestAnimationFrame(tick);
+
+})();
+</script>
+</body>
+</html>

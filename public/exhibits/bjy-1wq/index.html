@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #f5f0e8;
+  cursor: crosshair;
+}
+canvas#main {
+  display: block;
+  width: 100%; height: 100%;
+  position: fixed;
+  top: 0; left: 0;
+}
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(60,50,40,0.3);
+  font: 11px/1.4 'Georgia', serif;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 2s;
+  letter-spacing: 0.05em;
+}
+</style>
+</head>
+<body>
+<canvas id="main"></canvas>
+<div id="hint">move to erode</div>
+<script>
+(() => {
+'use strict';
+
+const canvas = document.getElementById('main');
+const ctx = canvas.getContext('2d');
+let W, H, DPR;
+
+// --- Text content for the two layers ---
+const LAYER_0_FRAGMENTS = [
+  'remember', 'forget', 'once', 'there', 'was', 'nothing',
+  'but', 'the', 'sound', 'of', 'water', 'falling',
+  'through', 'stone', 'and', 'into', 'dark', 'below',
+  'we', 'stood', 'at', 'the', 'edge', 'looking',
+  'down', 'unable', 'to', 'name', 'what', 'pulled',
+  'us', 'forward', 'or', 'held', 'us', 'back',
+  'the', 'light', 'changed', 'slowly', 'until',
+  'everything', 'familiar', 'became', 'strange',
+  'a', 'door', 'left', 'open', 'in', 'an', 'empty',
+  'house', 'wind', 'moving', 'through', 'rooms',
+  'where', 'no', 'one', 'lives', 'anymore',
+  'all', 'that', 'remains', 'is', 'the', 'shape',
+  'of', 'what', 'was', 'here', 'before',
+  'pressed', 'into', 'the', 'ground', 'like',
+  'a', 'footprint', 'in', 'wet', 'clay',
+  'drying', 'under', 'a', 'sun', 'that',
+  'does', 'not', 'care', 'what', 'it', 'erases',
+];
+
+const LAYER_1_TEXTS = [
+  'what remains',
+  'underneath',
+  'still here',
+  'always was',
+  'look closer',
+  'the trace',
+  'before words',
+  'after silence',
+  'beneath',
+  'the worn surface',
+  'older than memory',
+  'written first',
+  'then covered',
+  'waiting',
+];
+
+// --- Grid cells for the top text layer ---
+const CELL_W = 11;
+const CELL_H = 14;
+let cols, rows;
+let cells = []; // { char, x, y, eroded, opacity }
+
+// --- Particles (eroded characters) ---
+const MAX_PARTICLES = 4000;
+let particles = [];
+
+// --- Under-layer text positions ---
+let underTexts = [];
+
+// --- Mouse ---
+let mx = -9999, my = -9999;
+let pmx = -9999, pmy = -9999;
+let mvx = 0, mvy = 0;
+let mouseActive = false;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  buildGrid();
+  placeUnderTexts();
+}
+
+function buildGrid() {
+  cols = Math.ceil(W / CELL_W) + 2;
+  rows = Math.ceil(H / CELL_H) + 2;
+  const oldCells = {};
+  for (const c of cells) {
+    oldCells[c.gx + ',' + c.gy] = c;
+  }
+  cells = [];
+  let fi = 0;
+  for (let gy = 0; gy < rows; gy++) {
+    for (let gx = 0; gx < cols; gx++) {
+      const old = oldCells[gx + ',' + gy];
+      if (old) {
+        old.x = gx * CELL_W;
+        old.y = gy * CELL_H;
+        cells.push(old);
+      } else {
+        const word = LAYER_0_FRAGMENTS[fi % LAYER_0_FRAGMENTS.length];
+        fi++;
+        const charIdx = (gx + gy * 7) % word.length;
+        cells.push({
+          char: word[charIdx],
+          gx, gy,
+          x: gx * CELL_W,
+          y: gy * CELL_H,
+          eroded: false,
+          opacity: 0.55 + Math.random() * 0.35,
+          shade: Math.floor(20 + Math.random() * 40),
+        });
+      }
+    }
+  }
+}
+
+function placeUnderTexts() {
+  underTexts = [];
+  const count = Math.max(8, Math.floor((W * H) / 80000));
+  for (let i = 0; i < count; i++) {
+    underTexts.push({
+      text: LAYER_1_TEXTS[i % LAYER_1_TEXTS.length],
+      x: 60 + Math.random() * (W - 120),
+      y: 80 + Math.random() * (H - 160),
+      size: 16 + Math.random() * 28,
+      opacity: 0.08 + Math.random() * 0.12,
+      rotation: (Math.random() - 0.5) * 0.15,
+    });
+  }
+}
+
+function spawnParticle(cx, cy, char, shade) {
+  if (particles.length >= MAX_PARTICLES) {
+    const oldest = particles.findIndex(p => p.life < 0.2);
+    if (oldest >= 0) particles.splice(oldest, 1);
+    else particles.shift();
+  }
+  const windScale = 0.4;
+  particles.push({
+    x: cx,
+    y: cy,
+    vx: mvx * windScale + (Math.random() - 0.5) * 1.5,
+    vy: mvy * windScale + (Math.random() - 0.5) * 1.0 - 0.5,
+    char,
+    shade,
+    life: 1.0,
+    decay: 0.003 + Math.random() * 0.004,
+    size: 9 + Math.random() * 3,
+    rotation: (Math.random() - 0.5) * 0.3,
+    rotSpeed: (Math.random() - 0.5) * 0.04,
+    settled: false,
+    settleY: H + 100,
+  });
+}
+
+function erodeNearMouse(radius) {
+  const r2 = radius * radius;
+  for (const cell of cells) {
+    if (cell.eroded) continue;
+    const cx = cell.x + CELL_W / 2;
+    const cy = cell.y + CELL_H / 2;
+    const dx = cx - mx;
+    const dy = cy - my;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < r2) {
+      const prob = 1 - Math.sqrt(d2) / radius;
+      if (Math.random() < prob * 0.4) {
+        cell.eroded = true;
+        spawnParticle(cx, cy, cell.char, cell.shade);
+      }
+    }
+  }
+}
+
+function updateParticles() {
+  const gravity = 0.035;
+  const friction = 0.985;
+  const floorY = H - 4;
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+
+    if (!p.settled) {
+      p.vy += gravity;
+      p.vx *= friction;
+      p.vy *= friction;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.rotation += p.rotSpeed;
+
+      // Settle on floor or on other settled particles
+      if (p.y >= floorY) {
+        p.y = floorY;
+        p.settled = true;
+        p.vy = 0;
+        p.vx = 0;
+        p.settleY = p.y;
+      }
+
+      // Wall bounce
+      if (p.x < 0) { p.x = 0; p.vx *= -0.3; }
+      if (p.x > W) { p.x = W; p.vx *= -0.3; }
+    }
+
+    p.life -= p.decay;
+    if (p.life <= 0) {
+      particles.splice(i, 1);
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = '#f5f0e8';
+  ctx.fillRect(0, 0, W, H);
+
+  // Under-layer text (visible through eroded areas)
+  ctx.save();
+  for (const ut of underTexts) {
+    ctx.save();
+    ctx.translate(ut.x, ut.y);
+    ctx.rotate(ut.rotation);
+    ctx.font = `${ut.size}px Georgia, serif`;
+    ctx.fillStyle = `rgba(140, 80, 50, ${ut.opacity})`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ut.text, 0, 0);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Top text layer (grid)
+  ctx.font = '10px "Courier New", monospace';
+  ctx.textBaseline = 'top';
+  for (const cell of cells) {
+    if (cell.eroded) continue;
+    // Distance-based subtle reveal near cursor
+    let alpha = cell.opacity;
+    if (mouseActive) {
+      const dx = (cell.x + CELL_W/2) - mx;
+      const dy = (cell.y + CELL_H/2) - my;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < 80) {
+        const nearness = 1 - dist / 80;
+        alpha = Math.min(1, alpha + nearness * 0.3);
+      }
+    }
+    ctx.fillStyle = `rgba(${cell.shade},${cell.shade - 5},${cell.shade - 10},${alpha})`;
+    ctx.fillText(cell.char, cell.x, cell.y + 2);
+  }
+
+  // Particles
+  for (const p of particles) {
+    const alpha = p.life * 0.8;
+    if (alpha <= 0) continue;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rotation);
+    ctx.font = `${p.size}px "Courier New", monospace`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = `rgba(${p.shade},${p.shade - 5},${p.shade - 10},${alpha})`;
+    ctx.fillText(p.char, 0, 0);
+    ctx.restore();
+  }
+
+  // Subtle vignette
+  const vg = ctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.3, W/2, H/2, Math.max(W,H)*0.75);
+  vg.addColorStop(0, 'rgba(245,240,232,0)');
+  vg.addColorStop(1, 'rgba(215,205,190,0.4)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+}
+
+let frame = 0;
+function loop() {
+  frame++;
+
+  // Smooth mouse velocity
+  if (mouseActive) {
+    mvx = (mx - pmx) * 0.5;
+    mvy = (my - pmy) * 0.5;
+    pmx = mx;
+    pmy = my;
+
+    const speed = Math.sqrt(mvx * mvx + mvy * mvy);
+    const radius = 30 + Math.min(speed * 3, 60);
+    erodeNearMouse(radius);
+  }
+
+  updateParticles();
+  draw();
+
+  if (frame === 200) {
+    document.getElementById('hint').style.opacity = '0';
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// --- Event listeners ---
+function onMove(x, y) {
+  mx = x;
+  my = y;
+  if (!mouseActive) {
+    pmx = mx;
+    pmy = my;
+    mouseActive = true;
+  }
+}
+
+canvas.addEventListener('mousemove', (e) => {
+  onMove(e.clientX, e.clientY);
+});
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  onMove(t.clientX, t.clientY);
+}, { passive: false });
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  onMove(t.clientX, t.clientY);
+}, { passive: false });
+
+canvas.addEventListener('mouseleave', () => {
+  mouseActive = false;
+  mx = -9999; my = -9999;
+});
+
+window.addEventListener('resize', resize);
+resize();
+loop();
+
+})();
+</script>
+</body>
+</html>

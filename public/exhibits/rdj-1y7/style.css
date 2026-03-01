@@ -1,0 +1,96 @@
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #f4ece1;
+  font-family: Georgia, 'Times New Roman', serif;
+  color: #3a2f28;
+}
+
+#scene {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  min-height: 100%;
+}
+
+#staves {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+#notes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#title-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(244, 236, 225, 0.85);
+  cursor: pointer;
+  transition: opacity 1.2s ease, visibility 1.2s ease;
+}
+
+#title-overlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#title-overlay h1 {
+  font-size: clamp(2rem, 6vw, 5rem);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: #3a2f28;
+  margin-bottom: 0.3em;
+}
+
+#title-overlay p {
+  font-size: clamp(0.8rem, 2vw, 1.2rem);
+  font-style: italic;
+  color: #8a7b6b;
+  opacity: 0;
+  animation: fadePulse 2.5s ease-in-out 0.8s infinite;
+}
+
+@keyframes fadePulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 0.9; }
+}
+
+.staff-line {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.note-head {
+  transition: opacity 0.3s ease;
+}
+
+.note-stem {
+  stroke-linecap: round;
+  stroke-width: 1.5;
+}
+
+.rest-mark {
+  transition: opacity 0.5s ease;
+}

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Petridish</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050505;
+            color: #888;
+            font-family: monospace;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            image-rendering: pixelated; /* Essential for crisp pixels */
+        }
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            pointer-events: none;
+            color: #555;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="ui">
+        click to seed / move to stir
+    </div>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        
+        // Configuration
+        const CELL_SIZE = 4;
+        let cols, rows;
+        let grid;
+        let nextGrid;
+        
+        // Mouse state
+        let mouseX = -1000;
+        let mouseY = -1000;
+        let isMouseDown = false;
+
+        // Offscreen buffer for pixel manipulation
+        const bufferCanvas = document.createElement('canvas');
+        const bufferCtx = bufferCanvas.getContext('2d', { alpha: false });
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            
+            cols = Math.ceil(canvas.width / CELL_SIZE);
+            rows = Math.ceil(canvas.height / CELL_SIZE);
+            
+            bufferCanvas.width = cols;
+            bufferCanvas.height = rows;
+
+            // Re-initialize grids
+            grid = new Float32Array(cols * rows);
+            nextGrid = new Float32Array(cols * rows);
+            
+            // Random initial seed
+            seed(0.15);
+        }
+
+        function seed(density) {
+            for (let i = 0; i < grid.length; i++) {
+                if (Math.random() < density) {
+                    grid[i] = Math.random();
+                } else {
+                    grid[i] = 0;
+                }
+            }
+        }
+
+        function getIdx(x, y) {
+            return y * cols + x;
+        }
+
+        function step() {
+            const mx = Math.floor(mouseX / CELL_SIZE);
+            const my = Math.floor(mouseY / CELL_SIZE);
+
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const idx = getIdx(x, y);
+                    
+                    // Count neighbors and sum values
+                    let sum = 0;
+                    let count = 0;
+                    
+                    for (let dy = -1; dy <= 1; dy++) {
+                        for (let dx = -1; dx <= 1; dx++) {
+                            if (dx === 0 && dy === 0) continue;
+                            
+                            // Wrap around edges
+                            const nx = (x + dx + cols) % cols;
+                            const ny = (y + dy + rows) % rows;
+                            
+                            const neighborVal = grid[getIdx(nx, ny)];
+                            if (neighborVal > 0) {
+                                sum += neighborVal;
+                                count++;
+                            }
+                        }
+                    }
+
+                    // Continuous CA Rules
+                    let val = grid[idx];
+                    let nextVal = val;
+
+                    // Mouse interaction
+                    const dist = Math.hypot(x - mx, y - my);
+                    if (isMouseDown && dist < 5) {
+                        nextVal = 1.0; // Draw life
+                    } else if (dist < 8) {
+                        nextVal += 0.05; // Agitate
+                    }
+
+                    // Game of Life-ish rules for float values
+                    // Decay
+                    nextVal *= 0.95;
+
+                    if (sum >= 2.0 && sum <= 3.5) {
+                        // Survival / Growth zone
+                         nextVal += 0.1;
+                    } else {
+                        // Death zone (under/over population)
+                        nextVal -= 0.1;
+                    }
+
+                    // Clamp
+                    nextGrid[idx] = Math.max(0, Math.min(1, nextVal));
+                }
+            }
+
+            // Swap grids
+            let temp = grid;
+            grid = nextGrid;
+            nextGrid = temp;
+        }
+
+        function draw() {
+            // Draw to buffer canvas first
+            const imgData = bufferCtx.createImageData(cols, rows);
+            const data = imgData.data;
+
+            for (let i = 0; i < grid.length; i++) {
+                const val = grid[i];
+                const pixelIdx = i * 4;
+                
+                if (val > 0.05) {
+                    // Color mapping
+                    // Map 0-1 to a nice gradient
+                    // High energy = White/Yellow
+                    // Mid energy = Pink/Purple
+                    // Low energy = Blue/Dark Blue
+                    
+                    const r = Math.floor(Math.sin(val * 2.5) * 255);
+                    const g = Math.floor(Math.sin(val * 1.5) * 200);
+                    const b = Math.floor(val * 255);
+
+                    data[pixelIdx] = r;
+                    data[pixelIdx + 1] = g;
+                    data[pixelIdx + 2] = b;
+                    data[pixelIdx + 3] = 255; 
+                } else {
+                    // Background
+                    data[pixelIdx] = 5;
+                    data[pixelIdx + 1] = 5;
+                    data[pixelIdx + 2] = 10;
+                    data[pixelIdx + 3] = 255;
+                }
+            }
+
+            bufferCtx.putImageData(imgData, 0, 0);
+
+            // Draw scaled up to main canvas
+            // Using drawImage with scaling is very fast
+            ctx.drawImage(bufferCanvas, 0, 0, canvas.width, canvas.height);
+        }
+
+        function loop() {
+            step();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('mousemove', e => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+        });
+        window.addEventListener('mousedown', () => isMouseDown = true);
+        window.addEventListener('mouseup', () => isMouseDown = false);
+        window.addEventListener('touchmove', e => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.touches[0].clientX - rect.left;
+            mouseY = e.touches[0].clientY - rect.top;
+            e.preventDefault(); // Prevent scrolling
+        }, {passive: false});
+        window.addEventListener('touchstart', () => isMouseDown = true);
+        window.addEventListener('touchend', () => isMouseDown = false);
+
+
+        // Start
+        resize();
+        loop();
+
+    </script>
+</body>
+</html>

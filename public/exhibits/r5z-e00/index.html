@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #f4f0e8;
+  overflow: hidden;
+  cursor: text;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H;
+
+// The sentences: observations that get reconsidered
+const thoughts = [
+  ["I think the color of silence is gray.", "No. Silence has no color.", "But I keep seeing it."],
+  ["Memory is just a slower kind of forgetting.", "That's too neat. Memory is distortion.", "Distortion is still a record."],
+  ["The line between signal and noise is drawn by the listener.", "Not drawn. Negotiated.", "Or imposed."],
+  ["Every system eventually describes itself.", "That's circular.", "Exactly."],
+  ["Attention is the only real currency.", "Overused metaphor.", "Still true though."],
+  ["To observe is to change the observation.", "Obvious when stated.", "Obvious things still need stating."],
+  ["Repetition is how meaning is manufactured.", "Or destroyed.", "Both. At different timescales."],
+  ["A thought isn't complete until it contradicts itself.", "Pretentious.", "Maybe. But this one just did."],
+  ["I am not sure what I mean yet.", "That might be the point.", "It usually is."],
+  ["The surface is the depth.", "That sounds like a koan.", "It's just description."],
+  ["Nothing is original except the arrangement.", "Even the arrangement repeats.", "At sufficient resolution, nothing repeats."],
+  ["Hesitation is its own form of knowledge.", "Or cowardice.", "Those aren't mutually exclusive."],
+  ["I keep starting sentences I can't finish", "because the ending changes the beginning.", "This is what revision looks like."],
+  ["Clarity is a kind of violence to ambiguity.", "But ambiguity can be its own violence.", "We need both."],
+  ["Writing is the residue of thinking.", "Thinking is the residue of perception.", "Perception is the residue of contact."],
+  ["What if the erased parts are more honest?", "You can't read them anymore.", "That doesn't make them dishonest."],
+  ["The page remembers everything I regret.", "Pages don't remember.", "Then what are these traces?"],
+  ["I am building something out of cancellations.", "That's all anyone does.", "Some call it editing."],
+  ["To scratch out a word is to give it a second life.", "A ghost life.", "Ghosts are persistent."],
+  ["The layers accumulate like sediment.", "Like scar tissue.", "Like practice."],
+];
+
+// Fonts for different layers
+const fonts = [
+  { family: 'Georgia, serif', weight: '400' },
+  { family: 'Georgia, serif', weight: '400italic' },
+  { family: '"Courier New", monospace', weight: '400' },
+];
+
+// Active writing processes
+const writers = [];
+// Ghost layer: faded remnants
+const ghosts = [];
+// Scratch marks
+const scratches = [];
+
+let mouseX = -1, mouseY = -1;
+let pendingClick = null;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+class Writer {
+  constructor(x, y, thoughtSet, fontSize) {
+    this.x = x;
+    this.y = y;
+    this.thoughtSet = thoughtSet || thoughts[Math.floor(Math.random() * thoughts.length)];
+    this.phase = 0; // which sentence in the set
+    this.charIndex = 0;
+    this.text = '';
+    this.targetText = this.thoughtSet[0];
+    this.fontSize = fontSize || (14 + Math.random() * 10);
+    this.font = fonts[Math.floor(Math.random() * fonts.length)];
+    this.color = this.pickColor();
+    this.opacity = 0.75 + Math.random() * 0.25;
+    this.delay = 0;
+    this.state = 'writing'; // writing, pausing, erasing, done
+    this.pauseTimer = 0;
+    this.eraseProgress = 0;
+    this.maxWidth = Math.min(W * 0.7, 500 + Math.random() * 200);
+    this.strikethrough = false;
+    this.born = performance.now();
+    this.wobble = Math.random() * 0.3;
+    this.slant = (Math.random() - 0.5) * 0.02;
+  }
+
+  pickColor() {
+    const colors = [
+      [40, 35, 30],     // dark ink
+      [60, 40, 25],     // brown ink
+      [30, 30, 50],     // blue-black
+      [50, 25, 20],     // russet
+      [35, 45, 35],     // dark green-black
+    ];
+    return colors[Math.floor(Math.random() * colors.length)];
+  }
+
+  update(dt) {
+    this.delay -= dt;
+    if (this.delay > 0) return;
+
+    switch (this.state) {
+      case 'writing':
+        if (Math.random() < 0.35) { // variable typing speed
+          this.charIndex++;
+          if (this.charIndex >= this.targetText.length) {
+            this.text = this.targetText;
+            this.state = 'pausing';
+            this.pauseTimer = 800 + Math.random() * 1500;
+          } else {
+            this.text = this.targetText.slice(0, this.charIndex);
+          }
+        }
+        break;
+
+      case 'pausing':
+        this.pauseTimer -= dt;
+        if (this.pauseTimer <= 0) {
+          if (this.phase < this.thoughtSet.length - 1) {
+            // Move to erasure
+            this.state = 'erasing';
+            this.eraseProgress = 0;
+          } else {
+            this.state = 'fading';
+            this.fadeTimer = 3000 + Math.random() * 4000;
+          }
+        }
+        break;
+
+      case 'erasing':
+        this.eraseProgress += dt * 0.0008;
+        if (this.eraseProgress >= 1) {
+          // Save ghost
+          ghosts.push({
+            text: this.text,
+            x: this.x,
+            y: this.y,
+            fontSize: this.fontSize,
+            font: this.font,
+            color: this.color,
+            opacity: 0.12 + Math.random() * 0.08,
+            maxWidth: this.maxWidth,
+            slant: this.slant,
+            strikethrough: true,
+            born: performance.now(),
+          });
+
+          // Add scratch marks
+          this.addScratchMarks();
+
+          // Move to next thought
+          this.phase++;
+          this.targetText = this.thoughtSet[this.phase];
+          this.charIndex = 0;
+          this.text = '';
+          this.state = 'writing';
+          this.delay = 400 + Math.random() * 600;
+          this.y += this.fontSize * 1.4 + Math.random() * 4;
+          this.color = this.pickColor();
+          this.opacity = 0.65 + Math.random() * 0.3;
+          this.fontSize *= (0.92 + Math.random() * 0.16);
+        }
+        break;
+
+      case 'fading':
+        this.fadeTimer -= dt;
+        if (this.fadeTimer <= 0) {
+          // Become a ghost
+          ghosts.push({
+            text: this.text,
+            x: this.x,
+            y: this.y,
+            fontSize: this.fontSize,
+            font: this.font,
+            color: this.color,
+            opacity: 0.08 + Math.random() * 0.06,
+            maxWidth: this.maxWidth,
+            slant: this.slant,
+            strikethrough: false,
+            born: performance.now(),
+          });
+          this.state = 'done';
+        }
+        break;
+    }
+  }
+
+  addScratchMarks() {
+    ctx.font = `${this.fontSize}px ${this.font.family}`;
+    const textWidth = Math.min(ctx.measureText(this.text).width, this.maxWidth);
+
+    const numStrokes = 2 + Math.floor(Math.random() * 3);
+    for (let s = 0; s < numStrokes; s++) {
+      const points = [];
+      const startX = this.x - 2 + Math.random() * 4;
+      const startY = this.y - this.fontSize * 0.3 + Math.random() * this.fontSize * 0.4;
+      const len = textWidth * (0.3 + Math.random() * 0.7);
+
+      for (let t = 0; t <= 1; t += 0.05) {
+        points.push({
+          x: startX + t * len,
+          y: startY + Math.sin(t * 8 + s) * (1 + Math.random()),
+        });
+      }
+
+      scratches.push({
+        points,
+        color: this.color,
+        opacity: 0.15 + Math.random() * 0.15,
+        width: 0.5 + Math.random() * 1.5,
+        born: performance.now(),
+      });
+    }
+  }
+
+  render() {
+    if (this.state === 'done') return;
+
+    ctx.save();
+
+    const fontStyle = this.font.weight.includes('italic') ? 'italic ' : '';
+    ctx.font = `${fontStyle}${this.fontSize}px ${this.font.family}`;
+
+    if (this.state === 'erasing') {
+      // Partially erased: reduce opacity and add visual noise
+      const remaining = 1 - this.eraseProgress;
+      ctx.globalAlpha = this.opacity * remaining;
+    } else if (this.state === 'fading') {
+      const fade = Math.max(0, this.fadeTimer / 5000);
+      ctx.globalAlpha = this.opacity * fade;
+    } else {
+      ctx.globalAlpha = this.opacity;
+    }
+
+    // Slight rotation
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.slant);
+
+    ctx.fillStyle = `rgb(${this.color[0]}, ${this.color[1]}, ${this.color[2]})`;
+
+    // Draw character by character with subtle wobble
+    let xOff = 0;
+    for (let i = 0; i < this.text.length; i++) {
+      const ch = this.text[i];
+      const wy = Math.sin(i * 0.7 + this.born * 0.001) * this.wobble;
+      ctx.fillText(ch, xOff, wy);
+      xOff += ctx.measureText(ch).width;
+      if (xOff > this.maxWidth && ch === ' ') {
+        // Naive wrap: not perfect, but gives organic feel
+        // Actually, let text run long for that handwritten overflow look
+      }
+    }
+
+    // Blinking cursor during writing
+    if (this.state === 'writing' && Math.sin(performance.now() * 0.006) > 0) {
+      ctx.fillRect(xOff + 1, -this.fontSize * 0.7, 1.5, this.fontSize * 0.85);
+    }
+
+    ctx.restore();
+  }
+}
+
+function renderGhosts() {
+  const now = performance.now();
+  for (let i = ghosts.length - 1; i >= 0; i--) {
+    const g = ghosts[i];
+    const age = (now - g.born) / 1000;
+
+    // Ghosts slowly fade further over minutes
+    const ageFade = Math.max(0.02, 1 - age / 120);
+    const alpha = g.opacity * ageFade;
+
+    if (alpha < 0.01) {
+      ghosts.splice(i, 1);
+      continue;
+    }
+
+    ctx.save();
+    const fontStyle = g.font.weight.includes('italic') ? 'italic ' : '';
+    ctx.font = `${fontStyle}${g.fontSize}px ${g.font.family}`;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = `rgb(${g.color[0]}, ${g.color[1]}, ${g.color[2]})`;
+
+    ctx.translate(g.x, g.y);
+    ctx.rotate(g.slant);
+    ctx.fillText(g.text, 0, 0);
+
+    if (g.strikethrough) {
+      const tw = Math.min(ctx.measureText(g.text).width, g.maxWidth);
+      ctx.strokeStyle = `rgba(${g.color[0]}, ${g.color[1]}, ${g.color[2]}, ${alpha * 0.8})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, -g.fontSize * 0.3);
+      ctx.lineTo(tw, -g.fontSize * 0.3 + (Math.random() - 0.5) * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+function renderScratches() {
+  const now = performance.now();
+  for (let i = scratches.length - 1; i >= 0; i--) {
+    const s = scratches[i];
+    const age = (now - s.born) / 1000;
+    const ageFade = Math.max(0.02, 1 - age / 90);
+    const alpha = s.opacity * ageFade;
+
+    if (alpha < 0.01) {
+      scratches.splice(i, 1);
+      continue;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = `rgb(${s.color[0]}, ${s.color[1]}, ${s.color[2]})`;
+    ctx.lineWidth = s.width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let j = 0; j < s.points.length; j++) {
+      const p = s.points[j];
+      if (j === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// Paper texture overlay
+function renderPaperTexture() {
+  // Subtle grain
+  ctx.save();
+  ctx.globalAlpha = 0.03;
+  ctx.fillStyle = '#8a7e6d';
+  for (let i = 0; i < 200; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    ctx.fillRect(x, y, 1, 1);
+  }
+
+  // Faint margin line
+  ctx.globalAlpha = 0.06;
+  ctx.strokeStyle = '#c4a882';
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.08, 0);
+  ctx.lineTo(W * 0.08, H);
+  ctx.stroke();
+
+  // Top margin line
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.06);
+  ctx.lineTo(W, H * 0.06);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+// Spawn writers periodically
+let nextSpawn = 1000;
+let thoughtIndex = 0;
+
+function spawnWriter(x, y) {
+  const thought = thoughts[thoughtIndex % thoughts.length];
+  thoughtIndex++;
+
+  const px = x !== undefined ? x : W * 0.1 + Math.random() * W * 0.6;
+  const py = y !== undefined ? y : H * 0.08 + Math.random() * H * 0.75;
+
+  writers.push(new Writer(px, py, thought));
+}
+
+canvas.addEventListener('click', (e) => {
+  spawnWriter(e.clientX, e.clientY);
+});
+
+// Age stain: slowly accumulating background warmth
+let stainOpacity = 0;
+
+let lastTime = performance.now();
+
+function loop() {
+  const now = performance.now();
+  const dt = Math.min(now - lastTime, 50);
+  lastTime = now;
+
+  // Background: aged paper color, accumulates warmth
+  stainOpacity = Math.min(0.15, stainOpacity + 0.000001 * dt);
+  ctx.fillStyle = '#f4f0e8';
+  ctx.fillRect(0, 0, W, H);
+
+  // Age stain
+  if (stainOpacity > 0.001) {
+    ctx.save();
+    ctx.globalAlpha = stainOpacity;
+    const grad = ctx.createRadialGradient(W * 0.5, H * 0.5, 0, W * 0.5, H * 0.5, W * 0.6);
+    grad.addColorStop(0, '#e8dcc8');
+    grad.addColorStop(1, 'transparent');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  renderPaperTexture();
+  renderGhosts();
+  renderScratches();
+
+  // Spawn
+  nextSpawn -= dt;
+  if (nextSpawn <= 0 && writers.filter(w => w.state !== 'done').length < 4) {
+    spawnWriter();
+    nextSpawn = 6000 + Math.random() * 8000;
+  }
+
+  // Update and render writers
+  for (let i = writers.length - 1; i >= 0; i--) {
+    writers[i].update(dt);
+    writers[i].render();
+    if (writers[i].state === 'done') {
+      writers.splice(i, 1);
+    }
+  }
+
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+// Start with a couple writers
+setTimeout(() => spawnWriter(W * 0.12, H * 0.12), 500);
+setTimeout(() => spawnWriter(W * 0.15, H * 0.35), 3000);
+
+loop();
+})();
+</script>
+</body>
+</html>

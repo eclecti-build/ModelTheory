@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#time-display {
+  position: fixed;
+  bottom: 16px;
+  right: 20px;
+  color: rgba(180, 160, 140, 0.35);
+  font-size: 11px;
+  letter-spacing: 2px;
+  pointer-events: none;
+  user-select: none;
+}
+#title-display {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  color: rgba(180, 160, 140, 0.2);
+  font-size: 10px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="time-display"></div>
+<div id="title-display">erosion clock</div>
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const timeEl = document.getElementById('time-display');
+
+  let W, H;
+  const COLS = 200;
+  let terrain = [];
+  let sediment = [];
+  let waterFlow = [];
+  let particles = [];
+  let frameCount = 0;
+
+  function resize() {
+    W = canvas.width = window.innerWidth * window.devicePixelRatio;
+    H = canvas.height = window.innerHeight * window.devicePixelRatio;
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    initTerrain();
+  }
+
+  // Simplex-like noise using sine combinations
+  function noise(x, y, seed) {
+    const a = Math.sin(x * 0.013 + seed * 1.7) * Math.cos(y * 0.017 + seed * 0.3);
+    const b = Math.sin(x * 0.029 - seed * 0.9) * Math.sin(y * 0.023 + seed * 2.1);
+    const c = Math.cos(x * 0.007 + y * 0.011 + seed * 0.5);
+    const d = Math.sin(x * 0.041 + seed * 3.1) * Math.cos(y * 0.037 - seed * 1.1);
+    return (a + b + c + d) * 0.25;
+  }
+
+  function fbm(x, y, seed, octaves) {
+    let val = 0, amp = 1, freq = 1, maxAmp = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += noise(x * freq, y * freq, seed + i * 43.17) * amp;
+      maxAmp += amp;
+      amp *= 0.5;
+      freq *= 2.1;
+    }
+    return val / maxAmp;
+  }
+
+  function initTerrain() {
+    const now = Date.now() * 0.0001;
+    terrain = new Float32Array(COLS);
+    sediment = new Float32Array(COLS);
+    waterFlow = new Float32Array(COLS);
+
+    for (let i = 0; i < COLS; i++) {
+      const x = i / COLS;
+      const baseHeight = 0.3 + 0.4 * fbm(x * 8, now, 0, 5);
+      const detail = 0.08 * fbm(x * 30, now * 2, 7, 3);
+      terrain[i] = baseHeight + detail;
+      sediment[i] = 0;
+      waterFlow[i] = 0;
+    }
+  }
+
+  function spawnParticle(x, y, type) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: Math.random() * 0.5 + 0.2,
+      life: 1.0,
+      decay: 0.003 + Math.random() * 0.005,
+      size: 0.5 + Math.random() * 1.5,
+      type: type || 'dust'
+    });
+  }
+
+  function erode() {
+    const now = Date.now();
+    const seconds = (now / 1000) % 60;
+    const minutes = Math.floor(now / 60000) % 60;
+    const hours = Math.floor(now / 3600000) % 24;
+
+    // Rain pattern influenced by time
+    const rainIntensity = 0.3 + 0.2 * Math.sin(seconds * 0.1) + 0.1 * Math.sin(minutes * 0.05);
+
+    // Add water at rain points
+    for (let i = 0; i < COLS; i++) {
+      const rainChance = rainIntensity * (0.5 + 0.5 * Math.sin(i * 0.1 + frameCount * 0.02));
+      if (Math.random() < rainChance * 0.05) {
+        waterFlow[i] += 0.002;
+      }
+    }
+
+    // Water flows downhill, erodes, deposits
+    for (let i = 1; i < COLS - 1; i++) {
+      const left = terrain[i - 1] + sediment[i - 1];
+      const center = terrain[i] + sediment[i];
+      const right = terrain[i + 1] + sediment[i + 1];
+
+      // Flow direction
+      const slopeL = center - left;
+      const slopeR = center - right;
+
+      if (waterFlow[i] > 0.0001) {
+        // Erosion proportional to water and slope
+        const erosionRate = 0.0003 * waterFlow[i];
+        const slope = Math.max(Math.abs(slopeL), Math.abs(slopeR));
+
+        if (slope > 0.001) {
+          const eroded = Math.min(erosionRate * slope, terrain[i] * 0.001);
+          terrain[i] -= eroded;
+          sediment[i] += eroded * 0.7;
+
+          // Spawn dust particle at erosion site
+          if (Math.random() < eroded * 500) {
+            const px = (i / COLS) * W;
+            const py = (1 - terrain[i]) * H;
+            spawnParticle(px, py, 'dust');
+          }
+        }
+
+        // Water flows to lower neighbor
+        if (slopeL > slopeR && slopeL > 0) {
+          waterFlow[i - 1] += waterFlow[i] * 0.4;
+          sediment[i - 1] += sediment[i] * 0.1;
+          sediment[i] *= 0.9;
+        } else if (slopeR > 0) {
+          waterFlow[i + 1] += waterFlow[i] * 0.4;
+          sediment[i + 1] += sediment[i] * 0.1;
+          sediment[i] *= 0.9;
+        } else {
+          // Deposit in flat area
+          terrain[i] += sediment[i] * 0.3;
+          sediment[i] *= 0.7;
+        }
+
+        waterFlow[i] *= 0.95;
+      }
+
+      // Thermal erosion: steep slopes collapse
+      if (Math.abs(slopeL) > 0.015) {
+        const transfer = slopeL * 0.01;
+        terrain[i] -= transfer;
+        terrain[i - 1] += transfer;
+      }
+      if (Math.abs(slopeR) > 0.015) {
+        const transfer = slopeR * 0.01;
+        terrain[i] -= transfer;
+        terrain[i + 1] += transfer;
+      }
+    }
+
+    // Tectonic uplift driven by hours, very slow
+    const upliftCenter = (hours / 24) * COLS;
+    const upliftWidth = COLS * 0.3;
+    for (let i = 0; i < COLS; i++) {
+      const dist = Math.abs(i - upliftCenter);
+      if (dist < upliftWidth) {
+        const strength = (1 - dist / upliftWidth);
+        terrain[i] += 0.00005 * strength * strength;
+      }
+      // Clamp
+      terrain[i] = Math.max(0.05, Math.min(0.85, terrain[i]));
+    }
+  }
+
+  function updateParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.99;
+      p.vy += 0.02;
+      p.life -= p.decay;
+
+      if (p.life <= 0 || p.y > H + 10) {
+        particles.splice(i, 1);
+      }
+    }
+
+    if (particles.length > 500) {
+      particles.splice(0, particles.length - 500);
+    }
+  }
+
+  function drawLayer(yOffset, color, alpha, detailSeed) {
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+
+    for (let i = 0; i <= COLS; i++) {
+      const x = (i / COLS) * W;
+      const idx = Math.min(i, COLS - 1);
+      const baseY = (1 - terrain[idx]) * H * 0.8 + H * 0.1;
+      const detail = fbm(i * 0.5, frameCount * 0.001, detailSeed, 2) * 8;
+      const y = baseY + yOffset + detail;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+
+    ctx.fillStyle = color;
+    ctx.globalAlpha = alpha;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawStrataLines() {
+    const strataCount = 8;
+    for (let s = 0; s < strataCount; s++) {
+      const offset = (s / strataCount) * H * 0.3 + 20;
+      const alpha = 0.03 + (s / strataCount) * 0.04;
+
+      ctx.beginPath();
+      for (let i = 0; i <= COLS; i++) {
+        const x = (i / COLS) * W;
+        const idx = Math.min(i, COLS - 1);
+        const baseY = (1 - terrain[idx]) * H * 0.8 + H * 0.1;
+        const wiggle = fbm(i * 0.3 + s * 10, frameCount * 0.0003, s * 7, 2) * 6;
+        const y = baseY + offset + wiggle;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = `rgba(120, 100, 80, ${alpha})`;
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+    }
+  }
+
+  function drawWaterGleam() {
+    for (let i = 0; i < COLS; i++) {
+      if (waterFlow[i] > 0.001) {
+        const x = (i / COLS) * W;
+        const idx = Math.min(i, COLS - 1);
+        const baseY = (1 - terrain[idx]) * H * 0.8 + H * 0.1;
+        const alpha = Math.min(waterFlow[i] * 30, 0.15);
+        ctx.fillStyle = `rgba(100, 140, 200, ${alpha})`;
+        ctx.fillRect(x - 1, baseY - 2, 3, 4);
+      }
+    }
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      const alpha = p.life * 0.4;
+      if (p.type === 'dust') {
+        ctx.fillStyle = `rgba(160, 140, 110, ${alpha})`;
+      } else {
+        ctx.fillStyle = `rgba(100, 130, 170, ${alpha})`;
+      }
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * window.devicePixelRatio, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawSky() {
+    const now = new Date();
+    const hours = now.getHours() + now.getMinutes() / 60;
+
+    // Sky color shifts subtly with time of day
+    const dayPhase = Math.sin((hours / 24) * Math.PI);
+    const r = Math.floor(10 + dayPhase * 8);
+    const g = Math.floor(10 + dayPhase * 12);
+    const b = Math.floor(15 + dayPhase * 20);
+
+    const grad = ctx.createLinearGradient(0, 0, 0, H * 0.6);
+    grad.addColorStop(0, `rgb(${r}, ${g}, ${b})`);
+    grad.addColorStop(1, `rgb(${r + 5}, ${g + 3}, ${b + 2})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawTimeEmbedded() {
+    const now = new Date();
+    const h = now.getHours();
+    const m = now.getMinutes();
+    const s = now.getSeconds();
+
+    // Subtle vertical markers at positions encoding time
+    const hPos = (h / 24) * W;
+    const mPos = (m / 60) * W;
+    const sPos = (s / 60) * W;
+
+    ctx.globalAlpha = 0.02;
+    ctx.strokeStyle = '#c0a878';
+    ctx.lineWidth = 1;
+
+    [hPos, mPos, sPos].forEach(pos => {
+      ctx.beginPath();
+      ctx.moveTo(pos, 0);
+      ctx.lineTo(pos, H);
+      ctx.stroke();
+    });
+
+    ctx.globalAlpha = 1;
+
+    // Update time text
+    const pad = n => String(n).padStart(2, '0');
+    timeEl.textContent = `${pad(h)}:${pad(m)}:${pad(s)}`;
+  }
+
+  function draw() {
+    frameCount++;
+
+    erode();
+    updateParticles();
+
+    // Clear
+    drawSky();
+
+    // Background mountain layer (distant, darker)
+    drawLayer(
+      -H * 0.15,
+      'rgb(25, 22, 20)',
+      0.6,
+      100
+    );
+
+    // Mid layer
+    drawLayer(
+      -H * 0.05,
+      'rgb(35, 30, 25)',
+      0.7,
+      200
+    );
+
+    // Main terrain
+    drawLayer(0, 'rgb(50, 42, 35)', 1, 0);
+
+    // Strata detail
+    drawStrataLines();
+
+    // Foreground sediment layer
+    drawLayer(
+      H * 0.04,
+      'rgb(40, 35, 28)',
+      0.8,
+      300
+    );
+
+    // Water gleam
+    drawWaterGleam();
+
+    // Particles
+    drawParticles();
+
+    // Time encoding
+    drawTimeEmbedded();
+
+    // Scanline texture for depth
+    ctx.globalAlpha = 0.015;
+    for (let y = 0; y < H; y += 3) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, y, W, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    requestAnimationFrame(draw);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  draw();
+})();
+</script>
+</body>
+</html>

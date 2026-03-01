@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Woven Light</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #f5efe6;
+    font-family: Georgia, 'Times New Roman', serif;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #loom {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .thread-warp {
+    animation: warp-sway var(--sway-dur, 8s) ease-in-out infinite alternate;
+    transform-origin: center;
+  }
+
+  .thread-weft {
+    animation: weft-drift var(--drift-dur, 10s) ease-in-out infinite alternate;
+    transform-origin: center;
+  }
+
+  @keyframes warp-sway {
+    0%   { transform: translateX(calc(var(--sway-x, 0) * -1px)); opacity: var(--op-start, 0.7); }
+    50%  { transform: translateX(calc(var(--sway-x, 0) * 0.5px)); opacity: calc(var(--op-start, 0.7) + 0.15); }
+    100% { transform: translateX(calc(var(--sway-x, 0) * 1px)); opacity: var(--op-end, 0.85); }
+  }
+
+  @keyframes weft-drift {
+    0%   { transform: translateY(calc(var(--drift-y, 0) * -1px)); opacity: var(--op-start, 0.65); }
+    50%  { transform: translateY(calc(var(--drift-y, 0) * 0.3px)); opacity: calc(var(--op-start, 0.65) + 0.2); }
+    100% { transform: translateY(calc(var(--drift-y, 0) * 1px)); opacity: var(--op-end, 0.8); }
+  }
+
+  @keyframes shimmer {
+    0%, 100% { filter: brightness(1); }
+    50% { filter: brightness(1.15); }
+  }
+
+  .shimmer-node {
+    animation: shimmer var(--shimmer-dur, 4s) ease-in-out infinite;
+  }
+
+  @keyframes breathe-color {
+    0%, 100% { stop-color: var(--color-a); }
+    50%      { stop-color: var(--color-b); }
+  }
+
+  .breathing-stop {
+    animation: breathe-color var(--breathe-dur, 6s) ease-in-out infinite;
+  }
+
+  #title-overlay {
+    position: absolute;
+    bottom: 24px;
+    right: 28px;
+    color: #8b7d6b;
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    text-transform: lowercase;
+    opacity: 0.5;
+    pointer-events: none;
+    user-select: none;
+  }
+</style>
+</head>
+<body>
+
+<svg id="loom" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+  <defs>
+    <!-- Gradient palette: warm naturals -->
+    <linearGradient id="g-terracotta" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" class="breathing-stop" style="--color-a:#c2956a;--color-b:#d4a574;--breathe-dur:7s" />
+      <stop offset="100%" class="breathing-stop" style="--color-a:#b8845a;--color-b:#c99e70;--breathe-dur:9s" />
+    </linearGradient>
+    <linearGradient id="g-sage" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" class="breathing-stop" style="--color-a:#8fa589;--color-b:#a3b89d;--breathe-dur:8s" />
+      <stop offset="100%" class="breathing-stop" style="--color-a:#7d9477;--color-b:#96ab90;--breathe-dur:6s" />
+    </linearGradient>
+    <linearGradient id="g-clay" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" class="breathing-stop" style="--color-a:#c4a882;--color-b:#d6bc98;--breathe-dur:10s" />
+      <stop offset="100%" class="breathing-stop" style="--color-a:#b89a74;--color-b:#caae8a;--breathe-dur:7s" />
+    </linearGradient>
+    <linearGradient id="g-dusty-rose" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" class="breathing-stop" style="--color-a:#c4959a;--color-b:#d4a8ad;--breathe-dur:6s" />
+      <stop offset="100%" class="breathing-stop" style="--color-a:#b88589;--color-b:#cc9da2;--breathe-dur:8s" />
+    </linearGradient>
+    <linearGradient id="g-indigo-faint" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" class="breathing-stop" style="--color-a:#8a8faa;--color-b:#9da2bc;--breathe-dur:9s" />
+      <stop offset="100%" class="breathing-stop" style="--color-a:#7b80a0;--color-b:#9297b2;--breathe-dur:7s" />
+    </linearGradient>
+    <linearGradient id="g-ochre" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" class="breathing-stop" style="--color-a:#c9a855;--color-b:#dbbe6c;--breathe-dur:8s" />
+      <stop offset="100%" class="breathing-stop" style="--color-a:#b8983f;--color-b:#ccad58;--breathe-dur:11s" />
+    </linearGradient>
+    <linearGradient id="g-linen" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" class="breathing-stop" style="--color-a:#d4c8b0;--color-b:#e2d8c2;--breathe-dur:12s" />
+      <stop offset="100%" class="breathing-stop" style="--color-a:#c8bca4;--color-b:#d8ccb6;--breathe-dur:10s" />
+    </linearGradient>
+
+    <!-- Texture filter -->
+    <filter id="weave-texture">
+      <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" seed="42" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="2" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="soft-blur">
+      <feGaussianBlur stdDeviation="0.4"/>
+    </filter>
+  </defs>
+</svg>
+
+<div id="title-overlay">woven light</div>
+
+<script>
+(function() {
+  const svg = document.getElementById('loom');
+  const ns = 'http://www.w3.org/2000/svg';
+
+  const gradients = [
+    'g-terracotta', 'g-sage', 'g-clay', 'g-dusty-rose',
+    'g-indigo-faint', 'g-ochre', 'g-linen'
+  ];
+
+  function rand(min, max) {
+    return Math.random() * (max - min) + min;
+  }
+
+  function pickGradient() {
+    return 'url(#' + gradients[Math.floor(Math.random() * gradients.length)] + ')';
+  }
+
+  function generateWeave() {
+    const existing = svg.querySelectorAll('.generated');
+    existing.forEach(el => el.remove());
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+
+    const warpGroup = document.createElementNS(ns, 'g');
+    warpGroup.classList.add('generated');
+    warpGroup.setAttribute('filter', 'url(#weave-texture)');
+
+    const weftGroup = document.createElementNS(ns, 'g');
+    weftGroup.classList.add('generated');
+    weftGroup.setAttribute('filter', 'url(#weave-texture)');
+
+    const nodeGroup = document.createElementNS(ns, 'g');
+    nodeGroup.classList.add('generated');
+
+    // Warp threads (vertical)
+    const warpSpacing = Math.max(18, Math.min(36, w / 40));
+    const warpCount = Math.ceil(w / warpSpacing) + 2;
+
+    for (let i = 0; i < warpCount; i++) {
+      const x = i * warpSpacing + rand(-4, 4);
+      const thickness = rand(2, 5.5);
+      const swayX = rand(1.5, 5);
+      const swayDur = rand(6, 14);
+      const opStart = rand(0.35, 0.65);
+      const opEnd = rand(0.55, 0.85);
+      const delay = rand(0, -8);
+
+      // Main thread as a gentle path (slight wave)
+      const path = document.createElementNS(ns, 'path');
+      const amp = rand(2, 8);
+      const freq = rand(0.003, 0.008);
+      let d = `M ${x} -10`;
+      const steps = 20;
+      for (let s = 1; s <= steps; s++) {
+        const py = (h + 20) * (s / steps);
+        const px = x + Math.sin(py * freq + i * 0.5) * amp;
+        d += ` L ${px.toFixed(1)} ${py.toFixed(1)}`;
+      }
+      path.setAttribute('d', d);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', pickGradient());
+      path.setAttribute('stroke-width', thickness.toFixed(1));
+      path.setAttribute('stroke-linecap', 'round');
+      path.classList.add('thread-warp');
+      path.style.setProperty('--sway-x', swayX.toFixed(1));
+      path.style.setProperty('--sway-dur', swayDur.toFixed(1) + 's');
+      path.style.setProperty('--op-start', opStart.toFixed(2));
+      path.style.setProperty('--op-end', opEnd.toFixed(2));
+      path.style.animationDelay = delay.toFixed(1) + 's';
+
+      warpGroup.appendChild(path);
+    }
+
+    // Weft threads (horizontal)
+    const weftSpacing = Math.max(16, Math.min(32, h / 35));
+    const weftCount = Math.ceil(h / weftSpacing) + 2;
+
+    for (let j = 0; j < weftCount; j++) {
+      const y = j * weftSpacing + rand(-3, 3);
+      const thickness = rand(1.5, 4.5);
+      const driftY = rand(1, 4);
+      const driftDur = rand(7, 15);
+      const opStart = rand(0.3, 0.6);
+      const opEnd = rand(0.5, 0.8);
+      const delay = rand(0, -10);
+
+      const path = document.createElementNS(ns, 'path');
+      const amp = rand(2, 7);
+      const freq = rand(0.003, 0.009);
+      let d = `M -10 ${y}`;
+      const steps = 20;
+      for (let s = 1; s <= steps; s++) {
+        const px = (w + 20) * (s / steps);
+        const py = y + Math.sin(px * freq + j * 0.4) * amp;
+        d += ` L ${px.toFixed(1)} ${py.toFixed(1)}`;
+      }
+      path.setAttribute('d', d);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', pickGradient());
+      path.setAttribute('stroke-width', thickness.toFixed(1));
+      path.setAttribute('stroke-linecap', 'round');
+      path.classList.add('thread-weft');
+      path.style.setProperty('--drift-y', driftY.toFixed(1));
+      path.style.setProperty('--drift-dur', driftDur.toFixed(1) + 's');
+      path.style.setProperty('--op-start', opStart.toFixed(2));
+      path.style.setProperty('--op-end', opEnd.toFixed(2));
+      path.style.animationDelay = delay.toFixed(1) + 's';
+
+      weftGroup.appendChild(path);
+    }
+
+    // Intersection nodes (small circles at crossings)
+    const nodeChance = 0.12;
+    for (let i = 0; i < warpCount; i++) {
+      for (let j = 0; j < weftCount; j++) {
+        if (Math.random() > nodeChance) continue;
+
+        const cx = i * warpSpacing + rand(-2, 2);
+        const cy = j * weftSpacing + rand(-2, 2);
+        const r = rand(1.5, 4);
+        const shimmerDur = rand(3, 8);
+
+        const circle = document.createElementNS(ns, 'circle');
+        circle.setAttribute('cx', cx.toFixed(1));
+        circle.setAttribute('cy', cy.toFixed(1));
+        circle.setAttribute('r', r.toFixed(1));
+        circle.setAttribute('fill', pickGradient());
+        circle.setAttribute('opacity', rand(0.2, 0.5).toFixed(2));
+        circle.classList.add('shimmer-node');
+        circle.style.setProperty('--shimmer-dur', shimmerDur.toFixed(1) + 's');
+        circle.style.animationDelay = rand(0, -6).toFixed(1) + 's';
+
+        nodeGroup.appendChild(circle);
+      }
+    }
+
+    // Accent diagonals (sparse, thin)
+    const diagCount = Math.floor(rand(5, 14));
+    const diagGroup = document.createElementNS(ns, 'g');
+    diagGroup.classList.add('generated');
+    diagGroup.setAttribute('opacity', '0.25');
+
+    for (let d = 0; d < diagCount; d++) {
+      const x1 = rand(-w * 0.1, w * 1.1);
+      const y1 = rand(-h * 0.1, h * 1.1);
+      const length = rand(60, 250);
+      const angle = rand(-Math.PI / 4, Math.PI / 4) + (Math.random() > 0.5 ? Math.PI / 2 : 0);
+      const x2 = x1 + Math.cos(angle) * length;
+      const y2 = y1 + Math.sin(angle) * length;
+
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', x1.toFixed(1));
+      line.setAttribute('y1', y1.toFixed(1));
+      line.setAttribute('x2', x2.toFixed(1));
+      line.setAttribute('y2', y2.toFixed(1));
+      line.setAttribute('stroke', pickGradient());
+      line.setAttribute('stroke-width', rand(0.5, 2).toFixed(1));
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('stroke-dasharray', rand(4, 12).toFixed(0) + ' ' + rand(6, 20).toFixed(0));
+      line.classList.add('thread-warp');
+      line.style.setProperty('--sway-x', rand(2, 6).toFixed(1));
+      line.style.setProperty('--sway-dur', rand(8, 16).toFixed(1) + 's');
+      line.style.setProperty('--op-start', '0.15');
+      line.style.setProperty('--op-end', '0.35');
+      line.style.animationDelay = rand(0, -5).toFixed(1) + 's';
+
+      diagGroup.appendChild(line);
+    }
+
+    // Subtle overlaid texture rectangles
+    const texCount = Math.floor(rand(3, 8));
+    const texGroup = document.createElementNS(ns, 'g');
+    texGroup.classList.add('generated');
+    texGroup.setAttribute('opacity', '0.08');
+
+    for (let t = 0; t < texCount; t++) {
+      const rect = document.createElementNS(ns, 'rect');
+      const rw = rand(80, 300);
+      const rh = rand(60, 200);
+      rect.setAttribute('x', rand(0, w - rw).toFixed(0));
+      rect.setAttribute('y', rand(0, h - rh).toFixed(0));
+      rect.setAttribute('width', rw.toFixed(0));
+      rect.setAttribute('height', rh.toFixed(0));
+      rect.setAttribute('fill', pickGradient());
+      rect.setAttribute('rx', rand(2, 8).toFixed(0));
+      rect.classList.add('shimmer-node');
+      rect.style.setProperty('--shimmer-dur', rand(8, 20).toFixed(1) + 's');
+      rect.style.animationDelay = rand(0, -10).toFixed(1) + 's';
+      texGroup.appendChild(rect);
+    }
+
+    // Layer order: texture patches, warp, weft, diagonals, intersection nodes
+    const defs = svg.querySelector('defs');
+    svg.insertBefore(texGroup, defs.nextSibling);
+    svg.appendChild(warpGroup);
+    svg.appendChild(weftGroup);
+    svg.appendChild(diagGroup);
+    svg.appendChild(nodeGroup);
+  }
+
+  generateWeave();
+
+  let resizeTimer;
+  window.addEventListener('resize', function() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(generateWeave, 300);
+  });
+
+  // Gentle interaction: mouse proximity brightens nearby threads
+  let mouseX = -1000, mouseY = -1000;
+  document.addEventListener('mousemove', function(e) {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+
+  document.addEventListener('mouseleave', function() {
+    mouseX = -1000;
+    mouseY = -1000;
+  });
+
+  // Periodic subtle luminance pulse near cursor
+  function pulseNearCursor() {
+    const nodes = svg.querySelectorAll('.shimmer-node');
+    nodes.forEach(function(node) {
+      const cx = parseFloat(node.getAttribute('cx') || node.getAttribute('x') || 0);
+      const cy = parseFloat(node.getAttribute('cy') || node.getAttribute('y') || 0);
+      const dx = cx - mouseX;
+      const dy = cy - mouseY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist < 120) {
+        const boost = 1 - (dist / 120);
+        node.setAttribute('opacity', (parseFloat(node.getAttribute('opacity') || 0.3) + boost * 0.3).toFixed(2));
+      }
+    });
+    requestAnimationFrame(pulseNearCursor);
+  }
+  pulseNearCursor();
+})();
+</script>
+
+</body>
+</html>

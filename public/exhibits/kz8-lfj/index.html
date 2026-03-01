@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #0a0a0f;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  color: rgba(180, 170, 155, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  user-select: none;
+  line-height: 1.6;
+}
+#title-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  pointer-events: none;
+  z-index: 10;
+  transition: opacity 4s ease;
+}
+#title-overlay h1 {
+  color: rgba(200, 190, 170, 0.8);
+  font-size: 28px;
+  font-weight: 300;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+#title-overlay p {
+  color: rgba(200, 190, 170, 0.4);
+  font-size: 12px;
+  letter-spacing: 0.15em;
+}
+#controls {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  display: flex;
+  gap: 8px;
+  z-index: 20;
+}
+#controls button {
+  background: rgba(180, 170, 155, 0.12);
+  border: 1px solid rgba(180, 170, 155, 0.2);
+  color: rgba(180, 170, 155, 0.6);
+  font-family: 'Courier New', monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  text-transform: uppercase;
+}
+#controls button:hover {
+  background: rgba(180, 170, 155, 0.2);
+  color: rgba(180, 170, 155, 0.9);
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="title-overlay">
+  <h1>Erosion</h1>
+  <p>geological time, compressed</p>
+</div>
+<div id="info">
+  <span id="epoch-display">epoch 0</span><br>
+  <span id="drops-display">0 drops fallen</span>
+</div>
+<div id="controls">
+  <button id="btn-reset">new terrain</button>
+  <button id="btn-rain">rain burst</button>
+</div>
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const titleOverlay = document.getElementById('title-overlay');
+  const epochDisplay = document.getElementById('epoch-display');
+  const dropsDisplay = document.getElementById('drops-display');
+
+  const TERRAIN_RES = 800;
+  let terrain = new Float64Array(TERRAIN_RES);
+  let sediment = new Float64Array(TERRAIN_RES);
+  let waterLevel = new Float64Array(TERRAIN_RES);
+
+  let epoch = 0;
+  let totalDrops = 0;
+  let dropsPerFrame = 4;
+  let rainBurstTimer = 0;
+
+  // Color palette for terrain layers
+  const LAYERS = [
+    { depth: 0.0,  color: [220, 210, 190] }, // surface: pale sand
+    { depth: 0.08, color: [180, 160, 120] }, // topsoil
+    { depth: 0.18, color: [150, 120,  85] }, // clay
+    { depth: 0.35, color: [110,  90,  70] }, // deep earth
+    { depth: 0.55, color: [ 80,  70,  65] }, // stone
+    { depth: 0.75, color: [ 55,  50,  50] }, // deep rock
+    { depth: 1.0,  color: [ 35,  32,  32] }, // bedrock
+  ];
+
+  const SKY_TOP = [10, 10, 18];
+  const SKY_BOTTOM = [25, 22, 30];
+  const WATER_COLOR = [40, 65, 90];
+  const SEDIMENT_COLOR = [160, 140, 100];
+
+  function generateTerrain() {
+    terrain = new Float64Array(TERRAIN_RES);
+    sediment = new Float64Array(TERRAIN_RES);
+    waterLevel = new Float64Array(TERRAIN_RES);
+    epoch = 0;
+    totalDrops = 0;
+
+    // Multi-octave noise for natural terrain
+    for (let i = 0; i < TERRAIN_RES; i++) {
+      let h = 0;
+      h += fbm(i / TERRAIN_RES * 3.0, 0) * 0.5;
+      h += fbm(i / TERRAIN_RES * 7.0, 100) * 0.25;
+      h += fbm(i / TERRAIN_RES * 15.0, 200) * 0.12;
+      h += fbm(i / TERRAIN_RES * 30.0, 300) * 0.06;
+
+      // Raise edges slightly so water collects in valleys
+      const edgeDist = Math.min(i, TERRAIN_RES - 1 - i) / (TERRAIN_RES * 0.15);
+      const edgeLift = Math.max(0, 1 - edgeDist) * 0.15;
+
+      terrain[i] = Math.max(0.05, Math.min(0.95, h + 0.35 + edgeLift));
+    }
+  }
+
+  // Simple hash-based noise
+  function hash(x) {
+    x = ((x >> 16) ^ x) * 0x45d9f3b;
+    x = ((x >> 16) ^ x) * 0x45d9f3b;
+    x = (x >> 16) ^ x;
+    return x;
+  }
+
+  function noise1D(x) {
+    const i = Math.floor(x);
+    const f = x - i;
+    const t = f * f * (3 - 2 * f); // smoothstep
+    const a = (hash(i & 0xFFFF) & 0xFFFF) / 0xFFFF;
+    const b = (hash((i + 1) & 0xFFFF) & 0xFFFF) / 0xFFFF;
+    return a + (b - a) * t;
+  }
+
+  function fbm(x, seed) {
+    const sx = x + seed;
+    let val = 0, amp = 1, freq = 1, total = 0;
+    for (let o = 0; o < 5; o++) {
+      val += noise1D(sx * freq) * amp;
+      total += amp;
+      amp *= 0.5;
+      freq *= 2.1;
+    }
+    return val / total;
+  }
+
+  // Hydraulic erosion simulation: one water droplet
+  function simulateDrop() {
+    let pos = Math.random() * (TERRAIN_RES - 2) + 1;
+    let vel = 0;
+    let water = 1.0;
+    let carried = 0;
+    const inertia = 0.05;
+    const capacity = 4.0;
+    const deposition = 0.02;
+    const erosionRate = 0.015;
+    const evaporation = 0.01;
+    const gravity = 4.0;
+    const minSlope = 0.0005;
+
+    for (let step = 0; step < 120; step++) {
+      const idx = Math.floor(pos);
+      if (idx < 1 || idx >= TERRAIN_RES - 1) break;
+
+      const frac = pos - idx;
+      const heightHere = terrain[idx] * (1 - frac) + terrain[idx + 1] * frac + sediment[idx] * (1 - frac) + sediment[idx + 1] * frac;
+
+      // Gradient
+      const hL = terrain[idx - 1] + sediment[idx - 1];
+      const hR = terrain[idx + 1] + sediment[idx + 1];
+      let gradient = (hR - hL) * 0.5;
+
+      // Update velocity
+      vel = vel * inertia + gradient * (1 - inertia) * gravity;
+
+      // Move
+      const newPos = pos - vel;
+      if (newPos < 1 || newPos >= TERRAIN_RES - 2) break;
+
+      const newIdx = Math.floor(newPos);
+      const newFrac = newPos - newIdx;
+      const heightNew = terrain[newIdx] * (1 - newFrac) + terrain[newIdx + 1] * newFrac + sediment[newIdx] * (1 - newFrac) + sediment[newIdx + 1] * newFrac;
+
+      const heightDiff = heightNew - heightHere;
+
+      // Carrying capacity depends on velocity and slope
+      const slope = Math.max(Math.abs(heightDiff), minSlope);
+      const cap = Math.max(slope * Math.abs(vel) * capacity * water, 0);
+
+      if (carried > cap || heightDiff > 0) {
+        // Deposit
+        const depositAmt = (heightDiff > 0)
+          ? Math.min(carried, heightDiff)
+          : (carried - cap) * deposition;
+        carried -= depositAmt;
+
+        // Distribute deposit
+        sediment[idx] += depositAmt * (1 - frac);
+        if (idx + 1 < TERRAIN_RES) sediment[idx + 1] += depositAmt * frac;
+      } else {
+        // Erode
+        const erodeAmt = Math.min((cap - carried) * erosionRate, -heightDiff);
+
+        // Erode from sediment first, then terrain
+        for (let di = -1; di <= 1; di++) {
+          const ti = idx + di;
+          if (ti < 0 || ti >= TERRAIN_RES) continue;
+          const w = (di === 0) ? 0.6 : 0.2;
+          let e = erodeAmt * w;
+          const fromSediment = Math.min(sediment[ti], e);
+          sediment[ti] -= fromSediment;
+          e -= fromSediment;
+          terrain[ti] -= e;
+          terrain[ti] = Math.max(0.02, terrain[ti]);
+        }
+        carried += erodeAmt;
+      }
+
+      // Add a tiny bit to water level for visual
+      waterLevel[idx] = Math.max(waterLevel[idx], water * 0.003);
+
+      pos = newPos;
+      water *= (1 - evaporation);
+      if (water < 0.01) break;
+    }
+
+    totalDrops++;
+  }
+
+  // Thermal erosion: small amounts of material slide downhill
+  function thermalErosion() {
+    const talusAngle = 0.004;
+    for (let i = 1; i < TERRAIN_RES - 1; i++) {
+      const h = terrain[i] + sediment[i];
+      const hL = terrain[i - 1] + sediment[i - 1];
+      const hR = terrain[i + 1] + sediment[i + 1];
+
+      const diffL = h - hL;
+      const diffR = h - hR;
+
+      if (diffL > talusAngle) {
+        const move = (diffL - talusAngle) * 0.1;
+        sediment[i] -= move * 0.5;
+        sediment[i - 1] += move * 0.5;
+      }
+      if (diffR > talusAngle) {
+        const move = (diffR - talusAngle) * 0.1;
+        sediment[i] -= move * 0.5;
+        sediment[i + 1] += move * 0.5;
+      }
+    }
+  }
+
+  function resize() {
+    canvas.width = window.innerWidth * devicePixelRatio;
+    canvas.height = window.innerHeight * devicePixelRatio;
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  }
+
+  function lerpColor(a, b, t) {
+    return [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+  }
+
+  function getTerrainColor(normalizedDepth) {
+    const d = Math.max(0, Math.min(1, normalizedDepth));
+    for (let i = 0; i < LAYERS.length - 1; i++) {
+      if (d >= LAYERS[i].depth && d <= LAYERS[i + 1].depth) {
+        const t = (d - LAYERS[i].depth) / (LAYERS[i + 1].depth - LAYERS[i].depth);
+        return lerpColor(LAYERS[i].color, LAYERS[i + 1].color, t);
+      }
+    }
+    return LAYERS[LAYERS.length - 1].color;
+  }
+
+  function render() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+
+    // Sky gradient
+    for (let y = 0; y < h * 0.5; y++) {
+      const t = y / (h * 0.5);
+      const c = lerpColor(SKY_TOP, SKY_BOTTOM, t);
+      ctx.fillStyle = `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`;
+      ctx.fillRect(0, y, w, 1);
+    }
+    // Below sky: dark
+    ctx.fillStyle = `rgb(${SKY_BOTTOM[0]},${SKY_BOTTOM[1]},${SKY_BOTTOM[2]})`;
+    ctx.fillRect(0, h * 0.5, w, h * 0.5);
+
+    // Stars (subtle)
+    if (!render._stars) {
+      render._stars = [];
+      for (let i = 0; i < 80; i++) {
+        render._stars.push({
+          x: Math.random(),
+          y: Math.random() * 0.4,
+          brightness: 0.1 + Math.random() * 0.3,
+          size: 0.5 + Math.random() * 1.0,
+          twinklePhase: Math.random() * Math.PI * 2,
+          twinkleSpeed: 0.5 + Math.random() * 2,
+        });
+      }
+    }
+    const time = performance.now() / 1000;
+    for (const star of render._stars) {
+      const flicker = 0.7 + 0.3 * Math.sin(time * star.twinkleSpeed + star.twinklePhase);
+      const alpha = star.brightness * flicker;
+      ctx.fillStyle = `rgba(200, 195, 180, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(star.x * w, star.y * h, star.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Terrain cross-section
+    const terrainTop = h * 0.3;
+    const terrainBottom = h;
+    const terrainHeight = terrainBottom - terrainTop;
+    const colWidth = w / TERRAIN_RES;
+
+    // Draw terrain columns
+    for (let i = 0; i < TERRAIN_RES; i++) {
+      const x = (i / TERRAIN_RES) * w;
+      const surfaceH = terrain[i] + sediment[i];
+      const surfaceY = terrainTop + (1 - surfaceH) * terrainHeight * 0.7;
+
+      // Draw the column from surface down
+      const colHeight = terrainBottom - surfaceY;
+      const steps = Math.max(1, Math.ceil(colHeight / 2));
+
+      for (let s = 0; s < steps; s++) {
+        const y = surfaceY + (s / steps) * colHeight;
+        const depth = s / steps;
+        const c = getTerrainColor(depth);
+
+        // Add slight variation
+        const variation = noise1D(i * 0.1 + depth * 20) * 10 - 5;
+
+        ctx.fillStyle = `rgb(${Math.max(0, Math.min(255, c[0] + variation))|0},${Math.max(0, Math.min(255, c[1] + variation))|0},${Math.max(0, Math.min(255, c[2] + variation))|0})`;
+        ctx.fillRect(x, y, colWidth + 0.5, colHeight / steps + 0.5);
+      }
+
+      // Sediment layer on top
+      if (sediment[i] > 0.002) {
+        const sedH = Math.min(sediment[i] * terrainHeight * 0.7, 20);
+        const alpha = Math.min(1, sediment[i] * 15);
+        ctx.fillStyle = `rgba(${SEDIMENT_COLOR[0]},${SEDIMENT_COLOR[1]},${SEDIMENT_COLOR[2]},${alpha * 0.6})`;
+        ctx.fillRect(x, surfaceY - 1, colWidth + 0.5, sedH + 1);
+      }
+
+      // Water shimmer
+      if (waterLevel[i] > 0.0003) {
+        const waterAlpha = Math.min(0.5, waterLevel[i] * 80);
+        const shimmer = 0.8 + 0.2 * Math.sin(time * 3 + i * 0.3);
+        ctx.fillStyle = `rgba(${WATER_COLOR[0]},${WATER_COLOR[1]},${WATER_COLOR[2]},${waterAlpha * shimmer})`;
+        ctx.fillRect(x, surfaceY - 3, colWidth + 0.5, 6);
+      }
+    }
+
+    // Surface line highlight
+    ctx.beginPath();
+    ctx.moveTo(0, terrainTop + (1 - terrain[0] - sediment[0]) * terrainHeight * 0.7);
+    for (let i = 1; i < TERRAIN_RES; i++) {
+      const x = (i / TERRAIN_RES) * w;
+      const surfaceH = terrain[i] + sediment[i];
+      const surfaceY = terrainTop + (1 - surfaceH) * terrainHeight * 0.7;
+      ctx.lineTo(x, surfaceY);
+    }
+    ctx.strokeStyle = 'rgba(200, 190, 170, 0.15)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Falling rain particles (visual only)
+    if (!render._rainDrops) render._rainDrops = [];
+    if (rainBurstTimer > 0 || Math.random() < 0.15) {
+      const count = rainBurstTimer > 0 ? 8 : 1;
+      for (let j = 0; j < count; j++) {
+        render._rainDrops.push({
+          x: Math.random() * w,
+          y: 0,
+          speed: 3 + Math.random() * 4,
+          length: 8 + Math.random() * 15,
+          alpha: 0.1 + Math.random() * 0.2,
+        });
+      }
+    }
+    for (let i = render._rainDrops.length - 1; i >= 0; i--) {
+      const drop = render._rainDrops[i];
+      drop.y += drop.speed;
+
+      const terrIdx = Math.floor((drop.x / w) * TERRAIN_RES);
+      const surfH = (terrIdx >= 0 && terrIdx < TERRAIN_RES)
+        ? terrain[terrIdx] + sediment[terrIdx] : 0.5;
+      const surfY = terrainTop + (1 - surfH) * terrainHeight * 0.7;
+
+      if (drop.y > surfY) {
+        render._rainDrops.splice(i, 1);
+        continue;
+      }
+
+      ctx.strokeStyle = `rgba(120, 150, 180, ${drop.alpha})`;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(drop.x, drop.y);
+      ctx.lineTo(drop.x, drop.y + drop.length);
+      ctx.stroke();
+    }
+
+    // Water decay
+    for (let i = 0; i < TERRAIN_RES; i++) {
+      waterLevel[i] *= 0.92;
+    }
+  }
+
+  function update() {
+    // Run erosion steps
+    const drops = rainBurstTimer > 0 ? dropsPerFrame * 6 : dropsPerFrame;
+    for (let i = 0; i < drops; i++) {
+      simulateDrop();
+    }
+
+    if (epoch % 3 === 0) {
+      thermalErosion();
+    }
+
+    if (rainBurstTimer > 0) rainBurstTimer--;
+
+    epoch++;
+    epochDisplay.textContent = `epoch ${epoch}`;
+    dropsDisplay.textContent = `${totalDrops.toLocaleString()} drops fallen`;
+  }
+
+  function loop() {
+    update();
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Fade title
+  setTimeout(() => {
+    titleOverlay.style.opacity = '0';
+  }, 3500);
+  setTimeout(() => {
+    titleOverlay.style.display = 'none';
+  }, 8000);
+
+  // Controls
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    generateTerrain();
+  });
+  document.getElementById('btn-rain').addEventListener('click', () => {
+    rainBurstTimer = 180;
+  });
+
+  window.addEventListener('resize', resize);
+  resize();
+  generateTerrain();
+  loop();
+})();
+</script>
+</body>
+</html>

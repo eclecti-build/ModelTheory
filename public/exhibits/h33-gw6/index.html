@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #06060a;
+    font-family: system-ui, -apple-system, sans-serif;
+    cursor: crosshair;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #hint {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(180, 190, 220, 0.5);
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+    transition: opacity 1.5s ease;
+    text-align: center;
+    line-height: 1.5;
+  }
+
+  #hint.faded { opacity: 0; }
+
+  #title-overlay {
+    position: fixed;
+    top: 20px;
+    left: 24px;
+    pointer-events: none;
+  }
+
+  #title-overlay h1 {
+    font-size: 14px;
+    font-weight: 400;
+    color: rgba(180, 190, 220, 0.3);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="title-overlay"><h1>Tidal Memory</h1></div>
+<div id="hint">click to place attractors. they remember everything.</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H, dpr;
+  const attractors = [];
+  const particles = [];
+  const MAX_PARTICLES = 1800;
+  const TRAIL_LENGTH = 60;
+  let frameCount = 0;
+  let hintVisible = true;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Color palette: cool blues, warm golds, soft violets
+  const palette = [
+    [100, 160, 255],   // soft blue
+    [255, 180, 80],    // warm gold
+    [180, 120, 255],   // violet
+    [80, 220, 200],    // teal
+    [255, 120, 160],   // rose
+    [160, 255, 180],   // mint
+  ];
+
+  function lerpColor(a, b, t) {
+    return [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+  }
+
+  class Attractor {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.mass = 800 + Math.random() * 1200;
+      this.colorIndex = Math.floor(Math.random() * palette.length);
+      this.birthFrame = frameCount;
+      this.pulsePhase = Math.random() * Math.PI * 2;
+    }
+
+    effectiveMass() {
+      const age = frameCount - this.birthFrame;
+      const ramp = Math.min(age / 60, 1);
+      const pulse = 1 + 0.15 * Math.sin(frameCount * 0.02 + this.pulsePhase);
+      return this.mass * ramp * pulse;
+    }
+  }
+
+  class Particle {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      const side = Math.floor(Math.random() * 4);
+      switch (side) {
+        case 0: this.x = Math.random() * W; this.y = -10; break;
+        case 1: this.x = W + 10; this.y = Math.random() * H; break;
+        case 2: this.x = Math.random() * W; this.y = H + 10; break;
+        case 3: this.x = -10; this.y = Math.random() * H; break;
+      }
+
+      const speed = 0.3 + Math.random() * 0.8;
+      const angle = Math.atan2(H / 2 - this.y, W / 2 - this.x) + (Math.random() - 0.5) * 1.5;
+      this.vx = Math.cos(angle) * speed;
+      this.vy = Math.sin(angle) * speed;
+
+      this.trail = [];
+      this.life = 1.0;
+      this.decay = 0.0005 + Math.random() * 0.001;
+      this.size = 0.8 + Math.random() * 1.2;
+      this.colorBase = palette[Math.floor(Math.random() * palette.length)];
+      this.colorShift = Math.random() * 0.3;
+    }
+
+    update() {
+      let totalFx = 0, totalFy = 0;
+      let closestDist = Infinity;
+      let closestAttractor = null;
+
+      for (let i = 0; i < attractors.length; i++) {
+        const a = attractors[i];
+        const dx = a.x - this.x;
+        const dy = a.y - this.y;
+        const distSq = dx * dx + dy * dy + 200;
+        const dist = Math.sqrt(distSq);
+        const force = a.effectiveMass() / distSq;
+        totalFx += (dx / dist) * force;
+        totalFy += (dy / dist) * force;
+
+        if (dist < closestDist) {
+          closestDist = dist;
+          closestAttractor = a;
+        }
+      }
+
+      this.vx += totalFx * 0.08;
+      this.vy += totalFy * 0.08;
+
+      // Gentle damping
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      if (speed > 4) {
+        this.vx *= 4 / speed;
+        this.vy *= 4 / speed;
+      }
+      this.vx *= 0.998;
+      this.vy *= 0.998;
+
+      this.x += this.vx;
+      this.y += this.vy;
+
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > TRAIL_LENGTH) {
+        this.trail.shift();
+      }
+
+      this.life -= this.decay;
+
+      // Blend color toward closest attractor
+      if (closestAttractor) {
+        const t = Math.max(0, 1 - closestDist / 300) * 0.02;
+        this.colorBase = lerpColor(this.colorBase, palette[closestAttractor.colorIndex], t);
+      }
+
+      // Reset if out of bounds or dead
+      const margin = 100;
+      if (this.life <= 0 || this.x < -margin || this.x > W + margin || this.y < -margin || this.y > H + margin) {
+        this.reset();
+      }
+    }
+
+    draw(ctx) {
+      const trail = this.trail;
+      if (trail.length < 2) return;
+
+      const alpha = this.life * 0.6;
+
+      for (let i = 1; i < trail.length; i++) {
+        const t = i / trail.length;
+        const a = alpha * t * t;
+        if (a < 0.005) continue;
+
+        const r = this.colorBase[0] + this.colorShift * 30;
+        const g = this.colorBase[1] + this.colorShift * 10;
+        const b = this.colorBase[2];
+
+        ctx.beginPath();
+        ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+        ctx.lineTo(trail[i].x, trail[i].y);
+        ctx.strokeStyle = `rgba(${r | 0},${g | 0},${b | 0},${a.toFixed(3)})`;
+        ctx.lineWidth = this.size * t;
+        ctx.stroke();
+      }
+
+      // Head glow
+      const head = trail[trail.length - 1];
+      const headAlpha = alpha * 0.8;
+      if (headAlpha > 0.02) {
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, this.size * 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${this.colorBase[0] | 0},${this.colorBase[1] | 0},${this.colorBase[2] | 0},${headAlpha.toFixed(3)})`;
+        ctx.fill();
+      }
+    }
+  }
+
+  // Seed initial attractors
+  function seedAttractors() {
+    const cx = W / 2;
+    const cy = H / 2;
+    const spread = Math.min(W, H) * 0.2;
+
+    attractors.push(new Attractor(cx - spread * 0.5, cy - spread * 0.3));
+    attractors.push(new Attractor(cx + spread * 0.6, cy + spread * 0.2));
+    attractors.push(new Attractor(cx + spread * 0.1, cy - spread * 0.6));
+  }
+
+  seedAttractors();
+
+  // Spawn particles
+  for (let i = 0; i < MAX_PARTICLES; i++) {
+    particles.push(new Particle());
+  }
+
+  // Interaction
+  canvas.addEventListener('click', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    attractors.push(new Attractor(x, y));
+
+    // Cap attractors to prevent performance issues
+    if (attractors.length > 12) {
+      attractors.shift();
+    }
+
+    if (hintVisible) {
+      hintVisible = false;
+      hint.classList.add('faded');
+    }
+  });
+
+  // Touch support
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    const x = touch.clientX - rect.left;
+    const y = touch.clientY - rect.top;
+
+    attractors.push(new Attractor(x, y));
+    if (attractors.length > 12) attractors.shift();
+
+    if (hintVisible) {
+      hintVisible = false;
+      hint.classList.add('faded');
+    }
+  }, { passive: false });
+
+  // Fade background for trails
+  function drawBackground() {
+    ctx.fillStyle = 'rgba(6, 6, 10, 0.06)';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Draw attractor cores
+  function drawAttractors() {
+    for (let i = 0; i < attractors.length; i++) {
+      const a = attractors[i];
+      const age = frameCount - a.birthFrame;
+      const ramp = Math.min(age / 90, 1);
+      const pulse = 1 + 0.3 * Math.sin(frameCount * 0.03 + a.pulsePhase);
+      const baseAlpha = 0.08 * ramp;
+      const col = palette[a.colorIndex];
+      const radius = 3 + pulse * 2;
+
+      // Outer glow
+      const grad = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, radius * 8);
+      grad.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${(baseAlpha * 0.5).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${col[0]},${col[1]},${col[2]},0)`);
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, radius * 8, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Core
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${(baseAlpha * 2).toFixed(3)})`;
+      ctx.fill();
+    }
+  }
+
+  // Render loop
+  function animate() {
+    frameCount++;
+
+    drawBackground();
+
+    for (let i = 0; i < particles.length; i++) {
+      particles[i].update();
+      particles[i].draw(ctx);
+    }
+
+    drawAttractors();
+
+    // Fade hint after a few seconds
+    if (hintVisible && frameCount > 300) {
+      hintVisible = false;
+      hint.classList.add('faded');
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  // Start with a clear frame
+  ctx.fillStyle = '#06060a';
+  ctx.fillRect(0, 0, W, H);
+
+  animate();
+})();
+</script>
+</body>
+</html>

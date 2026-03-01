@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proof by Contradiction</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+#hint {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(160, 170, 190, 0.0);
+  font: 11px/1 'SF Mono', 'Menlo', 'Consolas', monospace;
+  pointer-events: none;
+  user-select: none;
+  letter-spacing: 0.5px;
+  animation: fadeHint 3s 1.5s forwards;
+  white-space: nowrap;
+}
+@keyframes fadeHint {
+  0% { opacity: 0; }
+  100% { opacity: 1; color: rgba(160, 170, 190, 0.3); }
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click to inject contradiction</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: false });
+  if (!gl) {
+    document.body.style.background = '#111';
+    document.body.innerHTML = '<p style="color:#666;padding:40px;font-family:monospace">WebGL required</p>';
+    return;
+  }
+
+  const floatExt = gl.getExtension('OES_texture_float');
+  const useFloat = !!floatExt;
+
+  let W, H;
+  const GRID = 96;
+
+  // Cell state stored in flat arrays for CPU simulation
+  const truth      = new Float32Array(GRID * GRID);
+  const consistency = new Float32Array(GRID * GRID);
+  const energy     = new Float32Array(GRID * GRID);
+  const age        = new Float32Array(GRID * GRID);
+
+  // Temp buffers for double-buffering
+  const nTruth      = new Float32Array(GRID * GRID);
+  const nConsistency = new Float32Array(GRID * GRID);
+  const nEnergy     = new Float32Array(GRID * GRID);
+  const nAge        = new Float32Array(GRID * GRID);
+
+  function idx(x, y) {
+    return ((y % GRID + GRID) % GRID) * GRID + ((x % GRID + GRID) % GRID);
+  }
+
+  function initGrid() {
+    for (let y = 0; y < GRID; y++) {
+      for (let x = 0; x < GRID; x++) {
+        const i = y * GRID + x;
+        const px = x / GRID, py = y / GRID;
+        truth[i] = 0.5 + 0.3 * Math.sin(px * 12.56) * Math.cos(py * 18.85)
+                 + 0.1 * Math.sin((px + py) * 31.4);
+        truth[i] = Math.max(0, Math.min(1, truth[i]));
+        consistency[i] = 1.0;
+        energy[i] = 0.0;
+        age[i] = 0.3 + Math.random() * 0.7;
+      }
+    }
+  }
+
+  function updateGrid() {
+    for (let y = 0; y < GRID; y++) {
+      for (let x = 0; x < GRID; x++) {
+        const i = y * GRID + x;
+        const v = truth[i];
+        const c = consistency[i];
+        const e = energy[i];
+        const a = age[i];
+
+        const nI = idx(x, y-1), sI = idx(x, y+1);
+        const wI = idx(x-1, y), eI = idx(x+1, y);
+        const neI = idx(x+1, y-1), swI = idx(x-1, y+1);
+        const nwI = idx(x-1, y-1), seI = idx(x+1, y+1);
+
+        const avgTruth = (truth[nI] + truth[sI] + truth[wI] + truth[eI]) * 0.25;
+        const maxNeighborE = Math.max(energy[nI], energy[sI], energy[wI], energy[eI]);
+        const diagAvg = (truth[neI] + truth[swI] + truth[nwI] + truth[seI]) * 0.25;
+
+        let nv = v;
+        let nc = c;
+        let ne = e;
+        let na = Math.min(a + 0.004, 1.0);
+
+        // Energy propagation
+        if (maxNeighborE > 0.03 && e < maxNeighborE) {
+          ne = Math.max(ne, maxNeighborE * 0.88 - 0.008);
+        }
+
+        if (ne > 0.08) {
+          // Contradiction active: scramble truth, destroy consistency
+          nc = Math.max(0, c - ne * 0.2);
+          const scramble = Math.sin(v * 47.3 + e * 19.7 + a * 11.1) * 0.12 * ne;
+          nv = Math.max(0, Math.min(1, v + scramble));
+          // Also pull toward opposite of neighbors (actual contradiction)
+          nv += (1.0 - avgTruth - nv) * 0.05 * ne;
+          nv = Math.max(0, Math.min(1, nv));
+          na = 0;
+        } else {
+          // Healing: drift toward neighborhood consensus
+          const pull = 0.012 * c;
+          nv = v + (avgTruth - v) * pull;
+          // Diagonal tension adds slow oscillation
+          const tension = Math.abs(diagAvg - avgTruth);
+          if (tension > 0.15) {
+            nv += (diagAvg - v) * 0.003;
+          }
+          nc = Math.min(1, c + 0.003);
+        }
+
+        ne *= 0.965;
+        if (ne < 0.001) ne = 0;
+
+        nTruth[i] = nv;
+        nConsistency[i] = nc;
+        nEnergy[i] = ne;
+        nAge[i] = na;
+      }
+    }
+    truth.set(nTruth);
+    consistency.set(nConsistency);
+    energy.set(nEnergy);
+    age.set(nAge);
+  }
+
+  function injectContradiction(cx, cy, radius) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const d = Math.sqrt(dx*dx + dy*dy);
+        if (d > radius) continue;
+        const i = idx(cx + dx, cy + dy);
+        const strength = 1.0 - d / radius;
+        truth[i] = 1.0 - truth[i]; // flip
+        consistency[i] = Math.max(0, consistency[i] - strength * 0.8);
+        energy[i] = Math.max(energy[i], strength * 0.95);
+        age[i] = 0;
+      }
+    }
+  }
+
+  // Pack state into RGBA texture data
+  const texData = useFloat ? new Float32Array(GRID * GRID * 4) : new Uint8Array(GRID * GRID * 4);
+  const stateTex = gl.createTexture();
+
+  function uploadState() {
+    for (let i = 0; i < GRID * GRID; i++) {
+      const j = i * 4;
+      if (useFloat) {
+        texData[j]     = truth[i];
+        texData[j + 1] = consistency[i];
+        texData[j + 2] = energy[i];
+        texData[j + 3] = age[i];
+      } else {
+        texData[j]     = Math.floor(truth[i] * 255);
+        texData[j + 1] = Math.floor(consistency[i] * 255);
+        texData[j + 2] = Math.floor(energy[i] * 255);
+        texData[j + 3] = Math.floor(age[i] * 255);
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, stateTex);
+    if (useFloat) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, GRID, GRID, 0, gl.RGBA, gl.FLOAT, texData);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, GRID, GRID, 0, gl.RGBA, gl.UNSIGNED_BYTE, texData);
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  }
+
+  const vsrc = `
+    attribute vec2 a_pos;
+    varying vec2 v_uv;
+    void main() {
+      v_uv = a_pos * 0.5 + 0.5;
+      gl_Position = vec4(a_pos, 0, 1);
+    }
+  `;
+
+  const fsrc = `
+    precision highp float;
+    varying vec2 v_uv;
+    uniform sampler2D u_state;
+    uniform float u_time;
+    uniform vec2 u_resolution;
+    uniform float u_gridSize;
+
+    void main() {
+      vec2 uv = v_uv;
+      vec4 s = texture2D(u_state, uv);
+
+      float t = s.r;  // truth
+      float c = s.g;  // consistency
+      float e = s.b;  // energy
+      float a = s.a;  // age
+
+      // Base color: dark blue/black for low truth, pale gold for high truth
+      vec3 lo = vec3(0.02, 0.04, 0.10);
+      vec3 hi = vec3(0.90, 0.78, 0.50);
+      vec3 col = mix(lo, hi, t * t);
+
+      // Consistency modulates saturation: inconsistent cells go gray
+      float gray = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(gray), col, 0.4 + c * 0.6);
+
+      // Energy: hot magenta-red overlay
+      vec3 hot = vec3(1.0, 0.12, 0.30);
+      vec3 hotGlow = vec3(1.0, 0.5, 0.2);
+      float eBlend = smoothstep(0.0, 0.5, e);
+      col = mix(col, mix(hot, hotGlow, sin(u_time * 4.0 + t * 6.28) * 0.5 + 0.5), eBlend * 0.85);
+
+      // Cell borders
+      vec2 cellUV = fract(uv * u_gridSize);
+      float bx = smoothstep(0.0, 0.04, cellUV.x) * smoothstep(0.0, 0.04, 1.0 - cellUV.x);
+      float by = smoothstep(0.0, 0.04, cellUV.y) * smoothstep(0.0, 0.04, 1.0 - cellUV.y);
+      float border = bx * by;
+      // Border color depends on consistency
+      vec3 borderCol = mix(vec3(0.15, 0.05, 0.08), vec3(0.0), c);
+      col = mix(borderCol, col, 0.3 + border * 0.7);
+
+      // Young cells have a faint bright ring
+      float youth = max(0.0, 1.0 - a * 3.0);
+      col += vec3(0.15, 0.25, 0.4) * youth * border;
+
+      // Vignette
+      vec2 vc = uv - 0.5;
+      float vign = 1.0 - dot(vc, vc) * 0.6;
+      col *= vign;
+
+      // Dither to prevent banding
+      float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+      col += (n - 0.5) / 255.0 * 3.0;
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  function compileShader(src, type) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error('Shader error:', gl.getShaderInfoLog(s));
+      return null;
+    }
+    return s;
+  }
+
+  const vs = compileShader(vsrc, gl.VERTEX_SHADER);
+  const fs = compileShader(fsrc, gl.FRAGMENT_SHADER);
+  if (!vs || !fs) return;
+
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error('Link error:', gl.getProgramInfoLog(prog));
+    return;
+  }
+  gl.useProgram(prog);
+
+  const aPos = gl.getAttribLocation(prog, 'a_pos');
+  const uState = gl.getUniformLocation(prog, 'u_state');
+  const uTime = gl.getUniformLocation(prog, 'u_time');
+  const uRes = gl.getUniformLocation(prog, 'u_resolution');
+  const uGrid = gl.getUniformLocation(prog, 'u_gridSize');
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    gl.viewport(0, 0, W, H);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  function screenToGrid(sx, sy) {
+    return [
+      Math.floor((sx / W) * GRID),
+      Math.floor((1.0 - sy / H) * GRID)
+    ];
+  }
+
+  let pointerDown = false;
+  canvas.addEventListener('mousedown', (ev) => {
+    pointerDown = true;
+    const [gx, gy] = screenToGrid(ev.clientX, ev.clientY);
+    injectContradiction(gx, gy, 3 + Math.floor(Math.random() * 4));
+  });
+  canvas.addEventListener('mousemove', (ev) => {
+    if (!pointerDown) return;
+    const [gx, gy] = screenToGrid(ev.clientX, ev.clientY);
+    injectContradiction(gx, gy, 2 + Math.floor(Math.random() * 2));
+  });
+  canvas.addEventListener('mouseup', () => pointerDown = false);
+  canvas.addEventListener('mouseleave', () => pointerDown = false);
+
+  canvas.addEventListener('touchstart', (ev) => {
+    ev.preventDefault();
+    for (const t of ev.touches) {
+      const [gx, gy] = screenToGrid(t.clientX, t.clientY);
+      injectContradiction(gx, gy, 3 + Math.floor(Math.random() * 4));
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (ev) => {
+    ev.preventDefault();
+    for (const t of ev.touches) {
+      const [gx, gy] = screenToGrid(t.clientX, t.clientY);
+      injectContradiction(gx, gy, 2);
+    }
+  }, { passive: false });
+
+  initGrid();
+  let time = 0;
+  let autoTimer = 0;
+
+  function frame() {
+    time += 0.016;
+
+    updateGrid();
+    updateGrid();
+
+    autoTimer++;
+    if (autoTimer > 350 + Math.random() * 500) {
+      autoTimer = 0;
+      injectContradiction(
+        Math.floor(Math.random() * GRID),
+        Math.floor(Math.random() * GRID),
+        2 + Math.floor(Math.random() * 5)
+      );
+    }
+
+    uploadState();
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, stateTex);
+    gl.uniform1i(uState, 0);
+    gl.uniform1f(uTime, time);
+    gl.uniform2f(uRes, W, H);
+    gl.uniform1f(uGrid, GRID);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    requestAnimationFrame(frame);
+  }
+  frame();
+})();
+</script>
+</body>
+</html>

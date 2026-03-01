@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Machine</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #e6e1d6;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+#display {
+  display: block;
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+#contour {
+  display: block;
+  position: absolute;
+  top: 0; left: 0;
+}
+#ui {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  z-index: 10;
+  color: #4a4540;
+  font-size: 11px;
+  line-height: 1.6;
+  pointer-events: none;
+  user-select: none;
+}
+#ui .mode {
+  background: rgba(230, 225, 214, 0.9);
+  padding: 4px 8px;
+  display: inline-block;
+  pointer-events: auto;
+}
+#stats {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 10;
+  color: #8a8580;
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: right;
+  user-select: none;
+  pointer-events: none;
+}
+</style>
+</head>
+<body>
+<canvas id="display"></canvas>
+<canvas id="contour"></canvas>
+<div id="ui">
+  <div class="mode" id="modeLabel">RAIN (click/drag: focus rainfall)</div>
+  <div style="margin-top: 4px; opacity: 0.6;">space: toggle mode &middot; r: reset &middot; scroll: brush size</div>
+</div>
+<div id="stats">
+  <div id="dropCount">drops: 0</div>
+  <div id="erosionVol">eroded: 0</div>
+  <div id="elapsed">0:00</div>
+</div>
+<script>
+const SIM = 256;
+
+const displayCanvas = document.getElementById('display');
+const contourCanvas = document.getElementById('contour');
+const dCtx = displayCanvas.getContext('2d');
+const cCtx = contourCanvas.getContext('2d');
+
+// Offscreen canvas at sim resolution for terrain colors
+const simCanvas = document.createElement('canvas');
+simCanvas.width = SIM;
+simCanvas.height = SIM;
+const sCtx = simCanvas.getContext('2d');
+const simImageData = sCtx.createImageData(SIM, SIM);
+const simPixels = simImageData.data;
+
+let W, H, displaySize, ox, oy, pixScale;
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  displaySize = Math.min(W, H) - 40;
+  if (displaySize < 200) displaySize = Math.min(W, H);
+  pixScale = displaySize / SIM;
+
+  displayCanvas.width = displaySize;
+  displayCanvas.height = displaySize;
+  displayCanvas.style.width = displaySize + 'px';
+  displayCanvas.style.height = displaySize + 'px';
+
+  contourCanvas.width = W;
+  contourCanvas.height = H;
+
+  ox = Math.floor((W - displaySize) / 2);
+  oy = Math.floor((H - displaySize) / 2);
+
+  needsFullRedraw = true;
+}
+
+let heightmap = new Float32Array(SIM * SIM);
+let watermap = new Float32Array(SIM * SIM);
+let needsFullRedraw = true;
+
+let totalDrops = 0;
+let totalErosion = 0;
+let startTime = Date.now();
+let mode = 'rain';
+let brushSize = 8;
+let mouseDown = false;
+let mouseX = -1, mouseY = -1;
+
+function idx(x, y) { return y * SIM + x; }
+
+function hash(x, y, seed) {
+  let n = Math.sin(x * 127.1 + y * 311.7 + seed * 53.3) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+function smoothNoise(x, y, seed) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const a = hash(ix, iy, seed);
+  const b = hash(ix + 1, iy, seed);
+  const c = hash(ix, iy + 1, seed);
+  const d = hash(ix + 1, iy + 1, seed);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+
+function fbm(x, y, seed) {
+  return smoothNoise(x, y, seed) * 0.5
+       + smoothNoise(x * 2, y * 2, seed + 1) * 0.25
+       + smoothNoise(x * 4, y * 4, seed + 2) * 0.125;
+}
+
+function initTerrain() {
+  for (let y = 0; y < SIM; y++) {
+    for (let x = 0; x < SIM; x++) {
+      let h = 0;
+      h += 0.4  * fbm(x * 0.012, y * 0.012, 0);
+      h += 0.25 * fbm(x * 0.025, y * 0.025, 3.7);
+      h += 0.15 * fbm(x * 0.05,  y * 0.05,  7.1);
+      h += 0.08 * fbm(x * 0.1,   y * 0.1,   11.3);
+      const cx = (x / SIM - 0.5) * 2;
+      const cy = (y / SIM - 0.5) * 2;
+      h += (cx * cx + cy * cy) * 0.15;
+      const edgeDist = Math.min(x, y, SIM - 1 - x, SIM - 1 - y) / 20;
+      if (edgeDist < 1) h += (1 - edgeDist) * 0.5;
+      heightmap[idx(x, y)] = h;
+    }
+  }
+}
+
+// Hydraulic erosion constants
+const GRAVITY = 4;
+const EVAPORATE = 0.01;
+const CAPACITY = 8;
+const EROSION_RATE = 0.3;
+const DEPOSIT_RATE = 0.3;
+const MIN_SLOPE = 0.01;
+const INERTIA = 0.3;
+const MAX_STEPS = 80;
+
+function getHeight(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  if (ix < 0 || ix >= SIM - 1 || iy < 0 || iy >= SIM - 1) return 1;
+  const fx = x - ix, fy = y - iy;
+  const i = idx(ix, iy);
+  return heightmap[i] * (1 - fx) * (1 - fy)
+       + heightmap[i + 1] * fx * (1 - fy)
+       + heightmap[i + SIM] * (1 - fx) * fy
+       + heightmap[i + SIM + 1] * fx * fy;
+}
+
+function getGradient(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  if (ix < 1 || ix >= SIM - 2 || iy < 1 || iy >= SIM - 2) return [0, 0];
+  const fx = x - ix, fy = y - iy;
+  const i = idx(ix, iy);
+  const h00 = heightmap[i], h10 = heightmap[i + 1];
+  const h01 = heightmap[i + SIM], h11 = heightmap[i + SIM + 1];
+  return [
+    (h10 - h00) * (1 - fy) + (h11 - h01) * fy,
+    (h01 - h00) * (1 - fx) + (h11 - h10) * fx
+  ];
+}
+
+function erodeOneDrop(startX, startY) {
+  let x = startX, y = startY;
+  let dx = 0, dy = 0;
+  let water = 1, sed = 0, speed = 1;
+
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    if (ix < 1 || ix >= SIM - 2 || iy < 1 || iy >= SIM - 2) break;
+
+    const [gx, gy] = getGradient(x, y);
+    dx = dx * INERTIA - gx * (1 - INERTIA);
+    dy = dy * INERTIA - gy * (1 - INERTIA);
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len > 0) { dx /= len; dy /= len; }
+    else { dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
+
+    const nx = x + dx, ny = y + dy;
+    if (nx < 1 || nx >= SIM - 2 || ny < 1 || ny >= SIM - 2) break;
+
+    const hOld = getHeight(x, y);
+    const hNew = getHeight(nx, ny);
+    const dh = hNew - hOld;
+    const cap = Math.max(-dh, MIN_SLOPE) * speed * water * CAPACITY;
+
+    if (sed > cap || dh > 0) {
+      const deposit = dh > 0 ? Math.min(sed, dh) : (sed - cap) * DEPOSIT_RATE;
+      sed -= deposit;
+      const i = idx(ix, iy);
+      heightmap[i] += deposit * 0.5;
+      if (ix + 1 < SIM) heightmap[i + 1] += deposit * 0.15;
+      if (iy + 1 < SIM) heightmap[i + SIM] += deposit * 0.15;
+      if (ix + 1 < SIM && iy + 1 < SIM) heightmap[i + SIM + 1] += deposit * 0.1;
+    } else {
+      const erode = Math.min((cap - sed) * EROSION_RATE, -dh);
+      for (let ey = -1; ey <= 1; ey++) {
+        for (let ex = -1; ex <= 1; ex++) {
+          const px = ix + ex, py = iy + ey;
+          if (px >= 0 && px < SIM && py >= 0 && py < SIM) {
+            const w = (ex === 0 && ey === 0) ? 0.4 : 0.075;
+            heightmap[idx(px, py)] -= erode * w;
+          }
+        }
+      }
+      sed += erode;
+      totalErosion += erode;
+    }
+
+    watermap[idx(ix, iy)] += water * 0.1;
+    speed = Math.sqrt(Math.max(0, speed * speed + dh * GRAVITY));
+    water *= (1 - EVAPORATE);
+    x = nx; y = ny;
+    if (water < 0.01) break;
+  }
+  totalDrops++;
+}
+
+function simStep(drops) {
+  for (let i = 0; i < watermap.length; i++) watermap[i] *= 0.985;
+
+  for (let d = 0; d < drops; d++) {
+    let sx, sy;
+    if (mouseDown && mode === 'rain') {
+      const p = screenToSim(mouseX, mouseY);
+      sx = p.x + (Math.random() - 0.5) * brushSize * 2;
+      sy = p.y + (Math.random() - 0.5) * brushSize * 2;
+    } else {
+      sx = Math.random() * (SIM - 4) + 2;
+      sy = Math.random() * (SIM - 4) + 2;
+    }
+    erodeOneDrop(
+      Math.max(2, Math.min(SIM - 3, sx)),
+      Math.max(2, Math.min(SIM - 3, sy))
+    );
+  }
+}
+
+function screenToSim(sx, sy) {
+  return { x: (sx - ox) / pixScale, y: (sy - oy) / pixScale };
+}
+
+function raiseTerrain(cx, cy, radius, amount) {
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > radius) continue;
+      const px = Math.floor(cx + dx), py = Math.floor(cy + dy);
+      if (px < 0 || px >= SIM || py < 0 || py >= SIM) continue;
+      const f = 1 - dist / radius;
+      heightmap[idx(px, py)] += amount * f * f;
+    }
+  }
+}
+
+// Topo color ramp: low water -> greens -> tans -> browns -> grey peaks
+const COLOR_STOPS = [
+  [0.05, 65,  95,  130],
+  [0.12, 95,  125, 105],
+  [0.22, 135, 155, 110],
+  [0.32, 165, 170, 125],
+  [0.42, 185, 180, 140],
+  [0.52, 200, 190, 155],
+  [0.62, 192, 178, 152],
+  [0.72, 178, 163, 143],
+  [0.82, 162, 150, 135],
+  [1.0,  148, 138, 128],
+];
+
+function heightToColor(h) {
+  for (let i = 0; i < COLOR_STOPS.length; i++) {
+    if (h < COLOR_STOPS[i][0]) {
+      if (i === 0) return [COLOR_STOPS[0][1], COLOR_STOPS[0][2], COLOR_STOPS[0][3]];
+      const prev = COLOR_STOPS[i - 1], curr = COLOR_STOPS[i];
+      const t = (h - prev[0]) / (curr[0] - prev[0]);
+      return [
+        prev[1] + (curr[1] - prev[1]) * t,
+        prev[2] + (curr[2] - prev[2]) * t,
+        prev[3] + (curr[3] - prev[3]) * t,
+      ];
+    }
+  }
+  const last = COLOR_STOPS[COLOR_STOPS.length - 1];
+  return [last[1], last[2], last[3]];
+}
+
+function renderTerrain() {
+  for (let y = 0; y < SIM; y++) {
+    for (let x = 0; x < SIM; x++) {
+      const i = idx(x, y);
+      const h = heightmap[i];
+      const [r, g, b] = heightToColor(h);
+      const wt = Math.min(watermap[i], 3);
+      const p = i * 4;
+
+      if (wt > 0.05) {
+        const wf = Math.min(wt / 1.5, 1);
+        simPixels[p]     = r * (1 - wf * 0.6) + 55 * wf * 0.6;
+        simPixels[p + 1] = g * (1 - wf * 0.5) + 95 * wf * 0.5;
+        simPixels[p + 2] = b * (1 - wf * 0.3) + 165 * wf * 0.3;
+      } else {
+        simPixels[p]     = r;
+        simPixels[p + 1] = g;
+        simPixels[p + 2] = b;
+      }
+      simPixels[p + 3] = 255;
+    }
+  }
+  sCtx.putImageData(simImageData, 0, 0);
+  dCtx.imageSmoothingEnabled = false;
+  dCtx.drawImage(simCanvas, 0, 0, displaySize, displaySize);
+}
+
+function renderContours() {
+  cCtx.clearRect(0, 0, W, H);
+  const interval = 0.06;
+  const majorEvery = 5;
+
+  for (let y = 0; y < SIM - 1; y++) {
+    for (let x = 0; x < SIM - 1; x++) {
+      const i = idx(x, y);
+      const h00 = heightmap[i];
+      const h10 = heightmap[i + 1];
+      const h01 = heightmap[i + SIM];
+      const h11 = heightmap[i + SIM + 1];
+
+      const minH = Math.min(h00, h10, h01, h11);
+      const maxH = Math.max(h00, h10, h01, h11);
+      const startLvl = Math.ceil(minH / interval);
+      const endLvl = Math.floor(maxH / interval);
+
+      for (let lvl = startLvl; lvl <= endLvl; lvl++) {
+        const threshold = lvl * interval;
+        const isMajor = lvl % majorEvery === 0;
+
+        const bits = ((h00 >= threshold) ? 8 : 0)
+                   | ((h10 >= threshold) ? 4 : 0)
+                   | ((h11 >= threshold) ? 2 : 0)
+                   | ((h01 >= threshold) ? 1 : 0);
+        if (bits === 0 || bits === 15) continue;
+
+        const segs = marchSegments(bits, h00, h10, h01, h11, threshold);
+        cCtx.strokeStyle = isMajor ? 'rgba(60, 50, 40, 0.5)' : 'rgba(60, 50, 40, 0.15)';
+        cCtx.lineWidth = isMajor ? 1.2 : 0.5;
+
+        for (let s = 0; s < segs.length; s += 4) {
+          cCtx.beginPath();
+          cCtx.moveTo(ox + (x + segs[s])     * pixScale, oy + (y + segs[s + 1]) * pixScale);
+          cCtx.lineTo(ox + (x + segs[s + 2]) * pixScale, oy + (y + segs[s + 3]) * pixScale);
+          cCtx.stroke();
+        }
+      }
+    }
+  }
+}
+
+function lrp(a, b, t) {
+  const d = b - a;
+  return d === 0 ? 0.5 : (t - a) / d;
+}
+
+function marchSegments(bits, h00, h10, h01, h11, t) {
+  const top = lrp(h00, h10, t), bot = lrp(h01, h11, t);
+  const lft = lrp(h00, h01, t), rgt = lrp(h10, h11, t);
+  // Flat array: [x1,y1,x2,y2, ...]
+  switch (bits) {
+    case 1:  return [0, lft, bot, 1];
+    case 2:  return [bot, 1, 1, rgt];
+    case 3:  return [0, lft, 1, rgt];
+    case 4:  return [top, 0, 1, rgt];
+    case 5:  return [top, 0, 0, lft, bot, 1, 1, rgt];
+    case 6:  return [top, 0, bot, 1];
+    case 7:  return [top, 0, 0, lft];
+    case 8:  return [top, 0, 0, lft];
+    case 9:  return [top, 0, bot, 1];
+    case 10: return [top, 0, 1, rgt, 0, lft, bot, 1];
+    case 11: return [top, 0, 1, rgt];
+    case 12: return [0, lft, 1, rgt];
+    case 13: return [bot, 1, 1, rgt];
+    case 14: return [0, lft, bot, 1];
+    default: return [];
+  }
+}
+
+// Input
+contourCanvas.addEventListener('mousedown', e => {
+  mouseDown = true;
+  mouseX = e.clientX; mouseY = e.clientY;
+});
+contourCanvas.addEventListener('mousemove', e => {
+  mouseX = e.clientX; mouseY = e.clientY;
+  if (mouseDown && mode === 'raise') {
+    const p = screenToSim(mouseX, mouseY);
+    if (p.x > 0 && p.x < SIM && p.y > 0 && p.y < SIM) {
+      raiseTerrain(p.x, p.y, brushSize, 0.008);
+      needsFullRedraw = true;
+    }
+  }
+});
+contourCanvas.addEventListener('mouseup', () => mouseDown = false);
+contourCanvas.addEventListener('mouseleave', () => mouseDown = false);
+
+contourCanvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  mouseDown = true;
+  mouseX = e.touches[0].clientX; mouseY = e.touches[0].clientY;
+}, { passive: false });
+contourCanvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  mouseX = e.touches[0].clientX; mouseY = e.touches[0].clientY;
+  if (mode === 'raise') {
+    const p = screenToSim(mouseX, mouseY);
+    if (p.x > 0 && p.x < SIM && p.y > 0 && p.y < SIM) {
+      raiseTerrain(p.x, p.y, brushSize, 0.008);
+      needsFullRedraw = true;
+    }
+  }
+}, { passive: false });
+contourCanvas.addEventListener('touchend', () => mouseDown = false);
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    mode = mode === 'rain' ? 'raise' : 'rain';
+    document.getElementById('modeLabel').textContent =
+      mode === 'rain' ? 'RAIN (click/drag: focus rainfall)' : 'RAISE (click/drag: build terrain)';
+  }
+  if (e.code === 'KeyR') {
+    heightmap.fill(0);
+    watermap.fill(0);
+    totalDrops = 0;
+    totalErosion = 0;
+    startTime = Date.now();
+    initTerrain();
+    needsFullRedraw = true;
+  }
+});
+
+contourCanvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  brushSize = Math.max(2, Math.min(30, brushSize + (e.deltaY > 0 ? -1 : 1)));
+}, { passive: false });
+
+function updateStats() {
+  document.getElementById('dropCount').textContent = 'drops: ' + totalDrops.toLocaleString();
+  document.getElementById('erosionVol').textContent = 'eroded: ' + totalErosion.toFixed(1);
+  const sec = Math.floor((Date.now() - startTime) / 1000);
+  const min = Math.floor(sec / 60);
+  const s = sec % 60;
+  document.getElementById('elapsed').textContent = min + ':' + (s < 10 ? '0' : '') + s;
+}
+
+let frameCount = 0;
+let contourTimer = 0;
+
+function tick() {
+  simStep(12);
+  frameCount++;
+
+  if (frameCount % 3 === 0 || needsFullRedraw) {
+    renderTerrain();
+    needsFullRedraw = false;
+  }
+  contourTimer++;
+  if (contourTimer >= 20) {
+    renderContours();
+    contourTimer = 0;
+  }
+  if (frameCount % 15 === 0) updateStats();
+  requestAnimationFrame(tick);
+}
+
+resize();
+window.addEventListener('resize', resize);
+initTerrain();
+renderTerrain();
+renderContours();
+tick();
+</script>
+</body>
+</html>

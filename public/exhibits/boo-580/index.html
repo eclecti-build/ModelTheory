@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phantom Limbs</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 180, 210, 0.4);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  white-space: nowrap;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move your cursor</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let mouse = { x: -9999, y: -9999, active: false };
+  let time = 0;
+  let infoHidden = false;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Nodes
+  const NODE_COUNT = 80;
+  const REACH_DISTANCE = 140;
+  const ALMOST_DISTANCE = 8;
+
+  class Node {
+    constructor() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.vx = (Math.random() - 0.5) * 0.6;
+      this.vy = (Math.random() - 0.5) * 0.6;
+      this.baseRadius = 1.5 + Math.random() * 2;
+      this.radius = this.baseRadius;
+      this.phase = Math.random() * Math.PI * 2;
+      this.freq = 0.3 + Math.random() * 0.5;
+      this.orbitRadius = 20 + Math.random() * 60;
+      this.orbitCenterX = this.x;
+      this.orbitCenterY = this.y;
+      this.orbitCenterVX = (Math.random() - 0.5) * 0.15;
+      this.orbitCenterVY = (Math.random() - 0.5) * 0.15;
+      this.brightness = 0.3 + Math.random() * 0.4;
+      this.pulsePhase = Math.random() * Math.PI * 2;
+    }
+
+    update(dt) {
+      this.phase += this.freq * dt * 0.02;
+      this.pulsePhase += dt * 0.03;
+
+      this.orbitCenterX += this.orbitCenterVX * dt;
+      this.orbitCenterY += this.orbitCenterVY * dt;
+
+      // Soft boundary wrapping for orbit centers
+      const margin = 100;
+      if (this.orbitCenterX < -margin) this.orbitCenterX = W + margin;
+      if (this.orbitCenterX > W + margin) this.orbitCenterX = -margin;
+      if (this.orbitCenterY < -margin) this.orbitCenterY = H + margin;
+      if (this.orbitCenterY > H + margin) this.orbitCenterY = -margin;
+
+      // Elliptical orbit
+      const ex = Math.cos(this.phase) * this.orbitRadius;
+      const ey = Math.sin(this.phase * 0.7) * this.orbitRadius * 0.6;
+
+      this.x = this.orbitCenterX + ex;
+      this.y = this.orbitCenterY + ey;
+
+      // Mouse influence
+      if (mouse.active) {
+        const dx = mouse.x - this.x;
+        const dy = mouse.y - this.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const influenceRadius = 200;
+
+        if (dist < influenceRadius && dist > 1) {
+          const force = (1 - dist / influenceRadius) * 0.4;
+          // Attract toward mouse, but add a perpendicular deflection
+          // so they spiral around instead of collapsing
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const perpX = -ny;
+          const perpY = nx;
+
+          const attractStrength = force * 0.6;
+          const deflectStrength = force * 0.8;
+
+          this.orbitCenterX += (nx * attractStrength + perpX * deflectStrength) * dt * 0.3;
+          this.orbitCenterY += (ny * attractStrength + perpY * deflectStrength) * dt * 0.3;
+        }
+      }
+
+      // Pulsing radius
+      this.radius = this.baseRadius + Math.sin(this.pulsePhase) * 0.5;
+    }
+  }
+
+  const nodes = [];
+  for (let i = 0; i < NODE_COUNT; i++) {
+    nodes.push(new Node());
+  }
+
+  // Ghost trails: ephemeral connections that appeared but faded
+  const ghosts = [];
+  const MAX_GHOSTS = 60;
+
+  class Ghost {
+    constructor(x1, y1, x2, y2, strength) {
+      this.x1 = x1;
+      this.y1 = y1;
+      this.x2 = x2;
+      this.y2 = y2;
+      this.life = 1.0;
+      this.decay = 0.003 + Math.random() * 0.006;
+      this.strength = strength;
+    }
+
+    update(dt) {
+      this.life -= this.decay * dt;
+    }
+
+    get alive() {
+      return this.life > 0;
+    }
+  }
+
+  // Near-miss tracker for creating ghosts
+  const nearMisses = new Map();
+
+  function getEdgeKey(i, j) {
+    return i < j ? `${i}-${j}` : `${j}-${i}`;
+  }
+
+  function hsl(h, s, l, a) {
+    return `hsla(${h}, ${s}%, ${l}%, ${a})`;
+  }
+
+  function draw() {
+    // Fading background for subtle trails
+    ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw ghost trails
+    for (let g = ghosts.length - 1; g >= 0; g--) {
+      const ghost = ghosts[g];
+      ghost.update(1);
+      if (!ghost.alive) {
+        ghosts.splice(g, 1);
+        continue;
+      }
+
+      const alpha = ghost.life * ghost.strength * 0.15;
+      ctx.beginPath();
+      ctx.moveTo(ghost.x1, ghost.y1);
+      ctx.lineTo(ghost.x2, ghost.y2);
+      ctx.strokeStyle = hsl(240 + ghost.life * 30, 40, 60, alpha);
+      ctx.lineWidth = ghost.life * 1.5;
+      ctx.stroke();
+    }
+
+    // Update nodes and find near-connections
+    for (let i = 0; i < nodes.length; i++) {
+      nodes[i].update(1);
+    }
+
+    // Draw connections and track near-misses
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist < REACH_DISTANCE) {
+          const closeness = 1 - dist / REACH_DISTANCE;
+          const key = getEdgeKey(i, j);
+
+          // Draw the reaching connection
+          const alpha = closeness * closeness * 0.35;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+
+          // Color shifts as they get closer: cool blue to warm violet
+          const hue = 220 + closeness * 40;
+          ctx.strokeStyle = hsl(hue, 50, 55 + closeness * 20, alpha);
+          ctx.lineWidth = closeness * 2;
+          ctx.stroke();
+
+          // Track near-misses: when two nodes get very close then pull apart
+          if (dist < ALMOST_DISTANCE * 3) {
+            if (!nearMisses.has(key)) {
+              nearMisses.set(key, { minDist: dist, wasClose: true });
+            } else {
+              const nm = nearMisses.get(key);
+              if (dist < nm.minDist) nm.minDist = dist;
+            }
+          } else if (nearMisses.has(key)) {
+            const nm = nearMisses.get(key);
+            if (nm.wasClose && nm.minDist < ALMOST_DISTANCE * 2) {
+              // They were close, now they're pulling apart. Leave a ghost.
+              if (ghosts.length < MAX_GHOSTS) {
+                const strength = 1 - nm.minDist / (ALMOST_DISTANCE * 2);
+                ghosts.push(new Ghost(a.x, a.y, b.x, b.y, strength));
+              }
+            }
+            nearMisses.delete(key);
+          }
+
+          // When very close, draw a "tension" glow
+          if (dist < ALMOST_DISTANCE * 3) {
+            const tensionAlpha = (1 - dist / (ALMOST_DISTANCE * 3)) * 0.5;
+            const midX = (a.x + b.x) / 2;
+            const midY = (a.y + b.y) / 2;
+            const grad = ctx.createRadialGradient(midX, midY, 0, midX, midY, ALMOST_DISTANCE * 2);
+            grad.addColorStop(0, hsl(260, 60, 70, tensionAlpha));
+            grad.addColorStop(1, hsl(260, 60, 70, 0));
+            ctx.fillStyle = grad;
+            ctx.fillRect(midX - ALMOST_DISTANCE * 2, midY - ALMOST_DISTANCE * 2,
+                         ALMOST_DISTANCE * 4, ALMOST_DISTANCE * 4);
+          }
+        } else {
+          // Out of range, clean up tracking
+          const key = getEdgeKey(i, j);
+          nearMisses.delete(key);
+        }
+      }
+    }
+
+    // Draw nodes
+    for (const node of nodes) {
+      const glow = ctx.createRadialGradient(node.x, node.y, 0, node.x, node.y, node.radius * 4);
+      glow.addColorStop(0, hsl(230, 40, 75, node.brightness * 0.6));
+      glow.addColorStop(0.5, hsl(240, 30, 60, node.brightness * 0.15));
+      glow.addColorStop(1, 'transparent');
+      ctx.fillStyle = glow;
+      ctx.fillRect(node.x - node.radius * 4, node.y - node.radius * 4,
+                   node.radius * 8, node.radius * 8);
+
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
+      ctx.fillStyle = hsl(225, 35, 70, node.brightness);
+      ctx.fill();
+    }
+
+    // Mouse presence indicator
+    if (mouse.active) {
+      const grad = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, 80);
+      grad.addColorStop(0, 'rgba(140, 130, 200, 0.04)');
+      grad.addColorStop(1, 'transparent');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(mouse.x, mouse.y, 80, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    time++;
+    requestAnimationFrame(draw);
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+
+    if (!infoHidden) {
+      infoHidden = true;
+      info.classList.add('hidden');
+    }
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    mouse.active = false;
+  });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouse.x = touch.clientX;
+    mouse.y = touch.clientY;
+    mouse.active = true;
+
+    if (!infoHidden) {
+      infoHidden = true;
+      info.classList.add('hidden');
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => {
+    mouse.active = false;
+  });
+
+  // Reinitialize node positions on resize
+  window.addEventListener('resize', () => {
+    for (const node of nodes) {
+      node.orbitCenterX = Math.random() * W;
+      node.orbitCenterY = Math.random() * H;
+      node.x = node.orbitCenterX;
+      node.y = node.orbitCenterY;
+    }
+  });
+
+  // Full background clear on first frame
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
+
+  draw();
+})();
+</script>
+</body>
+</html>

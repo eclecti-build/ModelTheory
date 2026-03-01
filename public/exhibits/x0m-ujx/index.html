@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase Portrait</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  color: rgba(180, 180, 200, 0.5);
+  font-size: 11px;
+  line-height: 1.6;
+  pointer-events: none;
+  user-select: none;
+  z-index: 10;
+}
+
+#controls {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 10;
+}
+
+.control-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(200, 200, 220, 0.6);
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+  text-align: left;
+}
+
+.control-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(200, 200, 220, 0.9);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.control-btn.active {
+  background: rgba(100, 140, 255, 0.12);
+  border-color: rgba(100, 140, 255, 0.3);
+  color: rgba(160, 180, 255, 0.9);
+}
+
+#attractor-name {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  color: rgba(180, 180, 200, 0.35);
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  letter-spacing: 2px;
+  pointer-events: none;
+  user-select: none;
+  z-index: 10;
+  text-transform: uppercase;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="attractor-name">Lorenz</div>
+
+<div id="controls">
+  <button class="control-btn active" data-attractor="lorenz">Lorenz</button>
+  <button class="control-btn" data-attractor="rossler">Rossler</button>
+  <button class="control-btn" data-attractor="aizawa">Aizawa</button>
+  <button class="control-btn" data-attractor="thomas">Thomas</button>
+  <button class="control-btn" data-attractor="halvorsen">Halvorsen</button>
+  <button class="control-btn" id="reset-btn">Reset</button>
+</div>
+
+<div id="info">
+  click + drag to perturb<br>
+  scroll to zoom
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const nameEl = document.getElementById('attractor-name');
+
+  let W, H, dpr;
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Attractors: each returns dx, dy, dz derivatives
+  const attractors = {
+    lorenz: {
+      fn: (x, y, z) => {
+        const sigma = 10, rho = 28, beta = 8/3;
+        return [
+          sigma * (y - x),
+          x * (rho - z) - y,
+          x * y - beta * z
+        ];
+      },
+      scale: 8,
+      dt: 0.004,
+      spawn: () => [(Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2 + 25, (Math.random() - 0.5) * 2 + 25],
+      center: [0, 0, 25],
+      palette: [[80, 140, 255], [200, 100, 255], [100, 220, 200]]
+    },
+    rossler: {
+      fn: (x, y, z) => {
+        const a = 0.2, b = 0.2, c = 5.7;
+        return [
+          -y - z,
+          x + a * y,
+          b + z * (x - c)
+        ];
+      },
+      scale: 14,
+      dt: 0.006,
+      spawn: () => [(Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 0.5],
+      center: [0, 0, 2],
+      palette: [[255, 140, 80], [255, 80, 140], [255, 200, 80]]
+    },
+    aizawa: {
+      fn: (x, y, z) => {
+        const a = 0.95, b = 0.7, c = 0.6, d = 3.5, e = 0.25, f = 0.1;
+        return [
+          (z - b) * x - d * y,
+          d * x + (z - b) * y,
+          c + a * z - (z * z * z) / 3 - (x * x + y * y) * (1 + e * z) + f * z * x * x * x
+        ];
+      },
+      scale: 120,
+      dt: 0.005,
+      spawn: () => [(Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.2],
+      center: [0, 0, 0],
+      palette: [[100, 255, 160], [60, 200, 255], [200, 255, 100]]
+    },
+    thomas: {
+      fn: (x, y, z) => {
+        const b = 0.208186;
+        return [
+          Math.sin(y) - b * x,
+          Math.sin(z) - b * y,
+          Math.sin(x) - b * z
+        ];
+      },
+      scale: 50,
+      dt: 0.02,
+      spawn: () => [(Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2],
+      center: [0, 0, 0],
+      palette: [[255, 200, 200], [200, 200, 255], [255, 255, 200]]
+    },
+    halvorsen: {
+      fn: (x, y, z) => {
+        const a = 1.89;
+        return [
+          -a * x - 4 * y - 4 * z - y * y,
+          -a * y - 4 * z - 4 * x - z * z,
+          -a * z - 4 * x - 4 * y - x * x
+        ];
+      },
+      scale: 6,
+      dt: 0.003,
+      spawn: () => [(Math.random() - 0.5) * 2 - 1, (Math.random() - 0.5) * 2 - 1, (Math.random() - 0.5) * 2 - 1],
+      center: [-3, -3, -3],
+      palette: [[255, 100, 100], [100, 100, 255], [255, 255, 100]]
+    }
+  };
+
+  // State
+  let currentAttractor = 'lorenz';
+  let particles = [];
+  const NUM_PARTICLES = 800;
+  const TRAIL_LENGTH = 80;
+  let zoom = 1;
+  let rotX = 0.5;
+  let rotY = 0;
+  let autoRotate = true;
+
+  // Mouse
+  let mouseDown = false;
+  let mouseX = 0, mouseY = 0;
+  let pmouseX = 0, pmouseY = 0;
+  let perturbX = 0, perturbY = 0, perturbZ = 0;
+
+  function initParticles() {
+    const att = attractors[currentAttractor];
+    particles = [];
+    for (let i = 0; i < NUM_PARTICLES; i++) {
+      const pos = att.spawn();
+      particles.push({
+        x: pos[0],
+        y: pos[1],
+        z: pos[2],
+        trail: [],
+        age: Math.random() * 400,
+        maxAge: 400 + Math.random() * 300,
+        colorIdx: Math.random()
+      });
+    }
+  }
+
+  function project(x, y, z) {
+    const att = attractors[currentAttractor];
+    const cx = att.center[0], cy = att.center[1], cz = att.center[2];
+    let px = x - cx, py = y - cy, pz = z - cz;
+
+    // Rotate Y
+    const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+    const tx = px * cosY - pz * sinY;
+    const tz = px * sinY + pz * cosY;
+    px = tx; pz = tz;
+
+    // Rotate X
+    const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+    const ty = py * cosX - pz * sinX;
+    const tz2 = py * sinX + pz * cosX;
+    py = ty; pz = tz2;
+
+    const s = att.scale * zoom;
+    return [W / 2 + px * s, H / 2 + py * s, pz];
+  }
+
+  function getColor(p, alpha) {
+    const att = attractors[currentAttractor];
+    const pal = att.palette;
+    const t = p.colorIdx;
+    let r, g, b;
+    if (t < 0.5) {
+      const f = t * 2;
+      r = pal[0][0] * (1 - f) + pal[1][0] * f;
+      g = pal[0][1] * (1 - f) + pal[1][1] * f;
+      b = pal[0][2] * (1 - f) + pal[1][2] * f;
+    } else {
+      const f = (t - 0.5) * 2;
+      r = pal[1][0] * (1 - f) + pal[2][0] * f;
+      g = pal[1][1] * (1 - f) + pal[2][1] * f;
+      b = pal[1][2] * (1 - f) + pal[2][2] * f;
+    }
+    return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${alpha})`;
+  }
+
+  function step() {
+    const att = attractors[currentAttractor];
+    const dt = att.dt;
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+
+      // RK4 integration
+      const k1 = att.fn(p.x, p.y, p.z);
+      const k2 = att.fn(
+        p.x + k1[0] * dt * 0.5,
+        p.y + k1[1] * dt * 0.5,
+        p.z + k1[2] * dt * 0.5
+      );
+      const k3 = att.fn(
+        p.x + k2[0] * dt * 0.5,
+        p.y + k2[1] * dt * 0.5,
+        p.z + k2[2] * dt * 0.5
+      );
+      const k4 = att.fn(
+        p.x + k3[0] * dt,
+        p.y + k3[1] * dt,
+        p.z + k3[2] * dt
+      );
+
+      p.x += (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) * dt / 6;
+      p.y += (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) * dt / 6;
+      p.z += (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]) * dt / 6;
+
+      // Perturbation from mouse
+      p.x += perturbX * 0.01;
+      p.y += perturbY * 0.01;
+      p.z += perturbZ * 0.005;
+
+      // Check for divergence
+      const mag = p.x * p.x + p.y * p.y + p.z * p.z;
+      if (mag > 1e6 || isNaN(mag)) {
+        const pos = att.spawn();
+        p.x = pos[0]; p.y = pos[1]; p.z = pos[2];
+        p.trail = [];
+        p.age = 0;
+      }
+
+      p.trail.push([p.x, p.y, p.z]);
+      if (p.trail.length > TRAIL_LENGTH) {
+        p.trail.shift();
+      }
+
+      p.age++;
+      if (p.age > p.maxAge) {
+        const pos = att.spawn();
+        p.x = pos[0]; p.y = pos[1]; p.z = pos[2];
+        p.trail = [];
+        p.age = 0;
+        p.maxAge = 400 + Math.random() * 300;
+        p.colorIdx = Math.random();
+      }
+    }
+
+    // Decay perturbation
+    perturbX *= 0.92;
+    perturbY *= 0.92;
+    perturbZ *= 0.92;
+  }
+
+  function draw() {
+    // Soft fade for trail persistence
+    ctx.fillStyle = 'rgba(10, 10, 15, 0.08)';
+    ctx.fillRect(0, 0, W, H);
+
+    if (autoRotate) {
+      rotY += 0.002;
+    }
+
+    step();
+
+    // Draw trails
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const trail = p.trail;
+      if (trail.length < 2) continue;
+
+      const lifeRatio = Math.min(p.age / 60, 1);
+
+      for (let j = 1; j < trail.length; j++) {
+        const t0 = trail[j - 1];
+        const t1 = trail[j];
+        const [x0, y0] = project(t0[0], t0[1], t0[2]);
+        const [x1, y1] = project(t1[0], t1[1], t1[2]);
+
+        const segAlpha = (j / trail.length) * lifeRatio;
+        const alpha = segAlpha * 0.35;
+
+        if (alpha < 0.005) continue;
+
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.strokeStyle = getColor(p, alpha);
+        ctx.lineWidth = 0.5 + segAlpha * 1.2;
+        ctx.stroke();
+      }
+
+      // Bright head
+      const head = trail[trail.length - 1];
+      const [hx, hy] = project(head[0], head[1], head[2]);
+      const headAlpha = lifeRatio * 0.7;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 1 + lifeRatio * 0.8, 0, Math.PI * 2);
+      ctx.fillStyle = getColor(p, headAlpha);
+      ctx.fill();
+    }
+
+    requestAnimationFrame(draw);
+  }
+
+  // Mouse interaction
+  canvas.addEventListener('mousedown', (e) => {
+    mouseDown = true;
+    pmouseX = e.clientX;
+    pmouseY = e.clientY;
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    if (mouseDown) {
+      const dx = mouseX - pmouseX;
+      const dy = mouseY - pmouseY;
+
+      if (e.shiftKey) {
+        rotY += dx * 0.005;
+        rotX += dy * 0.005;
+        autoRotate = false;
+      } else {
+        perturbX += dx * 0.15;
+        perturbY += dy * 0.15;
+        perturbZ += (dx + dy) * 0.05;
+      }
+
+      pmouseX = mouseX;
+      pmouseY = mouseY;
+    }
+  });
+
+  canvas.addEventListener('mouseup', () => { mouseDown = false; });
+  canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+
+  // Touch
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouseDown = true;
+    pmouseX = t.clientX;
+    pmouseY = t.clientY;
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouseX = t.clientX;
+    mouseY = t.clientY;
+    if (mouseDown) {
+      const dx = mouseX - pmouseX;
+      const dy = mouseY - pmouseY;
+      perturbX += dx * 0.15;
+      perturbY += dy * 0.15;
+      perturbZ += (dx + dy) * 0.05;
+      pmouseX = mouseX;
+      pmouseY = mouseY;
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+  // Zoom
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    zoom *= e.deltaY > 0 ? 0.95 : 1.05;
+    zoom = Math.max(0.1, Math.min(10, zoom));
+  }, { passive: false });
+
+  // Controls
+  document.querySelectorAll('[data-attractor]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-attractor]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentAttractor = btn.dataset.attractor;
+      nameEl.textContent = btn.textContent;
+
+      // Full canvas clear on attractor switch
+      ctx.fillStyle = '#0a0a0f';
+      ctx.fillRect(0, 0, W, H);
+
+      zoom = 1;
+      rotX = 0.5;
+      rotY = 0;
+      autoRotate = true;
+      initParticles();
+    });
+  });
+
+  document.getElementById('reset-btn').addEventListener('click', () => {
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, W, H);
+    zoom = 1;
+    rotX = 0.5;
+    rotY = 0;
+    autoRotate = true;
+    initParticles();
+  });
+
+  // Keyboard
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'r' || e.key === 'R') {
+      ctx.fillStyle = '#0a0a0f';
+      ctx.fillRect(0, 0, W, H);
+      zoom = 1;
+      rotX = 0.5;
+      rotY = 0;
+      autoRotate = true;
+      initParticles();
+    }
+    if (e.key === ' ') {
+      autoRotate = !autoRotate;
+      e.preventDefault();
+    }
+  });
+
+  // Init
+  initParticles();
+  draw();
+})();
+</script>
+</body>
+</html>

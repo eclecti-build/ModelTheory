@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back and Forth Game</title>
+    <meta
+      name="description"
+      content="Play a small back-and-forth game on two finite structures and watch partial isomorphisms form."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;750&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Back and forth game exhibit">
+      <header class="top">
+        <div class="titleBlock">
+          <div class="kicker">A small logic game</div>
+          <h1>Back and Forth</h1>
+          <p class="sub">
+            Click a node on the left or right. You are Spoiler. The exhibit plays Duplicator and tries to
+            keep a partial isomorphism for <span class="mono">k</span> rounds.
+          </p>
+        </div>
+
+        <section class="controls" aria-label="Controls">
+          <div class="row">
+            <div class="field">
+              <label for="n">Nodes</label>
+              <input id="n" type="range" min="4" max="9" value="7" step="1" />
+              <output id="nOut" class="mono" for="n">7</output>
+            </div>
+            <div class="field">
+              <label for="p">Edge chance</label>
+              <input id="p" type="range" min="0" max="100" value="35" step="1" />
+              <output id="pOut" class="mono" for="p">0.35</output>
+            </div>
+            <div class="field">
+              <label for="c">Colors</label>
+              <input id="c" type="range" min="1" max="4" value="3" step="1" />
+              <output id="cOut" class="mono" for="c">3</output>
+            </div>
+            <div class="field">
+              <label for="k">Rounds (k)</label>
+              <input id="k" type="range" min="1" max="6" value="4" step="1" />
+              <output id="kOut" class="mono" for="k">4</output>
+            </div>
+          </div>
+
+          <div class="row buttons">
+            <button id="regen" type="button">New structures</button>
+            <button id="reset" type="button">Reset game</button>
+            <button id="swap" type="button">Swap sides</button>
+            <button id="hint" type="button">Hint</button>
+          </div>
+        </section>
+      </header>
+
+      <section class="stageWrap" aria-label="Game board">
+        <div class="status" role="status" aria-live="polite">
+          <div class="statusLeft">
+            <div class="pill" id="pill">Ready</div>
+            <div class="meta">
+              <span class="mono" id="roundsLeft">Rounds left: 4 of 4</span>
+              <span class="dot">·</span>
+              <span id="isoState">No moves yet</span>
+            </div>
+          </div>
+          <div class="statusRight">
+            <div class="small" id="solverState">Solver: idle</div>
+          </div>
+        </div>
+
+        <div class="stageFrame">
+          <svg id="stage" viewBox="0 0 1000 520" role="img" aria-label="Two finite structures">
+            <defs>
+              <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="3.5" result="b" />
+                <feColorMatrix
+                  in="b"
+                  type="matrix"
+                  values="
+                    1 0 0 0 0
+                    0 1 0 0 0
+                    0 0 1 0 0
+                    0 0 0 0.6 0"
+                  result="g"
+                />
+                <feMerge>
+                  <feMergeNode in="g" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <linearGradient id="bgSheen" x1="0" x2="1" y1="0" y2="1">
+                <stop offset="0" stop-color="rgba(255,255,255,0.06)" />
+                <stop offset="1" stop-color="rgba(255,255,255,0.00)" />
+              </linearGradient>
+            </defs>
+            <rect x="0" y="0" width="1000" height="520" class="stageBg" />
+            <g id="links"></g>
+            <g id="structures"></g>
+            <g id="nodes"></g>
+            <g id="labels"></g>
+          </svg>
+        </div>
+
+        <aside class="side" aria-label="Explanation and move log">
+          <div class="panel">
+            <h2>How to read it</h2>
+            <ul>
+              <li><strong>Nodes</strong> have colors. Edges are undirected.</li>
+              <li><strong>Your move</strong>: click any node in either structure.</li>
+              <li><strong>Response</strong>: Duplicator picks a node on the other side.</li>
+              <li><strong>Goal</strong>: after each round, the picked pairs should look the same on the chosen nodes.</li>
+            </ul>
+            <p class="small">
+              The solver only looks at this signature: a single edge relation and a single color label.
+              It is meant to be playable, not comprehensive.
+            </p>
+          </div>
+          <div class="panel">
+            <h2>Moves</h2>
+            <div id="log" class="log" aria-label="Move log"></div>
+          </div>
+        </aside>
+      </section>
+
+      <footer class="foot">
+        <div class="small">
+          Tip: Lower <span class="mono">k</span> if you want instant hints. With more rounds, the solver does more search.
+        </div>
+      </footer>
+
+      <noscript>
+        <div class="noscript">
+          This exhibit needs JavaScript.
+        </div>
+      </noscript>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

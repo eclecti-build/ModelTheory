@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interference Pattern</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #0a0a0f;
+    font-family: 'Courier New', monospace;
+    cursor: crosshair;
+  }
+  canvas {
+    display: block;
+    width: 100%; height: 100%;
+  }
+  #hint {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(180, 200, 255, 0.5);
+    font-size: 13px;
+    letter-spacing: 0.05em;
+    pointer-events: none;
+    transition: opacity 1.5s ease;
+    text-align: center;
+    line-height: 1.6;
+  }
+  #hint.hidden { opacity: 0; }
+  #count {
+    position: fixed;
+    top: 16px;
+    right: 20px;
+    color: rgba(180, 200, 255, 0.3);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click to place wave sources<br>watch them interfere</div>
+<div id="count"></div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const hint = document.getElementById('hint');
+  const countEl = document.getElementById('count');
+  const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
+
+  if (!gl) {
+    document.body.innerHTML = '<p style="color:#888;padding:40px;">WebGL not supported.</p>';
+    return;
+  }
+
+  const MAX_SOURCES = 32;
+  let sources = [];
+  let time = 0;
+  let hintVisible = true;
+
+  // Seed with a few initial sources
+  function seedSources() {
+    const cx = 0.5, cy = 0.5;
+    sources.push(
+      { x: cx - 0.15, y: cy, birth: 0 },
+      { x: cx + 0.15, y: cy, birth: 0 },
+      { x: cx, y: cy - 0.2, birth: 0 }
+    );
+  }
+
+  // Vertex shader: full-screen quad
+  const vsSource = `
+    attribute vec2 aPos;
+    void main() {
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  // Fragment shader: wave interference computation
+  const fsSource = `
+    precision highp float;
+    uniform vec2 uResolution;
+    uniform float uTime;
+    uniform int uNumSources;
+    uniform vec3 uSources[${MAX_SOURCES}]; // xy = position (0-1), z = birth time
+
+    // Attempt a soft palette
+    vec3 palette(float t) {
+      vec3 a = vec3(0.05, 0.05, 0.12);
+      vec3 b = vec3(0.4, 0.35, 0.5);
+      vec3 c = vec3(1.0, 1.0, 1.0);
+      vec3 d = vec3(0.0, 0.15, 0.35);
+      return a + b * cos(6.28318 * (c * t + d));
+    }
+
+    void main() {
+      vec2 uv = gl_FragCoord.xy / uResolution;
+      float aspect = uResolution.x / uResolution.y;
+      vec2 p = vec2(uv.x * aspect, uv.y);
+
+      float totalField = 0.0;
+      float energy = 0.0;
+
+      float waveSpeed = 0.35;
+      float frequency = 12.0;
+      float decay = 1.8;
+
+      for (int i = 0; i < ${MAX_SOURCES}; i++) {
+        if (i >= uNumSources) break;
+
+        vec2 src = vec2(uSources[i].x * aspect, uSources[i].y);
+        float birth = uSources[i].z;
+        float age = uTime - birth;
+        if (age < 0.0) continue;
+
+        float dist = distance(p, src);
+        float wavefront = age * waveSpeed;
+
+        // Only render waves that have reached this point
+        if (dist > wavefront) continue;
+
+        float amplitude = exp(-dist * decay) * exp(-age * 0.15);
+        float phase = dist * frequency - age * waveSpeed * frequency;
+        float wave = sin(phase) * amplitude;
+
+        totalField += wave;
+        energy += amplitude;
+      }
+
+      // Map the interference field to color
+      float normalized = totalField * 2.5;
+
+      // Constructive interference: bright peaks
+      // Destructive interference: dark nodes
+      vec3 col = palette(normalized * 0.5 + 0.5 + uTime * 0.02);
+
+      // Brighten based on energy (more sources overlapping = brighter)
+      col *= 0.6 + energy * 1.2;
+
+      // Add subtle glow at wave sources
+      for (int i = 0; i < ${MAX_SOURCES}; i++) {
+        if (i >= uNumSources) break;
+        vec2 src = vec2(uSources[i].x * aspect, uSources[i].y);
+        float d = distance(p, src);
+        float birth = uSources[i].z;
+        float age = uTime - birth;
+        float glow = 0.008 / (d * d + 0.002) * exp(-age * 0.3) * 0.08;
+        col += vec3(0.5, 0.6, 1.0) * glow;
+      }
+
+      // Darken edges (vignette)
+      float vig = 1.0 - 0.4 * length(uv - 0.5);
+      col *= vig;
+
+      // Tone map to avoid blowout
+      col = col / (1.0 + col);
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  function compileShader(src, type) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, src);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      console.error('Shader error:', gl.getShaderInfoLog(shader));
+      return null;
+    }
+    return shader;
+  }
+
+  const vs = compileShader(vsSource, gl.VERTEX_SHADER);
+  const fs = compileShader(fsSource, gl.FRAGMENT_SHADER);
+  const program = gl.createProgram();
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    console.error('Program link error:', gl.getProgramInfoLog(program));
+    return;
+  }
+
+  gl.useProgram(program);
+
+  // Full-screen triangle pair
+  const quad = new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+
+  const aPos = gl.getAttribLocation(program, 'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const uResolution = gl.getUniformLocation(program, 'uResolution');
+  const uTime = gl.getUniformLocation(program, 'uTime');
+  const uNumSources = gl.getUniformLocation(program, 'uNumSources');
+  const uSourceLocs = [];
+  for (let i = 0; i < MAX_SOURCES; i++) {
+    uSourceLocs.push(gl.getUniformLocation(program, `uSources[${i}]`));
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(canvas.clientWidth * dpr);
+    canvas.height = Math.floor(canvas.clientHeight * dpr);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  function addSource(nx, ny) {
+    if (sources.length >= MAX_SOURCES) {
+      // Remove oldest
+      sources.shift();
+    }
+    sources.push({ x: nx, y: ny, birth: time });
+
+    if (hintVisible) {
+      hintVisible = false;
+      hint.classList.add('hidden');
+    }
+  }
+
+  canvas.addEventListener('click', function(e) {
+    const rect = canvas.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = 1.0 - (e.clientY - rect.top) / rect.height;
+    addSource(nx, ny);
+  });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    for (let i = 0; i < e.touches.length; i++) {
+      const t = e.touches[i];
+      const nx = (t.clientX - rect.left) / rect.width;
+      const ny = 1.0 - (t.clientY - rect.top) / rect.height;
+      addSource(nx, ny);
+    }
+  }, { passive: false });
+
+  // Keyboard: press 'r' to reset, space to add random source
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'r' || e.key === 'R') {
+      sources = [];
+      time = 0;
+      seedSources();
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      addSource(Math.random(), Math.random());
+    }
+  });
+
+  seedSources();
+
+  let lastFrame = performance.now();
+
+  function render(now) {
+    const dt = Math.min((now - lastFrame) / 1000, 0.05);
+    lastFrame = now;
+    time += dt;
+
+    gl.uniform2f(uResolution, canvas.width, canvas.height);
+    gl.uniform1f(uTime, time);
+    gl.uniform1i(uNumSources, sources.length);
+
+    for (let i = 0; i < sources.length && i < MAX_SOURCES; i++) {
+      gl.uniform3f(uSourceLocs[i], sources[i].x, sources[i].y, sources[i].birth);
+    }
+
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    countEl.textContent = sources.length + ' source' + (sources.length !== 1 ? 's' : '');
+
+    requestAnimationFrame(render);
+  }
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

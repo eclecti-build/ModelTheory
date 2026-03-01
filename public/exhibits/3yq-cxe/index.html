@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Small Model Hunter</title>
+    <meta
+      name="description"
+      content="Pick a sentence, then hunt for a small model or countermodel."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Small Model Hunter</div>
+          <div class="subtitle">Finite structures. One relation E. One predicate P.</div>
+        </div>
+        <div class="status" id="status">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="statusText">Idle</span>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="panel">
+          <div class="block">
+            <label class="label" for="sentence">Sentence</label>
+            <select id="sentence" class="control"></select>
+            <div class="hint" id="sentenceHint"></div>
+          </div>
+
+          <div class="block row">
+            <div class="col">
+              <label class="label" for="goal">Goal</label>
+              <select id="goal" class="control">
+                <option value="refute">Find a countermodel</option>
+                <option value="satisfy">Find a model</option>
+              </select>
+            </div>
+            <div class="col">
+              <label class="label" for="maxN">Max size</label>
+              <div class="rangeWrap">
+                <input id="maxN" type="range" min="1" max="5" step="1" value="4" />
+                <div class="rangeValue"><span id="maxNValue">4</span></div>
+              </div>
+              <div class="hint">Exhaustive search for sizes 1 to 4. Size 5 uses random sampling.</div>
+            </div>
+          </div>
+
+          <div class="block row">
+            <button id="start" class="btn primary">Start hunt</button>
+            <button id="stop" class="btn" disabled>Stop</button>
+            <button id="randomize" class="btn" title="Show a random structure">Random</button>
+          </div>
+
+          <div class="block">
+            <div class="label">Result</div>
+            <div class="result" id="result">
+              <div class="resultLine"><span class="k">n</span><span class="v" id="rN">-</span></div>
+              <div class="resultLine"><span class="k">edges</span><span class="v" id="rE">-</span></div>
+              <div class="resultLine"><span class="k">P</span><span class="v" id="rP">-</span></div>
+              <div class="resultLine">
+                <span class="k">sentence</span><span class="v" id="rS">-</span>
+              </div>
+              <div class="resultLine">
+                <span class="k">truth</span><span class="v" id="rT">-</span>
+              </div>
+            </div>
+          </div>
+
+          <details class="block">
+            <summary class="label">How it works</summary>
+            <div class="hint">
+              We search finite structures on a domain {0..n-1}. The relation E is a directed edge.
+              The predicate P is a marked subset. The sentence is first order, with equality.
+              The hunter looks for the smallest structure that matches your goal.
+            </div>
+            <div class="hint">
+              Sound is optional. If your browser blocks audio, press Start again.
+            </div>
+          </details>
+
+          <div class="foot">
+            <div class="hint" id="progress">No search running.</div>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Visualization">
+          <canvas id="viz"></canvas>
+          <div class="overlay">
+            <div class="chip" id="chip">Click Start to search.</div>
+          </div>
+        </section>
+      </main>
+
+      <noscript>
+        <div class="noscript">This exhibit needs JavaScript.</div>
+      </noscript>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

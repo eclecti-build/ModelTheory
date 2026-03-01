@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jog Space</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  cursor: crosshair;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 180, 200, 0.4);
+  font: 11px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  transition: opacity 3s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click to place attractors. they fade.</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W, H;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Simplex-ish noise (fast 2D gradient noise)
+  const PERM = new Uint8Array(512);
+  const GRAD = [[1,1],[-1,1],[1,-1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]];
+  (function initPerm() {
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      const t = p[i]; p[i] = p[j]; p[j] = t;
+    }
+    for (let i = 0; i < 512; i++) PERM[i] = p[i & 255];
+  })();
+
+  function noise2d(x, y) {
+    const X = Math.floor(x) & 255;
+    const Y = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const aa = PERM[PERM[X] + Y] & 7;
+    const ab = PERM[PERM[X] + Y + 1] & 7;
+    const ba = PERM[PERM[X + 1] + Y] & 7;
+    const bb = PERM[PERM[X + 1] + Y + 1] & 7;
+    const g = (idx, fx, fy) => GRAD[idx][0] * fx + GRAD[idx][1] * fy;
+    const x1 = g(aa, xf, yf) * (1 - u) + g(ba, xf - 1, yf) * u;
+    const x2 = g(ab, xf, yf - 1) * (1 - u) + g(bb, xf - 1, yf - 1) * u;
+    return x1 * (1 - v) + x2 * v;
+  }
+
+  function fbm(x, y, octaves) {
+    let val = 0, amp = 1, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += noise2d(x * freq, y * freq) * amp;
+      max += amp;
+      amp *= 0.5;
+      freq *= 2.0;
+    }
+    return val / max;
+  }
+
+  // Curl noise for divergence-free flow
+  function curlNoise(x, y, t) {
+    const eps = 0.001;
+    const s = 0.0025;
+    const n1 = fbm(x * s, (y + eps) * s + t * 0.08, 4);
+    const n2 = fbm(x * s, (y - eps) * s + t * 0.08, 4);
+    const n3 = fbm((x + eps) * s, y * s + t * 0.08, 4);
+    const n4 = fbm((x - eps) * s, y * s + t * 0.08, 4);
+    const dx = (n1 - n2) / (2 * eps);
+    const dy = (n3 - n4) / (2 * eps);
+    return { x: dx, y: -dy };
+  }
+
+  // Particles
+  const NUM = 1200;
+  const particles = [];
+  const TRAIL_LEN = 40;
+
+  function spawnParticle() {
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      trail: [],
+      age: 0,
+      maxAge: 300 + Math.random() * 600,
+      speed: 0.6 + Math.random() * 1.2,
+      hueOff: Math.random() * 60 - 30,
+    };
+  }
+
+  for (let i = 0; i < NUM; i++) {
+    const p = spawnParticle();
+    p.age = Math.random() * p.maxAge;
+    particles.push(p);
+  }
+
+  // Attractors (user-placed)
+  const attractors = [];
+
+  canvas.addEventListener('click', (e) => {
+    attractors.push({
+      x: e.clientX,
+      y: e.clientY,
+      strength: 80 + Math.random() * 60,
+      life: 1.0,
+    });
+    // Fade the info text
+    const info = document.getElementById('info');
+    if (info) info.style.opacity = '0';
+  });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    attractors.push({
+      x: touch.clientX,
+      y: touch.clientY,
+      strength: 80 + Math.random() * 60,
+      life: 1.0,
+    });
+    const info = document.getElementById('info');
+    if (info) info.style.opacity = '0';
+  }, { passive: false });
+
+  // Color palette
+  function getColor(age, maxAge, hueOff, alpha) {
+    const lifeRatio = age / maxAge;
+    const fadeIn = Math.min(age / 20, 1);
+    const fadeOut = Math.max(1 - (age - maxAge + 60) / 60, 0);
+    const a = alpha * fadeIn * fadeOut;
+    // Shift hue over time -- deep blues, teals, purples, occasionally warm
+    const baseHue = 210 + lifeRatio * 40 + hueOff;
+    const sat = 50 + lifeRatio * 20;
+    const lit = 40 + (1 - lifeRatio) * 25;
+    return `hsla(${baseHue}, ${sat}%, ${lit}%, ${a.toFixed(3)})`;
+  }
+
+  let t = Math.random() * 1000;
+  let lastTime = 0;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = lastTime ? Math.min((now - lastTime) / 16.67, 3) : 1;
+    lastTime = now;
+    t += 0.008 * dt;
+
+    // Fade canvas
+    ctx.fillStyle = 'rgba(10, 10, 15, 0.06)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Update attractors
+    for (let i = attractors.length - 1; i >= 0; i--) {
+      attractors[i].life -= 0.0015 * dt;
+      if (attractors[i].life <= 0) {
+        attractors.splice(i, 1);
+      }
+    }
+
+    // Breathing field offset
+    const breathX = Math.sin(t * 0.3) * 50;
+    const breathY = Math.cos(t * 0.23) * 50;
+
+    for (let i = 0; i < NUM; i++) {
+      const p = particles[i];
+
+      // Curl noise velocity
+      const curl = curlNoise(p.x + breathX, p.y + breathY, t);
+      let vx = curl.x * p.speed * 1.5;
+      let vy = curl.y * p.speed * 1.5;
+
+      // Attractor influence
+      for (let j = 0; j < attractors.length; j++) {
+        const a = attractors[j];
+        const dx = a.x - p.x;
+        const dy = a.y - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) + 1;
+        const force = (a.strength * a.life) / (dist * 0.8);
+        // Spiral toward attractor (rotate 70 degrees)
+        const ang = Math.atan2(dy, dx) + 1.22;
+        vx += Math.cos(ang) * force * 0.1;
+        vy += Math.sin(ang) * force * 0.1;
+      }
+
+      p.x += vx * dt;
+      p.y += vy * dt;
+      p.age += dt;
+
+      // Store trail
+      p.trail.push({ x: p.x, y: p.y });
+      if (p.trail.length > TRAIL_LEN) p.trail.shift();
+
+      // Reset if off-screen or expired
+      if (p.age > p.maxAge || p.x < -40 || p.x > W + 40 || p.y < -40 || p.y > H + 40) {
+        const np = spawnParticle();
+        particles[i] = np;
+        continue;
+      }
+
+      // Draw trail
+      if (p.trail.length > 2) {
+        ctx.beginPath();
+        ctx.moveTo(p.trail[0].x, p.trail[0].y);
+        for (let k = 1; k < p.trail.length; k++) {
+          ctx.lineTo(p.trail[k].x, p.trail[k].y);
+        }
+        const trailAlpha = 0.25 + (p.speed - 0.6) * 0.15;
+        ctx.strokeStyle = getColor(p.age, p.maxAge, p.hueOff, trailAlpha);
+        ctx.lineWidth = 0.8 + p.speed * 0.3;
+        ctx.stroke();
+      }
+
+      // Draw head
+      const headAlpha = Math.min(p.age / 15, 1) * Math.max(1 - (p.age - p.maxAge + 40) / 40, 0);
+      if (headAlpha > 0.01) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 1.2 + p.speed * 0.4, 0, Math.PI * 2);
+        ctx.fillStyle = getColor(p.age, p.maxAge, p.hueOff, headAlpha * 0.8);
+        ctx.fill();
+      }
+    }
+
+    // Draw attractor halos
+    for (let j = 0; j < attractors.length; j++) {
+      const a = attractors[j];
+      const r = a.strength * a.life * 0.5;
+      const grad = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, r);
+      grad.addColorStop(0, `rgba(160, 180, 255, ${0.08 * a.life})`);
+      grad.addColorStop(1, 'rgba(160, 180, 255, 0)');
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

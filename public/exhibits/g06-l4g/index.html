@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0e;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 170, 155, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  transition: opacity 0.8s;
+}
+#epoch {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  color: rgba(180, 170, 155, 0.35);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">watch the strata dissolve</div>
+<div id="epoch">epoch 1</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const infoEl = document.getElementById('info');
+  const epochEl = document.getElementById('epoch');
+
+  let W, H, cols, rows;
+  const CELL = 3;
+  let grid = [];
+  let particles = [];
+  let epoch = 1;
+  let erosionProgress = 0;
+  let startTime = performance.now();
+  let infoFaded = false;
+
+  // Geological strata palettes. Each epoch picks from these layer schemes.
+  const strataPalettes = [
+    // Warm desert sandstone
+    ['#8B6914', '#C4A35A', '#D4B896', '#E8D5B7', '#A0522D', '#CD853F', '#DEB887', '#F5DEB3'],
+    // Deep ocean sediment
+    ['#1a2a3a', '#2d4a5e', '#3d6678', '#4a8090', '#1e3d4f', '#2b5566', '#3a7080', '#4d9099'],
+    // Volcanic basalt
+    ['#2d1b14', '#4a2d22', '#6b3a2a', '#8c4a33', '#3d2218', '#5a332a', '#7a4438', '#994f3a'],
+    // Limestone and chalk
+    ['#c8c0a8', '#d8d0b8', '#e0d8c4', '#e8e0d0', '#b8b098', '#d0c8b0', '#dcd4bc', '#e4dcc8'],
+    // Iron-rich laterite
+    ['#6b1a0a', '#8b2a12', '#a83a1a', '#c44a22', '#7a220e', '#993016', '#b8401e', '#d05028'],
+    // Glacial till (blues and grays)
+    ['#3a4a5a', '#4e6070', '#607888', '#728e9e', '#445566', '#586e80', '#6a8698', '#7c9aaa'],
+    // Petrified forest greens
+    ['#1a2e1a', '#2a4428', '#3a5a36', '#4a7044', '#224020', '#34562e', '#466c3c', '#588248'],
+    // Copper patina
+    ['#1a4a3a', '#2a6050', '#3a7868', '#4a9080', '#225544', '#34705a', '#468870', '#58a088'],
+  ];
+
+  // Fossil pattern types
+  const FOSSIL_NONE = 0;
+  const FOSSIL_SPIRAL = 1;    // ammonite
+  const FOSSIL_BRANCH = 2;    // fern / plant
+  const FOSSIL_RADIAL = 3;    // sea urchin
+  const FOSSIL_BONE = 4;      // bone fragment
+
+  let fossilMap = [];
+  let currentPalette = [];
+  let layerCount = 0;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cols = Math.ceil(W / CELL);
+    rows = Math.ceil(H / CELL);
+  }
+
+  function pickPalette() {
+    return strataPalettes[Math.floor(Math.random() * strataPalettes.length)];
+  }
+
+  function hexToRgb(hex) {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return [r, g, b];
+  }
+
+  function lerpColor(c1, c2, t) {
+    return [
+      c1[0] + (c2[0] - c1[0]) * t,
+      c1[1] + (c2[1] - c1[1]) * t,
+      c1[2] + (c2[2] - c1[2]) * t
+    ];
+  }
+
+  // Generate layered terrain with undulating strata
+  function generateTerrain() {
+    currentPalette = pickPalette();
+    layerCount = currentPalette.length;
+    grid = new Array(cols * rows);
+    fossilMap = new Uint8Array(cols * rows);
+
+    // Create wavy strata boundaries
+    const boundaries = [];
+    for (let l = 0; l < layerCount; l++) {
+      const boundary = new Float32Array(cols);
+      const baseY = (H / layerCount) * (l + 1);
+      const freq1 = 0.005 + Math.random() * 0.01;
+      const freq2 = 0.02 + Math.random() * 0.02;
+      const amp1 = 15 + Math.random() * 30;
+      const amp2 = 5 + Math.random() * 12;
+      const phase1 = Math.random() * Math.PI * 2;
+      const phase2 = Math.random() * Math.PI * 2;
+      for (let x = 0; x < cols; x++) {
+        boundary[x] = baseY
+          + Math.sin(x * freq1 + phase1) * amp1
+          + Math.sin(x * freq2 + phase2) * amp2;
+      }
+      boundaries.push(boundary);
+    }
+
+    // Fill grid cells with layer data
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const py = y * CELL;
+        let layer = layerCount - 1;
+        for (let l = 0; l < layerCount; l++) {
+          if (py < boundaries[l][x]) {
+            layer = l;
+            break;
+          }
+        }
+
+        // Slight color variation within each layer
+        const baseColor = hexToRgb(currentPalette[layer]);
+        const noise = (Math.random() - 0.5) * 18;
+        const color = [
+          Math.max(0, Math.min(255, baseColor[0] + noise)),
+          Math.max(0, Math.min(255, baseColor[1] + noise)),
+          Math.max(0, Math.min(255, baseColor[2] + noise))
+        ];
+
+        grid[y * cols + x] = {
+          alive: true,
+          color: color,
+          layer: layer,
+          hardness: 0.3 + Math.random() * 0.7 + (layer * 0.05),
+          erosionHP: 1.0
+        };
+      }
+    }
+
+    // Embed fossils
+    embedFossils();
+    particles = [];
+    erosionProgress = 0;
+  }
+
+  function embedFossils() {
+    const fossilCount = 3 + Math.floor(Math.random() * 6);
+    for (let f = 0; f < fossilCount; f++) {
+      const type = 1 + Math.floor(Math.random() * 4);
+      const cx = Math.floor(cols * 0.1 + Math.random() * cols * 0.8);
+      const cy = Math.floor(rows * 0.1 + Math.random() * rows * 0.8);
+      const size = 8 + Math.floor(Math.random() * 20);
+
+      switch (type) {
+        case FOSSIL_SPIRAL:
+          drawFossilSpiral(cx, cy, size);
+          break;
+        case FOSSIL_BRANCH:
+          drawFossilBranch(cx, cy, size);
+          break;
+        case FOSSIL_RADIAL:
+          drawFossilRadial(cx, cy, size);
+          break;
+        case FOSSIL_BONE:
+          drawFossilBone(cx, cy, size);
+          break;
+      }
+    }
+  }
+
+  function markFossil(x, y) {
+    if (x >= 0 && x < cols && y >= 0 && y < rows) {
+      const idx = y * cols + x;
+      fossilMap[idx] = 1;
+      if (grid[idx]) {
+        // Fossils are harder, lighter colored
+        grid[idx].hardness = Math.min(grid[idx].hardness + 0.6, 1.5);
+        grid[idx].color = [
+          Math.min(255, grid[idx].color[0] + 50),
+          Math.min(255, grid[idx].color[1] + 45),
+          Math.min(255, grid[idx].color[2] + 30)
+        ];
+      }
+    }
+  }
+
+  function drawFossilSpiral(cx, cy, size) {
+    const turns = 2 + Math.random() * 2;
+    const steps = size * 12;
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps;
+      const angle = t * turns * Math.PI * 2;
+      const r = t * size;
+      const x = Math.round(cx + Math.cos(angle) * r);
+      const y = Math.round(cy + Math.sin(angle) * r);
+      markFossil(x, y);
+      if (Math.random() < 0.3) markFossil(x + 1, y);
+      if (Math.random() < 0.3) markFossil(x, y + 1);
+    }
+  }
+
+  function drawFossilBranch(cx, cy, size) {
+    const angle = Math.random() * Math.PI * 2;
+    // Main stem
+    for (let i = 0; i < size; i++) {
+      const x = Math.round(cx + Math.cos(angle) * i);
+      const y = Math.round(cy + Math.sin(angle) * i);
+      markFossil(x, y);
+      // Side branches
+      if (i > 2 && i % 3 === 0) {
+        const bAngle = angle + (Math.random() > 0.5 ? 0.5 : -0.5);
+        const bLen = 2 + Math.floor(Math.random() * (size * 0.4));
+        for (let j = 0; j < bLen; j++) {
+          const bx = Math.round(x + Math.cos(bAngle) * j);
+          const by = Math.round(y + Math.sin(bAngle) * j);
+          markFossil(bx, by);
+        }
+      }
+    }
+  }
+
+  function drawFossilRadial(cx, cy, size) {
+    const spokes = 5 + Math.floor(Math.random() * 8);
+    for (let s = 0; s < spokes; s++) {
+      const angle = (s / spokes) * Math.PI * 2;
+      for (let r = 0; r < size; r++) {
+        const x = Math.round(cx + Math.cos(angle) * r);
+        const y = Math.round(cy + Math.sin(angle) * r);
+        markFossil(x, y);
+      }
+    }
+    // Center ring
+    for (let a = 0; a < 32; a++) {
+      const angle = (a / 32) * Math.PI * 2;
+      const r = size * 0.3;
+      markFossil(Math.round(cx + Math.cos(angle) * r), Math.round(cy + Math.sin(angle) * r));
+    }
+  }
+
+  function drawFossilBone(cx, cy, size) {
+    const angle = Math.random() * Math.PI;
+    // Shaft
+    for (let i = 0; i < size; i++) {
+      const x = Math.round(cx + Math.cos(angle) * i);
+      const y = Math.round(cy + Math.sin(angle) * i);
+      markFossil(x, y);
+      markFossil(x, y + 1);
+    }
+    // Knobs at each end
+    for (let a = 0; a < 16; a++) {
+      const t = (a / 16) * Math.PI * 2;
+      const r = size * 0.15;
+      markFossil(Math.round(cx + Math.cos(t) * r), Math.round(cy + Math.sin(t) * r));
+      const ex = Math.round(cx + Math.cos(angle) * size);
+      const ey = Math.round(cy + Math.sin(angle) * size);
+      markFossil(Math.round(ex + Math.cos(t) * r), Math.round(ey + Math.sin(t) * r));
+    }
+  }
+
+  // Erosion simulation
+  function erode() {
+    const erosionRate = 0.003;
+    const maxParticlesPerFrame = 80;
+    let newParticles = 0;
+    let totalAlive = 0;
+    let totalCells = cols * rows;
+
+    // Erode from top down and from exposed surfaces
+    for (let x = 0; x < cols; x++) {
+      for (let y = 0; y < rows; y++) {
+        const idx = y * cols + x;
+        const cell = grid[idx];
+        if (!cell || !cell.alive) continue;
+        totalAlive++;
+
+        // Check if this cell is exposed (has empty neighbor above or to the side)
+        let exposed = false;
+        if (y === 0) {
+          exposed = true;
+        } else {
+          const above = grid[(y - 1) * cols + x];
+          if (!above || !above.alive) exposed = true;
+          if (!exposed && x > 0) {
+            const left = grid[y * cols + (x - 1)];
+            if (!left || !left.alive) exposed = true;
+          }
+          if (!exposed && x < cols - 1) {
+            const right = grid[y * cols + (x + 1)];
+            if (!right || !right.alive) exposed = true;
+          }
+        }
+
+        if (!exposed) continue;
+
+        // Erode based on hardness
+        const rate = erosionRate / cell.hardness;
+        cell.erosionHP -= rate * (0.5 + Math.random());
+
+        if (cell.erosionHP <= 0) {
+          cell.alive = false;
+          // Spawn a falling particle
+          if (newParticles < maxParticlesPerFrame) {
+            particles.push({
+              x: x * CELL + CELL / 2,
+              y: y * CELL + CELL / 2,
+              vx: (Math.random() - 0.5) * 0.8,
+              vy: 0.2 + Math.random() * 0.5,
+              color: cell.color,
+              size: CELL * (0.5 + Math.random() * 0.5),
+              life: 1.0,
+              decay: 0.003 + Math.random() * 0.005
+            });
+            newParticles++;
+          }
+        }
+      }
+    }
+
+    erosionProgress = 1 - (totalAlive / totalCells);
+
+    // Check if terrain is mostly eroded
+    if (erosionProgress > 0.92) {
+      epoch++;
+      epochEl.textContent = 'epoch ' + epoch;
+      generateTerrain();
+    }
+  }
+
+  // Update falling particles
+  function updateParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.vy += 0.03; // gravity
+      p.vx *= 0.995; // drag
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life -= p.decay;
+      p.size *= 0.999;
+
+      if (p.life <= 0 || p.y > H + 20) {
+        particles.splice(i, 1);
+      }
+    }
+  }
+
+  // Render
+  function render() {
+    ctx.fillStyle = '#0a0a0e';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw terrain cells
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const cell = grid[y * cols + x];
+        if (!cell || !cell.alive) continue;
+
+        const c = cell.color;
+        const hp = cell.erosionHP;
+        // Cells near erosion glow slightly warmer
+        const glow = hp < 0.4 ? (1 - hp / 0.4) * 30 : 0;
+        const r = Math.min(255, c[0] + glow);
+        const g = Math.min(255, c[1] + glow * 0.5);
+        const b = Math.max(0, c[2] - glow * 0.3);
+        const alpha = 0.6 + hp * 0.4;
+
+        ctx.fillStyle = 'rgba(' + (r | 0) + ',' + (g | 0) + ',' + (b | 0) + ',' + alpha.toFixed(2) + ')';
+        ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+      }
+    }
+
+    // Draw particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const c = p.color;
+      ctx.globalAlpha = p.life * 0.8;
+      ctx.fillStyle = 'rgb(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ')';
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+    ctx.globalAlpha = 1.0;
+
+    // Subtle depth indicator line at erosion front
+    if (erosionProgress > 0.05 && erosionProgress < 0.9) {
+      const frontY = findErosionFront();
+      if (frontY > 0) {
+        const grad = ctx.createLinearGradient(0, frontY - 2, 0, frontY + 2);
+        grad.addColorStop(0, 'rgba(255, 200, 150, 0)');
+        grad.addColorStop(0.5, 'rgba(255, 200, 150, 0.06)');
+        grad.addColorStop(1, 'rgba(255, 200, 150, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, frontY - 2, W, 4);
+      }
+    }
+  }
+
+  function findErosionFront() {
+    // Sample a few columns to find the average topmost alive cell
+    let total = 0;
+    let count = 0;
+    const step = Math.max(1, Math.floor(cols / 20));
+    for (let x = 0; x < cols; x += step) {
+      for (let y = 0; y < rows; y++) {
+        if (grid[y * cols + x] && grid[y * cols + x].alive) {
+          total += y * CELL;
+          count++;
+          break;
+        }
+      }
+    }
+    return count > 0 ? total / count : -1;
+  }
+
+  // Main loop
+  function tick() {
+    erode();
+    updateParticles();
+    render();
+
+    // Fade info text after a few seconds
+    if (!infoFaded && performance.now() - startTime > 4000) {
+      infoEl.style.opacity = '0';
+      infoFaded = true;
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  // Init
+  resize();
+  generateTerrain();
+  tick();
+
+  window.addEventListener('resize', function() {
+    resize();
+    generateTerrain();
+  });
+})();
+</script>
+</body>
+</html>

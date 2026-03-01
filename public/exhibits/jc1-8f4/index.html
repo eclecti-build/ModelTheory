@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #07070a;
+  overflow: hidden;
+  cursor: crosshair;
+  -webkit-user-select: none;
+  user-select: none;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#hint {
+  position: fixed;
+  bottom: 20px;
+  width: 100%;
+  text-align: center;
+  color: rgba(255,255,255,0.10);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11px;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 5s;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">move to disturb</div>
+<script>
+'use strict';
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hintEl = document.getElementById('hint');
+
+const passages = [
+  "We had the experience but missed the meaning, and approach to the meaning restores the experience in a different form.",
+  "The only way to make sense out of change is to plunge into it, move with it, and join the dance.",
+  "Between the idea and the reality, between the motion and the act, falls the shadow.",
+  "I have spread my dreams under your feet; tread softly because you tread on my dreams.",
+  "What we call the beginning is often the end. And to make an end is to make a beginning.",
+  "The afternoon knows what the morning never suspected.",
+  "There is a crack in everything. That is how the light gets in.",
+  "The universe is made of stories, not of atoms.",
+  "We are what we pretend to be, so we must be careful about what we pretend to be.",
+  "One does not become enlightened by imagining figures of light, but by making the darkness conscious."
+];
+
+const chosenText = passages[Math.floor(Math.random() * passages.length)];
+
+let W, H, dpr;
+let glyphs = [];
+let frame = 0;
+
+const mouse = { x: -9999, y: -9999, px: -9999, py: -9999, vx: 0, vy: 0, active: false };
+let hintShown = true;
+
+// Lifecycle: the piece breathes between coherence and entropy
+// Phase slowly oscillates. At phase ~0 the text is coherent.
+// At phase ~1 entropy is high and letters drift apart.
+let breathPhase = 0;
+let breathSpeed = 0.00008;
+
+class Glyph {
+  constructor(char, homeX, homeY, fontSize, wordIndex) {
+    this.char = char;
+    this.homeX = homeX;
+    this.homeY = homeY;
+    this.x = homeX;
+    this.y = homeY;
+    this.vx = 0;
+    this.vy = 0;
+    this.fontSize = fontSize;
+    this.opacity = 0;
+    this.rotation = 0;
+    this.vr = 0;
+    this.wordIndex = wordIndex;
+
+    this.wanderAngle = Math.random() * Math.PI * 2;
+    this.wanderSpeed = 0.2 + Math.random() * 0.5;
+    this.mass = 0.7 + Math.random() * 0.6;
+    this.restlessness = 0.3 + Math.random() * 0.7;
+  }
+
+  update() {
+    // Breathing modulates the home pull vs. wander
+    const entropy = 0.5 + 0.5 * Math.sin(breathPhase * Math.PI * 2);
+
+    // Brownian drift, stronger during high entropy
+    this.wanderAngle += (Math.random() - 0.5) * 0.15;
+    const wander = 0.015 * this.wanderSpeed * (0.3 + entropy * 0.7) * this.restlessness;
+    this.vx += Math.cos(this.wanderAngle) * wander;
+    this.vy += Math.sin(this.wanderAngle) * wander;
+
+    // Slow global current
+    const currentAngle = frame * 0.001 + Math.sin(frame * 0.0003) * 1.2;
+    const currentStrength = 0.003 * (0.5 + entropy * 0.5);
+    this.vx += Math.cos(currentAngle) * currentStrength;
+    this.vy += Math.sin(currentAngle) * currentStrength;
+
+    // Home pull, stronger during low entropy
+    const dhx = this.homeX - this.x;
+    const dhy = this.homeY - this.y;
+    const homeDist = Math.sqrt(dhx * dhx + dhy * dhy);
+
+    const coherence = 1 - entropy;
+    const basePull = 0.00015 + coherence * 0.0008;
+    const pull = basePull * (1 + homeDist * 0.003);
+    this.vx += dhx * pull;
+    this.vy += dhy * pull;
+
+    // Mouse interaction
+    if (mouse.active) {
+      const mdx = this.x - mouse.x;
+      const mdy = this.y - mouse.y;
+      const mDistSq = mdx * mdx + mdy * mdy;
+      const radius = 140;
+
+      if (mDistSq < radius * radius && mDistSq > 1) {
+        const mDist = Math.sqrt(mDistSq);
+        const mouseSpeed = Math.sqrt(mouse.vx * mouse.vx + mouse.vy * mouse.vy);
+        const falloff = 1 - mDist / radius;
+        const force = falloff * falloff * Math.min(mouseSpeed * 0.25, 6) / this.mass;
+
+        this.vx += (mdx / mDist) * force;
+        this.vy += (mdy / mDist) * force;
+        this.vr += (Math.random() - 0.5) * force * 0.04;
+      }
+    }
+
+    // Subtle word-level cohesion: glyphs from the same word attract slightly
+    // (handled in main loop to avoid O(n^2) here)
+
+    // Damping
+    this.vx *= 0.965;
+    this.vy *= 0.965;
+    this.vr *= 0.955;
+
+    this.x += this.vx;
+    this.y += this.vy;
+    this.rotation += this.vr;
+
+    // Rotation decays toward zero at low entropy
+    if (coherence > 0.6) {
+      this.rotation *= 0.99;
+    }
+
+    // Opacity: fade in, then modulate with displacement
+    const targetAlpha = Math.max(0.08, 0.6 - homeDist * 0.0008);
+    this.opacity += (targetAlpha - this.opacity) * 0.03;
+
+    // Soft boundary: gentle push back from edges
+    const margin = 40;
+    if (this.x < margin) this.vx += (margin - this.x) * 0.002;
+    if (this.x > W - margin) this.vx += (W - margin - this.x) * 0.002;
+    if (this.y < margin) this.vy += (margin - this.y) * 0.002;
+    if (this.y > H - margin) this.vy += (H - margin - this.y) * 0.002;
+  }
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rotation);
+    ctx.globalAlpha = this.opacity;
+    ctx.fillText(this.char, 0, 0);
+    ctx.restore();
+  }
+}
+
+function layoutText() {
+  glyphs = [];
+
+  const baseFontSize = Math.min(W, H) * 0.03;
+  const fontSize = Math.max(14, Math.min(baseFontSize, 30));
+  const lineHeight = fontSize * 1.9;
+
+  ctx.font = `${fontSize}px Georgia, 'Times New Roman', serif`;
+
+  const words = chosenText.split(' ');
+  const maxWidth = Math.min(W * 0.72, 700);
+  const lines = [];
+  let currentLine = '';
+
+  for (const word of words) {
+    const testLine = currentLine ? currentLine + ' ' + word : word;
+    if (ctx.measureText(testLine).width > maxWidth && currentLine) {
+      lines.push(currentLine);
+      currentLine = word;
+    } else {
+      currentLine = testLine;
+    }
+  }
+  if (currentLine) lines.push(currentLine);
+
+  const totalHeight = lines.length * lineHeight;
+  const startY = (H - totalHeight) / 2 + fontSize * 0.35;
+
+  let wordIdx = 0;
+
+  for (let l = 0; l < lines.length; l++) {
+    const line = lines[l];
+    const lineWidth = ctx.measureText(line).width;
+    let x = (W - lineWidth) / 2;
+    const y = startY + l * lineHeight;
+
+    let inWord = false;
+
+    for (let c = 0; c < line.length; c++) {
+      const char = line[c];
+      const charWidth = ctx.measureText(char).width;
+
+      if (char === ' ') {
+        if (inWord) {
+          wordIdx++;
+          inWord = false;
+        }
+      } else {
+        inWord = true;
+        const g = new Glyph(char, x + charWidth / 2, y, fontSize, wordIdx);
+        // Start from scattered positions, converging inward
+        const scatter = Math.min(W, H) * 0.4;
+        g.x = g.homeX + (Math.random() - 0.5) * scatter;
+        g.y = g.homeY + (Math.random() - 0.5) * scatter;
+        g.opacity = 0;
+        glyphs.push(g);
+      }
+
+      x += charWidth;
+    }
+    if (inWord) {
+      wordIdx++;
+      inWord = false;
+    }
+  }
+}
+
+// Word cohesion: glyphs with same wordIndex gently attract each other
+function applyWordCohesion() {
+  if (glyphs.length === 0) return;
+
+  // Group by word
+  const wordMap = new Map();
+  for (const g of glyphs) {
+    if (!wordMap.has(g.wordIndex)) wordMap.set(g.wordIndex, []);
+    wordMap.get(g.wordIndex).push(g);
+  }
+
+  const entropy = 0.5 + 0.5 * Math.sin(breathPhase * Math.PI * 2);
+  const cohesionStrength = 0.00008 * (1 - entropy * 0.7);
+
+  for (const [, group] of wordMap) {
+    if (group.length < 2) continue;
+    // Compute centroid
+    let cx = 0, cy = 0;
+    for (const g of group) { cx += g.x; cy += g.y; }
+    cx /= group.length;
+    cy /= group.length;
+
+    for (const g of group) {
+      g.vx += (cx - g.x) * cohesionStrength;
+      g.vy += (cy - g.y) * cohesionStrength;
+    }
+  }
+}
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  layoutText();
+}
+
+function render() {
+  ctx.fillStyle = 'rgba(7, 7, 10, 0.45)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Update breathing
+  breathPhase += breathSpeed;
+
+  // Word cohesion pass
+  applyWordCohesion();
+
+  // Set up text rendering
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#d0cec8';
+
+  const fontSize = glyphs.length > 0 ? glyphs[0].fontSize : 20;
+  ctx.font = `${fontSize}px Georgia, 'Times New Roman', serif`;
+
+  // Update and draw
+  for (const g of glyphs) {
+    g.update();
+    g.draw();
+  }
+
+  // Update mouse velocity
+  mouse.vx = mouse.x - mouse.px;
+  mouse.vy = mouse.y - mouse.py;
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+
+  ctx.globalAlpha = 1;
+  frame++;
+
+  requestAnimationFrame(render);
+}
+
+// Input
+canvas.addEventListener('mousemove', (e) => {
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+  mouse.active = true;
+
+  if (hintShown) {
+    hintShown = false;
+    hintEl.style.opacity = '0';
+  }
+});
+
+canvas.addEventListener('mouseleave', () => {
+  mouse.active = false;
+});
+
+canvas.addEventListener('touchstart', (e) => {
+  const touch = e.touches[0];
+  mouse.px = touch.clientX;
+  mouse.py = touch.clientY;
+  mouse.x = touch.clientX;
+  mouse.y = touch.clientY;
+  mouse.active = true;
+
+  if (hintShown) {
+    hintShown = false;
+    hintEl.style.opacity = '0';
+  }
+}, { passive: true });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const touch = e.touches[0];
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+  mouse.x = touch.clientX;
+  mouse.y = touch.clientY;
+  mouse.active = true;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+  mouse.active = false;
+});
+
+let lastTap = 0;
+
+function scatter() {
+  for (const g of glyphs) {
+    g.vx += (Math.random() - 0.5) * 10;
+    g.vy += (Math.random() - 0.5) * 10;
+    g.vr += (Math.random() - 0.5) * 0.4;
+  }
+}
+
+canvas.addEventListener('dblclick', scatter);
+
+canvas.addEventListener('touchend', (e) => {
+  const now = Date.now();
+  if (now - lastTap < 300) scatter();
+  lastTap = now;
+});
+
+window.addEventListener('resize', resize);
+resize();
+
+// Initial clear
+ctx.fillStyle = '#07070a';
+ctx.fillRect(0, 0, W, H);
+
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #f5f0e8;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+}
+#text-field {
+  width: 90%;
+  max-width: 720px;
+  padding: 40px 20px;
+  line-height: 2.0;
+  font-size: clamp(16px, 2.8vw, 24px);
+  font-family: Georgia, 'Times New Roman', serif;
+  color: #2a2520;
+  user-select: none;
+  cursor: default;
+  position: relative;
+}
+.char {
+  display: inline;
+  transition: color 0.3s;
+  position: relative;
+}
+.char.decayed {
+  color: #b8a89a;
+}
+.char.deep-decayed {
+  color: #d5ccc0;
+}
+.char.gone {
+  color: #e8e0d4;
+}
+.word {
+  display: inline;
+  cursor: pointer;
+  position: relative;
+  border-radius: 2px;
+  padding: 0 1px;
+  transition: background 0.4s, box-shadow 0.4s;
+}
+.word:hover {
+  background: rgba(180, 140, 80, 0.08);
+}
+.word.pinned {
+  background: rgba(180, 140, 80, 0.12);
+  box-shadow: 0 0 12px rgba(180, 140, 80, 0.15);
+}
+.word.pinned .char,
+.word.pinned .char.decayed,
+.word.pinned .char.deep-decayed,
+.word.pinned .char.gone {
+  color: #5a4030 !important;
+}
+#status {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  color: #b8a89a;
+  pointer-events: none;
+  letter-spacing: 0.5px;
+}
+#cycle-bar {
+  position: fixed;
+  top: 0; left: 0;
+  height: 2px;
+  background: rgba(180, 140, 80, 0.3);
+  transition: width 0.5s linear;
+}
+.space {
+  display: inline;
+  white-space: pre;
+}
+</style>
+</head>
+<body>
+<div id="cycle-bar"></div>
+<div id="text-field"></div>
+<div id="status">click a word to hold it</div>
+
+<script>
+const passages = [
+  "We had the experience but missed the meaning. And approach to the meaning restores the experience in a different form.",
+  "The world is full of obvious things which nobody by any chance ever observes.",
+  "Everything we hear is an opinion, not a fact. Everything we see is a perspective, not the truth.",
+  "I must not fear. Fear is the mind-killer. Fear is the little-death that brings total obliteration.",
+  "The only way to deal with an unfree world is to become so absolutely free that your very existence is an act of rebellion.",
+  "Perhaps one did not want to be loved so much as to be understood.",
+  "There is no greater agony than bearing an untold story inside you.",
+  "In the middle of difficulty lies opportunity.",
+  "You do not need to leave your room. Remain sitting at your table and listen. The world will freely offer itself to you.",
+  "Every atom in your body came from a star that exploded. You are all stardust.",
+  "Time moves in one direction, memory in another.",
+  "The universe is made of stories, not of atoms.",
+  "What is real? How do you define real? If real is what you can feel, smell, taste, and see, then real is simply electrical signals interpreted by your brain.",
+  "Between stimulus and response there is a space. In that space is our freedom.",
+  "Not all those who wander are lost.",
+];
+
+const similarChars = {
+  'a': ['o', 'e', 'u', 'c', '@'],
+  'b': ['d', 'p', 'h', '6', 'q'],
+  'c': ['o', 'e', '(', '<', 'C'],
+  'd': ['b', 'p', 'cl', 'q', '6'],
+  'e': ['c', 'a', 'o', '3', 'E'],
+  'f': ['t', 'r', '7', 'F', '+'],
+  'g': ['q', 'p', '9', 'G', 'y'],
+  'h': ['n', 'b', 'k', 'H', 'li'],
+  'i': ['l', '!', '1', 'j', '|'],
+  'j': ['i', 'l', ';', 'J', ')'],
+  'k': ['h', 'x', 'K', 'l<', '>'],
+  'l': ['i', '1', '|', 'I', '/'],
+  'm': ['n', 'nn', 'rn', 'M', 'w'],
+  'n': ['m', 'h', 'r', 'N', 'u'],
+  'o': ['0', 'a', 'e', 'O', 'c'],
+  'p': ['b', 'd', 'q', 'P', '9'],
+  'q': ['p', 'g', 'Q', '9', 'd'],
+  'r': ['n', 't', 'v', 'R', 'i'],
+  's': ['z', '5', 'S', 'c', '$'],
+  't': ['f', '+', 'T', '7', 'l'],
+  'u': ['v', 'n', 'U', 'a', 'w'],
+  'v': ['u', 'w', 'V', 'y', '>'],
+  'w': ['v', 'vv', 'W', 'u', 'm'],
+  'x': ['k', '+', 'X', '*', 'z'],
+  'y': ['v', 'g', 'Y', 'j', 'u'],
+  'z': ['s', '2', 'Z', 'x', '7'],
+  'A': ['4', 'H', 'a', 'R', '/\\'],
+  'B': ['8', 'b', 'D', '3', 'P'],
+  'C': ['(', 'c', 'G', '<', 'O'],
+  'D': ['B', 'd', 'O', '0', 'P'],
+  'E': ['3', 'e', 'F', 'B', '='],
+  'F': ['f', 'E', '7', 'P', 'T'],
+  'G': ['6', 'g', 'C', 'O', 'Q'],
+  'H': ['h', 'N', 'M', '#', 'A'],
+  'I': ['1', 'i', 'l', '|', 'T'],
+  'J': ['j', 'J', ')', ']', 'i'],
+  'K': ['k', 'X', 'K', '|<', 'H'],
+  'L': ['l', '|', '1', 'I', '7'],
+  'M': ['m', 'N', 'W', 'H', 'nn'],
+  'N': ['n', 'H', 'M', 'Z', '|\\|'],
+  'O': ['0', 'o', 'Q', 'D', 'C'],
+  'P': ['p', 'R', 'D', 'B', '|>'],
+  'Q': ['O', 'q', 'G', '0', 'D'],
+  'R': ['r', 'P', 'B', 'K', 'A'],
+  'S': ['5', 's', '$', '2', 'Z'],
+  'T': ['t', '7', '+', 'I', 'Y'],
+  'U': ['u', 'V', 'U', 'J', 'O'],
+  'V': ['v', 'U', 'Y', '\\/', 'W'],
+  'W': ['w', 'VV', 'M', 'W', 'UU'],
+  'X': ['x', '*', '+', 'K', '%'],
+  'Y': ['y', 'V', 'T', '7', 'U'],
+  'Z': ['z', '2', '7', 'S', 'N'],
+};
+
+const DECAY_STAGES = 4;
+const CYCLE_DURATION = 18000;
+const CHAR_DECAY_INTERVAL = 80;
+
+let currentPassageIndex = 0;
+let charStates = [];
+let pinnedWords = new Set();
+let lastDecayTime = 0;
+let cycleStartTime = 0;
+let audioCtx = null;
+let oscillator = null;
+let gainNode = null;
+let audioStarted = false;
+
+function initAudio() {
+  if (audioStarted) return;
+  audioStarted = true;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    oscillator = audioCtx.createOscillator();
+    gainNode = audioCtx.createGain();
+    const filter = audioCtx.createBiquadFilter();
+    
+    oscillator.type = 'sine';
+    oscillator.frequency.value = 110;
+    filter.type = 'lowpass';
+    filter.frequency.value = 200;
+    filter.Q.value = 1;
+    gainNode.gain.value = 0;
+    
+    oscillator.connect(filter);
+    filter.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+    oscillator.start();
+
+    const lfo = audioCtx.createOscillator();
+    const lfoGain = audioCtx.createGain();
+    lfo.frequency.value = 0.08;
+    lfoGain.gain.value = 8;
+    lfo.connect(lfoGain);
+    lfoGain.connect(oscillator.frequency);
+    lfo.start();
+  } catch(e) {}
+}
+
+function updateAudio(integrityRatio) {
+  if (!audioCtx || !gainNode) return;
+  const targetGain = (1 - integrityRatio) * 0.03;
+  gainNode.gain.linearRampToValueAtTime(
+    targetGain,
+    audioCtx.currentTime + 0.1
+  );
+  if (oscillator) {
+    oscillator.frequency.linearRampToValueAtTime(
+      80 + integrityRatio * 60,
+      audioCtx.currentTime + 0.5
+    );
+  }
+}
+
+function buildPassage(text) {
+  const field = document.getElementById('text-field');
+  field.innerHTML = '';
+  charStates = [];
+  
+  const words = text.split(/(\s+)/);
+  let globalCharIndex = 0;
+  
+  words.forEach((word, wordIndex) => {
+    if (/^\s+$/.test(word)) {
+      const spaceEl = document.createElement('span');
+      spaceEl.className = 'space';
+      spaceEl.textContent = word;
+      field.appendChild(spaceEl);
+      for (let i = 0; i < word.length; i++) {
+        charStates.push({
+          original: word[i],
+          current: word[i],
+          stage: 0,
+          element: null,
+          wordIndex: -1,
+          isSpace: true
+        });
+        globalCharIndex++;
+      }
+    } else {
+      const wordEl = document.createElement('span');
+      wordEl.className = 'word';
+      wordEl.dataset.wordIndex = wordIndex;
+      
+      wordEl.addEventListener('click', () => {
+        initAudio();
+        const wIdx = parseInt(wordEl.dataset.wordIndex);
+        if (pinnedWords.has(wIdx)) {
+          pinnedWords.delete(wIdx);
+          wordEl.classList.remove('pinned');
+          charStates.forEach(cs => {
+            if (cs.wordIndex === wIdx) {
+              // Already decayed chars stay decayed
+            }
+          });
+        } else {
+          pinnedWords.add(wIdx);
+          wordEl.classList.add('pinned');
+          charStates.forEach(cs => {
+            if (cs.wordIndex === wIdx) {
+              cs.current = cs.original;
+              cs.stage = 0;
+              if (cs.element) {
+                cs.element.textContent = cs.original;
+                cs.element.className = 'char';
+              }
+            }
+          });
+        }
+        updateStatus();
+      });
+      
+      for (let i = 0; i < word.length; i++) {
+        const charEl = document.createElement('span');
+        charEl.className = 'char';
+        charEl.textContent = word[i];
+        wordEl.appendChild(charEl);
+        
+        charStates.push({
+          original: word[i],
+          current: word[i],
+          stage: 0,
+          element: charEl,
+          wordIndex: wordIndex,
+          isSpace: false,
+          decayDelay: Math.random() * 6000 + 1000
+        });
+        globalCharIndex++;
+      }
+      
+      field.appendChild(wordEl);
+    }
+  });
+}
+
+function getDecayedChar(original, stage) {
+  if (stage === 0) return original;
+  
+  const lower = original.toLowerCase();
+  const candidates = similarChars[original] || similarChars[lower];
+  
+  if (!candidates) {
+    if (stage >= 3) return '\u00B7';
+    if (stage >= 2) return '\u2022';
+    return original;
+  }
+  
+  if (stage === 1) {
+    const c = candidates[0];
+    return c.length === 1 ? c : c[0];
+  }
+  if (stage === 2) {
+    const c = candidates[Math.min(2, candidates.length - 1)];
+    return c.length === 1 ? c : c[0];
+  }
+  if (stage >= 3) {
+    return '\u00B7';
+  }
+  return original;
+}
+
+function decayTick(now) {
+  const elapsed = now - cycleStartTime;
+  
+  const decayable = charStates.filter(cs => 
+    !cs.isSpace && 
+    cs.stage < DECAY_STAGES && 
+    !pinnedWords.has(cs.wordIndex) &&
+    elapsed > cs.decayDelay
+  );
+  
+  if (decayable.length === 0) return;
+  
+  const progressFraction = Math.min(elapsed / CYCLE_DURATION, 1);
+  const decayCount = Math.ceil(1 + progressFraction * 3);
+  
+  for (let i = 0; i < decayCount && decayable.length > 0; i++) {
+    const idx = Math.floor(Math.random() * decayable.length);
+    const cs = decayable[idx];
+    cs.stage = Math.min(cs.stage + 1, DECAY_STAGES);
+    cs.current = getDecayedChar(cs.original, cs.stage);
+    
+    if (cs.element) {
+      cs.element.textContent = cs.current;
+      if (cs.stage === 1) cs.element.className = 'char decayed';
+      else if (cs.stage === 2) cs.element.className = 'char deep-decayed';
+      else if (cs.stage >= 3) cs.element.className = 'char gone';
+    }
+    
+    decayable.splice(idx, 1);
+  }
+}
+
+function getIntegrityRatio() {
+  const textChars = charStates.filter(cs => !cs.isSpace);
+  if (textChars.length === 0) return 1;
+  const intact = textChars.filter(cs => cs.stage === 0).length;
+  return intact / textChars.length;
+}
+
+function updateStatus() {
+  const ratio = getIntegrityRatio();
+  const pct = Math.round(ratio * 100);
+  const pinCount = pinnedWords.size;
+  const statusEl = document.getElementById('status');
+  
+  if (pinCount === 0) {
+    statusEl.textContent = `${pct}% intact`;
+  } else {
+    statusEl.textContent = `${pct}% intact \u00b7 ${pinCount} held`;
+  }
+}
+
+function checkCycleEnd(now) {
+  const elapsed = now - cycleStartTime;
+  const ratio = getIntegrityRatio();
+  
+  const bar = document.getElementById('cycle-bar');
+  bar.style.width = `${Math.min(100, (elapsed / CYCLE_DURATION) * 100)}%`;
+  
+  if (elapsed > CYCLE_DURATION && ratio < 0.15) {
+    nextPassage();
+  }
+}
+
+function nextPassage() {
+  pinnedWords.clear();
+  currentPassageIndex = (currentPassageIndex + 1) % passages.length;
+  
+  const field = document.getElementById('text-field');
+  field.style.opacity = '0';
+  field.style.transition = 'opacity 1s';
+  
+  setTimeout(() => {
+    buildPassage(passages[currentPassageIndex]);
+    cycleStartTime = performance.now();
+    field.style.opacity = '1';
+    updateStatus();
+  }, 1200);
+}
+
+function loop(now) {
+  if (now - lastDecayTime > CHAR_DECAY_INTERVAL) {
+    decayTick(now);
+    lastDecayTime = now;
+    updateStatus();
+    
+    const ratio = getIntegrityRatio();
+    updateAudio(ratio);
+  }
+  
+  checkCycleEnd(now);
+  requestAnimationFrame(loop);
+}
+
+function shufflePassages() {
+  for (let i = passages.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [passages[i], passages[j]] = [passages[j], passages[i]];
+  }
+}
+
+shufflePassages();
+buildPassage(passages[currentPassageIndex]);
+cycleStartTime = performance.now();
+updateStatus();
+requestAnimationFrame(loop);
+
+document.body.addEventListener('click', () => initAudio(), { once: true });
+</script>
+</body>
+</html>

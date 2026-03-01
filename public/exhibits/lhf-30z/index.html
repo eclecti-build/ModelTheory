@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Emergent Signal</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050505;
+            overflow: hidden;
+            font-family: 'Courier New', Courier, monospace;
+            cursor: crosshair;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated; 
+        }
+        #ui {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            color: rgba(100, 255, 218, 0.7);
+            pointer-events: none;
+            user-select: none;
+            font-size: 14px;
+            letter-spacing: 2px;
+            text-shadow: 0 0 10px rgba(100, 255, 218, 0.5);
+            opacity: 0;
+            animation: fadeIn 2s ease-out 1s forwards;
+            mix-blend-mode: screen;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">SIGNAL DETECTED // TOUCH TO INTERFERE</div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        // Simulation resolution divisor
+        const SCALE = 4;
+        
+        let width, height;
+        let grid, nextGrid;
+        let energy; 
+        let mouseX = -1000;
+        let mouseY = -1000;
+        let isMouseDown = false;
+        
+        function resize() {
+            width = Math.ceil(window.innerWidth / SCALE);
+            height = Math.ceil(window.innerHeight / SCALE);
+            canvas.width = width;
+            canvas.height = height;
+            initGrid();
+        }
+
+        function initGrid() {
+            const size = width * height;
+            grid = new Uint8Array(size);
+            nextGrid = new Uint8Array(size);
+            energy = new Float32Array(size);
+            
+            for (let i = 0; i < size; i++) {
+                grid[i] = Math.random() > 0.85 ? 1 : 0;
+                energy[i] = 0;
+            }
+        }
+
+        function step() {
+            const mx = Math.floor(mouseX / SCALE);
+            const my = Math.floor(mouseY / SCALE);
+            const size = width * height;
+            
+            // Influence Radius Squared
+            const rSq = 64; 
+
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const i = y * width + x;
+                    
+                    // 1. Energy Dynamics
+                    let e = energy[i];
+                    
+                    // Mouse Influence
+                    const dx = x - mx;
+                    const dy = y - my;
+                    if (dx*dx + dy*dy < rSq) {
+                        e = Math.min(e + 0.2, 1.0);
+                        if (isMouseDown) {
+                            grid[i] = Math.random() > 0.5 ? 1 : 0;
+                            e = 1.0;
+                        }
+                    }
+                    
+                    e *= 0.95; // Decay
+                    if (Math.random() < 0.0001) e = 1.0; // Spontaneous
+                    energy[i] = e;
+                    
+                    // 2. Cellular Automata
+                    // Neighbors (wrap-around)
+                    let neighbors = 0;
+                    const ym1 = (y - 1 + height) % height * width;
+                    const yp1 = (y + 1 + height) % height * width;
+                    const xm1 = (x - 1 + width) % width;
+                    const xp1 = (x + 1 + width) % width;
+                    
+                    neighbors += grid[ym1 + xm1];
+                    neighbors += grid[ym1 + x];
+                    neighbors += grid[ym1 + xp1];
+                    neighbors += grid[y * width + xm1];
+                    neighbors += grid[y * width + xp1];
+                    neighbors += grid[yp1 + xm1];
+                    neighbors += grid[yp1 + x];
+                    neighbors += grid[yp1 + xp1];
+                    
+                    const state = grid[i];
+                    
+                    // Rules based on energy
+                    // Low energy: Standard Life (Survive 2-3, Born 3)
+                    // High energy: Unstable (Survive 1-4, Born 2-4)
+                    let sMin = 2, sMax = 3, bMin = 3, bMax = 3;
+                    
+                    if (e > 0.3) {
+                         // Chaos
+                        sMin = 1; sMax = 4;
+                        bMin = 2; bMax = 4;
+                    }
+                    
+                    if (state === 1) {
+                        if (neighbors >= sMin && neighbors <= sMax) {
+                            nextGrid[i] = 1;
+                        } else {
+                            nextGrid[i] = 0;
+                        }
+                    } else {
+                        if (neighbors >= bMin && neighbors <= bMax) {
+                            nextGrid[i] = 1;
+                        } else {
+                            nextGrid[i] = 0;
+                        }
+                    }
+                }
+            }
+            
+            // Swap buffers
+            let temp = grid;
+            grid = nextGrid;
+            nextGrid = temp;
+        }
+
+        function draw() {
+            const imgData = ctx.getImageData(0, 0, width, height);
+            const data = new Uint32Array(imgData.data.buffer);
+            const size = width * height;
+            
+            for (let i = 0; i < size; i++) {
+                const state = grid[i];
+                const e = energy[i];
+                
+                // Colors in ABGR format (little-endian)
+                // Alpha is highest byte
+                
+                if (state === 1) {
+                    // Alive: Cyan to White
+                    // R: e*255, G: 200+e*55, B: 255
+                    const r = Math.floor(e * 255);
+                    const g = Math.floor(180 + e * 75);
+                    const b = 255;
+                    data[i] = (255 << 24) | (b << 16) | (g << 8) | r;
+                } else {
+                    // Dead: Black to Purple glow
+                    // R: e*60, G: 0, B: e*100
+                    const r = Math.floor(e * 60);
+                    const g = 0;
+                    const b = Math.floor(e * 100);
+                    data[i] = (255 << 24) | (b << 16) | (g << 8) | r;
+                }
+            }
+            
+            ctx.putImageData(imgData, 0, 0);
+        }
+
+        function loop() {
+            step();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        window.addEventListener('resize', resize);
+        
+        window.addEventListener('mousemove', e => {
+            const rect = canvas.getBoundingClientRect();
+             // Map screen coordinates to canvas coordinates
+             // Canvas is scaled by CSS to fill window
+             const scaleX = canvas.width / rect.width;
+             const scaleY = canvas.height / rect.height;
+             
+             // Logic coordinates (before /SCALE division in step())
+             // Actually, wait. 'mouseX' in step() is divided by SCALE.
+             // So here we should store raw window coordinates.
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+        
+        window.addEventListener('mousedown', () => isMouseDown = true);
+        window.addEventListener('mouseup', () => isMouseDown = false);
+        
+        window.addEventListener('touchmove', e => {
+            e.preventDefault();
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+        }, { passive: false });
+        
+        window.addEventListener('touchstart', e => {
+            e.preventDefault();
+            isMouseDown = true;
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+        }, { passive: false });
+        
+        window.addEventListener('touchend', () => {
+            isMouseDown = false;
+            mouseX = -1000;
+            mouseY = -1000;
+        });
+
+        // Start
+        resize();
+        loop();
+    </script>
+</body>
+</html>

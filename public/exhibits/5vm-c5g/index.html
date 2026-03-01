@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Model, Trying</title>
+    <meta
+      name="description"
+      content="A finite structure that keeps trying to satisfy a small theory. Toggle axioms and watch it struggle, then settle."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Tiny Model, Trying">
+      <canvas id="c" aria-label="Model canvas" role="img"></canvas>
+
+      <section class="hud" aria-label="Controls">
+        <header class="top">
+          <div class="title">
+            <div class="name">Tiny Model, Trying</div>
+            <div class="subtitle">A small theory. A restless finite structure.</div>
+          </div>
+
+          <div class="stats" aria-label="Live stats">
+            <div class="pill">
+              <span class="k">elements</span>
+              <span class="v" id="statN">0</span>
+            </div>
+            <div class="pill">
+              <span class="k">violations</span>
+              <span class="v" id="statV">0</span>
+            </div>
+            <div class="pill">
+              <span class="k">temperature</span>
+              <span class="v" id="statT">0</span>
+            </div>
+          </div>
+        </header>
+
+        <div class="panel">
+          <div class="row">
+            <label class="field">
+              <span class="label">Size</span>
+              <input id="size" type="range" min="6" max="48" step="1" value="18" />
+              <span class="mono" id="sizeVal">18</span>
+            </label>
+            <button id="reshuffle" class="btn">Reshuffle</button>
+            <button id="pause" class="btn ghost" aria-pressed="false">Pause</button>
+          </div>
+
+          <div class="grid" role="group" aria-label="Axioms">
+            <label class="check">
+              <input id="axIrreflexive" type="checkbox" checked />
+              <span>Irreflexive R</span>
+            </label>
+            <label class="check">
+              <input id="axSymmetric" type="checkbox" checked />
+              <span>Symmetric R</span>
+            </label>
+            <label class="check">
+              <input id="axNoIsolates" type="checkbox" checked />
+              <span>No isolates</span>
+            </label>
+            <label class="check">
+              <input id="axBipartite" type="checkbox" checked />
+              <span>Edge flips color</span>
+            </label>
+            <label class="check">
+              <input id="axPHasWitness" type="checkbox" />
+              <span>P has a witness</span>
+            </label>
+            <label class="check">
+              <input id="axTwoCycleFree" type="checkbox" />
+              <span>No 2-cycles on P</span>
+            </label>
+          </div>
+
+          <div class="row bottom">
+            <label class="check small">
+              <input id="showEdges" type="checkbox" checked />
+              <span>Show edges</span>
+            </label>
+            <label class="check small">
+              <input id="showLabels" type="checkbox" />
+              <span>Labels</span>
+            </label>
+            <label class="check small">
+              <input id="sound" type="checkbox" />
+              <span>Sound</span>
+            </label>
+            <div class="spacer"></div>
+            <button id="help" class="btn ghost">Help</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="modal" id="modal" aria-hidden="true" role="dialog" aria-label="Help">
+        <div class="card">
+          <div class="cardTop">
+            <div class="cardTitle">How to use</div>
+            <button id="close" class="btn ghost">Close</button>
+          </div>
+          <div class="cardBody">
+            <p>
+              This is a tiny model that is being edited by local search. Each dot is an element. Each line is the
+              relation R. Color is the unary predicate P.
+            </p>
+            <ul>
+              <li>Toggle axioms to change the theory.</li>
+              <li>Reshuffle to restart with new noise and layout.</li>
+              <li>Pause to stop the search (the model freezes).</li>
+            </ul>
+            <p class="fine">
+              The goal is not perfection. It is the feeling of a structure trying to become a model.
+            </p>
+          </div>
+        </div>
+        <button class="backdrop" id="backdrop" aria-label="Close help"></button>
+      </section>
+    </main>
+
+    <script src="./main.js" type="module"></script>
+  </body>
+</html>

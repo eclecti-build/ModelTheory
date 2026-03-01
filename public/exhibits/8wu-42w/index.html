@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Caustic Lattice</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #050508;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 210, 0.4);
+  font: 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0.04em;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 4s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move to guide the light</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+  if (!gl) {
+    document.body.innerHTML = '<p style="color:#aaa;text-align:center;margin-top:40vh;font-family:sans-serif">WebGL not available</p>';
+    return;
+  }
+
+  const isWebGL2 = gl instanceof WebGL2RenderingContext;
+  const info = document.getElementById('info');
+  setTimeout(() => { if (info) info.style.opacity = '0'; }, 5000);
+
+  let mouse = { x: 0.5, y: 0.5 };
+  let targetMouse = { x: 0.5, y: 0.5 };
+
+  canvas.addEventListener('mousemove', e => {
+    targetMouse.x = e.clientX / window.innerWidth;
+    targetMouse.y = 1.0 - e.clientY / window.innerHeight;
+  });
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    targetMouse.x = t.clientX / window.innerWidth;
+    targetMouse.y = 1.0 - t.clientY / window.innerHeight;
+  }, { passive: false });
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = window.innerWidth * dpr;
+    canvas.height = window.innerHeight * dpr;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const versionPrefix = isWebGL2 ? '#version 300 es\n' : '';
+  const attrIn = isWebGL2 ? 'in' : 'attribute';
+  const varyingOut = isWebGL2 ? 'out' : 'varying';
+  const varyingIn = isWebGL2 ? 'in' : 'varying';
+  const fragColorDecl = isWebGL2 ? 'out vec4 fragColor;\n' : '';
+  const fragColorName = isWebGL2 ? 'fragColor' : 'gl_FragColor';
+  const texFunc = isWebGL2 ? 'texture' : 'texture2D';
+
+  const vertSrc = `${versionPrefix}
+precision highp float;
+${attrIn} vec2 aPos;
+${varyingOut} vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+  const fragSrc = `${versionPrefix}
+precision highp float;
+${varyingIn} vec2 vUv;
+${fragColorDecl}
+uniform float uTime;
+uniform vec2 uResolution;
+uniform vec2 uMouse;
+
+#define PI 3.14159265359
+#define TAU 6.28318530718
+
+// Hash without sin, from Dave Hoskins
+vec3 hash33(vec3 p3) {
+  p3 = fract(p3 * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yxx) * p3.zyx);
+}
+
+float hash21(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+// Voronoi-based crystal lattice
+vec3 voronoi(vec2 uv, float scale, float timeShift) {
+  vec2 id = floor(uv * scale);
+  vec2 gv = fract(uv * scale);
+  
+  float minDist = 1e9;
+  float secondDist = 1e9;
+  vec2 closestId = vec2(0.0);
+  vec2 closestPoint = vec2(0.0);
+  
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 offset = vec2(float(x), float(y));
+      vec2 cellId = id + offset;
+      vec3 h = hash33(vec3(cellId, timeShift));
+      vec2 cellPoint = offset + 0.5 + 0.4 * sin(TAU * h.xy + uTime * (0.15 + h.z * 0.1)) - gv;
+      float d = dot(cellPoint, cellPoint);
+      
+      if (d < minDist) {
+        secondDist = minDist;
+        minDist = d;
+        closestId = cellId;
+        closestPoint = cellPoint;
+      } else if (d < secondDist) {
+        secondDist = d;
+      }
+    }
+  }
+  
+  return vec3(sqrt(minDist), sqrt(secondDist), hash21(closestId));
+}
+
+// Simulated refraction through crystal facets
+vec2 refract2D(vec2 uv, vec2 normal, float ior) {
+  float cosI = dot(uv, normal);
+  float sinT2 = ior * ior * (1.0 - cosI * cosI);
+  if (sinT2 > 1.0) return reflect(uv, normal);
+  return ior * uv - (ior * cosI + sqrt(abs(1.0 - sinT2))) * normal;
+}
+
+// Light caustic accumulation
+float causticLayer(vec2 uv, float scale, float speed, float timeOffset) {
+  float t = uTime * speed + timeOffset;
+  
+  vec3 v1 = voronoi(uv, scale, floor(t * 0.3));
+  vec3 v2 = voronoi(uv + vec2(0.3, 0.7), scale * 1.3, floor(t * 0.3) + 5.0);
+  
+  float edge1 = smoothstep(0.0, 0.15, v1.y - v1.x);
+  float edge2 = smoothstep(0.0, 0.15, v2.y - v2.x);
+  
+  // Caustic intensity from edge focusing
+  float caustic = pow(1.0 - edge1, 3.0) + pow(1.0 - edge2, 3.0) * 0.5;
+  
+  // Add bright focal points where cells meet
+  float focal = smoothstep(0.08, 0.0, v1.x) * 2.0;
+  focal += smoothstep(0.12, 0.0, v2.x) * 1.0;
+  
+  return caustic + focal * 0.3;
+}
+
+// Chromatic dispersion: slightly different refraction per color channel
+vec3 chromaticCaustic(vec2 uv, float scale, float speed, float timeOffset, vec2 lightDir) {
+  float dispersion = 0.008;
+  
+  float r = causticLayer(uv + lightDir * dispersion * 1.0, scale, speed, timeOffset);
+  float g = causticLayer(uv, scale, speed, timeOffset);
+  float b = causticLayer(uv - lightDir * dispersion * 1.0, scale, speed, timeOffset + 0.5);
+  
+  return vec3(r, g, b);
+}
+
+void main() {
+  vec2 uv = vUv;
+  float aspect = uResolution.x / uResolution.y;
+  vec2 st = (uv - 0.5) * vec2(aspect, 1.0);
+  
+  // Light direction from mouse
+  vec2 lightDir = normalize((uMouse - 0.5) * vec2(aspect, 1.0) + vec2(0.001));
+  float lightAngle = atan(lightDir.y, lightDir.x);
+  
+  // Warp UV based on light direction (simulates refraction shift)
+  float warpAmount = 0.03 + 0.02 * sin(uTime * 0.2);
+  vec2 warpedSt = st + lightDir * warpAmount * sin(dot(st, lightDir) * 8.0 + uTime * 0.4);
+  
+  // Multiple caustic layers at different scales and speeds
+  vec3 caustics = vec3(0.0);
+  
+  // Large-scale slow caustics (deep water feel)
+  caustics += chromaticCaustic(warpedSt, 4.0, 0.12, 0.0, lightDir) * 0.35;
+  
+  // Medium-scale caustics
+  caustics += chromaticCaustic(warpedSt * 1.1 + vec2(0.5), 7.0, 0.18, 3.0, lightDir) * 0.3;
+  
+  // Fine detail caustics
+  caustics += chromaticCaustic(warpedSt * 0.9 - vec2(0.3), 12.0, 0.25, 7.0, lightDir) * 0.2;
+  
+  // Very fine shimmering detail
+  caustics += chromaticCaustic(warpedSt * 1.2, 20.0, 0.35, 11.0, lightDir) * 0.1;
+  
+  // Color palette: cool blues shifting to warm highlights
+  vec3 baseColor = vec3(0.02, 0.03, 0.06);
+  vec3 midColor = vec3(0.05, 0.12, 0.22);
+  vec3 brightColor = vec3(0.35, 0.55, 0.75);
+  vec3 hotColor = vec3(0.7, 0.85, 1.0);
+  vec3 accentColor = vec3(0.4, 0.2, 0.6);
+  
+  // Map caustic intensity to color
+  float intensity = (caustics.r + caustics.g + caustics.b) / 3.0;
+  
+  vec3 color = baseColor;
+  color = mix(color, midColor, smoothstep(0.0, 0.3, intensity));
+  color = mix(color, brightColor, smoothstep(0.3, 0.7, intensity));
+  color = mix(color, hotColor, smoothstep(0.7, 1.2, intensity));
+  
+  // Chromatic separation adds color variety
+  vec3 chromatic = vec3(
+    caustics.r * brightColor.r + caustics.r * caustics.r * hotColor.r,
+    caustics.g * brightColor.g + caustics.g * caustics.g * hotColor.g * 0.9,
+    caustics.b * brightColor.b + caustics.b * caustics.b * (hotColor.b * 0.8 + accentColor.b * 0.3)
+  );
+  
+  color = mix(color, chromatic, 0.6);
+  
+  // Add subtle purple/violet shift in shadows for depth
+  float shadowMask = 1.0 - smoothstep(0.0, 0.4, intensity);
+  color += accentColor * shadowMask * 0.04;
+  
+  // Gentle radial vignette
+  float vignette = 1.0 - dot(st * 0.7, st * 0.7);
+  vignette = smoothstep(0.0, 1.0, vignette);
+  color *= vignette;
+  
+  // Mouse proximity glow: light source indicator
+  float mouseDist = length(st - (uMouse - 0.5) * vec2(aspect, 1.0));
+  float mouseGlow = exp(-mouseDist * mouseDist * 8.0) * 0.08;
+  color += vec3(0.4, 0.5, 0.7) * mouseGlow;
+  
+  // Subtle pulsing global brightness tied to light angle
+  float pulse = 1.0 + 0.03 * sin(uTime * 0.5 + lightAngle);
+  color *= pulse;
+  
+  // Tone mapping (simple Reinhard)
+  color = color / (1.0 + color);
+  
+  // Gamma correction
+  color = pow(color, vec3(1.0 / 2.2));
+  
+  ${fragColorName} = vec4(color, 1.0);
+}`;
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error('Shader compile error:', gl.getShaderInfoLog(s));
+      console.error('Source:', src);
+      return null;
+    }
+    return s;
+  }
+
+  const vs = compileShader(gl.VERTEX_SHADER, vertSrc);
+  const fs = compileShader(gl.FRAGMENT_SHADER, fragSrc);
+  if (!vs || !fs) return;
+
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error('Link error:', gl.getProgramInfoLog(prog));
+    return;
+  }
+  gl.useProgram(prog);
+
+  const posLoc = gl.getAttribLocation(prog, 'aPos');
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(posLoc);
+  gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+  const uTime = gl.getUniformLocation(prog, 'uTime');
+  const uResolution = gl.getUniformLocation(prog, 'uResolution');
+  const uMouse = gl.getUniformLocation(prog, 'uMouse');
+
+  const startTime = performance.now();
+
+  function frame() {
+    const t = (performance.now() - startTime) * 0.001;
+
+    // Smooth mouse follow
+    mouse.x += (targetMouse.x - mouse.x) * 0.04;
+    mouse.y += (targetMouse.y - mouse.y) * 0.04;
+
+    gl.uniform1f(uTime, t);
+    gl.uniform2f(uResolution, canvas.width, canvas.height);
+    gl.uniform2f(uMouse, mouse.x, mouse.y);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    requestAnimationFrame(frame);
+  }
+
+  frame();
+})();
+</script>
+</body>
+</html>

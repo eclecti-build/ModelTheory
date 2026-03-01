@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>City of Breath</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #111;
+            overflow: hidden;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: rgba(0, 0, 0, 0.8);
+            color: #fff;
+            z-index: 10;
+            cursor: pointer;
+            transition: opacity 0.5s ease;
+        }
+        #overlay.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+        .instruction {
+            text-align: center;
+        }
+        h1 {
+            font-size: 2rem;
+            margin-bottom: 1rem;
+            letter-spacing: 0.2rem;
+            text-transform: uppercase;
+        }
+        p {
+            font-size: 1rem;
+            opacity: 0.7;
+        }
+        #loading {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            color: #fff;
+            font-size: 12px;
+            opacity: 0.5;
+        }
+    </style>
+</head>
+<body>
+    <div id="overlay">
+        <div class="instruction">
+            <h1>City of Breath</h1>
+            <p>Click to Initialize Simulation</p>
+        </div>
+    </div>
+    <div id="canvas-container"></div>
+    <div id="loading">Loading modules...</div>
+
+    <script type="module">
+        import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+        // --- Configuration ---
+        const CONFIG = {
+            gridSize: 40,
+            cubeSize: 0.8,
+            spacing: 1.0,
+            speed: 0.002,
+            noiseScale: 0.1,
+            baseHeight: 2,
+            maxHeight: 10,
+            colorLow: new THREE.Color(0x222222),
+            colorHigh: new THREE.Color(0x00ffff),
+            rippleDecay: 0.95,
+            rippleSpeed: 0.2
+        };
+
+        // --- State ---
+        let scene, camera, renderer, mesh;
+        let time = 0;
+        let ripples = []; // {x, z, strength, radius}
+        let audioCtx, oscillator, gainNode;
+        let isAudioInit = false;
+        let mouse = new THREE.Vector2();
+        let raycaster = new THREE.Raycaster();
+        let plane; // Invisible plane for raycasting
+        const dummy = new THREE.Object3D();
+        const _color = new THREE.Color();
+
+        // --- Simple Noise Implementation ---
+        // Based on a simple pseudo-random hash
+        function hash(x, z) {
+            let n = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+            return n - Math.floor(n);
+        }
+        
+        function noise(x, z) {
+            let i = Math.floor(x);
+            let j = Math.floor(z);
+            let u = x - i;
+            let v = z - j;
+            
+            // Cubic interpolation
+            u = u * u * (3.0 - 2.0 * u);
+            v = v * v * (3.0 - 2.0 * v);
+            
+            let a = hash(i, j);
+            let b = hash(i + 1, j);
+            let c = hash(i, j + 1);
+            let d = hash(i + 1, j + 1);
+            
+            return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+        }
+
+        // --- Initialization ---
+        function init() {
+            const container = document.getElementById('canvas-container');
+            document.getElementById('loading').style.display = 'none';
+
+            // Scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x111111);
+            scene.fog = new THREE.FogExp2(0x111111, 0.03);
+
+            // Camera (Isometric)
+            const aspect = window.innerWidth / window.innerHeight;
+            const d = 30;
+            camera = new THREE.OrthographicCamera(-d * aspect, d * aspect, d, -d, 1, 1000);
+            camera.position.set(40, 40, 40);
+            camera.lookAt(scene.position);
+
+            // Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            container.appendChild(renderer.domElement);
+
+            // Lights
+            const ambientLight = new THREE.AmbientLight(0x404040);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+            directionalLight.position.set(10, 20, 10);
+            scene.add(directionalLight);
+
+            // Geometry
+            const geometry = new THREE.BoxGeometry(CONFIG.cubeSize, 1, CONFIG.cubeSize);
+            // Move pivot to bottom
+            geometry.translate(0, 0.5, 0); 
+            
+            const material = new THREE.MeshPhongMaterial({ 
+                color: 0xffffff,
+                flatShading: true
+            });
+
+            // Instanced Mesh
+            const count = CONFIG.gridSize * CONFIG.gridSize;
+            mesh = new THREE.InstancedMesh(geometry, material, count);
+            mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            scene.add(mesh);
+
+            // Raycasting Plane
+            plane = new THREE.Mesh(
+                new THREE.PlaneGeometry(100, 100).rotateX(-Math.PI / 2),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            scene.add(plane);
+
+            // Events
+            window.addEventListener('resize', onWindowResize);
+            document.addEventListener('mousemove', onMouseMove);
+            document.getElementById('overlay').addEventListener('click', startExperience);
+
+            // Start Loop
+            renderer.setAnimationLoop(animate);
+        }
+
+        function startExperience() {
+            const overlay = document.getElementById('overlay');
+            overlay.classList.add('hidden');
+            
+            if (!isAudioInit) {
+                initAudio();
+                isAudioInit = true;
+            }
+        }
+
+        function initAudio() {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+                
+                // Drone Oscillator
+                oscillator = audioCtx.createOscillator();
+                oscillator.type = 'sine';
+                oscillator.frequency.value = 110; // A2
+
+                gainNode = audioCtx.createGain();
+                gainNode.gain.value = 0.05;
+
+                oscillator.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                oscillator.start();
+            } catch (e) {
+                console.warn('Audio init failed', e);
+            }
+        }
+
+        function onWindowResize() {
+            const aspect = window.innerWidth / window.innerHeight;
+            const d = 30;
+            
+            camera.left = -d * aspect;
+            camera.right = d * aspect;
+            camera.top = d;
+            camera.bottom = -d;
+            
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function onMouseMove(event) {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            if (isAudioInit) {
+                // Modulate audio based on mouse X
+                const freq = 110 + (mouse.x + 1) * 55; // 110Hz to 220Hz
+                if(oscillator) oscillator.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.1);
+            }
+            
+            // Create ripple on movement
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObject(plane);
+            
+            if (intersects.length > 0) {
+                const point = intersects[0].point;
+                // Only add ripple if moved significantly or enough time passed?
+                // For now, just add one per frame if moving? No, that's too much.
+                // Let's rely on the animate loop to sample the mouse position.
+            }
+        }
+
+        function animate(t) {
+            time = t * 0.001;
+            
+            // Update ripples logic
+            // Add new ripple at mouse position if interacting
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObject(plane);
+            
+            if (intersects.length > 0) {
+                const point = intersects[0].point;
+                // Probabilistic ripple to avoid saturation
+                if (Math.random() < 0.05) {
+                     ripples.push({
+                        x: point.x,
+                        z: point.z,
+                        strength: 3.0,
+                        radius: 0,
+                        age: 0
+                    });
+                }
+            }
+
+            // Update existing ripples
+            for (let i = ripples.length - 1; i >= 0; i--) {
+                const r = ripples[i];
+                r.radius += CONFIG.rippleSpeed;
+                r.strength *= CONFIG.rippleDecay;
+                r.age++;
+                
+                if (r.strength < 0.01) {
+                    ripples.splice(i, 1);
+                }
+            }
+
+            const centerOffset = (CONFIG.gridSize * CONFIG.spacing) / 2;
+
+            let i = 0;
+            let totalHeight = 0;
+
+            for (let x = 0; x < CONFIG.gridSize; x++) {
+                for (let z = 0; z < CONFIG.gridSize; z++) {
+                    const posX = (x * CONFIG.spacing) - centerOffset;
+                    const posZ = (z * CONFIG.spacing) - centerOffset;
+                    
+                    // Base Noise
+                    let n = noise(x * CONFIG.noiseScale + time * 0.2, z * CONFIG.noiseScale + time * 0.2);
+                    let h = CONFIG.baseHeight + n * CONFIG.maxHeight;
+
+                    // Ripple Effect
+                    let rippleH = 0;
+                    for (const r of ripples) {
+                        const dx = posX - r.x;
+                        const dz = posZ - r.z;
+                        const dist = Math.sqrt(dx * dx + dz * dz);
+                        
+                        // Ring effect
+                        const wave = Math.sin(dist - r.radius * 2); 
+                        // Window function
+                        const strength = Math.exp(-Math.abs(dist - r.radius));
+                        
+                        if (dist < r.radius + 5) { // Optimization
+                             rippleH += wave * strength * r.strength;
+                        }
+                    }
+
+                    h += rippleH;
+                    h = Math.max(0.1, h); // Clamp min height
+
+                    dummy.position.set(posX, 0, posZ);
+                    dummy.scale.set(1, h, 1);
+                    dummy.updateMatrix();
+                    mesh.setMatrixAt(i, dummy.matrix);
+
+                    // Color based on height
+                    const t = Math.min(1, Math.max(0, (h - CONFIG.baseHeight) / CONFIG.maxHeight));
+                    _color.lerpColors(CONFIG.colorLow, CONFIG.colorHigh, t);
+                    mesh.setColorAt(i, _color);
+
+                    totalHeight += h;
+                    i++;
+                }
+            }
+
+            mesh.instanceMatrix.needsUpdate = true;
+            if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+
+            // Modulate audio volume based on activity
+            if (isAudioInit && gainNode) {
+                const avgHeight = totalHeight / (CONFIG.gridSize * CONFIG.gridSize);
+                const targetGain = 0.02 + (avgHeight / 10) * 0.05;
+                 gainNode.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.1);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        init();
+    </script>
+</body>
+</html>

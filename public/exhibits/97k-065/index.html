@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #050510;
+  cursor: crosshair;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 220, 0.5);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click anywhere to drop a wave</div>
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false });
+  const hint = document.getElementById('hint');
+
+  if (!gl) {
+    document.body.innerHTML = '<p style="color:#888;font-family:sans-serif;padding:40px;">WebGL not available.</p>';
+    return;
+  }
+
+  const MAX_WAVES = 64;
+
+  const vertSrc = `
+    attribute vec2 a_pos;
+    void main() {
+      gl_Position = vec4(a_pos, 0.0, 1.0);
+    }
+  `;
+
+  const fragSrc = `
+    precision highp float;
+
+    uniform vec2 u_resolution;
+    uniform float u_time;
+    uniform int u_waveCount;
+    uniform vec3 u_waves[${MAX_WAVES}]; // xy = position (pixels), z = birth time
+    uniform float u_hueShift;
+
+    vec3 hsl2rgb(float h, float s, float l) {
+      float c = (1.0 - abs(2.0 * l - 1.0)) * s;
+      float x = c * (1.0 - abs(mod(h * 6.0, 2.0) - 1.0));
+      float m = l - c * 0.5;
+      vec3 rgb;
+      float hh = h * 6.0;
+      if (hh < 1.0) rgb = vec3(c, x, 0.0);
+      else if (hh < 2.0) rgb = vec3(x, c, 0.0);
+      else if (hh < 3.0) rgb = vec3(0.0, c, x);
+      else if (hh < 4.0) rgb = vec3(0.0, x, c);
+      else if (hh < 5.0) rgb = vec3(x, 0.0, c);
+      else rgb = vec3(c, 0.0, x);
+      return rgb + m;
+    }
+
+    void main() {
+      vec2 uv = gl_FragCoord.xy;
+      float totalField = 0.0;
+      float energy = 0.0;
+
+      float waveSpeed = 120.0;
+      float wavelength = 28.0;
+      float k = 6.2831853 / wavelength;
+
+      for (int i = 0; i < ${MAX_WAVES}; i++) {
+        if (i >= u_waveCount) break;
+
+        vec3 w = u_waves[i];
+        float age = u_time - w.z;
+        if (age < 0.0) continue;
+
+        float dist = distance(uv, w.xy);
+        float front = waveSpeed * age;
+        float behindFront = front - dist;
+
+        if (behindFront < 0.0) continue;
+
+        float decay = exp(-age * 0.35) * exp(-dist * 0.0012);
+        float envelope = smoothstep(0.0, wavelength * 2.0, behindFront);
+        float amp = decay * envelope;
+
+        float phase = k * dist - waveSpeed * k * age;
+        totalField += sin(phase) * amp;
+        energy += amp;
+      }
+
+      float baseHue = fract(u_hueShift);
+      float fieldNorm = totalField * 0.6;
+
+      float hue = fract(baseHue + fieldNorm * 0.08);
+      float sat = 0.55 + 0.3 * smoothstep(0.0, 0.8, abs(fieldNorm));
+      float lum = 0.04 + 0.32 * smoothstep(0.0, 1.2, abs(fieldNorm)) + 0.08 * energy;
+      lum = min(lum, 0.7);
+
+      float highlight = smoothstep(0.6, 1.0, fieldNorm) * 0.25;
+      lum += highlight;
+      sat -= highlight * 0.3;
+
+      vec3 col = hsl2rgb(hue, clamp(sat, 0.0, 1.0), clamp(lum, 0.0, 1.0));
+
+      float darkBase = 0.012;
+      col = max(col, vec3(darkBase, darkBase, darkBase + 0.005));
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(s));
+      return null;
+    }
+    return s;
+  }
+
+  const vs = compileShader(gl.VERTEX_SHADER, vertSrc);
+  const fs = compileShader(gl.FRAGMENT_SHADER, fragSrc);
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(prog));
+    return;
+  }
+  gl.useProgram(prog);
+
+  const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(prog, 'a_pos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const uResolution = gl.getUniformLocation(prog, 'u_resolution');
+  const uTime = gl.getUniformLocation(prog, 'u_time');
+  const uWaveCount = gl.getUniformLocation(prog, 'u_waveCount');
+  const uHueShift = gl.getUniformLocation(prog, 'u_hueShift');
+  const uWaves = [];
+  for (let i = 0; i < MAX_WAVES; i++) {
+    uWaves.push(gl.getUniformLocation(prog, `u_waves[${i}]`));
+  }
+
+  const waves = [];
+  let startTime = performance.now() / 1000;
+  let lastInteraction = 0;
+  let hintHidden = false;
+  let autoDropTimer = 0;
+
+  function addWave(x, y) {
+    const now = performance.now() / 1000 - startTime;
+    waves.push({ x, y, birth: now });
+    if (waves.length > MAX_WAVES) waves.shift();
+
+    if (!hintHidden) {
+      hint.style.opacity = '0';
+      hintHidden = true;
+    }
+    lastInteraction = now;
+  }
+
+  function getCanvasCoords(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    let cx, cy;
+    if (e.touches) {
+      cx = (e.touches[0].clientX - rect.left) * scaleX;
+      cy = (rect.height - (e.touches[0].clientY - rect.top)) * scaleY;
+    } else {
+      cx = (e.clientX - rect.left) * scaleX;
+      cy = (rect.height - (e.clientY - rect.top)) * scaleY;
+    }
+    return [cx, cy];
+  }
+
+  canvas.addEventListener('click', function(e) {
+    const [cx, cy] = getCanvasCoords(e);
+    addWave(cx, cy);
+  });
+
+  canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    const [cx, cy] = getCanvasCoords(e);
+    addWave(cx, cy);
+  }, { passive: false });
+
+  let isDragging = false;
+  let dragAccum = 0;
+  const DRAG_INTERVAL = 0.12;
+
+  canvas.addEventListener('mousedown', function(e) {
+    if (e.button === 0) { isDragging = true; dragAccum = 0; }
+  });
+  canvas.addEventListener('mouseup', function() { isDragging = false; });
+  canvas.addEventListener('mouseleave', function() { isDragging = false; });
+  canvas.addEventListener('mousemove', function(e) {
+    if (!isDragging) return;
+    dragAccum += 0.016;
+    if (dragAccum >= DRAG_INTERVAL) {
+      dragAccum = 0;
+      const [cx, cy] = getCanvasCoords(e);
+      addWave(cx, cy);
+    }
+  });
+
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    dragAccum += 0.016;
+    if (dragAccum >= DRAG_INTERVAL) {
+      dragAccum = 0;
+      const [cx, cy] = getCanvasCoords(e);
+      addWave(cx, cy);
+    }
+  }, { passive: false });
+
+  function pruneWaves(now) {
+    while (waves.length > 0) {
+      const age = now - waves[0].birth;
+      if (age > 14) waves.shift();
+      else break;
+    }
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(canvas.clientWidth * dpr);
+    canvas.height = Math.floor(canvas.clientHeight * dpr);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  let prevFrame = performance.now() / 1000;
+
+  function render() {
+    const rawNow = performance.now() / 1000;
+    const now = rawNow - startTime;
+    const dt = rawNow - prevFrame;
+    prevFrame = rawNow;
+
+    // Auto-drop waves when idle
+    autoDropTimer += dt;
+    const idleTime = now - lastInteraction;
+    let autoInterval = idleTime > 5 ? 1.8 : 3.5;
+    if (idleTime > 12) autoInterval = 1.2;
+
+    if (autoDropTimer >= autoInterval) {
+      autoDropTimer = 0;
+      const margin = 60;
+      const ax = margin + Math.random() * (canvas.width - margin * 2);
+      const ay = margin + Math.random() * (canvas.height - margin * 2);
+      waves.push({ x: ax, y: ay, birth: now });
+      if (waves.length > MAX_WAVES) waves.shift();
+    }
+
+    pruneWaves(now);
+
+    gl.uniform2f(uResolution, canvas.width, canvas.height);
+    gl.uniform1f(uTime, now);
+    gl.uniform1i(uWaveCount, waves.length);
+    gl.uniform1f(uHueShift, now * 0.015);
+
+    for (let i = 0; i < waves.length; i++) {
+      gl.uniform3f(uWaves[i], waves[i].x, waves[i].y, waves[i].birth);
+    }
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    requestAnimationFrame(render);
+  }
+
+  // Seed a few initial waves
+  setTimeout(function() {
+    addWave(canvas.width * 0.35, canvas.height * 0.55);
+  }, 300);
+  setTimeout(function() {
+    addWave(canvas.width * 0.65, canvas.height * 0.45);
+  }, 900);
+  setTimeout(function() {
+    addWave(canvas.width * 0.5, canvas.height * 0.7);
+  }, 1600);
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

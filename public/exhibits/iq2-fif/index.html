@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Unread</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #f5f0e8;
+  overflow: hidden;
+  cursor: none;
+}
+canvas { display: block; width: 100%; height: 100%; }
+#hint {
+  position: fixed;
+  bottom: 20px;
+  width: 100%;
+  text-align: center;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11px;
+  color: rgba(80, 60, 40, 0.35);
+  pointer-events: none;
+  z-index: 10;
+  letter-spacing: 1px;
+  transition: opacity 6s ease-out;
+}
+#hint.gone { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hint">move slowly</div>
+
+<script>
+// --- Text corpus: fragments that feel like they almost mean something ---
+const fragments = [
+  "the weight of an unfinished sentence",
+  "where light bends it leaves a scar",
+  "you were not the first to notice",
+  "something in the water remembers",
+  "the door was already open when we arrived",
+  "every map is a confession",
+  "what the mirror chose not to show",
+  "the sound between two thoughts",
+  "it was never about the answer",
+  "some rooms exist only when empty",
+  "the space a bell occupies after ringing",
+  "you can only see it when you stop looking",
+  "the page turned itself",
+  "a word repeated until it meant nothing",
+  "the edge of the frame is also the painting",
+  "what was lost was never held",
+  "the pause before the name is spoken",
+  "it reads you back",
+  "between the letters there is weather",
+  "the ink remembers the hand",
+  "forgetting is a kind of light",
+  "the sentence continues in another room",
+  "you are the delay between signal and meaning",
+  "a clock with no hands still divides the day",
+  "the book was open to a page about forgetting",
+  "the line between reading and dreaming",
+  "what the margins contain",
+  "the word for the color you see when you close your eyes",
+  "attention is a form of erosion",
+  "the alphabet of silences",
+  "the part of the story that happens after you look away",
+  "you arrived at the middle",
+  "the sentence that contains its own ending",
+  "the text shifts when unobserved",
+  "reading is a slow form of burning",
+  "a footnote to something never written",
+  "the shape of the space between words",
+  "you cannot hold the whole sentence at once",
+  "each reading is a different text",
+  "the letter you never sent still changed something",
+  "there is a grammar to wind",
+  "the paragraph you skipped was the important one",
+  "time is a sentence with no punctuation",
+  "the word dissolves in the speaking",
+  "it was written in the language of almost",
+];
+
+// --- Build text texture on a 2D canvas ---
+const textCanvas = document.createElement('canvas');
+const tctx = textCanvas.getContext('2d');
+
+function buildTextTexture(w, h) {
+  textCanvas.width = w;
+  textCanvas.height = h;
+
+  tctx.fillStyle = '#f5f0e8';
+  tctx.fillRect(0, 0, w, h);
+
+  const fontSize = Math.max(12, Math.min(16, w / 80));
+  const lineHeight = fontSize * 1.8;
+  tctx.font = `${fontSize}px Georgia, "Times New Roman", serif`;
+  tctx.fillStyle = '#3a2e1e';
+  tctx.textBaseline = 'top';
+
+  const marginX = w * 0.08;
+  const marginY = h * 0.06;
+  const maxWidth = w - marginX * 2;
+
+  let y = marginY;
+  let fragIdx = 0;
+  let currentLine = '';
+
+  while (y < h - marginY) {
+    const frag = fragments[fragIdx % fragments.length];
+    fragIdx++;
+
+    if (!currentLine) {
+      currentLine = frag;
+      continue;
+    }
+
+    const testLine = currentLine + '  ' + frag;
+    const metrics = tctx.measureText(testLine);
+
+    if (metrics.width > maxWidth) {
+      tctx.fillText(currentLine, marginX, y);
+      y += lineHeight;
+      currentLine = frag;
+    } else {
+      currentLine = testLine;
+    }
+
+    if (fragIdx > fragments.length * 40) break;
+  }
+  if (currentLine && y < h - marginY) {
+    tctx.fillText(currentLine, marginX, y);
+  }
+
+  return textCanvas;
+}
+
+// --- WebGL setup ---
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
+
+if (!gl) {
+  document.body.innerHTML = '<p style="padding:40px;font-family:Georgia;color:#3a2e1e;">WebGL not available.</p>';
+  throw new Error('No WebGL');
+}
+
+const vsrc = `
+  attribute vec2 pos;
+  varying vec2 uv;
+  void main() {
+    uv = pos * 0.5 + 0.5;
+    gl_Position = vec4(pos, 0.0, 1.0);
+  }
+`;
+
+const fsrc = `
+  precision highp float;
+  varying vec2 uv;
+  uniform sampler2D textTex;
+  uniform sampler2D damageTex;
+  uniform vec2 mouse;
+  uniform float time;
+  uniform float hasMouse;
+
+  // hash for noise
+  float hash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  void main() {
+    vec4 text = texture2D(textTex, uv);
+    float damage = texture2D(damageTex, uv).r;
+
+    // Distance from mouse
+    float dist = length(uv - mouse);
+
+    // Gaze radius: inner zone of strong dissolution, outer zone of mild effect
+    float innerRadius = 0.08;
+    float outerRadius = 0.25;
+
+    float gazeProximity = hasMouse * smoothstep(outerRadius, innerRadius, dist);
+
+    // Combined dissolution factor: gaze proximity + accumulated damage
+    float dissolution = min(1.0, gazeProximity * 0.7 + damage * 0.9);
+
+    // Generate noise to replace dissolved text
+    float n1 = noise(uv * 300.0 + time * 0.3);
+    float n2 = noise(uv * 150.0 - time * 0.2);
+    float n3 = noise(uv * 50.0 + time * 0.1);
+
+    // Noise color: brownish static like old paper degrading
+    vec3 noiseColor = vec3(
+      0.72 + n1 * 0.15 - n3 * 0.05,
+      0.66 + n2 * 0.12 - n3 * 0.04,
+      0.55 + n1 * 0.08 + n2 * 0.04
+    );
+
+    // Character-level dissolution: some chars disappear before others
+    float charNoise = noise(uv * 500.0 + 7.7);
+    float charDissolution = smoothstep(charNoise * 0.5, charNoise * 0.5 + 0.3, dissolution);
+
+    // Mix text with noise based on dissolution
+    vec3 result = mix(text.rgb, noiseColor, charDissolution);
+
+    // Subtle vignette
+    float vignette = 1.0 - 0.15 * length((uv - 0.5) * 1.5);
+    result *= vignette;
+
+    // Very subtle warm tint shift in damaged areas
+    result += damage * vec3(0.02, 0.0, -0.02);
+
+    gl_FragColor = vec4(result, 1.0);
+  }
+`;
+
+function compileShader(src, type) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+const vs = compileShader(vsrc, gl.VERTEX_SHADER);
+const fs = compileShader(fsrc, gl.FRAGMENT_SHADER);
+const prog = gl.createProgram();
+gl.attachShader(prog, vs);
+gl.attachShader(prog, fs);
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const posLoc = gl.getAttribLocation(prog, 'pos');
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(posLoc);
+gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+const uMouse = gl.getUniformLocation(prog, 'mouse');
+const uTime = gl.getUniformLocation(prog, 'time');
+const uHasMouse = gl.getUniformLocation(prog, 'hasMouse');
+const uTextTex = gl.getUniformLocation(prog, 'textTex');
+const uDamageTex = gl.getUniformLocation(prog, 'damageTex');
+
+// --- Damage map: 2D canvas that accumulates gaze damage ---
+const damageCanvas = document.createElement('canvas');
+const dctx = damageCanvas.getContext('2d');
+let damageW, damageH;
+
+function initDamage(w, h) {
+  // Lower res for performance
+  damageW = Math.ceil(w / 4);
+  damageH = Math.ceil(h / 4);
+  damageCanvas.width = damageW;
+  damageCanvas.height = damageH;
+  dctx.fillStyle = 'black';
+  dctx.fillRect(0, 0, damageW, damageH);
+}
+
+let mouseUV = [0.5, 0.5];
+let hasMouse = 0;
+let mouseActive = false;
+let lastMouseTime = 0;
+
+function updateDamage() {
+  // Heal: slight fade toward black each frame
+  dctx.fillStyle = 'rgba(0, 0, 0, 0.003)';
+  dctx.fillRect(0, 0, damageW, damageH);
+
+  if (!mouseActive) return;
+
+  // Paint damage where mouse is
+  const cx = mouseUV[0] * damageW;
+  const cy = (1.0 - mouseUV[1]) * damageH;
+  const radius = damageW * 0.06;
+
+  const grad = dctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
+  grad.addColorStop(0.5, 'rgba(255, 255, 255, 0.02)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+  dctx.fillStyle = grad;
+  dctx.fillRect(0, 0, damageW, damageH);
+}
+
+// --- Textures ---
+let textTexture, damageTexture;
+
+function createTexture(source, idx) {
+  const tex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + idx);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  return tex;
+}
+
+function updateTexture(tex, source, idx) {
+  gl.activeTexture(gl.TEXTURE0 + idx);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+}
+
+// --- Resize ---
+let W, H;
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W;
+  canvas.height = H;
+  gl.viewport(0, 0, W, H);
+
+  buildTextTexture(W, H);
+  initDamage(W, H);
+
+  if (textTexture) {
+    updateTexture(textTexture, textCanvas, 0);
+  } else {
+    textTexture = createTexture(textCanvas, 0);
+  }
+  if (damageTexture) {
+    updateTexture(damageTexture, damageCanvas, 1);
+  } else {
+    damageTexture = createTexture(damageCanvas, 1);
+  }
+
+  gl.uniform1i(uTextTex, 0);
+  gl.uniform1i(uDamageTex, 1);
+}
+
+// --- Input ---
+document.addEventListener('mousemove', (e) => {
+  mouseUV = [e.clientX / W, 1.0 - e.clientY / H];
+  mouseActive = true;
+  hasMouse = 1;
+  lastMouseTime = performance.now();
+});
+
+document.addEventListener('mouseleave', () => {
+  mouseActive = false;
+});
+
+document.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouseUV = [t.clientX / W, 1.0 - t.clientY / H];
+  mouseActive = true;
+  hasMouse = 1;
+  lastMouseTime = performance.now();
+}, { passive: false });
+
+document.addEventListener('touchend', () => {
+  mouseActive = false;
+});
+
+// --- Animation loop ---
+let startTime = performance.now();
+let frameCount = 0;
+
+function loop() {
+  const now = performance.now();
+  const elapsed = (now - startTime) / 1000;
+
+  // Fade in mouse influence
+  if (!mouseActive && now - lastMouseTime > 2000) {
+    hasMouse = Math.max(0, hasMouse - 0.005);
+  }
+
+  updateDamage();
+  updateTexture(damageTexture, damageCanvas, 1);
+
+  gl.uniform2f(uMouse, mouseUV[0], mouseUV[1]);
+  gl.uniform1f(uTime, elapsed);
+  gl.uniform1f(uHasMouse, hasMouse);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  frameCount++;
+  if (frameCount === 180) {
+    const hint = document.getElementById('hint');
+    if (hint) hint.classList.add('gone');
+  }
+
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', resize);
+resize();
+loop();
+</script>
+</body>
+</html>

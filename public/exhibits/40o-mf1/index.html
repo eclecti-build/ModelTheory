@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Peripheral Drift</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500&display=swap');
+
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html {
+  background: #f4f0e8;
+  font-size: 18px;
+}
+
+body {
+  background: #f4f0e8;
+  color: #2c2a25;
+  font-family: 'Source Serif 4', 'Georgia', 'Times New Roman', serif;
+  font-weight: 400;
+  line-height: 1.75;
+  min-height: 100vh;
+  padding: 8vh 6vw;
+  max-width: 42em;
+  margin: 0 auto;
+  cursor: default;
+  -webkit-font-smoothing: antialiased;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.word {
+  display: inline;
+  transition: opacity 0.3s ease;
+  position: relative;
+}
+
+.word.mutating {
+  animation: subtle-shift 0.4s ease;
+}
+
+@keyframes subtle-shift {
+  0% { opacity: 1; }
+  50% { opacity: 0.6; }
+  100% { opacity: 1; }
+}
+
+p {
+  margin-bottom: 1.4em;
+  text-indent: 1.5em;
+}
+
+p:first-child {
+  text-indent: 0;
+}
+
+.notice {
+  position: fixed;
+  bottom: 2vh;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.7rem;
+  color: #b0a890;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  opacity: 0;
+  animation: fade-notice 8s ease 3s forwards;
+  font-family: sans-serif;
+}
+
+@keyframes fade-notice {
+  0% { opacity: 0; }
+  15% { opacity: 0.6; }
+  85% { opacity: 0.6; }
+  100% { opacity: 0; }
+}
+</style>
+</head>
+<body>
+<div id="text-container"></div>
+<div class="notice">the text changes when you're not looking</div>
+
+<script>
+// Vocabulary organized by rough semantic/syntactic category
+// Words chosen to be swappable within their group without breaking sentence plausibility
+const vocab = {
+  nouns: [
+    'river', 'window', 'thought', 'shadow', 'silence', 'morning', 'distance',
+    'surface', 'memory', 'garden', 'border', 'ceiling', 'stranger', 'language',
+    'pattern', 'question', 'feeling', 'weather', 'moment', 'passage',
+    'threshold', 'interval', 'margin', 'texture', 'outline', 'residue',
+    'current', 'gesture', 'volume', 'fragment', 'witness', 'horizon',
+    'signal', 'frequency', 'presence', 'absence', 'gravity', 'tension',
+    'stillness', 'motion', 'boundary', 'opening', 'closure', 'origin',
+    'contour', 'station', 'chamber', 'corridor', 'surface', 'deposit'
+  ],
+  verbs: [
+    'drifts', 'settles', 'returns', 'folds', 'opens', 'dissolves',
+    'continues', 'remains', 'shifts', 'gathers', 'recedes', 'turns',
+    'arrives', 'hesitates', 'persists', 'extends', 'collects', 'wavers',
+    'holds', 'releases', 'carries', 'follows', 'passes', 'lingers',
+    'spreads', 'narrows', 'deepens', 'fades', 'emerges', 'bends',
+    'rises', 'falls', 'rests', 'moves', 'stays', 'breaks'
+  ],
+  adjectives: [
+    'slow', 'quiet', 'thin', 'wide', 'faint', 'near', 'distant',
+    'familiar', 'partial', 'gradual', 'steady', 'brief', 'long',
+    'soft', 'still', 'pale', 'warm', 'cool', 'dry', 'low',
+    'deep', 'flat', 'smooth', 'rough', 'dim', 'clear', 'plain',
+    'narrow', 'slight', 'dense', 'loose', 'heavy', 'light', 'dark'
+  ],
+  prepositions: [
+    'across', 'between', 'within', 'against', 'along', 'beyond',
+    'through', 'beneath', 'beside', 'toward', 'behind', 'above',
+    'around', 'among', 'under', 'over', 'below', 'inside', 'outside'
+  ],
+  articles: ['the', 'a', 'each', 'some', 'that', 'this', 'every'],
+  conjunctions: ['and', 'but', 'or', 'while', 'as', 'yet', 'when', 'where', 'though']
+};
+
+// Sentence templates: each is an array of [category, optional_literal]
+// Category null means use the literal string
+const templates = [
+  [['articles'], ['adjectives'], ['nouns'], ['verbs'], ['prepositions'], ['articles'], ['nouns']],
+  [['articles'], ['nouns'], ['verbs'], [null, ','], ['conjunctions'], ['articles'], ['nouns'], ['verbs']],
+  [['prepositions'], ['articles'], ['adjectives'], ['nouns'], [null, ','], ['articles'], ['nouns'], ['verbs']],
+  [['articles'], ['nouns'], ['verbs'], ['prepositions'], ['articles'], ['adjectives'], ['nouns']],
+  [[null, 'something'], ['prepositions'], ['articles'], ['nouns'], ['verbs'], ['prepositions'], ['articles'], ['nouns']],
+  [['articles'], ['adjectives'], ['nouns'], ['verbs'], [null, ','], ['adjectives'], ['conjunctions'], ['adjectives']],
+  [['conjunctions'], ['articles'], ['nouns'], ['verbs'], [null, ','], ['articles'], ['nouns'], ['verbs'], ['prepositions'], ['articles'], ['nouns']],
+  [['prepositions'], ['nouns'], [null, ','], ['articles'], ['adjectives'], ['nouns'], ['verbs']],
+];
+
+function pick(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function generateSentence() {
+  const template = pick(templates);
+  const words = [];
+  for (const slot of template) {
+    if (slot[0] === null) {
+      words.push({ text: slot[1], category: null, mutable: false });
+    } else {
+      const cat = slot[0];
+      const word = pick(vocab[cat]);
+      words.push({ text: word, category: cat, mutable: true });
+    }
+  }
+  // Capitalize first word
+  words[0].text = words[0].text[0].toUpperCase() + words[0].text.slice(1);
+  return words;
+}
+
+function generateParagraph() {
+  const sentenceCount = 3 + Math.floor(Math.random() * 4);
+  const allWords = [];
+  for (let s = 0; s < sentenceCount; s++) {
+    const sentence = generateSentence();
+    // Add period to last word
+    sentence[sentence.length - 1].text += '.';
+    allWords.push(...sentence);
+    if (s < sentenceCount - 1) {
+      allWords.push({ text: ' ', category: null, mutable: false, spacer: true });
+    }
+  }
+  return allWords;
+}
+
+// Build the initial text
+const container = document.getElementById('text-container');
+const paragraphCount = 8;
+const allWordElements = [];
+
+for (let p = 0; p < paragraphCount; p++) {
+  const pEl = document.createElement('p');
+  const words = generateParagraph();
+
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w.spacer) {
+      pEl.appendChild(document.createTextNode(' '));
+      continue;
+    }
+
+    const span = document.createElement('span');
+    span.className = 'word';
+    span.textContent = w.text;
+    span.dataset.category = w.category || '';
+    span.dataset.mutable = w.mutable ? '1' : '0';
+
+    if (i > 0 && !words[i - 1]?.spacer && words[i].text !== ',') {
+      pEl.appendChild(document.createTextNode(' '));
+    }
+
+    pEl.appendChild(span);
+    allWordElements.push(span);
+  }
+
+  container.appendChild(pEl);
+}
+
+// Track mouse/touch position as proxy for gaze
+let gazeX = window.innerWidth / 2;
+let gazeY = window.innerHeight / 2;
+
+document.addEventListener('mousemove', e => {
+  gazeX = e.clientX;
+  gazeY = e.clientY;
+});
+
+document.addEventListener('touchmove', e => {
+  if (e.touches.length > 0) {
+    gazeX = e.touches[0].clientX;
+    gazeY = e.touches[0].clientY;
+  }
+});
+
+// The mutation radius: words within this pixel radius of the cursor are "observed" and stable
+const STABLE_RADIUS = 120;
+// Words outside this range can mutate
+const MUTATION_CHANCE = 0.012; // per word per tick
+const TICK_INTERVAL = 200; // ms
+
+function getElementCenter(el) {
+  const rect = el.getBoundingClientRect();
+  return {
+    x: rect.left + rect.width / 2,
+    y: rect.top + rect.height / 2
+  };
+}
+
+function distFromGaze(el) {
+  const c = getElementCenter(el);
+  const dx = c.x - gazeX;
+  const dy = c.y - gazeY;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function mutateWord(span) {
+  const cat = span.dataset.category;
+  if (!cat || !vocab[cat]) return;
+
+  const currentText = span.textContent;
+  const hasPeriod = currentText.endsWith('.');
+  const hasComma = currentText.endsWith(',');
+  const isCapitalized = currentText[0] === currentText[0].toUpperCase();
+  const baseText = currentText.replace(/[.,]$/, '');
+
+  let newWord = pick(vocab[cat]);
+  // Avoid picking the same word
+  let attempts = 0;
+  while (newWord === baseText.toLowerCase() && attempts < 5) {
+    newWord = pick(vocab[cat]);
+    attempts++;
+  }
+
+  if (isCapitalized) {
+    newWord = newWord[0].toUpperCase() + newWord.slice(1);
+  }
+  if (hasPeriod) newWord += '.';
+  if (hasComma) newWord += ',';
+
+  span.textContent = newWord;
+  span.classList.add('mutating');
+  setTimeout(() => span.classList.remove('mutating'), 400);
+}
+
+function tick() {
+  for (const span of allWordElements) {
+    if (span.dataset.mutable !== '1') continue;
+
+    const dist = distFromGaze(span);
+    if (dist < STABLE_RADIUS) continue;
+
+    // Mutation probability increases with distance from gaze
+    const distFactor = Math.min((dist - STABLE_RADIUS) / 600, 1);
+    const chance = MUTATION_CHANCE * distFactor;
+
+    // Also check if element is in viewport at all
+    const rect = span.getBoundingClientRect();
+    const inViewport = rect.top < window.innerHeight && rect.bottom > 0;
+    if (!inViewport) continue;
+
+    if (Math.random() < chance) {
+      mutateWord(span);
+    }
+  }
+}
+
+setInterval(tick, TICK_INTERVAL);
+</script>
+</body>
+</html>

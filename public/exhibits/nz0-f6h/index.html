@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A small model, found</title>
+    <meta name="color-scheme" content="dark light" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="c" aria-label="Model canvas" role="img"></canvas>
+
+      <section class="panel" aria-label="Controls">
+        <header class="panel__header">
+          <div class="title">
+            <div class="title__name">A small model, found</div>
+            <div class="title__hint">Pick sentences. Watch a finite model try to exist.</div>
+          </div>
+          <div class="status" id="status" aria-live="polite"></div>
+        </header>
+
+        <div class="panel__body">
+          <div class="row">
+            <label class="field">
+              <span class="field__label">Domain size</span>
+              <input id="n" type="range" min="3" max="48" step="1" value="18" />
+              <span class="field__value" id="nVal">18</span>
+            </label>
+
+            <label class="field field--seed">
+              <span class="field__label">Seed</span>
+              <div class="seedline">
+                <input id="seed" type="text" inputmode="text" spellcheck="false" autocomplete="off" />
+                <button id="seedRoll" type="button" class="btn">Roll</button>
+                <button id="seedCopy" type="button" class="btn btn--ghost">Copy</button>
+              </div>
+            </label>
+          </div>
+
+          <div class="row row--buttons">
+            <button id="toggle" type="button" class="btn btn--primary">Start</button>
+            <button id="step" type="button" class="btn">Step</button>
+            <button id="reset" type="button" class="btn btn--ghost">Reset</button>
+            <label class="field field--compact">
+              <span class="field__label">Speed</span>
+              <input id="speed" type="range" min="1" max="12" step="1" value="7" />
+              <span class="field__value" id="speedVal">7</span>
+            </label>
+          </div>
+
+          <div class="sentences">
+            <div class="sentences__header">
+              <div class="sentences__title">Sentences</div>
+              <div class="sentences__note">Each is a rule about three unary predicates, P, Q, R, over a ring.</div>
+            </div>
+
+            <div id="formulae" class="formulae" role="group" aria-label="Sentence selection"></div>
+          </div>
+
+          <div class="legend">
+            <div class="legend__title">Legend</div>
+            <div class="legend__grid">
+              <div class="chip"><span class="swatch swatch--p"></span> P</div>
+              <div class="chip"><span class="swatch swatch--q"></span> Q</div>
+              <div class="chip"><span class="swatch swatch--r"></span> R</div>
+              <div class="chip"><span class="swatch swatch--mix"></span> overlaps blend</div>
+            </div>
+          </div>
+
+          <details class="about">
+            <summary>What is this?</summary>
+            <p>
+              You are picking a little theory. The dots are a finite domain. The search flips truth values until it
+              satisfies as many of your sentences as it can. Some sets are consistent, some are not.
+            </p>
+            <p>
+              The structure is a ring. There is a built-in successor s(x). Most sentences talk about what happens at x and at s(x).
+            </p>
+            <p>
+              If you want a fresh start, roll a new seed. If you want to keep a strange one, copy the seed.
+            </p>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <noscript>
+      <div class="noscript">
+        This exhibit needs JavaScript.
+      </div>
+    </noscript>
+
+    <script src="./main.js" defer></script>
+  </body>
+</html>

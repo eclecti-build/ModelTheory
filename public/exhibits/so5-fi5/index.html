@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a12;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 220, 0.4);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 2s ease;
+  white-space: nowrap;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click to add sources / spacebar to clear</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+  let time = 0;
+  let audioCtx = null;
+  let masterGain = null;
+  let sources = [];
+  let hintTimer = null;
+
+  const MAX_SOURCES = 12;
+  const WAVE_SPEED = 120;
+  const BASE_FREQ = 55;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function initAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.15;
+    masterGain.connect(audioCtx.destination);
+
+    sources.forEach(s => createOscillator(s));
+  }
+
+  function createOscillator(source) {
+    if (!audioCtx) return;
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const panner = audioCtx.createStereoPanner();
+
+    osc.type = 'sine';
+    osc.frequency.value = source.freq;
+    gain.gain.value = 0;
+    gain.gain.linearRampToValueAtTime(0.08, audioCtx.currentTime + 2);
+    panner.pan.value = (source.x / W) * 2 - 1;
+
+    osc.connect(gain);
+    gain.connect(panner);
+    panner.connect(masterGain);
+    osc.start();
+
+    source.osc = osc;
+    source.gain = gain;
+    source.panner = panner;
+  }
+
+  function removeOscillator(source) {
+    if (source.gain) {
+      source.gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 1);
+      setTimeout(() => {
+        try { source.osc.stop(); } catch(e) {}
+      }, 1200);
+    }
+  }
+
+  function createSource(x, y) {
+    const freqMultiplier = [1, 1.5, 2, 2.5, 3, 4, 5, 6][Math.floor(Math.random() * 8)];
+    const freq = BASE_FREQ * freqMultiplier;
+
+    const hue = (freq / BASE_FREQ) * 40 + 180;
+    const driftAngle = Math.random() * Math.PI * 2;
+    const driftSpeed = 4 + Math.random() * 8;
+
+    const source = {
+      x, y,
+      originX: x,
+      originY: y,
+      freq,
+      hue,
+      phase: Math.random() * Math.PI * 2,
+      birth: time,
+      driftAngle,
+      driftSpeed,
+      amplitude: 0,
+      targetAmplitude: 1,
+      osc: null,
+      gain: null,
+      panner: null,
+    };
+
+    if (sources.length >= MAX_SOURCES) {
+      const oldest = sources.shift();
+      removeOscillator(oldest);
+    }
+
+    sources.push(source);
+    createOscillator(source);
+    return source;
+  }
+
+  function seedSources() {
+    const count = 3 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < count; i++) {
+      const x = W * 0.2 + Math.random() * W * 0.6;
+      const y = H * 0.2 + Math.random() * H * 0.6;
+      createSource(x, y);
+    }
+  }
+
+  function clearSources() {
+    sources.forEach(s => removeOscillator(s));
+    sources = [];
+  }
+
+  // Render interference pattern using imageData for performance
+  function render(dt) {
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+
+    // Precompute source data
+    const srcData = sources.map(s => ({
+      x: s.x,
+      y: s.y,
+      k: (Math.PI * 2) / (WAVE_SPEED * 0.5),
+      phase: s.phase + time * s.freq * 0.01,
+      hue: s.hue,
+      amp: s.amplitude,
+      r: 0, g: 0, b: 0,
+    }));
+
+    // Convert hue to RGB for each source
+    srcData.forEach(s => {
+      const h = s.hue / 60;
+      const x = 1 - Math.abs(h % 2 - 1);
+      let r1 = 0, g1 = 0, b1 = 0;
+      if (h < 1) { r1 = 1; g1 = x; }
+      else if (h < 2) { r1 = x; g1 = 1; }
+      else if (h < 3) { g1 = 1; b1 = x; }
+      else if (h < 4) { g1 = x; b1 = 1; }
+      else if (h < 5) { r1 = x; b1 = 1; }
+      else { r1 = 1; b1 = x; }
+      s.r = r1;
+      s.g = g1;
+      s.b = b1;
+    });
+
+    // Sample every Nth pixel for performance, then fill
+    const step = 3;
+    const halfStep = Math.floor(step / 2);
+
+    for (let py = 0; py < H; py += step) {
+      for (let px = 0; px < W; px += step) {
+        let totalR = 0, totalG = 0, totalB = 0;
+        let totalWave = 0;
+
+        for (let si = 0; si < srcData.length; si++) {
+          const s = srcData[si];
+          if (s.amp < 0.01) continue;
+
+          const dx = px - s.x;
+          const dy = py - s.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+
+          const decay = 1 / (1 + dist * 0.004);
+          const wave = Math.sin(dist * s.k - s.phase) * decay * s.amp;
+
+          totalR += wave * s.r;
+          totalG += wave * s.g;
+          totalB += wave * s.b;
+          totalWave += wave;
+        }
+
+        const brightness = 0.35;
+        const base = 10;
+        const r = Math.max(0, Math.min(255, base + totalR * 255 * brightness));
+        const g = Math.max(0, Math.min(255, base + totalG * 255 * brightness));
+        const b = Math.max(0, Math.min(255, base + totalB * 255 * brightness + Math.abs(totalWave) * 20));
+
+        // Fill the step x step block
+        for (let dy = 0; dy < step && py + dy < H; dy++) {
+          for (let dx = 0; dx < step && px + dx < W; dx++) {
+            const idx = ((py + dy) * W + (px + dx)) * 4;
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = 255;
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    // Draw source indicators
+    ctx.globalAlpha = 0.3;
+    sources.forEach(s => {
+      if (s.amplitude < 0.01) return;
+      const radius = 3 + Math.sin(time * 2 + s.phase) * 1.5;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${s.hue}, 70%, 75%, ${s.amplitude * 0.6})`;
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function update(dt) {
+    sources.forEach(s => {
+      // Fade in
+      s.amplitude += (s.targetAmplitude - s.amplitude) * dt * 0.8;
+
+      // Drift slowly
+      s.driftAngle += (Math.random() - 0.5) * 0.3 * dt;
+      s.x += Math.cos(s.driftAngle) * s.driftSpeed * dt;
+      s.y += Math.sin(s.driftAngle) * s.driftSpeed * dt;
+
+      // Soft boundary wrap
+      const margin = 50;
+      if (s.x < -margin) s.x = W + margin;
+      if (s.x > W + margin) s.x = -margin;
+      if (s.y < -margin) s.y = H + margin;
+      if (s.y > H + margin) s.y = -margin;
+
+      // Update audio panning
+      if (s.panner && audioCtx) {
+        s.panner.pan.value = Math.max(-1, Math.min(1, (s.x / W) * 2 - 1));
+      }
+      if (s.osc && audioCtx) {
+        const detune = Math.sin(time * 0.1 + s.phase) * 15;
+        s.osc.detune.value = detune;
+      }
+    });
+  }
+
+  let lastTime = 0;
+  function loop(timestamp) {
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+    lastTime = timestamp;
+    time += dt;
+
+    update(dt);
+    render(dt);
+
+    requestAnimationFrame(loop);
+  }
+
+  // Events
+  canvas.addEventListener('pointerdown', (e) => {
+    initAudio();
+    createSource(e.clientX, e.clientY);
+    showHint();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      clearSources();
+      seedSources();
+    }
+  });
+
+  function showHint() {
+    if (hintTimer) clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => {
+      hint.classList.add('hidden');
+    }, 5000);
+  }
+
+  window.addEventListener('resize', resize);
+
+  // Init
+  resize();
+  seedSources();
+  showHint();
+  hintTimer = setTimeout(() => hint.classList.add('hidden'), 8000);
+  requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>

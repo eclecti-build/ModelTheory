@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase Portrait</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Courier New', monospace;
+  color: #8888aa;
+  user-select: none;
+}
+
+canvas {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#ui {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  z-index: 10;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 0 16px;
+}
+
+.btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #8888aa;
+  padding: 6px 14px;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: all 0.3s ease;
+  letter-spacing: 0.5px;
+}
+
+.btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #bbbbdd;
+}
+
+.btn.active {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #ddddff;
+}
+
+#info {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 10;
+  font-size: 11px;
+  line-height: 1.6;
+  opacity: 0.5;
+  transition: opacity 0.5s;
+  max-width: 280px;
+}
+
+#info:hover { opacity: 0.9; }
+
+#info h1 {
+  font-size: 14px;
+  font-weight: normal;
+  color: #aaaacc;
+  margin-bottom: 4px;
+  letter-spacing: 1px;
+}
+
+#info p {
+  font-size: 10px;
+  line-height: 1.5;
+  color: #666680;
+}
+
+#attractor-name {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 10;
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #555570;
+  transition: opacity 0.6s;
+}
+
+#particle-count {
+  position: absolute;
+  bottom: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  font-size: 10px;
+  color: #444460;
+}
+</style>
+</head>
+<body>
+
+<canvas id="trails"></canvas>
+<canvas id="particles"></canvas>
+
+<div id="info">
+  <h1>Phase Portrait</h1>
+  <p>Particles trace the geometry of chaotic attractors. Color follows velocity. Click and drag to rotate the view.</p>
+</div>
+
+<div id="attractor-name">Lorenz</div>
+
+<div id="ui">
+  <button class="btn active" data-attractor="lorenz">Lorenz</button>
+  <button class="btn" data-attractor="rossler">Rossler</button>
+  <button class="btn" data-attractor="halvorsen">Halvorsen</button>
+  <button class="btn" data-attractor="thomas">Thomas</button>
+  <button class="btn" data-attractor="aizawa">Aizawa</button>
+  <button class="btn" data-attractor="sprott">Sprott</button>
+</div>
+
+<div id="particle-count"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  const trailCanvas = document.getElementById('trails');
+  const particleCanvas = document.getElementById('particles');
+  const trailCtx = trailCanvas.getContext('2d');
+  const partCtx = particleCanvas.getContext('2d');
+  const nameEl = document.getElementById('attractor-name');
+  const countEl = document.getElementById('particle-count');
+
+  let W, H;
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    // Only resize particle canvas (trails preserve accumulated image)
+    particleCanvas.width = W;
+    particleCanvas.height = H;
+    // On first call or significant resize, reset trails too
+    if (!trailCanvas.width || Math.abs(trailCanvas.width - W) > 2) {
+      trailCanvas.width = W;
+      trailCanvas.height = H;
+    }
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Rotation state (mouse drag)
+  let rotX = -0.4;
+  let rotY = 0.6;
+  let dragging = false;
+  let lastMX = 0, lastMY = 0;
+
+  particleCanvas.addEventListener('mousedown', e => {
+    dragging = true;
+    lastMX = e.clientX;
+    lastMY = e.clientY;
+  });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const dx = e.clientX - lastMX;
+    const dy = e.clientY - lastMY;
+    rotY += dx * 0.005;
+    rotX += dy * 0.005;
+    rotX = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, rotX));
+    lastMX = e.clientX;
+    lastMY = e.clientY;
+    // Clear trails on rotation so they don't smear
+    trailCtx.fillStyle = 'rgba(10, 10, 15, 1)';
+    trailCtx.fillRect(0, 0, W, H);
+  });
+  window.addEventListener('mouseup', () => dragging = false);
+
+  // Touch support
+  particleCanvas.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) {
+      dragging = true;
+      lastMX = e.touches[0].clientX;
+      lastMY = e.touches[0].clientY;
+    }
+  }, { passive: true });
+  window.addEventListener('touchmove', e => {
+    if (!dragging || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - lastMX;
+    const dy = e.touches[0].clientY - lastMY;
+    rotY += dx * 0.005;
+    rotX += dy * 0.005;
+    rotX = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, rotX));
+    lastMX = e.touches[0].clientX;
+    lastMY = e.touches[0].clientY;
+    trailCtx.fillStyle = 'rgba(10, 10, 15, 1)';
+    trailCtx.fillRect(0, 0, W, H);
+  }, { passive: true });
+  window.addEventListener('touchend', () => dragging = false);
+
+  // Attractor definitions
+  const attractors = {
+    lorenz: {
+      name: 'Lorenz',
+      fn: (x, y, z) => {
+        const sigma = 10, rho = 28, beta = 8 / 3;
+        return [sigma * (y - x), x * (rho - z) - y, x * y - beta * z];
+      },
+      dt: 0.003,
+      scale: 8,
+      origin: [0, 0, 25],
+      hueBase: 220,
+      hueRange: 60,
+      spawn: () => [(Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, Math.random() * 5 + 20]
+    },
+    rossler: {
+      name: 'Rossler',
+      fn: (x, y, z) => {
+        const a = 0.2, b = 0.2, c = 5.7;
+        return [-(y + z), x + a * y, b + z * (x - c)];
+      },
+      dt: 0.004,
+      scale: 16,
+      origin: [0, 0, 5],
+      hueBase: 340,
+      hueRange: 50,
+      spawn: () => [(Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, Math.random() * 2]
+    },
+    halvorsen: {
+      name: 'Halvorsen',
+      fn: (x, y, z) => {
+        const a = 1.89;
+        return [
+          -a * x - 4 * y - 4 * z - y * y,
+          -a * y - 4 * z - 4 * x - z * z,
+          -a * z - 4 * x - 4 * y - x * x
+        ];
+      },
+      dt: 0.002,
+      scale: 10,
+      origin: [0, 0, 0],
+      hueBase: 130,
+      hueRange: 70,
+      spawn: () => [(Math.random() - 0.5) * 4 - 2, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4]
+    },
+    thomas: {
+      name: 'Thomas',
+      fn: (x, y, z) => {
+        const b = 0.208186;
+        return [
+          Math.sin(y) - b * x,
+          Math.sin(z) - b * y,
+          Math.sin(x) - b * z
+        ];
+      },
+      dt: 0.02,
+      scale: 60,
+      origin: [0, 0, 0],
+      hueBase: 30,
+      hueRange: 40,
+      spawn: () => [(Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4]
+    },
+    aizawa: {
+      name: 'Aizawa',
+      fn: (x, y, z) => {
+        const a = 0.95, b = 0.7, c = 0.6, d = 3.5, e = 0.25, f = 0.1;
+        return [
+          (z - b) * x - d * y,
+          d * x + (z - b) * y,
+          c + a * z - (z * z * z) / 3 - (x * x + y * y) * (1 + e * z) + f * z * x * x * x
+        ];
+      },
+      dt: 0.004,
+      scale: 90,
+      origin: [0, 0, 0],
+      hueBase: 270,
+      hueRange: 50,
+      spawn: () => [(Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5 + 0.5]
+    },
+    sprott: {
+      name: 'Sprott',
+      fn: (x, y, z) => {
+        const a = 2.07, b = 1.79;
+        return [
+          y + a * x * y + x * z,
+          1 - b * x * x + y * z,
+          x - x * x - y * y
+        ];
+      },
+      dt: 0.003,
+      scale: 55,
+      origin: [0, 0, 0],
+      hueBase: 180,
+      hueRange: 60,
+      spawn: () => [(Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5 + 0.5, (Math.random() - 0.5) * 0.5]
+    }
+  };
+
+  const NUM_PARTICLES = 3000;
+  let currentAttractor = 'lorenz';
+  let particles = [];
+
+  function createParticle(attractor) {
+    const a = attractors[attractor];
+    const pos = a.spawn();
+    return {
+      x: pos[0], y: pos[1], z: pos[2],
+      px: null, py: null,
+      life: Math.random() * 600 + 200,
+      maxLife: 800,
+      age: 0
+    };
+  }
+
+  function initParticles() {
+    particles = [];
+    for (let i = 0; i < NUM_PARTICLES; i++) {
+      const p = createParticle(currentAttractor);
+      // Stagger ages so they don't all spawn at once
+      p.age = Math.floor(Math.random() * p.life);
+      particles.push(p);
+    }
+  }
+
+  function switchAttractor(name) {
+    if (!attractors[name]) return;
+    currentAttractor = name;
+    nameEl.textContent = attractors[name].name;
+
+    document.querySelectorAll('.btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.attractor === name);
+    });
+
+    // Clear trails
+    trailCtx.fillStyle = 'rgba(10, 10, 15, 1)';
+    trailCtx.fillRect(0, 0, W, H);
+
+    initParticles();
+  }
+
+  document.querySelectorAll('.btn[data-attractor]').forEach(btn => {
+    btn.addEventListener('click', () => switchAttractor(btn.dataset.attractor));
+  });
+
+  // 3D projection
+  function project(x, y, z, attractor) {
+    const a = attractors[attractor];
+    const ox = x - a.origin[0];
+    const oy = y - a.origin[1];
+    const oz = z - a.origin[2];
+
+    // Rotate around Y axis
+    const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+    const rx = ox * cosY + oz * sinY;
+    const rz = -ox * sinY + oz * cosY;
+    const ry = oy;
+
+    // Rotate around X axis
+    const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+    const fy = ry * cosX - rz * sinX;
+    const fz = ry * sinX + rz * cosX;
+
+    const perspective = 300;
+    const depth = fz + perspective;
+    const depthFactor = depth > 10 ? perspective / depth : perspective / 10;
+
+    const sx = W / 2 + rx * a.scale * depthFactor / (perspective / 100);
+    const sy = H / 2 - fy * a.scale * depthFactor / (perspective / 100);
+
+    return { x: sx, y: sy, depth: depthFactor };
+  }
+
+  function step() {
+    const a = attractors[currentAttractor];
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+
+      // Store previous screen position
+      const prev = project(p.x, p.y, p.z, currentAttractor);
+      p.px = prev.x;
+      p.py = prev.y;
+
+      // RK4 integration for stability
+      const dt = a.dt;
+      const k1 = a.fn(p.x, p.y, p.z);
+      const k2 = a.fn(p.x + k1[0] * dt / 2, p.y + k1[1] * dt / 2, p.z + k1[2] * dt / 2);
+      const k3 = a.fn(p.x + k2[0] * dt / 2, p.y + k2[1] * dt / 2, p.z + k2[2] * dt / 2);
+      const k4 = a.fn(p.x + k3[0] * dt, p.y + k3[1] * dt, p.z + k3[2] * dt);
+
+      p.x += dt * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6;
+      p.y += dt * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6;
+      p.z += dt * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]) / 6;
+
+      p.age++;
+
+      // Check for divergence or end of life
+      const mag = p.x * p.x + p.y * p.y + p.z * p.z;
+      if (p.age > p.life || mag > 1e6 || isNaN(p.x)) {
+        const np = createParticle(currentAttractor);
+        particles[i] = np;
+      }
+    }
+  }
+
+  function render() {
+    // Fade trails slowly
+    trailCtx.fillStyle = 'rgba(10, 10, 15, 0.015)';
+    trailCtx.fillRect(0, 0, W, H);
+
+    // Clear particle layer
+    partCtx.clearRect(0, 0, W, H);
+
+    const a = attractors[currentAttractor];
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      if (p.px === null) continue;
+
+      const curr = project(p.x, p.y, p.z, currentAttractor);
+      const sx = curr.x;
+      const sy = curr.y;
+
+      // Velocity for color
+      const dx = sx - p.px;
+      const dy = sy - p.py;
+      const vel = Math.sqrt(dx * dx + dy * dy);
+
+      // Life alpha (fade in/out)
+      const lifeRatio = p.age / p.life;
+      let alpha;
+      if (lifeRatio < 0.05) {
+        alpha = lifeRatio / 0.05;
+      } else if (lifeRatio > 0.85) {
+        alpha = (1 - lifeRatio) / 0.15;
+      } else {
+        alpha = 1;
+      }
+      alpha = Math.max(0, Math.min(1, alpha));
+
+      // Depth-based sizing
+      const size = Math.max(0.5, 1.2 * curr.depth / 300);
+
+      // Color: hue shifts with velocity
+      const hue = a.hueBase + (vel * 2) % a.hueRange;
+      const sat = 60 + vel * 3;
+      const light = 45 + vel * 2;
+
+      // Draw trail line (on trail canvas, for persistence)
+      if (vel < 80 && vel > 0.1) {
+        trailCtx.beginPath();
+        trailCtx.moveTo(p.px, p.py);
+        trailCtx.lineTo(sx, sy);
+        trailCtx.strokeStyle = `hsla(${hue}, ${Math.min(sat, 90)}%, ${Math.min(light, 70)}%, ${alpha * 0.25})`;
+        trailCtx.lineWidth = size * 0.7;
+        trailCtx.stroke();
+      }
+
+      // Draw particle dot (on particle canvas, cleared each frame)
+      partCtx.beginPath();
+      partCtx.arc(sx, sy, size, 0, Math.PI * 2);
+      partCtx.fillStyle = `hsla(${hue}, ${Math.min(sat, 90)}%, ${Math.min(light + 15, 85)}%, ${alpha * 0.7})`;
+      partCtx.fill();
+    }
+  }
+
+  let frameCount = 0;
+  function animate() {
+    // Multiple integration steps per frame for smoother trails
+    const stepsPerFrame = 3;
+    for (let s = 0; s < stepsPerFrame; s++) {
+      step();
+    }
+    render();
+
+    frameCount++;
+    if (frameCount % 60 === 0) {
+      countEl.textContent = particles.length + ' particles';
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  // Initialize
+  trailCtx.fillStyle = 'rgba(10, 10, 15, 1)';
+  trailCtx.fillRect(0, 0, W, H);
+  initParticles();
+  animate();
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', e => {
+    const keys = {
+      '1': 'lorenz', '2': 'rossler', '3': 'halvorsen',
+      '4': 'thomas', '5': 'aizawa', '6': 'sprott'
+    };
+    if (keys[e.key]) switchAttractor(keys[e.key]);
+  });
+
+})();
+</script>
+
+</body>
+</html>

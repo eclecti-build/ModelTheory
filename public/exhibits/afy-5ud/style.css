@@ -1,0 +1,121 @@
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  background-color: #f0e6d3;
+}
+
+body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  background: linear-gradient(
+    180deg,
+    #e8dcc8 0%,
+    #f0e6d3 35%,
+    #f5ede0 65%,
+    #faf4eb 100%
+  );
+  cursor: crosshair;
+}
+
+#scene {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+#terrain {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#atmosphere {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 120% 80% at 50% 20%,
+    rgba(255, 220, 160, 0.15) 0%,
+    transparent 70%
+  );
+  animation: atmosphereShift 20s ease-in-out infinite alternate;
+}
+
+@keyframes atmosphereShift {
+  0% {
+    background: radial-gradient(
+      ellipse 120% 80% at 45% 15%,
+      rgba(255, 220, 160, 0.15) 0%,
+      transparent 70%
+    );
+  }
+  50% {
+    background: radial-gradient(
+      ellipse 130% 90% at 55% 25%,
+      rgba(255, 200, 140, 0.12) 0%,
+      transparent 65%
+    );
+  }
+  100% {
+    background: radial-gradient(
+      ellipse 110% 75% at 50% 20%,
+      rgba(255, 230, 180, 0.18) 0%,
+      transparent 75%
+    );
+  }
+}
+
+#info {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  opacity: 0.6;
+  transition: opacity 1.5s ease;
+}
+
+#info.faded {
+  opacity: 0;
+}
+
+#label {
+  font-size: 13px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: #8a7560;
+}
+
+#hint {
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #a8977f;
+  animation: hintPulse 3s ease-in-out infinite;
+}
+
+@keyframes hintPulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+
+@media (max-width: 600px) {
+  #label { font-size: 11px; }
+  #hint { font-size: 9px; }
+}

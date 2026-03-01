@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Memory</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0c10;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hint {
+  position: fixed;
+  bottom: 24px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: rgba(140, 160, 190, 0.5);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+
+#title-overlay {
+  position: fixed;
+  top: 20px;
+  left: 24px;
+  pointer-events: none;
+}
+
+#title-overlay h1 {
+  font-size: 14px;
+  font-weight: 400;
+  color: rgba(140, 160, 190, 0.35);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+</style>
+</head>
+<body>
+<canvas id="pool"></canvas>
+<div id="title-overlay"><h1>Tidal Memory</h1></div>
+<div id="hint">click or touch to remember</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const canvas = document.getElementById('pool');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H, dpr;
+  const ripples = [];
+  const particles = [];
+  let audioCtx = null;
+  let interactionCount = 0;
+  let time = 0;
+  let mouseTrail = [];
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Audio
+  function initAudio() {
+    if (audioCtx) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    } catch (e) {
+      audioCtx = null;
+    }
+  }
+
+  function playTone(x, y) {
+    if (!audioCtx) return;
+    const baseFreq = 220 + (y / H) * 440;
+    const detune = (x / W - 0.5) * 200;
+    const now = audioCtx.currentTime;
+
+    for (let i = 0; i < 3; i++) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+
+      osc.type = i === 0 ? 'sine' : 'triangle';
+      osc.frequency.value = baseFreq * (i === 0 ? 1 : i === 1 ? 1.5 : 2.01);
+      osc.detune.value = detune + (Math.random() - 0.5) * 30;
+
+      filter.type = 'lowpass';
+      filter.frequency.value = 800 + Math.random() * 600;
+      filter.Q.value = 2;
+
+      const vol = i === 0 ? 0.08 : 0.03;
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.5 + Math.random());
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 3.5);
+    }
+  }
+
+  // Ripple
+  class Ripple {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.birth = time;
+      this.speed = 60 + Math.random() * 40;
+      this.maxLife = 6 + Math.random() * 3;
+      this.wavelength = 25 + Math.random() * 20;
+      this.amplitude = 1.0;
+      this.hueBase = 190 + Math.random() * 60;
+    }
+
+    get age() { return time - this.birth; }
+    get alive() { return this.age < this.maxLife; }
+    get radius() { return this.age * this.speed; }
+
+    intensityAt(px, py) {
+      const dx = px - this.x;
+      const dy = py - this.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const r = this.radius;
+      if (dist > r + this.wavelength * 2) return 0;
+
+      const fade = 1 - Math.min(this.age / this.maxLife, 1);
+      const fadeEased = fade * fade;
+      const distFromFront = r - dist;
+      if (distFromFront < 0) {
+        const tail = Math.exp(distFromFront / (this.wavelength * 0.5));
+        return tail * Math.sin(distFromFront / this.wavelength * Math.PI * 2)
+          * fadeEased * this.amplitude * 0.3;
+      }
+      const spread = Math.exp(-distFromFront / (this.wavelength * 4));
+      return spread * Math.sin(distFromFront / this.wavelength * Math.PI * 2)
+        * fadeEased * this.amplitude;
+    }
+  }
+
+  // Particles that drift up from ripple origins
+  class Particle {
+    constructor(x, y, hue) {
+      this.x = x + (Math.random() - 0.5) * 20;
+      this.y = y + (Math.random() - 0.5) * 20;
+      this.vx = (Math.random() - 0.5) * 8;
+      this.vy = -10 - Math.random() * 30;
+      this.life = 1.0;
+      this.decay = 0.008 + Math.random() * 0.012;
+      this.size = 1 + Math.random() * 2;
+      this.hue = hue;
+    }
+
+    update(dt) {
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      this.vy *= 0.98;
+      this.vx *= 0.97;
+      this.vy += 5 * dt;
+      this.life -= this.decay * dt * 60;
+    }
+
+    get alive() { return this.life > 0; }
+  }
+
+  function addRipple(x, y) {
+    initAudio();
+    interactionCount++;
+    if (interactionCount === 1) {
+      hint.classList.add('hidden');
+    }
+
+    const r = new Ripple(x, y);
+    ripples.push(r);
+
+    const hue = r.hueBase;
+    for (let i = 0; i < 12; i++) {
+      particles.push(new Particle(x, y, hue));
+    }
+
+    playTone(x, y);
+  }
+
+  // Interaction
+  function pointerPos(e) {
+    if (e.touches) return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    return { x: e.clientX, y: e.clientY };
+  }
+
+  let pointerDown = false;
+  let lastDrop = 0;
+
+  canvas.addEventListener('pointerdown', (e) => {
+    pointerDown = true;
+    const p = pointerPos(e);
+    addRipple(p.x, p.y);
+    lastDrop = time;
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const p = pointerPos(e);
+    mouseTrail.push({ x: p.x, y: p.y, t: time });
+
+    if (pointerDown && time - lastDrop > 0.15) {
+      addRipple(p.x, p.y);
+      lastDrop = time;
+    }
+  });
+
+  canvas.addEventListener('pointerup', () => { pointerDown = false; });
+  canvas.addEventListener('pointerleave', () => { pointerDown = false; });
+
+  // Ambient ripples
+  function ambientDrop() {
+    if (ripples.length < 3 && Math.random() < 0.005) {
+      const x = Math.random() * W;
+      const y = Math.random() * H;
+      const r = new Ripple(x, y);
+      r.amplitude = 0.3;
+      ripples.push(r);
+    }
+  }
+
+  // Render
+  const GRID = 6;
+  let prevTime = performance.now() / 1000;
+
+  function render() {
+    const now = performance.now() / 1000;
+    const dt = Math.min(now - prevTime, 0.05);
+    prevTime = now;
+    time = now;
+
+    // Prune
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      if (!ripples[i].alive) ripples.splice(i, 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      if (!particles[i].alive) particles.splice(i, 1);
+    }
+
+    // Trim mouse trail
+    mouseTrail = mouseTrail.filter(p => time - p.t < 2);
+
+    ambientDrop();
+
+    // Background with slow fade (trails effect)
+    ctx.fillStyle = 'rgba(10, 12, 16, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Render interference field on a coarse grid
+    if (ripples.length > 0) {
+      const cols = Math.ceil(W / GRID);
+      const rows = Math.ceil(H / GRID);
+
+      for (let gy = 0; gy < rows; gy++) {
+        for (let gx = 0; gx < cols; gx++) {
+          const px = gx * GRID + GRID * 0.5;
+          const py = gy * GRID + GRID * 0.5;
+
+          let sum = 0;
+          let hueSum = 0;
+          let hueWeight = 0;
+
+          for (let r = 0; r < ripples.length; r++) {
+            const intensity = ripples[r].intensityAt(px, py);
+            sum += intensity;
+            const absI = Math.abs(intensity);
+            hueSum += ripples[r].hueBase * absI;
+            hueWeight += absI;
+          }
+
+          if (Math.abs(sum) < 0.01) continue;
+
+          const hue = hueWeight > 0 ? hueSum / hueWeight : 210;
+          const brightness = Math.abs(sum);
+          const alpha = Math.min(brightness * 0.8, 0.9);
+
+          // Positive = bright peak, negative = dark trough
+          if (sum > 0) {
+            const sat = 60 + brightness * 30;
+            const light = 40 + brightness * 35;
+            ctx.fillStyle = `hsla(${hue}, ${sat}%, ${light}%, ${alpha})`;
+          } else {
+            const sat = 70 + brightness * 20;
+            const light = 15 + brightness * 15;
+            ctx.fillStyle = `hsla(${hue + 30}, ${sat}%, ${light}%, ${alpha * 0.6})`;
+          }
+
+          ctx.fillRect(gx * GRID, gy * GRID, GRID, GRID);
+        }
+      }
+    }
+
+    // Ripple ring outlines for clarity
+    for (const rip of ripples) {
+      const fade = 1 - rip.age / rip.maxLife;
+      if (fade <= 0) continue;
+      const alpha = fade * fade * 0.25;
+      ctx.beginPath();
+      ctx.arc(rip.x, rip.y, rip.radius, 0, Math.PI * 2);
+      ctx.strokeStyle = `hsla(${rip.hueBase}, 50%, 60%, ${alpha})`;
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+
+      // Inner ring
+      if (rip.radius > rip.wavelength) {
+        ctx.beginPath();
+        ctx.arc(rip.x, rip.y, rip.radius - rip.wavelength, 0, Math.PI * 2);
+        ctx.strokeStyle = `hsla(${rip.hueBase + 15}, 40%, 50%, ${alpha * 0.5})`;
+        ctx.lineWidth = 0.3;
+        ctx.stroke();
+      }
+    }
+
+    // Particles
+    for (const p of particles) {
+      p.update(dt);
+      const alpha = p.life * 0.7;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${p.hue}, 60%, 70%, ${alpha})`;
+      ctx.fill();
+    }
+
+    // Mouse trail glow
+    if (mouseTrail.length > 1) {
+      ctx.beginPath();
+      ctx.moveTo(mouseTrail[0].x, mouseTrail[0].y);
+      for (let i = 1; i < mouseTrail.length; i++) {
+        ctx.lineTo(mouseTrail[i].x, mouseTrail[i].y);
+      }
+      ctx.strokeStyle = 'rgba(150, 180, 220, 0.04)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // Origin markers (small dots where ripples started)
+    for (const rip of ripples) {
+      const fade = 1 - rip.age / rip.maxLife;
+      if (fade <= 0) continue;
+      ctx.beginPath();
+      ctx.arc(rip.x, rip.y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${rip.hueBase}, 40%, 80%, ${fade * fade * 0.5})`;
+      ctx.fill();
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

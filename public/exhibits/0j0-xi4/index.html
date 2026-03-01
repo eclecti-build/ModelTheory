@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #0a0a0c;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#time-label {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 170, 155, 0.35);
+  font-size: 11px;
+  letter-spacing: 2px;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="time-label"></div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const timeLabel = document.getElementById('time-label');
+
+  let W, H, dpr;
+  let stonePixels;    // Set of pixel indices that are still "stone"
+  let stoneGrid;      // Uint8Array, 1 = stone present
+  let grains = [];    // Falling particles
+  let settled = [];   // Settled grains at bottom (each has x, y, color)
+  let settledGrid;    // Uint8Array for settled collision
+  let cx, cy, radius;
+  let imageData;
+  let frameCount = 0;
+
+  // Color palette for the stone: warm sandstone tones
+  const stoneColors = [
+    [182, 162, 132],
+    [195, 175, 148],
+    [168, 150, 122],
+    [200, 182, 155],
+    [175, 158, 135],
+    [190, 170, 142],
+    [160, 142, 118],
+    [205, 188, 162],
+  ];
+
+  // Per-pixel color storage
+  let pixelColors; // Float32Array, 3 channels per pixel
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.floor(window.innerWidth * dpr);
+    H = Math.floor(window.innerHeight * dpr);
+    canvas.width = W;
+    canvas.height = H;
+    init();
+  }
+
+  function init() {
+    cx = Math.floor(W / 2);
+    cy = Math.floor(H * 0.38);
+    radius = Math.floor(Math.min(W, H) * 0.22);
+
+    stoneGrid = new Uint8Array(W * H);
+    settledGrid = new Uint8Array(W * H);
+    pixelColors = new Float32Array(W * H * 3);
+    stonePixels = [];
+    grains = [];
+    settled = [];
+    imageData = ctx.createImageData(W, H);
+
+    // Fill the circle with stone pixels
+    for (let y = cy - radius; y <= cy + radius; y++) {
+      for (let x = cx - radius; x <= cx + radius; x++) {
+        if (x < 0 || x >= W || y < 0 || y >= H) continue;
+        const dx = x - cx;
+        const dy = y - cy;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist <= radius) {
+          const idx = y * W + x;
+          stoneGrid[idx] = 1;
+          stonePixels.push(idx);
+
+          // Assign a color with subtle noise
+          const baseColor = stoneColors[Math.floor(Math.random() * stoneColors.length)];
+          const noise = (Math.random() - 0.5) * 20;
+          pixelColors[idx * 3] = baseColor[0] + noise;
+          pixelColors[idx * 3 + 1] = baseColor[1] + noise;
+          pixelColors[idx * 3 + 2] = baseColor[2] + noise;
+        }
+      }
+    }
+  }
+
+  // Get erosion rate based on time of day
+  function getErosionParams() {
+    const now = new Date();
+    const hours = now.getHours();
+    const minutes = now.getMinutes();
+    const seconds = now.getSeconds();
+    const ms = now.getMilliseconds();
+    const dayProgress = (hours * 3600 + minutes * 60 + seconds + ms / 1000) / 86400;
+
+    // Erosion is faster at noon, slower at midnight
+    const noonDist = Math.abs(dayProgress - 0.5) * 2; // 0 at noon, 1 at midnight
+    const rate = 3 + Math.floor((1 - noonDist) * 12);
+
+    // Wind direction shifts through the day
+    const windAngle = dayProgress * Math.PI * 4;
+    const windX = Math.cos(windAngle) * 0.3;
+
+    return { rate, windX, dayProgress, hours, minutes, seconds };
+  }
+
+  // Find exposed stone pixels (adjacent to empty space)
+  function findExposedPixels() {
+    const exposed = [];
+    for (let i = stonePixels.length - 1; i >= 0; i--) {
+      const idx = stonePixels[i];
+      if (!stoneGrid[idx]) {
+        stonePixels[i] = stonePixels[stonePixels.length - 1];
+        stonePixels.pop();
+        continue;
+      }
+      const x = idx % W;
+      const y = Math.floor(idx / W);
+
+      // Check if at least one neighbor is empty
+      let isExposed = false;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= W || ny < 0 || ny >= H) {
+            isExposed = true;
+            break;
+          }
+          const nIdx = ny * W + nx;
+          if (!stoneGrid[nIdx]) {
+            isExposed = true;
+            break;
+          }
+        }
+        if (isExposed) break;
+      }
+      if (isExposed) exposed.push(idx);
+    }
+    return exposed;
+  }
+
+  function erodePixels(count, windX) {
+    const exposed = findExposedPixels();
+    if (exposed.length === 0) return;
+
+    // Weight toward bottom pixels for gravity-like erosion
+    const toErode = Math.min(count, exposed.length);
+    for (let i = 0; i < toErode; i++) {
+      const pick = Math.floor(Math.random() * exposed.length);
+      const idx = exposed[pick];
+      const x = idx % W;
+      const y = Math.floor(idx / W);
+
+      stoneGrid[idx] = 0;
+
+      // Create a falling grain
+      grains.push({
+        x: x,
+        y: y,
+        vx: (Math.random() - 0.5) * 1.5 + windX * 2,
+        vy: Math.random() * 0.5 + 0.2,
+        r: pixelColors[idx * 3],
+        g: pixelColors[idx * 3 + 1],
+        b: pixelColors[idx * 3 + 2],
+        life: 1.0,
+      });
+
+      exposed[pick] = exposed[exposed.length - 1];
+      exposed.pop();
+    }
+  }
+
+  function updateGrains() {
+    const gravity = 0.08;
+    const friction = 0.99;
+    const groundY = H - 1;
+
+    for (let i = grains.length - 1; i >= 0; i--) {
+      const g = grains[i];
+      g.vy += gravity;
+      g.vx *= friction;
+      g.x += g.vx;
+      g.y += g.vy;
+
+      const gx = Math.floor(g.x);
+      const gy = Math.floor(g.y);
+
+      // Check if grain should settle
+      if (gy >= groundY || (gy + 1 < H && gx >= 0 && gx < W && settledGrid[(gy + 1) * W + gx])) {
+        // Settle the grain
+        const sx = Math.max(0, Math.min(W - 1, gx));
+        let sy = Math.max(0, Math.min(H - 1, gy));
+
+        // Find the actual resting position (scan up if needed)
+        while (sy > 0 && settledGrid[sy * W + sx]) {
+          sy--;
+        }
+
+        if (sy >= 0 && sx >= 0 && sx < W) {
+          const sIdx = sy * W + sx;
+          settledGrid[sIdx] = 1;
+          pixelColors[sIdx * 3] = g.r;
+          pixelColors[sIdx * 3 + 1] = g.g;
+          pixelColors[sIdx * 3 + 2] = g.b;
+          settled.push(sIdx);
+        }
+
+        grains[i] = grains[grains.length - 1];
+        grains.pop();
+        continue;
+      }
+
+      // Bounce off stone
+      if (gx >= 0 && gx < W && gy >= 0 && gy < H && stoneGrid[gy * W + gx]) {
+        g.vy *= -0.3;
+        g.vx += (Math.random() - 0.5) * 2;
+        g.y -= 2;
+      }
+
+      // Out of bounds
+      if (g.x < -10 || g.x > W + 10) {
+        grains[i] = grains[grains.length - 1];
+        grains.pop();
+      }
+    }
+  }
+
+  function render() {
+    const data = imageData.data;
+
+    // Background: very dark blue-black
+    const bgR = 10, bgG = 10, bgB = 12;
+
+    // Clear to background
+    for (let i = 0; i < W * H; i++) {
+      const di = i * 4;
+      data[di] = bgR;
+      data[di + 1] = bgG;
+      data[di + 2] = bgB;
+      data[di + 3] = 255;
+    }
+
+    // Draw stone pixels
+    for (let i = 0; i < stonePixels.length; i++) {
+      const idx = stonePixels[i];
+      if (!stoneGrid[idx]) continue;
+      const di = idx * 4;
+      data[di] = pixelColors[idx * 3];
+      data[di + 1] = pixelColors[idx * 3 + 1];
+      data[di + 2] = pixelColors[idx * 3 + 2];
+    }
+
+    // Draw settled grains
+    for (let i = 0; i < settled.length; i++) {
+      const idx = settled[i];
+      const di = idx * 4;
+      data[di] = pixelColors[idx * 3];
+      data[di + 1] = pixelColors[idx * 3 + 1];
+      data[di + 2] = pixelColors[idx * 3 + 2];
+    }
+
+    // Draw falling grains (larger, with slight glow)
+    for (let i = 0; i < grains.length; i++) {
+      const g = grains[i];
+      const gx = Math.floor(g.x);
+      const gy = Math.floor(g.y);
+      if (gx < 0 || gx >= W || gy < 0 || gy >= H) continue;
+
+      const di = (gy * W + gx) * 4;
+      data[di] = Math.min(255, g.r + 30);
+      data[di + 1] = Math.min(255, g.g + 25);
+      data[di + 2] = Math.min(255, g.b + 20);
+
+      // Sub-pixel glow
+      if (gx + 1 < W) {
+        const di2 = di + 4;
+        data[di2] = Math.min(255, (data[di2] + g.r) / 2);
+        data[di2 + 1] = Math.min(255, (data[di2 + 1] + g.g) / 2);
+        data[di2 + 2] = Math.min(255, (data[di2 + 2] + g.b) / 2);
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  function updateTimeLabel(params) {
+    const h = String(params.hours).padStart(2, '0');
+    const m = String(params.minutes).padStart(2, '0');
+    const s = String(params.seconds).padStart(2, '0');
+    timeLabel.textContent = h + ':' + m + ':' + s;
+  }
+
+  function loop() {
+    frameCount++;
+    const params = getErosionParams();
+
+    // Erode some pixels each frame
+    if (stonePixels.length > 0) {
+      erodePixels(params.rate, params.windX);
+    }
+
+    updateGrains();
+    render();
+
+    if (frameCount % 30 === 0) {
+      updateTimeLabel(params);
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  loop();
+})();
+</script>
+</body>
+</html>

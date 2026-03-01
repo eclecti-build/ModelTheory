@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tiny Structure Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="dot" aria-hidden="true"></div>
+          <div class="brandText">
+            <div class="title">Tiny Structure Lab</div>
+            <div class="subtitle">
+              Click a node, then another node to toggle a directed edge. Shift-click a node to toggle P.
+            </div>
+          </div>
+        </div>
+        <div class="topActions">
+          <button class="btn" id="randomizeBtn" type="button">Randomize</button>
+          <button class="btn" id="clearBtn" type="button">Clear</button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="stage" aria-label="Structure canvas">
+          <canvas id="canvas" width="900" height="650"></canvas>
+          <div class="stageHud">
+            <div class="hudRow">
+              <label class="label" for="nRange">Domain size</label>
+              <input id="nRange" type="range" min="2" max="8" step="1" value="5" />
+              <div class="mono" id="nValue">5</div>
+            </div>
+            <div class="hudRow">
+              <label class="label" for="edgeDensity">Edge density</label>
+              <input id="edgeDensity" type="range" min="0" max="100" step="1" value="35" />
+              <div class="mono" id="edgeDensityValue">35%</div>
+            </div>
+            <div class="hudRow">
+              <label class="label" for="pDensity">P density</label>
+              <input id="pDensity" type="range" min="0" max="100" step="1" value="40" />
+              <div class="mono" id="pDensityValue">40%</div>
+            </div>
+            <div class="hudHint" id="hudHint">Ready.</div>
+          </div>
+        </section>
+
+        <aside class="panel" aria-label="Formula panel">
+          <div class="panelBlock">
+            <div class="panelTitle">Formula</div>
+            <div class="panelText">
+              Use <span class="mono">forall</span>, <span class="mono">exists</span>, <span class="mono">!</span>,
+              <span class="mono">&amp;</span>, <span class="mono">|</span>, <span class="mono">-&gt;</span>, parentheses,
+              <span class="mono">=</span>, and predicates <span class="mono">E(x,y)</span> and <span class="mono">P(x)</span>.
+            </div>
+            <textarea
+              id="formulaInput"
+              spellcheck="false"
+              rows="6"
+              aria-label="Formula input"
+            >forall x. exists y. E(x,y)</textarea>
+            <div class="row">
+              <button class="btn primary" id="evalBtn" type="button">Evaluate</button>
+              <button class="btn" id="presetBtn" type="button">Presets</button>
+              <button class="btn" id="helpBtn" type="button">Syntax</button>
+            </div>
+            <div class="status" id="status"></div>
+          </div>
+
+          <div class="panelBlock">
+            <div class="panelTitle">Result</div>
+            <div class="resultCard" id="resultCard">
+              <div class="resultTop">
+                <div class="badge" id="resultBadge">?</div>
+                <div class="resultMeta">
+                  <div class="resultLine" id="resultLine">Not evaluated yet.</div>
+                  <div class="resultSub mono" id="resultSub"></div>
+                </div>
+              </div>
+              <div class="mini" id="assignmentMini"></div>
+            </div>
+          </div>
+
+          <div class="panelBlock">
+            <div class="panelTitle">Quick presets</div>
+            <div class="presetGrid" id="presetGrid" aria-label="Preset formulas"></div>
+          </div>
+
+          <footer class="foot">
+            <div class="footText">
+              This is a finite structure: domain {0..n-1}, a directed relation E, and a unary predicate P.
+            </div>
+          </footer>
+        </aside>
+      </main>
+    </div>
+
+    <dialog class="dialog" id="dialog">
+      <form method="dialog" class="dialogInner">
+        <div class="dialogTitle" id="dialogTitle">Syntax</div>
+        <div class="dialogBody" id="dialogBody"></div>
+        <div class="dialogActions">
+          <button class="btn primary" value="close">Close</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

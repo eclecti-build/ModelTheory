@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gravity Well Organ</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #060610;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+canvas { display: block; width: 100%; height: 100%; }
+#hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(140, 160, 200, 0.5);
+  font-family: monospace;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  transition: opacity 2s;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click and drag to shape the field. tap for sound.</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Audio
+  let audioCtx = null;
+  let masterGain = null;
+  let reverbNode = null;
+  let audioStarted = false;
+
+  function initAudio() {
+    if (audioStarted) return;
+    audioStarted = true;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.15;
+
+    // Simple convolution-style reverb via delay feedback
+    const delay1 = audioCtx.createDelay(1.0);
+    delay1.delayTime.value = 0.12;
+    const fb1 = audioCtx.createGain();
+    fb1.gain.value = 0.3;
+    const delay2 = audioCtx.createDelay(1.0);
+    delay2.delayTime.value = 0.23;
+    const fb2 = audioCtx.createGain();
+    fb2.gain.value = 0.25;
+    const wetGain = audioCtx.createGain();
+    wetGain.gain.value = 0.4;
+
+    masterGain.connect(audioCtx.destination);
+    masterGain.connect(delay1);
+    delay1.connect(fb1);
+    fb1.connect(delay1);
+    delay1.connect(delay2);
+    delay2.connect(fb2);
+    fb2.connect(delay2);
+    delay2.connect(wetGain);
+    wetGain.connect(audioCtx.destination);
+
+    // Also a gentle filter on the wet signal
+    const lpf = audioCtx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.value = 2000;
+    delay1.disconnect(delay2);
+    delay1.connect(lpf);
+    lpf.connect(delay2);
+
+    hint.style.opacity = '0';
+    setTimeout(() => hint.remove(), 3000);
+  }
+
+  // Pentatonic scale mapping for pleasant harmonics
+  const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+  function noteToFreq(note) {
+    return 110 * Math.pow(2, note / 12); // A2 base
+  }
+
+  // Particle voices (polyphonic, pooled)
+  const MAX_VOICES = 12;
+  const voices = [];
+
+  class Voice {
+    constructor() {
+      this.active = false;
+      this.osc = null;
+      this.gain = null;
+      this.particleId = -1;
+    }
+    start(freq, vol) {
+      if (!audioCtx) return;
+      this.osc = audioCtx.createOscillator();
+      this.osc.type = 'sine';
+      this.osc.frequency.value = freq;
+      this.gain = audioCtx.createGain();
+      this.gain.gain.value = 0;
+      this.gain.gain.setTargetAtTime(vol * 0.3, audioCtx.currentTime, 0.08);
+      this.osc.connect(this.gain);
+      this.gain.connect(masterGain);
+      this.osc.start();
+      this.active = true;
+    }
+    update(freq, vol) {
+      if (!this.active || !this.osc) return;
+      this.osc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.05);
+      this.gain.gain.setTargetAtTime(vol * 0.3, audioCtx.currentTime, 0.05);
+    }
+    stop() {
+      if (!this.active || !this.gain) return;
+      this.gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.15);
+      const osc = this.osc;
+      setTimeout(() => { try { osc.stop(); } catch(e) {} }, 500);
+      this.active = false;
+      this.osc = null;
+      this.gain = null;
+      this.particleId = -1;
+    }
+  }
+  for (let i = 0; i < MAX_VOICES; i++) voices.push(new Voice());
+
+  function getFreeVoice() {
+    return voices.find(v => !v.active) || null;
+  }
+
+  // Particles
+  const NUM = 500;
+  const particles = [];
+
+  function createParticle(i) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 0.2 + Math.random() * 0.6;
+    return {
+      id: i,
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      baseHue: 200 + Math.random() * 60,
+      size: 1 + Math.random() * 1.5,
+      voiceIdx: -1,
+      excitement: 0,
+    };
+  }
+
+  for (let i = 0; i < NUM; i++) particles.push(createParticle(i));
+
+  // Mouse / touch wells
+  const wells = []; // { x, y, strength, age, dying }
+  let mouse = { x: -1000, y: -1000, down: false };
+
+  function addWell(x, y) {
+    wells.push({ x, y, strength: 0, targetStrength: 300, age: 0, dying: false, hue: 200 + Math.random() * 80 });
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    initAudio();
+    mouse.down = true;
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    addWell(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    if (mouse.down && wells.length > 0) {
+      const w = wells[wells.length - 1];
+      if (!w.dying) {
+        w.x = e.clientX;
+        w.y = e.clientY;
+      }
+    }
+  });
+  canvas.addEventListener('pointerup', () => {
+    mouse.down = false;
+    if (wells.length > 0) {
+      const w = wells[wells.length - 1];
+      if (!w.dying) {
+        w.dying = true;
+      }
+    }
+  });
+  canvas.addEventListener('pointerleave', () => {
+    mouse.down = false;
+  });
+
+  // Background field canvas for glow accumulation
+  const glowCanvas = document.createElement('canvas');
+  const glowCtx = glowCanvas.getContext('2d');
+  function resizeGlow() { glowCanvas.width = W; glowCanvas.height = H; }
+  resizeGlow();
+  window.addEventListener('resize', resizeGlow);
+
+  // Spatial grid for neighbor queries
+  const GRID_SIZE = 60;
+  let gridCols, gridRows, grid;
+  function initGrid() {
+    gridCols = Math.ceil(W / GRID_SIZE);
+    gridRows = Math.ceil(H / GRID_SIZE);
+    grid = new Array(gridCols * gridRows);
+  }
+  initGrid();
+  window.addEventListener('resize', initGrid);
+
+  function clearGrid() {
+    for (let i = 0; i < grid.length; i++) grid[i] = null;
+  }
+
+  function addToGrid(p) {
+    const col = Math.floor(p.x / GRID_SIZE);
+    const row = Math.floor(p.y / GRID_SIZE);
+    if (col < 0 || col >= gridCols || row < 0 || row >= gridRows) return;
+    const idx = row * gridCols + col;
+    p._next = grid[idx];
+    grid[idx] = p;
+  }
+
+  function* neighborsInCell(col, row) {
+    if (col < 0 || col >= gridCols || row < 0 || row >= gridRows) return;
+    let p = grid[row * gridCols + col];
+    while (p) { yield p; p = p._next; }
+  }
+
+  // Physics
+  const DAMPING = 0.995;
+  const REPEL_DIST = 20;
+  const REPEL_FORCE = 0.5;
+
+  function updateParticles() {
+    clearGrid();
+    for (const p of particles) addToGrid(p);
+
+    for (const p of particles) {
+      // Gravity wells
+      let totalWellForce = 0;
+      for (const w of wells) {
+        const dx = w.x - p.x;
+        const dy = w.y - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) + 1;
+        const strength = w.strength;
+        const f = strength / (dist * dist) * 50;
+        p.vx += (dx / dist) * f * 0.01;
+        p.vy += (dy / dist) * f * 0.01;
+        totalWellForce += f / dist;
+
+        // Tangential orbit component
+        if (dist < 200) {
+          const tangentX = -dy / dist;
+          const tangentY = dx / dist;
+          const orbitForce = strength / (dist * dist) * 8;
+          p.vx += tangentX * orbitForce * 0.01;
+          p.vy += tangentY * orbitForce * 0.01;
+        }
+      }
+      p.excitement = Math.min(1, p.excitement * 0.95 + totalWellForce * 0.05);
+
+      // Gentle neighbor repulsion
+      const col = Math.floor(p.x / GRID_SIZE);
+      const row = Math.floor(p.y / GRID_SIZE);
+      for (let dc = -1; dc <= 1; dc++) {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (const other of neighborsInCell(col + dc, row + dr)) {
+            if (other === p) continue;
+            const dx = other.x - p.x;
+            const dy = other.y - p.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < REPEL_DIST && dist > 0) {
+              const f = (REPEL_DIST - dist) / REPEL_DIST * REPEL_FORCE;
+              p.vx -= (dx / dist) * f;
+              p.vy -= (dy / dist) * f;
+            }
+          }
+        }
+      }
+
+      // Drift toward center gently when no wells active
+      if (wells.length === 0) {
+        const cx = W / 2 - p.x;
+        const cy = H / 2 - p.y;
+        p.vx += cx * 0.00002;
+        p.vy += cy * 0.00002;
+      }
+
+      // Very slight brownian motion
+      p.vx += (Math.random() - 0.5) * 0.05;
+      p.vy += (Math.random() - 0.5) * 0.05;
+
+      // Damping
+      p.vx *= DAMPING;
+      p.vy *= DAMPING;
+
+      // Speed limit
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      if (speed > 4) { p.vx = (p.vx / speed) * 4; p.vy = (p.vy / speed) * 4; }
+
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Wrap edges
+      if (p.x < -20) p.x = W + 20;
+      if (p.x > W + 20) p.x = -20;
+      if (p.y < -20) p.y = H + 20;
+      if (p.y > H + 20) p.y = -20;
+    }
+  }
+
+  function updateWells() {
+    for (let i = wells.length - 1; i >= 0; i--) {
+      const w = wells[i];
+      w.age++;
+      if (w.dying) {
+        w.strength *= 0.92;
+        if (w.strength < 1) { wells.splice(i, 1); continue; }
+      } else {
+        w.strength += (w.targetStrength - w.strength) * 0.1;
+      }
+    }
+  }
+
+  // Sound mapping
+  function updateSound() {
+    if (!audioCtx) return;
+
+    // Find particles closest to wells and most excited
+    const sounding = [];
+    for (const p of particles) {
+      if (p.excitement > 0.05) {
+        sounding.push(p);
+      }
+    }
+    sounding.sort((a, b) => b.excitement - a.excitement);
+
+    // Assign voices to most excited particles
+    const activeIds = new Set();
+    const wantVoice = sounding.slice(0, MAX_VOICES);
+
+    for (const p of wantVoice) {
+      activeIds.add(p.id);
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+
+      // Map position to scale note
+      const normalX = p.x / W;
+      const noteIdx = Math.floor(normalX * SCALE.length) % SCALE.length;
+      const note = SCALE[noteIdx];
+      const freq = noteToFreq(note);
+
+      // Volume from excitement and speed
+      const vol = Math.min(1, p.excitement * 0.8 + speed * 0.1);
+
+      // Check if this particle already has a voice
+      let existingVoice = voices.find(v => v.active && v.particleId === p.id);
+      if (existingVoice) {
+        existingVoice.update(freq, vol);
+      } else {
+        const v = getFreeVoice();
+        if (v) {
+          v.particleId = p.id;
+          v.start(freq, vol);
+        }
+      }
+    }
+
+    // Stop voices for particles that are no longer excited
+    for (const v of voices) {
+      if (v.active && !activeIds.has(v.particleId)) {
+        v.stop();
+      }
+    }
+  }
+
+  // Rendering
+  let frame = 0;
+
+  function draw() {
+    requestAnimationFrame(draw);
+    frame++;
+
+    updateWells();
+    updateParticles();
+    if (frame % 3 === 0) updateSound();
+
+    // Fade the glow layer
+    glowCtx.fillStyle = 'rgba(6, 6, 16, 0.15)';
+    glowCtx.fillRect(0, 0, W, H);
+
+    // Draw particles to glow layer
+    for (const p of particles) {
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const excitement = p.excitement;
+
+      // Color: blue-cyan at rest, white-hot when excited
+      const hue = p.baseHue - excitement * 80;
+      const sat = 70 - excitement * 30;
+      const light = 50 + excitement * 40 + speed * 5;
+      const alpha = 0.3 + excitement * 0.5 + speed * 0.05;
+
+      const r = p.size + excitement * 2;
+
+      glowCtx.beginPath();
+      glowCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      glowCtx.fillStyle = `hsla(${hue}, ${sat}%, ${Math.min(95, light)}%, ${Math.min(1, alpha)})`;
+      glowCtx.fill();
+
+      // Bright core
+      if (excitement > 0.1) {
+        glowCtx.beginPath();
+        glowCtx.arc(p.x, p.y, r * 0.4, 0, Math.PI * 2);
+        glowCtx.fillStyle = `hsla(${hue + 20}, ${sat - 20}%, 90%, ${Math.min(1, excitement * 0.8)})`;
+        glowCtx.fill();
+      }
+    }
+
+    // Draw wells
+    for (const w of wells) {
+      const r = Math.sqrt(w.strength) * 0.5;
+      const grad = glowCtx.createRadialGradient(w.x, w.y, 0, w.x, w.y, r);
+      grad.addColorStop(0, `hsla(${w.hue}, 60%, 70%, 0.15)`);
+      grad.addColorStop(1, 'transparent');
+      glowCtx.beginPath();
+      glowCtx.arc(w.x, w.y, r, 0, Math.PI * 2);
+      glowCtx.fillStyle = grad;
+      glowCtx.fill();
+    }
+
+    // Composite
+    ctx.fillStyle = '#060610';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw glow with additive blending for luminosity
+    ctx.globalCompositeOperation = 'screen';
+    ctx.drawImage(glowCanvas, 0, 0);
+
+    // Second pass with lighter for hot spots
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.3;
+    ctx.drawImage(glowCanvas, 0, 0);
+    ctx.globalAlpha = 1;
+
+    ctx.globalCompositeOperation = 'source-over';
+
+    // Connection lines between close excited particles
+    ctx.globalCompositeOperation = 'screen';
+    for (const p of particles) {
+      if (p.excitement < 0.15) continue;
+      const col = Math.floor(p.x / GRID_SIZE);
+      const row = Math.floor(p.y / GRID_SIZE);
+      for (let dc = -1; dc <= 1; dc++) {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (const other of neighborsInCell(col + dc, row + dr)) {
+            if (other.id <= p.id) continue;
+            if (other.excitement < 0.15) continue;
+            const dx = other.x - p.x;
+            const dy = other.y - p.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 50) {
+              const a = (1 - dist / 50) * Math.min(p.excitement, other.excitement) * 0.3;
+              ctx.beginPath();
+              ctx.moveTo(p.x, p.y);
+              ctx.lineTo(other.x, other.y);
+              ctx.strokeStyle = `rgba(120, 160, 220, ${a})`;
+              ctx.lineWidth = 0.5;
+              ctx.stroke();
+            }
+          }
+        }
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  draw();
+})();
+</script>
+</body>
+</html>

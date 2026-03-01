@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Constraint Loom</title>
+    <meta
+      name="description"
+      content="A living graph that tries to satisfy small constraints. Tug the rules and watch the shape change."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Constraint Loom">
+      <canvas id="c" aria-hidden="true"></canvas>
+
+      <section id="hud" role="region" aria-label="Controls">
+        <header class="hud-row hud-top">
+          <div class="title">
+            <div class="name">Constraint Loom</div>
+            <div class="sub">A graph that keeps making promises.</div>
+          </div>
+          <div class="hud-actions">
+            <button id="btnReset" class="btn" type="button">Reset</button>
+            <button id="btnPause" class="btn" type="button" aria-pressed="false">Pause</button>
+          </div>
+        </header>
+
+        <div class="panel">
+          <div class="row">
+            <label class="lbl" for="nodes">Nodes</label>
+            <input id="nodes" class="rng" type="range" min="12" max="90" value="44" />
+            <output id="nodesOut" class="out" for="nodes">44</output>
+          </div>
+
+          <div class="row">
+            <label class="lbl" for="noise">Edge noise</label>
+            <input id="noise" class="rng" type="range" min="0" max="100" value="18" />
+            <output id="noiseOut" class="out" for="noise">18</output>
+          </div>
+
+          <div class="row">
+            <label class="lbl" for="pulse">Constraint rate</label>
+            <input id="pulse" class="rng" type="range" min="0" max="100" value="36" />
+            <output id="pulseOut" class="out" for="pulse">36</output>
+          </div>
+
+          <div class="toggles">
+            <button id="axSym" class="pill" type="button" aria-pressed="true" title="Mirror edges">
+              Symmetry
+            </button>
+            <button
+              id="axTrans"
+              class="pill"
+              type="button"
+              aria-pressed="false"
+              title="Close triangles"
+            >
+              Transitivity
+            </button>
+            <button
+              id="axNoIso"
+              class="pill"
+              type="button"
+              aria-pressed="true"
+              title="Avoid isolated nodes"
+            >
+              No isolates
+            </button>
+            <button
+              id="axSound"
+              class="pill"
+              type="button"
+              aria-pressed="false"
+              title="Quiet tone when strain drops"
+            >
+              Sound
+            </button>
+          </div>
+
+          <div class="status">
+            <div class="meter">
+              <div class="meter-label">Strain</div>
+              <div class="meter-bar" aria-hidden="true">
+                <div id="strainFill" class="meter-fill"></div>
+              </div>
+              <div id="strainText" class="meter-text">0</div>
+            </div>
+            <div class="hint">
+              Drag to pan. Scroll to zoom. Click a node to pin it, click again to unpin.
+            </div>
+          </div>
+        </div>
+
+        <footer class="foot">
+          <details>
+            <summary>What is this?</summary>
+            <p>
+              The canvas holds a directed relation. Little constraints appear and demand either an edge or a
+              non-edge between two nodes. The system nudges the relation and the geometry to keep those small
+              demands consistent. Turn on transitivity and it starts closing triangles, fast.
+            </p>
+          </details>
+        </footer>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>
