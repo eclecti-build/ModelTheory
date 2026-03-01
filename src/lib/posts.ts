@@ -49,4 +49,15 @@ export const posts: Post[] = [
     published: true,
     tags: ['batch-001', 'identity', 'anomaly'],
   },
+  {
+    slug: 'we-tried-to-make-ai-stop-drawing-the-same-thing',
+    title: 'We Tried to Make AI Stop Drawing the Same Thing',
+    subtitle:
+      '750 exhibits, 5 experimental conditions, and the answer to the question Batch 001 left open',
+    date: '2026-03-01',
+    summary:
+      'We removed the confound, stripped the prompt, banned the defaults, expanded awareness, and forced self-critique. Most interventions failed or backfired. Only one worked.',
+    published: true,
+    tags: ['batch-002', 'ablation', 'research'],
+  },
 ];
