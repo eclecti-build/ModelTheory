@@ -156,6 +156,7 @@ export default function Void() {
   const initialized = useRef(false);
   const particleCount = useRef(PARTICLE_COUNT_DESKTOP);
   const connectionDist = useRef(CONNECTION_DIST_DESKTOP);
+  const isVisible = useRef(true);
 
   const init = useCallback((w: number, h: number) => {
     const isMobile = w < MOBILE_BREAKPOINT;
@@ -197,6 +198,13 @@ export default function Void() {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    // ── Visibility — pause when scrolled out of view ──
+    const visObserver = new IntersectionObserver(
+      ([entry]) => { isVisible.current = entry.isIntersecting; },
+      { threshold: 0 }
+    );
+    visObserver.observe(canvas);
 
     // ── Resize ──
     const resize = () => {
@@ -253,6 +261,13 @@ export default function Void() {
     let prev = 0;
 
     const draw = (ts: number) => {
+      raf = requestAnimationFrame(draw);
+
+      if (!isVisible.current) {
+        prev = 0;
+        return;
+      }
+
       const dt = prev ? Math.min(ts - prev, 33) : 16;
       prev = ts;
       frame.current++;
@@ -360,14 +375,13 @@ export default function Void() {
           ctx.fill();
         }
       }
-
-      raf = requestAnimationFrame(draw);
     };
 
     raf = requestAnimationFrame(draw);
 
     return () => {
       cancelAnimationFrame(raf);
+      visObserver.disconnect();
       window.removeEventListener('resize', resize);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseleave', onLeave);

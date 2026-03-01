@@ -10,7 +10,7 @@ import { formatDate } from '@/lib/formatDate';
    Cards register when visible; unregister when scrolled out.
    The pool promotes waiting cards in FIFO order as slots free up.
    Render state is derived via useSyncExternalStore, not local setState. */
-const MAX_IFRAMES = 6;
+const MAX_IFRAMES = 3;
 let activeSlots = new Set<string>();
 const waitingQueue: string[] = [];
 const poolListeners = new Set<() => void>();

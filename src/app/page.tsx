@@ -1,10 +1,14 @@
+import Link from 'next/link';
 import Void from '@/components/Void';
 import { exhibits } from '@/lib/exhibits';
 import ExhibitCard from '@/components/ExhibitCard';
 import EclectiBuildMark from '@/components/EclectiBuildMark';
 
+const LANDING_PREVIEW_COUNT = 12;
+
 export default function Home() {
   const published = exhibits.filter((e) => e.published);
+  const preview = published.slice(0, LANDING_PREVIEW_COUNT);
 
   return (
     <main>
@@ -48,11 +52,23 @@ export default function Home() {
           </div>
 
           {published.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-              {published.map((exhibit) => (
-                <ExhibitCard key={exhibit.slug} exhibit={exhibit} />
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+                {preview.map((exhibit) => (
+                  <ExhibitCard key={exhibit.slug} exhibit={exhibit} />
+                ))}
+              </div>
+              {published.length > LANDING_PREVIEW_COUNT && (
+                <div className="flex justify-center mt-12">
+                  <Link
+                    href="/gallery"
+                    className="text-[11px] tracking-[0.2em] uppercase font-mono px-6 py-3 border border-[#2a2a3e] text-[#8a8a9e] rounded-sm hover:border-[#4a4a5e] hover:text-[#e8e8ed] transition-colors duration-300"
+                  >
+                    View all {published.length} exhibits
+                  </Link>
+                </div>
+              )}
+            </>
           ) : (
             <div className="flex flex-col items-center justify-center py-24 text-center">
               <div className="w-16 h-16 rounded-full border border-[#1a1a2e] flex items-center justify-center mb-6">
