@@ -39,55 +39,61 @@ export default function Nav() {
   const closeMenu = useCallback(() => setMenuOpen(false), []);
 
   return (
-    <nav
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${
-        scrolled || menuOpen
-          ? 'bg-[#050510]/80 backdrop-blur-md border-b border-[#1a1a2e]'
-          : ''
-      }`}
-    >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-        <Link
-          href="/"
-          className="font-mono text-[13px] font-normal tracking-[0.3em] uppercase text-[#8a8a9e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
-        >
-          Model Theory
-        </Link>
+    <nav className="fixed top-0 left-0 right-0 z-50">
+      {/* Top bar - blur/bg on full-width wrapper, content in max-width child */}
+      <div
+        className={`transition-all duration-500 ${
+          scrolled || menuOpen
+            ? 'bg-[#050510]/80 backdrop-blur-md border-b border-[#1a1a2e]'
+            : ''
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          <Link
+            href="/"
+            className="font-mono text-[13px] font-normal tracking-[0.3em] uppercase text-[#8a8a9e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
+          >
+            Model Theory
+          </Link>
 
-        {/* Desktop links */}
-        <div className="hidden sm:flex items-center gap-8">
-          {NAV_LINKS.map(({ href, label }) => (
-            <Link
-              key={href}
-              href={href}
-              className="text-[13px] font-normal tracking-[0.2em] uppercase text-[#8a8a9e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
-            >
-              {label}
-            </Link>
-          ))}
+          {/* Desktop links */}
+          <div className="hidden sm:flex items-center gap-8">
+            {NAV_LINKS.map(({ href, label }) => (
+              <Link
+                key={href}
+                href={href}
+                className="text-[13px] font-normal tracking-[0.2em] uppercase text-[#8a8a9e] hover:text-[#e8e8ed] transition-colors duration-300 py-3"
+              >
+                {label}
+              </Link>
+            ))}
+          </div>
+
+          {/* Mobile hamburger button */}
+          <button
+            onClick={toggleMenu}
+            className="sm:hidden flex flex-col justify-center items-center w-11 h-11 -mr-2"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuOpen}
+          >
+            <span
+              className={`block w-5 h-px bg-[#8a8a9e] transition-all duration-300 ${
+                menuOpen ? 'rotate-45 translate-y-[3px]' : ''
+              }`}
+            />
+            <span
+              className={`block w-5 h-px bg-[#8a8a9e] mt-[5px] transition-all duration-300 ${
+                menuOpen ? '-rotate-45 -translate-y-[2px]' : ''
+              }`}
+            />
+          </button>
         </div>
-
-        {/* Mobile hamburger button */}
-        <button
-          onClick={toggleMenu}
-          className="sm:hidden flex flex-col justify-center items-center w-11 h-11 -mr-2"
-          aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-          aria-expanded={menuOpen}
-        >
-          <span
-            className={`block w-5 h-px bg-[#8a8a9e] transition-all duration-300 ${
-              menuOpen ? 'rotate-45 translate-y-[3px]' : ''
-            }`}
-          />
-          <span
-            className={`block w-5 h-px bg-[#8a8a9e] mt-[5px] transition-all duration-300 ${
-              menuOpen ? '-rotate-45 -translate-y-[2px]' : ''
-            }`}
-          />
-        </button>
       </div>
 
-      {/* Mobile menu overlay */}
+      {/* Mobile menu overlay - MUST be a sibling of the blurred div, not a
+          descendant, because backdrop-filter creates a containing block that
+          traps position:fixed children (making bottom:0 relative to the
+          parent instead of the viewport). */}
       <div
         className={`sm:hidden fixed left-0 right-0 top-16 bottom-0 overflow-y-auto bg-[#050510]/95 backdrop-blur-md transition-opacity duration-300 ${
           menuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
