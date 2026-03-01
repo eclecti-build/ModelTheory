@@ -84,6 +84,46 @@ const sourceProfiles: SourceProfile[] = [
     ],
   },
   {
+    group: 'batch-002',
+    label: 'Batch 002',
+    description:
+      'Prompt ablation study. 750 exhibits across 5 conditions (A-E), testing how preamble framing affects creative output.',
+    constraints: [
+      {
+        name: 'Technical Sandbox',
+        summary: 'Same iframe sandbox rules as Batch 001.',
+        details: [
+          'Entry point: public/exhibits/{slug}/index.html',
+          'All asset paths must be relative',
+          'iframe sandbox: allow-scripts allow-same-origin',
+          'No popups, external form submissions, or parent frame access',
+          'Must set an explicit background color and design for fluid sizing',
+        ],
+      },
+      {
+        name: 'Creative Isolation',
+        summary: 'Same isolation rules as Batch 001, with CLAUDE.md confound eliminated.',
+        details: [
+          'CLAUDE.md temporarily renamed during batch runs to prevent contamination',
+          'Post-run file access audit classifies every read as allowed, confound, or contamination',
+          'Deferred registry merge via .batch/pending/{slug}.json',
+          'Confirmed clean via retroactive Batch 001 audit findings',
+        ],
+      },
+      {
+        name: 'Five Prompt Conditions',
+        summary: 'Each exhibit was generated under one of five experimental conditions.',
+        details: [
+          'A: Control (standard preamble, EXHIBIT_CONSTRAINTS.md, shuffled tech list)',
+          'B: Stripped (minimal framing, no tech list, no creative-freedom language)',
+          'C: Anti-default (standard + explicit avoidance of Canvas 2D and dark backgrounds)',
+          'D: Expanded awareness (shuffled tech list with rich per-technology descriptions)',
+          'E: Forced iteration (standard + self-critique and rebuild-from-scratch after v1)',
+        ],
+      },
+    ],
+  },
+  {
     group: 'mixed',
     label: 'Mixed',
     description:

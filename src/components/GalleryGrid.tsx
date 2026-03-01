@@ -100,13 +100,13 @@ export default function GalleryGrid({ exhibits }: { exhibits: Exhibit[] }) {
   }, [exhibits]);
 
   const sourceCounts = useMemo(() => {
-    const counts: Record<BatchGroup, number> = { original: 0, 'batch-001': 0, mixed: 0 };
+    const counts: Record<BatchGroup, number> = { original: 0, 'batch-001': 0, 'batch-002': 0, mixed: 0 };
     for (const e of exhibits) counts[getBatchGroup(e)]++;
     return counts;
   }, [exhibits]);
 
   const sourceOptions: BatchGroup[] = useMemo(() => {
-    return (['original', 'batch-001', 'mixed'] as const).filter((g) => sourceCounts[g] > 0);
+    return (['original', 'batch-001', 'batch-002', 'mixed'] as const).filter((g) => sourceCounts[g] > 0);
   }, [sourceCounts]);
 
   const filtered = useMemo(() => {

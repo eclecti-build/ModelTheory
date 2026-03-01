@@ -199,7 +199,7 @@ export function mergeRegistryEntries(slugs, registryPath, pendingDir, options) {
   // Write all blocks in one atomic operation
   if (blocks.length > 0) {
     const insertion = '\n' + blocks.join('\n') + '\n';
-    const output = source.replace(/\n\];\s*$/, `${insertion}];\n`);
+    const output = source.replace(/\n\];\n/, `${insertion}];\n`);
     writeFileSync(registryPath, output, 'utf8');
   }
 
