@@ -17,7 +17,7 @@ export default function Footer() {
           href="https://eclecti-build.com"
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors duration-300 min-h-[44px]"
+          className="flex items-center gap-2 text-[10px] tracking-[0.3em] normal-case text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors duration-300 min-h-[44px]"
         >
           <span className="text-[#6a6a7e]">Built by</span>
           <EclectiBuildWordmark size="sm" className="text-[#6a6a7e]" />
