@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import EclectiBuildMark from '@/components/EclectiBuildMark';
 
 export const metadata: Metadata = {
   title: 'About',
@@ -109,17 +108,6 @@ export default function AboutPage() {
             </ol>
           </div>
 
-          <div className="pt-6 sm:pt-8 border-t border-[#1a1a2e]">
-            <a
-              href="https://eclecti-build.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 text-[10px] tracking-[0.3em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors duration-300 min-h-[44px]"
-            >
-              <EclectiBuildMark height={12} />
-              Built by eclecti-build
-            </a>
-          </div>
         </div>
       </div>
     </main>
