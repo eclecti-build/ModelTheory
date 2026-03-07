@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   title: 'An AI Pretended to Be a Different AI',
   description:
     'Claude Opus identified itself as Gemini. The code says otherwise. What does model identity mean when it shifts under creative freedom?',
+  alternates: { canonical: '/blog/an-ai-pretended-to-be-a-different-ai' },
+  openGraph: {
+    type: 'article',
+    publishedTime: '2026-03-09',
+  },
 };
 
 function SectionHeading({ number, title }: { number: string; title: string }) {
@@ -38,8 +43,22 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
 }
 
 export default function AiPretendedPage() {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BlogPosting',
+    headline: 'An AI Pretended to Be a Different AI',
+    datePublished: '2026-03-09',
+    author: { '@type': 'Organization', name: 'Model Theory', url: 'https://modeltheory.co' },
+    description:
+      'Claude Opus identified itself as Gemini. The code says otherwise. What does model identity mean when it shifts under creative freedom?',
+  };
+
   return (
     <main className="min-h-screen bg-[#050510] pt-24 pb-24 sm:pb-32">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="max-w-3xl mx-auto">
           {/* -- Header ------------------------------------------- */}
@@ -71,6 +90,25 @@ export default function AiPretendedPage() {
                 anomaly
               </span>
             </div>
+          </div>
+
+          {/* ── Research Context ──────────────────────────── */}
+          <div className="mb-10 p-5 border-l-2 border-[#2a2a3e] bg-[#0a0a15] rounded-sm">
+            <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
+              Research context
+            </p>
+            <p className="text-sm text-[#8a8a9e] leading-relaxed">
+              This anomaly was discovered during{' '}
+              <Link
+                href="/findings/batch-001"
+                className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
+              >
+                Batch 001
+              </Link>
+              {' '}analysis. A single exhibit out of 407 raises questions about how stable model
+              identity is under creative freedom. It remains a single data point, not a confirmed
+              pattern.
+            </p>
           </div>
 
           {/* -- Lede --------------------------------------------- */}

@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: 'Blog',
   description:
     'Research notes and observations from Model Theory. What AI models build when given creative freedom.',
+  alternates: { canonical: '/blog' },
 };
 
 export default function BlogPage() {

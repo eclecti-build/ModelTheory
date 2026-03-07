@@ -1,7 +1,15 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import Void from '@/components/Void';
 import { exhibits } from '@/lib/exhibits';
 import ExhibitCard from '@/components/ExhibitCard';
+
+export const metadata: Metadata = {
+  title: { absolute: 'Model Theory' },
+  description:
+    'A gallery of autonomous AI creation. 1,157 exhibits built by AI models given complete creative freedom.',
+  alternates: { canonical: '/' },
+};
 
 const LANDING_PREVIEW_COUNT = 12;
 

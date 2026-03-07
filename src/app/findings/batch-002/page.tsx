@@ -23,6 +23,7 @@ export const metadata: Metadata = {
   title: 'Batch 002: Can You Prompt Your Way Out of Creative Convergence?',
   description:
     '750 exhibits, 5 prompt conditions, 3 models. A controlled ablation study testing whether AI creative convergence is prompt-driven or model-intrinsic.',
+  alternates: { canonical: '/findings/batch-002' },
 };
 
 function SectionHeading({ number, title }: { number: string; title: string }) {
@@ -67,8 +68,23 @@ function ConditionCard({
 }
 
 export default function Batch002Page() {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Dataset',
+    name: 'Model Theory Batch 002',
+    description:
+      'Prompt ablation data from 750 AI-generated exhibits across 3 models and 5 experimental conditions testing creative convergence.',
+    creator: { '@type': 'Organization', name: 'Model Theory', url: 'https://modeltheory.co' },
+    datePublished: '2026-03-07',
+    license: 'https://creativecommons.org/licenses/by/4.0/',
+  };
+
   return (
     <main className="min-h-screen bg-[#050510] pt-24 pb-24 sm:pb-32">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="max-w-3xl mx-auto">
           {/* ── Header ─────────────────────────────────────── */}
@@ -757,6 +773,64 @@ export default function Batch002Page() {
             </ol>
           </div>
         </section>
+
+        {/* ── Related Posts ──────────────────────────────── */}
+        <div className="border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto mb-12">
+          <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
+            Related posts
+          </p>
+          <div className="space-y-3">
+            <Link
+              href="/blog/we-tried-to-make-ai-stop-drawing-the-same-thing"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">We Tried to Make AI Stop Drawing the Same Thing</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">The Batch 002 overview post</p>
+            </Link>
+            <Link
+              href="/blog/telling-ai-not-to-draw-circles-made-it-draw-something-else"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">Telling AI Not to Draw Circles Made It Draw Something Else</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">Deep dive on Condition C (Anti-Default)</p>
+            </Link>
+            <Link
+              href="/blog/the-only-thing-that-fixed-ais-title-fixation"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">The Only Thing That Fixed AI&apos;s Title Fixation Was Asking It to Think</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">Deep dive on Condition E (Forced Self-Critique)</p>
+            </Link>
+            <Link
+              href="/blog/three-ai-models-wrote-the-same-code-without-talking"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">Three AI Models Wrote the Same Code Without Talking to Each Other</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">Shared code fingerprints across both batches</p>
+            </Link>
+            <Link
+              href="/blog/gpt-thinks-creative-freedom-means-build-something-useful"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">GPT Thinks Creative Freedom Means Build Something Useful</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">GPT 5.2&apos;s engineering-first creative disposition</p>
+            </Link>
+            <Link
+              href="/blog/one-model-actually-responded-to-instructions"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">One Model Actually Responded to Instructions</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">Gemini 3 Pro&apos;s high diversity, low identity</p>
+            </Link>
+            <Link
+              href="/blog/ai-built-better-exhibits-when-it-had-more-turns"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">AI Built Better Exhibits When It Had More Turns</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">Interactive vs batch quality gap</p>
+            </Link>
+          </div>
+        </div>
 
         {/* ── Author Attribution ───────────────────────────── */}
         <div className="border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto">

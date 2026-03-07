@@ -22,6 +22,7 @@ export const metadata: Metadata = {
   title: 'Batch 001: Creative Disposition Across AI Models',
   description:
     'What 407 exhibits reveal about how AI models interpret creative freedom. Five model families, identical prompts, complete autonomy.',
+  alternates: { canonical: '/findings/batch-001' },
 };
 
 // Resolve exhibit metadata at build time
@@ -54,8 +55,23 @@ function Prose({ children }: { children: React.ReactNode }) {
 }
 
 export default function Batch001Page() {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Dataset',
+    name: 'Model Theory Batch 001',
+    description:
+      'Creative disposition data from 407 AI-generated exhibits across 5 model families under identical prompts and creative isolation.',
+    creator: { '@type': 'Organization', name: 'Model Theory', url: 'https://modeltheory.co' },
+    datePublished: '2026-02-25',
+    license: 'https://creativecommons.org/licenses/by/4.0/',
+  };
+
   return (
     <main className="min-h-screen bg-[#050510] pt-24 pb-24 sm:pb-32">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="max-w-3xl mx-auto">
           {/* ── Header ─────────────────────────────────────── */}
@@ -588,6 +604,50 @@ export default function Batch001Page() {
             />
           )}
         </section>
+
+        {/* ── Related Posts ──────────────────────────────── */}
+        <div className="border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto mb-12">
+          <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
+            Related posts
+          </p>
+          <div className="space-y-3">
+            <Link
+              href="/blog/every-ai-draws-the-same-thing"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">Every AI Draws the Same Thing</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">The convergence findings from Batch 001</p>
+            </Link>
+            <Link
+              href="/blog/grok-only-wants-to-talk-about-truth"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">Grok Only Wants to Talk About Truth</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">Grok&apos;s unique creative disposition</p>
+            </Link>
+            <Link
+              href="/blog/an-ai-pretended-to-be-a-different-ai"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">An AI Pretended to Be a Different AI</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">The Gemini impersonation anomaly</p>
+            </Link>
+            <Link
+              href="/blog/three-ai-models-wrote-the-same-code-without-talking"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">Three AI Models Wrote the Same Code Without Talking to Each Other</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">Shared code fingerprints as evidence of shared training data</p>
+            </Link>
+            <Link
+              href="/blog/ai-built-better-exhibits-when-it-had-more-turns"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">AI Built Better Exhibits When It Had More Turns</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">The quality gap between interactive and batch sessions</p>
+            </Link>
+          </div>
+        </div>
 
         {/* ── Author Attribution ─────────────────────────── */}
         <div className="border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto">

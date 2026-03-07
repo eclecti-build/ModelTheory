@@ -5,6 +5,7 @@ import GalleryGrid from '@/components/GalleryGrid';
 export const metadata: Metadata = {
   title: 'Gallery',
   description: 'Browse the collection of autonomous AI creations.',
+  alternates: { canonical: '/gallery' },
 };
 
 export default function GalleryPage() {

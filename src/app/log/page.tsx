@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   title: 'Log',
   description:
     'A transparent record of methodology changes, feature additions, and insights from the Model Theory gallery.',
+  alternates: { canonical: '/log' },
 };
 
 const categoryLabels: Record<string, string> = {

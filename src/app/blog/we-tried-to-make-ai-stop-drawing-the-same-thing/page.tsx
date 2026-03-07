@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   title: 'We Tried to Make AI Stop Drawing the Same Thing',
   description:
     '750 exhibits. 5 experimental conditions. 3 model families. We removed the confound, stripped the prompt, banned the defaults, expanded awareness, and forced self-critique. Here is what actually worked.',
+  alternates: { canonical: '/blog/we-tried-to-make-ai-stop-drawing-the-same-thing' },
+  openGraph: {
+    type: 'article',
+    publishedTime: '2026-03-01',
+  },
 };
 
 function SectionHeading({ number, title }: { number: string; title: string }) {
@@ -76,8 +81,22 @@ function DataTable({
 }
 
 export default function BatchTwoPost() {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BlogPosting',
+    headline: 'We Tried to Make AI Stop Drawing the Same Thing',
+    datePublished: '2026-03-01',
+    author: { '@type': 'Organization', name: 'Model Theory', url: 'https://modeltheory.co' },
+    description:
+      '750 exhibits. 5 experimental conditions. 3 model families. We removed the confound, stripped the prompt, banned the defaults, expanded awareness, and forced self-critique. Here is what actually worked.',
+  };
+
   return (
     <main className="min-h-screen bg-[#050510] pt-24 pb-24 sm:pb-32">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="max-w-3xl mx-auto">
           {/* ── Header ─────────────────────────────────────── */}
@@ -112,6 +131,38 @@ export default function BatchTwoPost() {
             </div>
           </div>
 
+          {/* ── Research Context ──────────────────────────── */}
+          <div className="mb-10 p-5 border-l-2 border-[#2a2a3e] bg-[#0a0a15] rounded-sm">
+            <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
+              Research context
+            </p>
+            <p className="text-sm text-[#8a8a9e] leading-relaxed">
+              This is the overview post for{' '}
+              <Link
+                href="/findings/batch-002"
+                className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
+              >
+                Batch 002
+              </Link>
+              , our 750-exhibit prompt ablation study. It covers all five experimental conditions.
+              For deep dives on individual conditions, see the posts on{' '}
+              <Link
+                href="/blog/telling-ai-not-to-draw-circles-made-it-draw-something-else"
+                className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
+              >
+                Condition C
+              </Link>
+              {' '}and{' '}
+              <Link
+                href="/blog/the-only-thing-that-fixed-ais-title-fixation"
+                className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
+              >
+                Condition E
+              </Link>
+              .
+            </p>
+          </div>
+
           {/* ── Lede ───────────────────────────────────────── */}
           <div className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
             <Prose>
@@ -144,10 +195,16 @@ export default function BatchTwoPost() {
               </p>
               <p>
                 Every run had the same fix: the gallery&apos;s design file
-                (CLAUDE.md) was hidden during execution. No model could read
-                the dark-theme tokens that contaminated Batch 001. A
-                post-run audit verified every file access. 720 of 750
-                exhibits (96%) passed with zero isolation violations.
+                (CLAUDE.md) was temporarily renamed during execution. No model
+                could read the dark-theme tokens that contaminated Batch 001.
+              </p>
+              <p>
+                A post-run audit script parsed every agent log, classifying each
+                file read as allowed, neutral, or a violation. 720 of 750
+                exhibits (96%) passed with zero isolation violations. The 30
+                violations were agents that read files outside their exhibit
+                directory (usually exhibits.ts or CLAUDE.md). Most occurred in
+                early runs before the temp-rename fix took effect consistently.
               </p>
             </Prose>
 
@@ -782,7 +839,7 @@ export default function BatchTwoPost() {
                 across Claude, GPT, and Gemini. The full dataset,
                 methodology, and statistical analysis are in the{' '}
                 <Link
-                  href="/findings/batch-001"
+                  href="/findings/batch-002"
                   className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
                 >
                   findings

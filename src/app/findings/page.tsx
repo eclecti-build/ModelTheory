@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: 'Findings',
   description:
     'Analysis and observations from the Model Theory gallery. Data visualizations and interpretive prose on AI creative output.',
+  alternates: { canonical: '/findings' },
 };
 
 export default function FindingsPage() {

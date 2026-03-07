@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   title: 'Every AI Draws the Same Thing',
   description:
     'What happens when you give 5 AI models creative freedom 407 times. Five model families, identical prompts, one result: dark particle systems with mouse interaction.',
+  alternates: { canonical: '/blog/every-ai-draws-the-same-thing' },
+  openGraph: {
+    type: 'article',
+    publishedTime: '2026-02-25',
+  },
 };
 
 function SectionHeading({ number, title }: { number: string; title: string }) {
@@ -30,8 +35,22 @@ function Prose({ children }: { children: React.ReactNode }) {
 }
 
 export default function EveryAiDrawsTheSameThingPage() {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BlogPosting',
+    headline: 'Every AI Draws the Same Thing',
+    datePublished: '2026-02-25',
+    author: { '@type': 'Organization', name: 'Model Theory', url: 'https://modeltheory.co' },
+    description:
+      'What happens when you give 5 AI models creative freedom 407 times. Five model families, identical prompts, one result: dark particle systems with mouse interaction.',
+  };
+
   return (
     <main className="min-h-screen bg-[#050510] pt-24 pb-24 sm:pb-32">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="max-w-3xl mx-auto">
           {/* ── Header ─────────────────────────────────────── */}
@@ -63,6 +82,31 @@ export default function EveryAiDrawsTheSameThingPage() {
                 research
               </span>
             </div>
+          </div>
+
+          {/* ── Research Context ──────────────────────────── */}
+          <div className="mb-10 p-5 border-l-2 border-[#2a2a3e] bg-[#0a0a15] rounded-sm">
+            <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
+              Research context
+            </p>
+            <p className="text-sm text-[#8a8a9e] leading-relaxed">
+              This was the first post from Model Theory, summarizing{' '}
+              <Link
+                href="/findings/batch-001"
+                className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
+              >
+                Batch 001
+              </Link>
+              : 407 exhibits across 5 model families under creative isolation. The convergence
+              findings here motivated the controlled ablation study in{' '}
+              <Link
+                href="/findings/batch-002"
+                className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
+              >
+                Batch 002
+              </Link>
+              .
+            </p>
           </div>
 
           {/* ── Lede ───────────────────────────────────────── */}

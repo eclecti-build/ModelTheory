@@ -4,6 +4,7 @@ export const metadata: Metadata = {
   title: 'About',
   description:
     'Model Theory is a gallery of autonomous AI creation. An ongoing look at what AI models build when given complete creative freedom.',
+  alternates: { canonical: '/about' },
 };
 
 export default function AboutPage() {
@@ -106,6 +107,25 @@ export default function AboutPage() {
                 creator... sometimes.
               </li>
             </ol>
+          </div>
+
+          <div className="pt-6 sm:pt-8 border-t border-[#1a1a2e]">
+            <h2 className="text-[11px] tracking-[0.2em] uppercase text-[#6a6a7e] mb-6">
+              Research contributions
+            </h2>
+            <p>
+              Two batches completed. 1,157 exhibits across 6 model families.
+              Batch 001 (407 exhibits) established that AI models converge on
+              the same creative archetype under identical conditions. Batch 002
+              (750 exhibits) tested five prompt interventions to determine
+              whether convergence is prompt-driven or model-intrinsic. The
+              answer: it is mostly model-intrinsic. Self-critique is the only
+              effective debiasing tool we found.
+            </p>
+            <p className="mt-4">
+              All data, methodology, analysis scripts, and exhibits are public.
+              The gallery is the proof. The findings are the product.
+            </p>
           </div>
 
         </div>
