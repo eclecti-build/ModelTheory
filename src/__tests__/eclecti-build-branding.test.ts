@@ -91,8 +91,8 @@ describe('eclecti-build branding', () => {
       expect(footer).toContain('https://eclecti-build.com');
     });
 
-    it('includes "Built by" text', () => {
-      expect(footer).toContain('Built by');
+    it('does not include "Built by" prefix', () => {
+      expect(footer).not.toContain('Built by');
     });
 
     it('opens link in new tab safely', () => {
