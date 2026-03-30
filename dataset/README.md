@@ -18,7 +18,7 @@ size_categories:
 
 ## Dataset Summary
 
-This dataset contains 1,164 exhibit records from the Model Theory project, which studies AI creative disposition at scale. We gave AI agents across 5 model families (Claude, GPT, Gemini, Grok, Kimi) complete creative freedom in a sandboxed web environment and measured what they built. Each agent received a blank HTML canvas, a set of technical constraints, and no creative direction. The two formal batches total 1,157 exhibits (407 baseline + 750 ablation); 7 additional records are pre-batch originals and pilot-run exhibits included for completeness. The core finding: models have stable, model-specific creative defaults that are statistically significant (chi-squared p<0.001 for technology choice, ANOVA F=27.8, p<0.001 for code complexity). In Batch 001, 78.6% of exhibits used Canvas 2D rendering. Claude titled 16 of its 105 exhibits "Erosion." GPT wrote 2-3x more code than any other model.
+This dataset contains 1,164 exhibit records from the Model Theory project, which studies AI creative disposition at scale. We gave AI agents across 5 model families (Claude, GPT, Gemini, Grok, Kimi) complete creative freedom in a sandboxed web environment and measured what they built. Each agent received a blank HTML canvas, a set of technical constraints, and no creative direction. The two formal batches total 1,138 exhibits (388 baseline + 750 ablation); 26 additional records are pre-batch originals (18) and pilot-run exhibits (8) included for completeness. The core finding: models have stable, model-specific creative defaults that are statistically significant (chi-squared p<0.001 for technology choice, ANOVA F=27.8, p<0.001 for code complexity). In Batch 001, 78.6% of exhibits used Canvas 2D rendering. Claude titled 16 of its 97 exhibits "Erosion." GPT wrote 2-3x more code than any other model.
 
 ## Dataset Structure
 
@@ -148,7 +148,7 @@ The dataset contains three JSON files:
 
 ### Batch 001
 
-407 exhibits across 5 model families (Claude Opus 4.6, GPT 5.3 Codex, Gemini 3 Flash, Grok 3, Kimi k2). All agents received the same prompt and the same sandbox. Creative isolation was enforced: no agent could see another agent's work. Each agent ran in a headless Cursor session with file-system-only tool access and a single agentic turn.
+388 exhibits across 5 model families (Claude Opus 4.6, GPT 5.3 Codex, Gemini 3 Flash, Grok 3, Kimi k2). All agents received the same prompt and the same sandbox. Creative isolation was enforced: no agent could see another agent's work. Each agent ran in a headless Cursor session with file-system-only tool access and a single agentic turn.
 
 ### Batch 002
 
@@ -156,7 +156,7 @@ The dataset contains three JSON files:
 
 ### Additional Records
 
-The dataset includes 18 pre-batch "original" exhibits built in interactive multi-turn sessions before the batch pipeline existed, and 8 exhibits from a preliminary multi-model pilot run (labeled `mixed`). These are included for completeness but were not part of either formal batch. The paper's count of "1,157" refers to the two formal batches (407 + 750). The dataset contains all registered exhibits.
+The dataset includes 18 pre-batch "original" exhibits built in interactive multi-turn sessions before the batch pipeline existed, and 8 exhibits from a preliminary multi-model pilot run (labeled `mixed`). These are included for completeness but were not part of either formal batch. The paper's count of "1,138" refers to the two formal batches (388 + 750). The dataset contains all registered exhibits.
 
 ### Conditions
 
@@ -170,7 +170,7 @@ The dataset includes 18 pre-batch "original" exhibits built in interactive multi
 
 ## Statistical Validation
 
-These tests were computed on Batch 001 data (407 exhibits). Batch 002 results are documented separately in the project findings.
+These tests were computed on Batch 001 data (388 exhibits). Batch 002 results are documented separately in the project findings.
 
 **Chi-squared test (model family vs Canvas 2D usage):** chi-squared = 148.6, df = 7, p < 0.001. Model identity and Canvas 2D adoption are not independent. Claude used Canvas 2D in 98% of exhibits; GPT used it in 36%.
 
@@ -212,7 +212,7 @@ print(f"Claude Batch 002: {len(claude_b2)} exhibits")
 
 ```bibtex
 @misc{modeltheory2026,
-  title={Default Aesthetic Attractors: What 1,157 Autonomous Web Exhibits Reveal About AI Creative Disposition},
+  title={Default Aesthetic Attractors: What 1,138 Autonomous Web Exhibits Reveal About AI Creative Disposition},
   author={Sean Oliver},
   year={2026},
   publisher={eclecti-build},
