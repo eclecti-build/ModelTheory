@@ -1,16 +1,19 @@
 'use client';
 
-import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { type Exhibit, getBatchGroup, getBatchLabel } from '@/lib/exhibits';
 import { formatDate } from '@/lib/formatDate';
 
 /* ── Iframe concurrency pool (external store) ──
-   Limits live iframes across all ExhibitCard instances to MAX_IFRAMES.
-   Cards register when visible; unregister when scrolled out.
+   Limits live iframes across all ExhibitCard instances.
+   Cards register on hover; unregister on mouseleave or scroll-out.
    The pool promotes waiting cards in FIFO order as slots free up.
-   Render state is derived via useSyncExternalStore, not local setState. */
-const MAX_IFRAMES = 3;
+   Render state is derived via useSyncExternalStore, not local setState.
+   Tab visibility: all iframes are cleared when tab is hidden. */
+import { getIframeLimit } from '@/lib/performance';
+
+let maxIframes = 3; // updated from performance module on client init
 let activeSlots = new Set<string>();
 const waitingQueue: string[] = [];
 const poolListeners = new Set<() => void>();
@@ -35,7 +38,7 @@ function getPoolServerSnapshot(): ReadonlySet<string> {
 
 function registerIframeCard(slug: string) {
   if (activeSlots.has(slug)) return;
-  if (activeSlots.size < MAX_IFRAMES) {
+  if (activeSlots.size < maxIframes) {
     activeSlots = new Set(activeSlots);
     activeSlots.add(slug);
     notifyPool();
@@ -55,11 +58,31 @@ function unregisterIframeCard(slug: string) {
   activeSlots = new Set(activeSlots);
   activeSlots.delete(slug);
   // Promote from waiting queue
-  while (waitingQueue.length > 0 && activeSlots.size < MAX_IFRAMES) {
+  while (waitingQueue.length > 0 && activeSlots.size < maxIframes) {
     const next = waitingQueue.shift()!;
     activeSlots.add(next);
   }
   notifyPool();
+}
+
+function clearAllIframes() {
+  if (activeSlots.size === 0 && waitingQueue.length === 0) return;
+  activeSlots = new Set<string>();
+  waitingQueue.length = 0;
+  notifyPool();
+}
+
+// Tab-visibility: clear all iframes when tab goes hidden (singleton guard for HMR)
+let visListenerAttached = false;
+if (typeof document !== 'undefined' && !visListenerAttached) {
+  visListenerAttached = true;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearAllIframes();
+    }
+  });
+  // Initialize iframe limit from performance module
+  maxIframes = getIframeLimit();
 }
 
 /* ── Mobile detection (external store) ── */
@@ -85,45 +108,72 @@ interface ExhibitCardProps {
 }
 
 export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
-  const [isVisible, setIsVisible] = useState(false);
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const isMobile = useSyncExternalStore(subscribeMobileQuery, getMobileSnapshot, getMobileServerSnapshot);
   const pool = useSyncExternalStore(subscribePool, getPoolSnapshot, getPoolServerSnapshot);
   const cardRef = useRef<HTMLAnchorElement>(null);
+  const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isInViewport = useRef(false);
 
   const hasSlot = pool.has(exhibit.slug);
 
-  // IntersectionObserver to track viewport visibility
+  // IntersectionObserver — cleanup only (unregister when scrolled out)
   useEffect(() => {
     const el = cardRef.current;
     if (!el) return;
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        setIsVisible(entry.isIntersecting);
-        if (!entry.isIntersecting) setIframeLoaded(false);
+        isInViewport.current = entry.isIntersecting;
+        if (!entry.isIntersecting) {
+          // Card scrolled out — cancel pending hover, unregister
+          if (hoverTimeout.current) {
+            clearTimeout(hoverTimeout.current);
+            hoverTimeout.current = null;
+          }
+          unregisterIframeCard(exhibit.slug);
+          setIframeLoaded(false);
+        }
       },
       { threshold: 0 }
     );
 
     observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      observer.disconnect();
+      // Unmount cleanup: cancel pending hover, release iframe slot
+      if (hoverTimeout.current) {
+        clearTimeout(hoverTimeout.current);
+        hoverTimeout.current = null;
+      }
+      unregisterIframeCard(exhibit.slug);
+    };
+  }, [exhibit.slug]);
 
-  // Register/unregister with the iframe pool based on visibility
-  useEffect(() => {
-    if (isVisible && !isMobile) {
+  // Hover handlers — 300ms debounce before registering iframe
+  const onMouseEnter = useCallback(() => {
+    if (isMobile || !isInViewport.current) return;
+    hoverTimeout.current = setTimeout(() => {
       registerIframeCard(exhibit.slug);
-      return () => unregisterIframeCard(exhibit.slug);
+    }, 300);
+  }, [isMobile, exhibit.slug]);
+
+  const onMouseLeave = useCallback(() => {
+    if (hoverTimeout.current) {
+      clearTimeout(hoverTimeout.current);
+      hoverTimeout.current = null;
     }
     unregisterIframeCard(exhibit.slug);
-  }, [isVisible, isMobile, exhibit.slug]);
+    setIframeLoaded(false);
+  }, [exhibit.slug]);
 
   return (
     <Link
       ref={cardRef}
       href={`/gallery/${exhibit.slug}`}
       className="group block"
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
     >
       <article className="border border-[#1a1a2e] rounded-lg overflow-hidden transition-all duration-300 hover:border-[#3a3a4e] hover:bg-[#0c0c1a] hover:scale-[1.01] hover:shadow-lg hover:shadow-black/20">
         {/* Preview */}

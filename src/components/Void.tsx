@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
+import { getParticleCount } from '@/lib/performance';
 
 // ─── Types ───────────────────────────────────────────────
 
@@ -20,10 +21,9 @@ interface Particle {
 
 // ─── Constants ───────────────────────────────────────────
 
-const PARTICLE_COUNT_DESKTOP = 140;
-const PARTICLE_COUNT_MOBILE = 80;
 const CONNECTION_DIST_DESKTOP = 130;
 const CONNECTION_DIST_MOBILE = 100;
+const FRAME_INTERVAL = 1000 / 30; // 30fps cap
 const FORMATION_INTERVAL = 9000;
 const MOBILE_BREAKPOINT = 768;
 const SPRING = 0.015;
@@ -154,13 +154,13 @@ export default function Void() {
   const dims = useRef({ w: 0, h: 0 });
   const frame = useRef(0);
   const initialized = useRef(false);
-  const particleCount = useRef(PARTICLE_COUNT_DESKTOP);
+  const particleCount = useRef(140);
   const connectionDist = useRef(CONNECTION_DIST_DESKTOP);
   const isVisible = useRef(true);
 
   const init = useCallback((w: number, h: number) => {
     const isMobile = w < MOBILE_BREAKPOINT;
-    particleCount.current = isMobile ? PARTICLE_COUNT_MOBILE : PARTICLE_COUNT_DESKTOP;
+    particleCount.current = getParticleCount(isMobile);
     connectionDist.current = isMobile ? CONNECTION_DIST_MOBILE : CONNECTION_DIST_DESKTOP;
     const ps: Particle[] = [];
     for (let i = 0; i < particleCount.current; i++) {
@@ -199,12 +199,21 @@ export default function Void() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // ── Visibility — pause when scrolled out of view ──
+    // ── Visibility — pause when scrolled out of view or tab hidden ──
+    let isIntersecting = true;
     const visObserver = new IntersectionObserver(
-      ([entry]) => { isVisible.current = entry.isIntersecting; },
+      ([entry]) => {
+        isIntersecting = entry.isIntersecting;
+        isVisible.current = isIntersecting && !document.hidden;
+      },
       { threshold: 0 }
     );
     visObserver.observe(canvas);
+
+    const onVisChange = () => {
+      isVisible.current = isIntersecting && !document.hidden;
+    };
+    document.addEventListener('visibilitychange', onVisChange);
 
     // ── Resize ──
     const resize = () => {
@@ -256,20 +265,52 @@ export default function Void() {
       '(prefers-reduced-motion: reduce)'
     ).matches;
 
-    // ── Render Loop ──
+    // ── Spatial hash for connection lookups ──
+    // Grid cell size = connection distance. Each cell stores particle indices.
+    // Only checks neighboring cells instead of all-pairs O(n^2).
+    const grid = new Map<number, number[]>();
+
+    function gridKey(col: number, row: number): number {
+      return row * 10000 + col;
+    }
+
+    function buildSpatialGrid(ps: Particle[], cellSize: number) {
+      grid.clear();
+      for (let i = 0; i < ps.length; i++) {
+        const col = Math.floor(ps[i].x / cellSize);
+        const row = Math.floor(ps[i].y / cellSize);
+        const key = gridKey(col, row);
+        const bucket = grid.get(key);
+        if (bucket) bucket.push(i);
+        else grid.set(key, [i]);
+      }
+    }
+
+    // ── Render Loop (30fps capped) ──
     let raf: number;
     let prev = 0;
+    let accumulator = 0;
 
     const draw = (ts: number) => {
       raf = requestAnimationFrame(draw);
 
       if (!isVisible.current) {
         prev = 0;
+        accumulator = 0;
         return;
       }
 
-      const dt = prev ? Math.min(ts - prev, 33) : 16;
+      const elapsed = prev ? Math.min(ts - prev, 100) : FRAME_INTERVAL;
       prev = ts;
+      accumulator += elapsed;
+
+      // Skip frame if not enough time has passed for 30fps
+      if (accumulator < FRAME_INTERVAL) return;
+      accumulator -= FRAME_INTERVAL;
+      // Clamp to avoid spiral of death if tab was briefly unfocused
+      if (accumulator > FRAME_INTERVAL) accumulator = 0;
+
+      const dt = FRAME_INTERVAL;
       frame.current++;
 
       const { w, h } = dims.current;
@@ -343,29 +384,48 @@ export default function Void() {
         ctx.fill();
       }
 
-      // ── Connections ──
+      // ── Connections (spatial hash) ──
+      buildSpatialGrid(ps, connDist);
       ctx.lineWidth = 0.4;
+
       for (let i = 0; i < ps.length; i++) {
-        for (let j = i + 1; j < ps.length; j++) {
-          const dx = ps[i].x - ps[j].x;
-          const dy = ps[i].y - ps[j].y;
-          const d2 = dx * dx + dy * dy;
-          if (d2 < connDistSq) {
-            const d = Math.sqrt(d2);
-            const al = (1 - d / connDist) * 0.12;
-            const hue =
-              ((ps[i].baseHue + ps[j].baseHue) / 2 + hueShift + 360) % 360;
-            ctx.beginPath();
-            ctx.moveTo(ps[i].x, ps[i].y);
-            ctx.lineTo(ps[j].x, ps[j].y);
-            ctx.strokeStyle = `hsla(${hue}, 45%, 60%, ${al})`;
-            ctx.stroke();
+        const pi = ps[i];
+        const col = Math.floor(pi.x / connDist);
+        const row = Math.floor(pi.y / connDist);
+
+        // Check this cell and 4 neighbors (right, below, below-left, below-right)
+        // to avoid double-checking pairs
+        for (let dc = 0; dc <= 1; dc++) {
+          for (let dr = (dc === 0 ? 0 : -1); dr <= 1; dr++) {
+            const neighborKey = gridKey(col + dc, row + dr);
+            const bucket = grid.get(neighborKey);
+            if (!bucket) continue;
+
+            for (let bi = 0; bi < bucket.length; bi++) {
+              const j = bucket[bi];
+              if (j <= i) continue; // only check each pair once
+
+              const dx = pi.x - ps[j].x;
+              const dy = pi.y - ps[j].y;
+              const d2 = dx * dx + dy * dy;
+              if (d2 < connDistSq) {
+                const d = Math.sqrt(d2);
+                const al = (1 - d / connDist) * 0.12;
+                const hue =
+                  ((pi.baseHue + ps[j].baseHue) / 2 + hueShift + 360) % 360;
+                ctx.beginPath();
+                ctx.moveTo(pi.x, pi.y);
+                ctx.lineTo(ps[j].x, ps[j].y);
+                ctx.strokeStyle = `hsla(${hue}, 45%, 60%, ${al})`;
+                ctx.stroke();
+              }
+            }
           }
         }
       }
 
       // ── Warm pulse — periodic amber flash ──
-      if (frame.current % 600 < 40) {
+      if (frame.current % 300 < 20) {
         const idx = Math.floor((ts / 180) % ps.length);
         const p = ps[idx];
         if (p) {
@@ -382,6 +442,7 @@ export default function Void() {
     return () => {
       cancelAnimationFrame(raf);
       visObserver.disconnect();
+      document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('resize', resize);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseleave', onLeave);

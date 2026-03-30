@@ -24391,3 +24391,8 @@ export function getBatchLabel(group: BatchGroup): string {
     case 'mixed': return 'Mixed';
   }
 }
+
+/** Pre-batch exhibits: multi-turn, hand-crafted pieces from before automated batch runs. */
+export function getFoundingExhibits(): Exhibit[] {
+  return exhibits.filter((e) => e.published && !e.batchId);
+}
