@@ -35,6 +35,22 @@ if (batch002.length !== 750) {
   console.warn(`WARNING: Expected 750 batch-002 records, got ${batch002.length}`);
 }
 
+// ─── Seeded PRNG (mulberry32) for reproducibility ────────
+
+const SEED = 42;
+let _rngState = SEED;
+
+function seededRandom() {
+  _rngState |= 0;
+  _rngState = _rngState + 0x6D2B79F5 | 0;
+  let t = Math.imul(_rngState ^ (_rngState >>> 15), 1 | _rngState);
+  t = t + Math.imul(t ^ (t >>> 7), 61 | t) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+// Replace Math.random in bootstrap/permutation functions
+const rng = seededRandom;
+
 // ─── Utility: Hex Color Luminance ────────────────────────
 
 function hexLuminance(hex) {
@@ -326,7 +342,7 @@ function bootstrapEntropyCI(titles, nBoot = 10000, alpha = 0.05) {
   for (let b = 0; b < nBoot; b++) {
     const sample = [];
     for (let i = 0; i < n; i++) {
-      sample.push(titles[Math.floor(Math.random() * n)]);
+      sample.push(titles[Math.floor(rng() * n)]);
     }
     bootEntropies.push(shannonEntropy(sample).Hnorm);
   }
@@ -363,7 +379,7 @@ function permutationEntropyTest(titles1, titles2, nPerm = 10000) {
     // Fisher-Yates shuffle (partial, just need first n1)
     const shuffled = [...pooled];
     for (let j = shuffled.length - 1; j > 0; j--) {
-      const k = Math.floor(Math.random() * (j + 1));
+      const k = Math.floor(rng() * (j + 1));
       [shuffled[j], shuffled[k]] = [shuffled[k], shuffled[j]];
     }
     const g1 = shuffled.slice(0, n1);
@@ -538,13 +554,19 @@ function test3_perTechModelAssociation() {
     holmAdjusted[sorted[rank].idx] = runningMax;
   }
 
-  // Determine significance using step-down procedure
+  // Determine significance using step-down procedure with stopping rule
+  let stopped = false;
   for (let rank = 0; rank < nTests; rank++) {
     const idx = sorted[rank].idx;
     const adjustedAlpha = 0.05 / (nTests - rank);
     perTechResults[idx].pHolm = holmAdjusted[idx];
     perTechResults[idx].holmAlpha = adjustedAlpha;
-    perTechResults[idx].significant = perTechResults[idx].pRaw < adjustedAlpha;
+    if (stopped || perTechResults[idx].pRaw >= adjustedAlpha) {
+      perTechResults[idx].significant = false;
+      stopped = true; // Once we fail to reject, all subsequent are non-significant
+    } else {
+      perTechResults[idx].significant = true;
+    }
   }
 
   perTechResults.forEach(r => {
@@ -991,6 +1013,7 @@ const jsonOutput = {
   n: batch002.length,
   conditions: CONDITIONS,
   models: MODELS,
+  prngSeed: SEED,
   tests: testResults,
 };
 
@@ -1026,6 +1049,7 @@ Generated: ${new Date().toISOString()}
 Scope: batch-002 (n=${batch002.length})
 Conditions: ${CONDITIONS.join(', ')}
 Models: ${MODELS.join(', ')}
+PRNG seed: ${SEED} (permutation/bootstrap tests use seeded mulberry32 for reproducibility)
 
 ---
 

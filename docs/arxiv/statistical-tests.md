@@ -1,9 +1,10 @@
 # Statistical Tests: Model Theory Batch 002
 
-Generated: 2026-03-30T14:05:29.717Z
+Generated: 2026-03-30T14:21:38.634Z
 Scope: batch-002 (n=750)
 Conditions: A, B, C, D, E
 Models: Claude, GPT, Gemini
+PRNG seed: 42 (permutation/bootstrap tests use seeded mulberry32 for reproducibility)
 
 ---
 
@@ -29,7 +30,7 @@ Models: Claude, GPT, Gemini
 - **Gemini**: Hnorm=0.953, 210 unique titles from 250
 - Claude_vs_GPT: diff=0.2603, permutation p=< 1e-10
 - Claude_vs_Gemini: diff=0.3069, permutation p=< 1e-10
-- GPT_vs_Gemini: diff=0.0466, permutation p=0.0002
+- GPT_vs_Gemini: diff=0.0466, permutation p=0.0005
 
 ### Tidal Memory (Claude)
 - Chi-squared: chi2(4)=28.40, p=1.22e-5, V=0.337
@@ -172,7 +173,7 @@ Grand mean = 563.8
 |------|-----------|-----------|---------------|---------------------|--------------------------|
 | Claude_vs_GPT | 0.6463 | 0.9066 | 0.2603 | < 1e-10 | Yes |
 | Claude_vs_Gemini | 0.6463 | 0.9532 | 0.3069 | < 1e-10 | Yes |
-| GPT_vs_Gemini | 0.9066 | 0.9532 | 0.0466 | 0.0002 | Yes |
+| GPT_vs_Gemini | 0.9066 | 0.9532 | 0.0466 | 0.0005 | Yes |
 
 ## 11. Claude Title Entropy by Condition
 
@@ -188,8 +189,8 @@ Grand mean = 563.8
 
 | Comparison | Entropy 1 | Entropy 2 | Diff | p-value |
 |------------|-----------|-----------|------|---------|
-| D vs A | 0.4636 | 0.5923 | 0.1287 | 0.0929 |
-| E vs A | 0.8334 | 0.5923 | 0.2411 | 0.0005 |
+| D vs A | 0.4636 | 0.5923 | 0.1287 | 0.0960 |
+| E vs A | 0.8334 | 0.5923 | 0.2411 | 0.0007 |
 
 ## 12. Tidal Memory by Condition (Claude only)
 

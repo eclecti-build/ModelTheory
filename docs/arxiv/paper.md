@@ -265,7 +265,7 @@ Code complexity does not vary significantly by condition (F(4, 745) = 2.12, p = 
 | D (Expanded Awareness) | 0.464 | 0.917 | 0.993 |
 | E (Forced Iteration) | 0.834 | 0.945 | 0.993 |
 
-Condition D produced Claude's worst title entropy (0.464), not its best. Informing Claude about convergence concentrated its output further. The D-vs-A entropy difference (0.464 vs. 0.592) does not reach significance in a permutation test (p = 0.09), though the direction is consistent. The E-vs-A difference (0.834 vs. 0.592) is significant (p = 0.0006). Condition E produced Claude's best entropy (0.834), nearly reaching GPT-level diversity.
+Condition D produced Claude's worst title entropy (0.464), not its best. Informing Claude about convergence concentrated its output further. The D-vs-A entropy difference (0.464 vs. 0.592) does not reach significance in a permutation test (p = 0.096), though the direction is consistent. The E-vs-A difference (0.834 vs. 0.592) is significant (p = 0.0007). Condition E produced Claude's best entropy (0.834), nearly reaching GPT-level diversity.
 
 ### 4.5 Intervention Hierarchy
 
