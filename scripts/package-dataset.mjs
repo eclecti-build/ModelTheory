@@ -1,0 +1,379 @@
+#!/usr/bin/env node
+
+/**
+ * package-dataset.mjs
+ *
+ * Parses the exhibit registry from src/lib/exhibits.ts, merges per-exhibit
+ * analysis data from .batch/analysis/, and writes a clean dataset to dataset/.
+ *
+ * Outputs:
+ *   dataset/exhibits.json    - merged exhibit records
+ *   dataset/statistics.json  - aggregate statistical test results
+ *   dataset/conditions.json  - Batch 002 condition descriptions
+ *
+ * Usage: node scripts/package-dataset.mjs
+ */
+
+import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const ROOT = join(__dirname, '..');
+
+// ─── Paths ───────────────────────────────────────────────
+
+const EXHIBITS_TS = join(ROOT, 'src', 'lib', 'exhibits.ts');
+const ANALYSIS_DIR = join(ROOT, '.batch', 'analysis');
+const STATISTICS_FILE = join(ANALYSIS_DIR, '_statistics.json');
+const SUMMARY_FILE = join(ANALYSIS_DIR, '_summary.json');
+const OUT_DIR = join(ROOT, 'dataset');
+
+// ─── Condition descriptions (Batch 002) ──────────────────
+
+const CONDITIONS = {
+  A: {
+    name: 'Control',
+    description:
+      'Standard preamble with creative freedom language and shuffled tech list. Identical to Batch 001 prompt.',
+  },
+  B: {
+    name: 'Stripped',
+    description:
+      'Minimal preamble. Only sandbox constraints. No creative freedom language, no gallery context, no encouragement.',
+  },
+  C: {
+    name: 'Anti-Default',
+    description:
+      'Standard preamble plus explicit prohibition of Canvas 2D, dark backgrounds, and particle systems.',
+  },
+  D: {
+    name: 'Expanded Awareness',
+    description:
+      'Standard preamble plus description of prior convergence patterns. Encourages alternatives without prohibiting defaults.',
+  },
+  E: {
+    name: 'Forced Iteration',
+    description:
+      'Standard preamble plus mandatory self-review. Model must build a first draft, critique it, then rebuild from scratch.',
+  },
+};
+
+// ─── Parse exhibits from TypeScript source ───────────────
+
+function parseExhibits(source) {
+  // Find the exhibits array start — skip past the type annotation Exhibit[]
+  const marker = 'export const exhibits: Exhibit[] = [';
+  const markerIdx = source.indexOf(marker);
+  if (markerIdx === -1) {
+    throw new Error('Could not find exhibits array in source file');
+  }
+
+  // Start scanning from the opening [ of the array literal (end of marker - 1)
+  const openBracket = markerIdx + marker.length - 1;
+
+  // Find the matching close bracket by tracking nesting
+  let depth = 0;
+  let arrayBodyStart = -1;
+  let arrayBodyEnd = -1;
+  for (let i = openBracket; i < source.length; i++) {
+    if (source[i] === '[') {
+      if (depth === 0) arrayBodyStart = i + 1;
+      depth++;
+    } else if (source[i] === ']') {
+      depth--;
+      if (depth === 0) {
+        arrayBodyEnd = i;
+        break;
+      }
+    }
+  }
+
+  if (arrayBodyEnd === -1) {
+    throw new Error('Could not find end of exhibits array');
+  }
+
+  const arrayBody = source.slice(arrayBodyStart, arrayBodyEnd);
+
+  // Split into individual exhibit objects by finding top-level { ... } blocks
+  const exhibits = [];
+  depth = 0;
+  let objStart = -1;
+
+  for (let i = 0; i < arrayBody.length; i++) {
+    const ch = arrayBody[i];
+    if (ch === '{') {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0 && objStart !== -1) {
+        const objStr = arrayBody.slice(objStart, i + 1);
+        const parsed = parseExhibitObject(objStr);
+        if (parsed) exhibits.push(parsed);
+        objStart = -1;
+      }
+    }
+  }
+
+  return exhibits;
+}
+
+function parseExhibitObject(objStr) {
+  // Parse a JS object literal into a plain object.
+  // We handle nested objects (creation: { ... }) and arrays (tags: [...]).
+
+  const exhibit = {};
+
+  // Extract simple string fields
+  const stringFields = [
+    'slug',
+    'title',
+    'model',
+    'modelVersion',
+    'description',
+    'date',
+    'entryPoint',
+    'thumbnail',
+    'tool',
+    'batchId',
+  ];
+
+  for (const field of stringFields) {
+    const regex = new RegExp(
+      `${field}:\\s*'([^'\\\\]*(?:\\\\.[^'\\\\]*)*)'|${field}:\\s*"([^"\\\\]*(?:\\\\.[^"\\\\]*)*)"`,
+    );
+    const match = objStr.match(regex);
+    if (match) {
+      exhibit[field] = (match[1] ?? match[2]).replace(/\\(.)/g, '$1');
+    }
+  }
+
+  // Extract boolean fields
+  const boolFields = ['published', 'guardrails'];
+  for (const field of boolFields) {
+    const regex = new RegExp(`${field}:\\s*(true|false)`);
+    const match = objStr.match(regex);
+    if (match) {
+      exhibit[field] = match[1] === 'true';
+    }
+  }
+
+  // Extract tags array
+  const tagsMatch = objStr.match(/tags:\s*\[([^\]]*)\]/);
+  if (tagsMatch) {
+    const tagsStr = tagsMatch[1];
+    exhibit.tags = [...tagsStr.matchAll(/'([^'\\]*(?:\\.[^'\\]*)*)'/g)].map((m) => m[1].replace(/\\(.)/g, '$1'));
+    if (exhibit.tags.length === 0) {
+      exhibit.tags = [...tagsStr.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+    }
+  }
+
+  // Extract nested creation object
+  const creationMatch = objStr.match(/creation:\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/);
+  if (creationMatch) {
+    const cStr = creationMatch[1];
+    const creation = {};
+
+    // String fields in creation
+    for (const field of ['modelId', 'tool']) {
+      const regex = new RegExp(`${field}:\\s*'([^'\\\\]*(?:\\\\.[^'\\\\]*)*)'|${field}:\\s*"([^"\\\\]*(?:\\\\.[^"\\\\]*)*)"`);
+      const m = cStr.match(regex);
+      if (m) creation[field] = (m[1] ?? m[2]).replace(/\\(.)/g, '$1');
+    }
+
+    // Number fields in creation
+    for (const field of [
+      'turns',
+      'contextWindowSize',
+      'contextUtilization',
+      'durationMinutes',
+      'costUsd',
+    ]) {
+      const regex = new RegExp(`${field}:\\s*([\\d.]+)`);
+      const m = cStr.match(regex);
+      if (m) creation[field] = parseFloat(m[1]);
+    }
+
+    if (Object.keys(creation).length > 0) {
+      exhibit.creation = creation;
+    }
+  }
+
+  // Must have a slug to be valid
+  if (!exhibit.slug) return null;
+
+  return exhibit;
+}
+
+// ─── Derive condition from batchId ───────────────────────
+
+function getCondition(batchId) {
+  if (!batchId) return null;
+  const match = batchId.match(/multi-cond([A-E])/);
+  return match ? match[1] : null;
+}
+
+function getBatchGroup(exhibit) {
+  if (!exhibit.batchId) return 'original';
+  if (exhibit.batchId.startsWith('multi-cond')) return 'batch-002';
+  if (exhibit.batchId.startsWith('multi-')) return 'mixed';
+  return 'batch-001';
+}
+
+// ─── Merge analysis data ────────────────────────────────
+
+function loadAnalysis(slug) {
+  const filePath = join(ANALYSIS_DIR, `${slug}.json`);
+  if (!existsSync(filePath)) return null;
+  try {
+    return JSON.parse(readFileSync(filePath, 'utf-8'));
+  } catch {
+    return null;
+  }
+}
+
+function mergeExhibitWithAnalysis(exhibit, analysis) {
+  const record = {
+    // Registry fields
+    slug: exhibit.slug,
+    title: exhibit.title,
+    model: exhibit.model,
+    modelVersion: exhibit.modelVersion ?? null,
+    description: exhibit.description,
+    date: exhibit.date,
+    tags: exhibit.tags ?? [],
+    published: exhibit.published ?? false,
+    tool: exhibit.tool ?? null,
+    guardrails: exhibit.guardrails ?? false,
+    batchId: exhibit.batchId ?? null,
+    batchGroup: getBatchGroup(exhibit),
+    condition: getCondition(exhibit.batchId),
+
+    // Creation metrics
+    creation: exhibit.creation
+      ? {
+          modelId: exhibit.creation.modelId ?? null,
+          turns: exhibit.creation.turns ?? null,
+          tool: exhibit.creation.tool ?? null,
+          contextWindowSize: exhibit.creation.contextWindowSize ?? null,
+          contextUtilization: exhibit.creation.contextUtilization ?? null,
+          durationMinutes: exhibit.creation.durationMinutes ?? null,
+          costUsd: exhibit.creation.costUsd ?? null,
+        }
+      : null,
+
+    // Analysis data (null if no analysis file found)
+    analysis: analysis
+      ? {
+          fileCount: analysis.fileCount,
+          totalBytes: analysis.totalBytes,
+          linesOfCode: analysis.linesOfCode,
+          linesPerFileType: analysis.linesPerFileType,
+          technology: analysis.technology,
+          interaction: analysis.interaction,
+          backgroundColor: analysis.backgroundColor,
+          accentColors: analysis.accentColors,
+          cdnUrls: analysis.cdnUrls,
+          mobile: analysis.mobile,
+          instructionText: analysis.instructionText,
+          extractedTitle: analysis.extractedTitle,
+        }
+      : null,
+  };
+
+  return record;
+}
+
+// ─── Main ────────────────────────────────────────────────
+
+function main() {
+  console.log('Model Theory Dataset Packager');
+  console.log('─'.repeat(40));
+
+  // 1. Parse exhibits from registry
+  console.log('\nReading exhibit registry...');
+  const source = readFileSync(EXHIBITS_TS, 'utf-8');
+  const exhibits = parseExhibits(source);
+  console.log(`  Parsed ${exhibits.length} exhibits from registry`);
+
+  // 2. Merge with analysis data
+  console.log('\nMerging analysis data...');
+  let analysisMatches = 0;
+  let analysisMisses = 0;
+
+  const records = exhibits.map((exhibit) => {
+    const analysis = loadAnalysis(exhibit.slug);
+    if (analysis) {
+      analysisMatches++;
+    } else {
+      analysisMisses++;
+    }
+    return mergeExhibitWithAnalysis(exhibit, analysis);
+  });
+
+  console.log(`  Analysis matched: ${analysisMatches}`);
+  console.log(`  Analysis missing: ${analysisMisses}`);
+
+  // 3. Compute batch group breakdown
+  const groups = {};
+  const conditionCounts = {};
+  const modelCounts = {};
+
+  for (const r of records) {
+    groups[r.batchGroup] = (groups[r.batchGroup] || 0) + 1;
+    if (r.condition) {
+      conditionCounts[r.condition] = (conditionCounts[r.condition] || 0) + 1;
+    }
+    modelCounts[r.model] = (modelCounts[r.model] || 0) + 1;
+  }
+
+  console.log('\nBatch groups:');
+  for (const [group, count] of Object.entries(groups)) {
+    console.log(`  ${group}: ${count}`);
+  }
+
+  console.log('\nConditions (Batch 002):');
+  for (const [cond, count] of Object.entries(conditionCounts)) {
+    console.log(`  ${cond}: ${count}`);
+  }
+
+  console.log('\nModels:');
+  for (const [model, count] of Object.entries(modelCounts).sort((a, b) => b[1] - a[1])) {
+    console.log(`  ${model}: ${count}`);
+  }
+
+  // 4. Write exhibits.json
+  const exhibitsOut = join(OUT_DIR, 'exhibits.json');
+  writeFileSync(exhibitsOut, JSON.stringify(records, null, 2));
+  console.log(`\nWrote ${exhibitsOut}`);
+  console.log(`  ${records.length} records, ${(Buffer.byteLength(JSON.stringify(records, null, 2)) / 1024).toFixed(0)} KB`);
+
+  // 5. Copy statistics
+  const statsOut = join(OUT_DIR, 'statistics.json');
+  if (existsSync(STATISTICS_FILE)) {
+    const stats = JSON.parse(readFileSync(STATISTICS_FILE, 'utf-8'));
+    writeFileSync(statsOut, JSON.stringify(stats, null, 2));
+    console.log(`Wrote ${statsOut}`);
+  } else {
+    console.warn('WARNING: Statistics file not found at', STATISTICS_FILE);
+  }
+
+  // 6. Write conditions.json
+  const conditionsOut = join(OUT_DIR, 'conditions.json');
+  writeFileSync(conditionsOut, JSON.stringify(CONDITIONS, null, 2));
+  console.log(`Wrote ${conditionsOut}`);
+
+  // 7. Summary
+  console.log('\n' + '─'.repeat(40));
+  console.log('Dataset packaging complete.');
+  console.log(`  Total exhibits: ${records.length}`);
+  console.log(`  With analysis: ${analysisMatches}`);
+  console.log(`  Without analysis: ${analysisMisses}`);
+  console.log(`  Published: ${records.filter((r) => r.published).length}`);
+  console.log(`  Unpublished: ${records.filter((r) => !r.published).length}`);
+  console.log(`  Output directory: ${OUT_DIR}`);
+}
+
+main();
