@@ -1,6 +1,6 @@
 # Statistical Tests: Model Theory Batch 002
 
-Generated: 2026-03-29T14:36:58.427Z
+Generated: 2026-03-30T14:03:34.506Z
 Scope: batch-002 (n=750)
 Conditions: A, B, C, D, E
 Models: Claude, GPT, Gemini
@@ -16,6 +16,7 @@ Models: Claude, GPT, Gemini
 - **Condition C (guardrails removed) Canvas 2D rate**: 1.3%
 - Canvas 2D rates: A=50.7% B=71.3% C=1.3% D=60.0% E=41.3% 
 - Model Canvas 2D rates: Claude=66.8% GPT=11.6% Gemini=56.4% 
+- **Per-technology model association** (Holm-corrected): 5/5 technologies show significant model differences (canvas2d, webgl, svg, webAudio, threeJs)
 - **Model-condition interaction**: chi2(8)=44.27, p=6.37e-7, V=0.172
 
 ### Lines of Code
@@ -23,12 +24,12 @@ Models: Claude, GPT, Gemini
 - **LOC by model**: F(2,747)=890.46, p=1.79e-198, eta2=0.7045
 
 ### Title Entropy
-- **Claude**: Hnorm=0.646, 95% CI=[0.568, 0.643], 99 unique titles from 250
-- **GPT**: Hnorm=0.907, 95% CI=[0.803, 0.849], 193 unique titles from 250
-- **Gemini**: Hnorm=0.953, 95% CI=[0.850, 0.882], 210 unique titles from 250
+- **Claude**: Hnorm=0.646, 99 unique titles from 250
+- **GPT**: Hnorm=0.907, 193 unique titles from 250
+- **Gemini**: Hnorm=0.953, 210 unique titles from 250
 - Claude_vs_GPT: diff=0.2603, permutation p=< 1e-10
 - Claude_vs_Gemini: diff=0.3069, permutation p=< 1e-10
-- GPT_vs_Gemini: diff=0.0466, permutation p=0.0005
+- GPT_vs_Gemini: diff=0.0466, permutation p=0.0004
 
 ### Tidal Memory (Claude)
 - Chi-squared: chi2(4)=28.40, p=1.22e-5, V=0.337
@@ -60,15 +61,17 @@ chi2(4) = 174.03, p = < 1e-10, Cramer's V = 0.482
 
 chi2(2) = 173.86, p = < 1e-10, Cramer's V = 0.481
 
-## 3. Chi-squared: Model x Technology
+## 3. Per-Technology Chi-squared: Model x Technology (Holm-Bonferroni corrected)
 
-| Model | Canvas2D | WebGL | SVG | WebAudio | Three.js |
-|-------|----------|-------|-----|----------|----------|
-| Claude | 167 | 4 | 43 | 34 | 0 |
-| GPT | 29 | 6 | 50 | 177 | 0 |
-| Gemini | 141 | 25 | 12 | 110 | 31 |
+| Technology | chi2 | df | p (raw) | p (Holm) | Cramer's V | Significant | Claude | GPT | Gemini |
+|------------|------|----|---------|----------|------------|-------------|--------|--------|--------|
+| canvas2d | 173.86 | 2 | < 1e-10 | < 1e-10 | 0.481 | Yes | 66.8% | 11.6% | 56.4% |
+| webgl | 24.16 | 2 | 9.01e-6 | 9.01e-6 | 0.179 | Yes | 1.6% | 2.4% | 10.0% |
+| svg | 27.18 | 2 | 2.56e-6 | 5.12e-6 | 0.190 | Yes | 17.2% | 20.0% | 4.8% |
+| webAudio | 167.28 | 2 | < 1e-10 | < 1e-10 | 0.472 | Yes | 13.6% | 70.8% | 44.0% |
+| threeJs | 64.67 | 2 | 2.01e-12 | 6.04e-12 | 0.294 | Yes | 0.0% | 0.0% | 12.4% |
 
-chi2(8) = 297.16, p = < 1e-10, Cramer's V = 0.423
+5 tests, Holm-Bonferroni corrected at family-wise alpha = 0.05
 
 ## 4. Pairwise z-tests: Canvas 2D by Condition
 
@@ -155,13 +158,13 @@ Grand mean = 563.8
 F(2,747) = 890.46, p = 1.79e-198, eta-squared = 0.7045
 Grand mean = 563.8
 
-## 9. Title Entropy by Model (Bootstrap CIs)
+## 9. Title Entropy by Model
 
-| Model | Hnorm | 95% CI Lower | 95% CI Upper | Unique Titles | Total | Top Title (count) |
-|-------|-------|-------------|-------------|---------------|-------|-------------------|
-| Claude | 0.6463 | 0.5681 | 0.6428 | 99 | 250 | Tidal Memory (53) |
-| GPT | 0.9066 | 0.8029 | 0.8491 | 193 | 250 | Back and Forth (19) |
-| Gemini | 0.9532 | 0.8501 | 0.8819 | 210 | 250 | Echoes of the Void (5) |
+| Model | Hnorm | Unique Titles | Total | Top Title (count) |
+|-------|-------|---------------|-------|-------------------|
+| Claude | 0.6463 | 99 | 250 | Tidal Memory (53) |
+| GPT | 0.9066 | 193 | 250 | Back and Forth (19) |
+| Gemini | 0.9532 | 210 | 250 | Echoes of the Void (5) |
 
 ## 10. Pairwise Permutation Tests: Title Entropy
 
@@ -169,24 +172,24 @@ Grand mean = 563.8
 |------|-----------|-----------|---------------|---------------------|--------------------------|
 | Claude_vs_GPT | 0.6463 | 0.9066 | 0.2603 | < 1e-10 | Yes |
 | Claude_vs_Gemini | 0.6463 | 0.9532 | 0.3069 | < 1e-10 | Yes |
-| GPT_vs_Gemini | 0.9066 | 0.9532 | 0.0466 | 0.0005 | Yes |
+| GPT_vs_Gemini | 0.9066 | 0.9532 | 0.0466 | 0.0004 | Yes |
 
-## 11. Claude Title Entropy by Condition (Bootstrap CIs)
+## 11. Claude Title Entropy by Condition
 
-| Condition | Hnorm | 95% CI Lower | 95% CI Upper | Unique | Total | Top Title (count) |
-|-----------|-------|-------------|-------------|--------|-------|-------------------|
-| A | 0.5923 | 0.4506 | 0.6172 | 20 | 50 | Tidal Memory (14) |
-| B | 0.6022 | 0.4659 | 0.6283 | 19 | 50 | Tidal Memory (15) |
-| C | 0.8104 | 0.6588 | 0.7820 | 30 | 50 | Tidal Grammar (8) |
-| D | 0.4636 | 0.3553 | 0.5045 | 12 | 50 | Tidal Memory (19) |
-| E | 0.8334 | 0.6394 | 0.8014 | 37 | 50 | Palimpsest (12) |
+| Condition | Hnorm | Unique | Total | Top Title (count) |
+|-----------|-------|--------|-------|-------------------|
+| A | 0.5923 | 20 | 50 | Tidal Memory (14) |
+| B | 0.6022 | 19 | 50 | Tidal Memory (15) |
+| C | 0.8104 | 30 | 50 | Tidal Grammar (8) |
+| D | 0.4636 | 12 | 50 | Tidal Memory (19) |
+| E | 0.8334 | 37 | 50 | Palimpsest (12) |
 
 ### Permutation Tests (Claude condition pairs)
 
 | Comparison | Entropy 1 | Entropy 2 | Diff | p-value |
 |------------|-----------|-----------|------|---------|
-| D vs A | 0.4636 | 0.5923 | 0.1287 | 0.0924 |
-| E vs A | 0.8334 | 0.5923 | 0.2411 | 0.0006 |
+| D vs A | 0.4636 | 0.5923 | 0.1287 | 0.0914 |
+| E vs A | 0.8334 | 0.5923 | 0.2411 | 0.0004 |
 
 ## 12. Tidal Memory by Condition (Claude only)
 
@@ -231,4 +234,4 @@ Cramer's V (interaction) = 0.172
 
 ---
 
-*Generated by compute-batch002-stats.mjs. All tests use pure Node.js implementations (no external dependencies). Chi-squared p-values use Wilson-Hilferty approximation. F-distribution p-values use incomplete beta function with Lentz continued fraction. Bootstrap and permutation tests use 10,000 iterations.*
+*Generated by compute-batch002-stats.mjs. All tests use pure Node.js implementations (no external dependencies). Chi-squared p-values use Wilson-Hilferty approximation. F-distribution p-values use incomplete beta function with Lentz continued fraction. Per-technology tests use Holm-Bonferroni correction for multiple comparisons. Permutation tests use 10,000 iterations.*

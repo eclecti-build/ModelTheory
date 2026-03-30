@@ -3,8 +3,8 @@
  * compute-batch002-stats.mjs - Comprehensive statistical tests for Model Theory paper.
  *
  * Reads dataset/exhibits.json, filters to batch-002 (n=750), computes all tests
- * needed for the Results section: chi-squared, z-tests, ANOVA, entropy, bootstrap CIs,
- * permutation tests.
+ * needed for the Results section: chi-squared (with Holm-Bonferroni correction),
+ * z-tests, ANOVA, entropy, permutation tests.
  *
  * Outputs:
  *   .batch/analysis/_statistics_batch002.json   (machine-readable)
@@ -485,35 +485,73 @@ function test2_modelXCanvas2D() {
   return { chi2: result.chi2, df: result.df, p: result.p, cramersV: result.cramersV, table: labeledTable };
 }
 
-// ─── Test 3: Chi-squared Model x Technology ──────────────
+// ─── Test 3: Per-Technology Chi-squared with Holm-Bonferroni ─
 
-function test3_modelXTech() {
-  console.log('\n=== Test 3: Chi-squared Model x Technology ===');
-  // For each model, count how many exhibits use each technology
-  // An exhibit can use multiple techs, so categorize by primary tech
-  // Actually, use a model x tech contingency table where cells are counts of exhibits using that tech
-  // Since exhibits can use multiple, we'll count each tech independently
-  // Better approach: for each exhibit, determine its "primary" technology category
-  // Let's use the 5 tech categories, and for each model count usage
+function test3_perTechModelAssociation() {
+  console.log('\n=== Test 3: Per-Technology Chi-squared: Model x Technology (Holm-Bonferroni) ===');
 
-  const table = MODELS.map(model => {
-    const subset = batch002.filter(r => r.model === model);
-    return TECHS.map(tech => {
-      return subset.filter(r => r.analysis?.technology?.[tech] === true).length;
+  const perTechResults = [];
+
+  for (const tech of TECHS) {
+    // Build a 3x2 contingency table: 3 models x (uses_tech, doesn't_use_tech)
+    const table = MODELS.map(model => {
+      const subset = batch002.filter(r => r.model === model);
+      const uses = subset.filter(r => r.analysis?.technology?.[tech] === true).length;
+      return [uses, subset.length - uses];
     });
+
+    const result = chiSquaredTest(table);
+
+    // Per-model rates
+    const modelRates = {};
+    MODELS.forEach((m, i) => {
+      const total = table[i][0] + table[i][1];
+      modelRates[m] = { uses: table[i][0], total, rate: (table[i][0] / total * 100).toFixed(1) + '%' };
+    });
+
+    console.log(`  ${tech}: chi2=${result.chi2.toFixed(2)}, df=${result.df}, p=${result.p.toExponential(4)}, V=${result.cramersV.toFixed(3)}`);
+
+    perTechResults.push({
+      tech,
+      chi2: result.chi2,
+      df: result.df,
+      pRaw: result.p,
+      cramersV: result.cramersV,
+      modelRates,
+    });
+  }
+
+  // Holm-Bonferroni correction
+  const nTests = perTechResults.length;
+  // Sort by raw p-value ascending (work on indices to preserve original order)
+  const sorted = perTechResults
+    .map((r, i) => ({ idx: i, pRaw: r.pRaw }))
+    .sort((a, b) => a.pRaw - b.pRaw);
+
+  // Compute Holm-adjusted p-values
+  const holmAdjusted = new Array(nTests);
+  let runningMax = 0;
+  for (let rank = 0; rank < nTests; rank++) {
+    const multiplier = nTests - rank;
+    const adjusted = Math.min(sorted[rank].pRaw * multiplier, 1.0);
+    runningMax = Math.max(runningMax, adjusted);
+    holmAdjusted[sorted[rank].idx] = runningMax;
+  }
+
+  // Determine significance using step-down procedure
+  for (let rank = 0; rank < nTests; rank++) {
+    const idx = sorted[rank].idx;
+    const adjustedAlpha = 0.05 / (nTests - rank);
+    perTechResults[idx].pHolm = holmAdjusted[idx];
+    perTechResults[idx].holmAlpha = adjustedAlpha;
+    perTechResults[idx].significant = perTechResults[idx].pRaw < adjustedAlpha;
+  }
+
+  perTechResults.forEach(r => {
+    console.log(`  ${r.tech}: pRaw=${r.pRaw.toExponential(4)}, pHolm=${r.pHolm.toExponential(4)}, sig=${r.significant}`);
   });
 
-  const result = chiSquaredTest(table);
-  const labeledTable = {};
-  MODELS.forEach((m, i) => {
-    labeledTable[m] = {};
-    TECHS.forEach((t, j) => {
-      labeledTable[m][t] = table[i][j];
-    });
-  });
-
-  console.log(`  chi2=${result.chi2.toFixed(2)}, df=${result.df}, p=${result.p.toExponential(4)}, V=${result.cramersV.toFixed(3)}`);
-  return { chi2: result.chi2, df: result.df, p: result.p, cramersV: result.cramersV, table: labeledTable };
+  return { nTests, perTech: perTechResults };
 }
 
 // ─── Test 4: Pairwise z-tests Canvas2D by condition ──────
@@ -689,21 +727,17 @@ function test8_anovaLOCByModel() {
 // ─── Test 9: Title entropy with bootstrap CIs ───────────
 
 function test9_titleEntropyByModel() {
-  console.log('\n=== Test 9: Title entropy by model (bootstrap CIs) ===');
+  console.log('\n=== Test 9: Title entropy by model ===');
   const results = {};
 
   for (const model of MODELS) {
     const titles = batch002.filter(r => r.model === model).map(getTitle);
-    const boot = bootstrapEntropyCI(titles, 10000);
     const raw = shannonEntropy(titles);
-    console.log(`  ${model}: Hnorm=${boot.observed.toFixed(4)}, 95% CI=[${boot.ciLower.toFixed(4)}, ${boot.ciUpper.toFixed(4)}], unique=${raw.uniqueCount}/${raw.n}`);
+    console.log(`  ${model}: Hnorm=${raw.Hnorm.toFixed(4)}, unique=${raw.uniqueCount}/${raw.n}`);
     results[model] = {
-      Hnorm: boot.observed,
+      Hnorm: raw.Hnorm,
       H: raw.H,
       maxH: raw.maxH,
-      ciLower: boot.ciLower,
-      ciUpper: boot.ciUpper,
-      bootMean: boot.bootMean,
       n: raw.n,
       uniqueCount: raw.uniqueCount,
       topTitles: Object.entries(raw.freqs).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t, c]) => ({ title: t, count: c })),
@@ -747,22 +781,18 @@ function test10_pairwiseEntropyPermutation() {
 // ─── Test 11: Title entropy by condition (Claude only) ───
 
 function test11_claudeEntropyByCondition() {
-  console.log('\n=== Test 11: Claude title entropy by condition (bootstrap CIs) ===');
+  console.log('\n=== Test 11: Claude title entropy by condition ===');
   const claudeB2 = batch002.filter(r => r.model === 'Claude');
   const results = {};
 
   for (const cond of CONDITIONS) {
     const titles = claudeB2.filter(r => r.condition === cond).map(getTitle);
-    const boot = bootstrapEntropyCI(titles, 10000);
     const raw = shannonEntropy(titles);
-    console.log(`  ${cond}: Hnorm=${boot.observed.toFixed(4)}, 95% CI=[${boot.ciLower.toFixed(4)}, ${boot.ciUpper.toFixed(4)}], unique=${raw.uniqueCount}/${raw.n}`);
+    console.log(`  ${cond}: Hnorm=${raw.Hnorm.toFixed(4)}, unique=${raw.uniqueCount}/${raw.n}`);
     results[cond] = {
-      Hnorm: boot.observed,
+      Hnorm: raw.Hnorm,
       H: raw.H,
       maxH: raw.maxH,
-      ciLower: boot.ciLower,
-      ciUpper: boot.ciUpper,
-      bootMean: boot.bootMean,
       n: raw.n,
       uniqueCount: raw.uniqueCount,
       topTitles: Object.entries(raw.freqs).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t, c]) => ({ title: t, count: c })),
@@ -941,7 +971,7 @@ const testResults = {};
 
 testResults.condition_x_canvas2d = test1_conditionXCanvas2D();
 testResults.model_x_canvas2d = test2_modelXCanvas2D();
-testResults.model_x_technology = test3_modelXTech();
+testResults.model_x_technology = test3_perTechModelAssociation();
 testResults.pairwise_condition_canvas2d = test4_pairwiseConditionCanvas2D();
 testResults.pairwise_model_canvas2d = test5_pairwiseModelCanvas2D();
 testResults.pairwise_condition_dark_bg = test6_pairwiseConditionDarkBg();
@@ -1022,6 +1052,10 @@ MODELS.forEach(m => {
 });
 md += `\n`;
 
+// Per-technology associations
+const sigTechs = testResults.model_x_technology.perTech.filter(r => r.significant).map(r => r.tech);
+md += `- **Per-technology model association** (Holm-corrected): ${sigTechs.length}/${testResults.model_x_technology.nTests} technologies show significant model differences${sigTechs.length > 0 ? ' (' + sigTechs.join(', ') + ')' : ''}\n`;
+
 // Interaction
 const inter = testResults.model_condition_interaction.interaction;
 md += `- **Model-condition interaction**: chi2(${inter.df})=${fmt(inter.chi2, 2)}, p=${fmtP(inter.p)}, V=${fmt(inter.cramersV, 3)}
@@ -1042,7 +1076,7 @@ md += `
 `;
 for (const m of MODELS) {
   const e = testResults.title_entropy_by_model[m];
-  md += `- **${m}**: Hnorm=${fmt(e.Hnorm, 3)}, 95% CI=[${fmt(e.ciLower, 3)}, ${fmt(e.ciUpper, 3)}], ${e.uniqueCount} unique titles from ${e.n}\n`;
+  md += `- **${m}**: Hnorm=${fmt(e.Hnorm, 3)}, ${e.uniqueCount} unique titles from ${e.n}\n`;
 }
 
 for (const pair of testResults.pairwise_entropy_permutation) {
@@ -1094,17 +1128,17 @@ chi2(${testResults.model_x_canvas2d.df}) = ${fmt(testResults.model_x_canvas2d.ch
 
 `;
 
-md += `## 3. Chi-squared: Model x Technology
+md += `## 3. Per-Technology Chi-squared: Model x Technology (Holm-Bonferroni corrected)
 
-| Model | Canvas2D | WebGL | SVG | WebAudio | Three.js |
-|-------|----------|-------|-----|----------|----------|
+| Technology | chi2 | df | p (raw) | p (Holm) | Cramer's V | Significant | ${MODELS.join(' | ')} |
+|------------|------|----|---------|----------|------------|-------------|${MODELS.map(() => '--------').join('|')}|
 `;
-MODELS.forEach(m => {
-  const t = testResults.model_x_technology.table[m];
-  md += `| ${m} | ${t.canvas2d} | ${t.webgl} | ${t.svg} | ${t.webAudio} | ${t.threeJs} |\n`;
+testResults.model_x_technology.perTech.forEach(r => {
+  const modelCols = MODELS.map(m => r.modelRates[m].rate).join(' | ');
+  md += `| ${r.tech} | ${fmt(r.chi2, 2)} | ${r.df} | ${fmtP(r.pRaw)} | ${fmtP(r.pHolm)} | ${fmt(r.cramersV, 3)} | ${r.significant ? 'Yes' : 'No'} | ${modelCols} |\n`;
 });
 md += `
-chi2(${testResults.model_x_technology.df}) = ${fmt(testResults.model_x_technology.chi2, 2)}, p = ${fmtP(testResults.model_x_technology.p)}, Cramer's V = ${fmt(testResults.model_x_technology.cramersV, 3)}
+${testResults.model_x_technology.nTests} tests, Holm-Bonferroni corrected at family-wise alpha = 0.05
 
 `;
 
@@ -1194,15 +1228,15 @@ Grand mean = ${fmt(anovaM.grandMean, 1)}
 
 `;
 
-md += `## 9. Title Entropy by Model (Bootstrap CIs)
+md += `## 9. Title Entropy by Model
 
-| Model | Hnorm | 95% CI Lower | 95% CI Upper | Unique Titles | Total | Top Title (count) |
-|-------|-------|-------------|-------------|---------------|-------|-------------------|
+| Model | Hnorm | Unique Titles | Total | Top Title (count) |
+|-------|-------|---------------|-------|-------------------|
 `;
 MODELS.forEach(m => {
   const e = testResults.title_entropy_by_model[m];
   const top = e.topTitles[0];
-  md += `| ${m} | ${fmt(e.Hnorm, 4)} | ${fmt(e.ciLower, 4)} | ${fmt(e.ciUpper, 4)} | ${e.uniqueCount} | ${e.n} | ${top.title} (${top.count}) |\n`;
+  md += `| ${m} | ${fmt(e.Hnorm, 4)} | ${e.uniqueCount} | ${e.n} | ${top.title} (${top.count}) |\n`;
 });
 
 md += `
@@ -1216,15 +1250,15 @@ testResults.pairwise_entropy_permutation.forEach(p => {
 });
 
 md += `
-## 11. Claude Title Entropy by Condition (Bootstrap CIs)
+## 11. Claude Title Entropy by Condition
 
-| Condition | Hnorm | 95% CI Lower | 95% CI Upper | Unique | Total | Top Title (count) |
-|-----------|-------|-------------|-------------|--------|-------|-------------------|
+| Condition | Hnorm | Unique | Total | Top Title (count) |
+|-----------|-------|--------|-------|-------------------|
 `;
 CONDITIONS.forEach(c => {
   const e = testResults.claude_entropy_by_condition.conditions[c];
   const top = e.topTitles[0];
-  md += `| ${c} | ${fmt(e.Hnorm, 4)} | ${fmt(e.ciLower, 4)} | ${fmt(e.ciUpper, 4)} | ${e.uniqueCount} | ${e.n} | ${top.title} (${top.count}) |\n`;
+  md += `| ${c} | ${fmt(e.Hnorm, 4)} | ${e.uniqueCount} | ${e.n} | ${top.title} (${top.count}) |\n`;
 });
 
 const permDA = testResults.claude_entropy_by_condition.permutationTests.D_vs_A;
@@ -1293,7 +1327,7 @@ Cramer's V (interaction) = ${fmt(inter.cramersV, 3)}
 
 md += `---
 
-*Generated by compute-batch002-stats.mjs. All tests use pure Node.js implementations (no external dependencies). Chi-squared p-values use Wilson-Hilferty approximation. F-distribution p-values use incomplete beta function with Lentz continued fraction. Bootstrap and permutation tests use 10,000 iterations.*
+*Generated by compute-batch002-stats.mjs. All tests use pure Node.js implementations (no external dependencies). Chi-squared p-values use Wilson-Hilferty approximation. F-distribution p-values use incomplete beta function with Lentz continued fraction. Per-technology tests use Holm-Bonferroni correction for multiple comparisons. Permutation tests use 10,000 iterations.*
 `;
 
 mkdirSync(resolve(ROOT, 'docs/arxiv'), { recursive: true });
