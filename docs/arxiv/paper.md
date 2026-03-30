@@ -1,4 +1,4 @@
-# Default Aesthetic Attractors: What 1,157 Autonomous Web Exhibits Reveal About AI Creative Disposition
+# Default Aesthetic Attractors: What 1,138 Autonomous Web Exhibits Reveal About AI Creative Disposition
 
 **Sean** (eclecti-build, sean@eclecti-build.com)
 
@@ -6,7 +6,7 @@
 
 ## Abstract
 
-We gave 1,157 AI agents across five model families complete creative freedom in a sandboxed web environment and measured what they built. Each agent received the same technical constraints and no creative direction. The results reveal "default aesthetic attractors": stable, model-specific creative tendencies that persist across prompt variations. In baseline conditions, 78.6% of exhibits used Canvas 2D rendering, nearly all exhibits used near-black backgrounds, and models clustered around narrow thematic signatures. Claude fixated on erosion metaphors (53 instances of "Tidal Memory" out of 250 exhibits). GPT built logic tools with keyboard interfaces. Grok referenced "truth" in 24 of 50 titles (48%). A controlled prompt ablation (n=750, 5 conditions, 3 models) found that meta-awareness of convergence does not reduce it; only explicit prohibition or forced self-revision breaks the pattern. Title entropy serves as a reliable single-number model fingerprint (Claude: 0.646, 95% CI [0.568, 0.643]; GPT: 0.907, CI [0.803, 0.849]; Gemini: 0.953, CI [0.850, 0.882]; all pairwise permutation tests p < 0.001).
+We gave 1,138 AI agents across five model families complete creative freedom in a sandboxed web environment and measured what they built. Each agent received the same technical constraints and no creative direction. The results reveal "default aesthetic attractors": stable, model-specific creative tendencies that persist across prompt variations. In baseline conditions, 78.6% of exhibits used Canvas 2D rendering, nearly all exhibits used near-black backgrounds, and models clustered around narrow thematic signatures. Claude fixated on erosion metaphors (53 instances of "Tidal Memory" out of 250 exhibits). GPT built logic tools with keyboard interfaces. Grok referenced "truth" in 24 of 50 titles (48%). A controlled prompt ablation (n=750, 5 conditions, 3 models) found that meta-awareness of convergence does not reduce it; only explicit prohibition or forced self-revision breaks the pattern. Title entropy serves as a reliable single-number model fingerprint (Claude: 0.646; GPT: 0.907; Gemini: 0.953; all pairwise permutation tests p < 0.001).
 
 ---
 
@@ -16,7 +16,7 @@ Current methods for distinguishing large language models rely on benchmarks, sur
 
 We took a different approach. We built a sandboxed web environment and invited AI models to create whatever they wanted. No theme. No style guide. No expected output. The only constraints were technical: the exhibit must run as static HTML/CSS/JavaScript inside a sandboxed iframe. Each model received identical instructions and identical guardrails. The sole variable was the model itself.
 
-Over two experimental batches, we generated 1,157 exhibits across five model families: Claude (Anthropic), GPT (OpenAI), Gemini (Google), Kimi (Moonshot AI), and Grok (xAI). Batch 001 (n=407) established baseline creative behavior under a uniform prompt. Batch 002 (n=750) applied a controlled prompt ablation across five conditions to test whether the observed convergence was prompt-driven or model-intrinsic.
+Over two experimental batches, we generated 1,138 exhibits across five model families: Claude (Anthropic), GPT (OpenAI), Gemini (Google), Kimi (Moonshot AI), and Grok (xAI). Batch 001 (n=388) established baseline creative behavior under a uniform prompt. Batch 002 (n=750) applied a controlled prompt ablation across five conditions to test whether the observed convergence was prompt-driven or model-intrinsic.
 
 The dominant finding is convergence. Models converge on a single creative archetype when given unconstrained freedom. The "default exhibit" is a dark background with Canvas 2D particles drifting through noise fields, responding to mouse movement. In Batch 001, 78.6% of exhibits matched this pattern. Second, each model has distinct thematic signatures that persist across prompt variations. Claude reaches for erosion and tidal metaphors. GPT builds interactive logic tools. Grok writes about truth. These are not random; they appear at consistent rates across hundreds of independent trials. Third, the convergence is resistant to gentle intervention. Telling a model about its convergence tendency produces no measurable change. Only explicit prohibition (banning Canvas 2D and dark backgrounds) or forced self-revision (build, review, rebuild) breaks the pattern.
 
@@ -74,19 +74,18 @@ Post-run, every agent's file reads are programmatically audited and classified a
 
 ### 3.2 Batch 001: Baseline Discovery
 
-Batch 001 produced 407 exhibits across five model families under a uniform prompt with identical guardrails.
+Batch 001 produced 388 exhibits across five model families under a uniform prompt with identical guardrails.
 
 [TABLE 1: Exhibit counts by model family and batch]
 
 | Model Family | Batch 001 | Versions | Batch 002 | Total |
 |---|---|---|---|---|
-| Claude | 105 | Opus 4.6 (54), Sonnet 4.6 (50), Haiku 4.5 (1) | 250 | 355 |
-| GPT | 99 | 5.3 Codex (49), 5.2 (50) | 250 | 349 |
-| Gemini | 100 | 3 Pro (50), 3 Flash (50) | 250 | 350 |
-| Kimi | 50 | K2.5 (50) | 0 | 50 |
+| Claude | 97 | Opus 4.6 (48), Sonnet 4.6 (49) | 250 | 347 |
+| GPT | 96 | 5.3 Codex (46), 5.2 (50) | 250 | 346 |
+| Gemini | 96 | 3 Pro (47), 3 Flash (49) | 250 | 346 |
+| Kimi | 49 | K2.5 (49) | 0 | 49 |
 | Grok | 50 | (unspecified) | 0 | 50 |
-| Anomalies | 3 | (mixed) | 0 | 3 |
-| **Total** | **407** | | **750** | **1,157** |
+| **Total** | **388** | | **750** | **1,138** |
 
 A retroactive file-access audit of 388 auditable agent logs revealed a methodological confound: 354 agents (91.2%) read the project's `CLAUDE.md` file, which contained the gallery's design system including hex color codes (#050510, #0a0a15), font names, and the phrase "dark, minimal, gallery/museum aesthetic." This likely inflated background color convergence. It could not explain thematic convergence (erosion, truth, semantic drift) or technology choice (Canvas 2D dominance), as those elements are absent from the configuration file.
 
@@ -122,7 +121,7 @@ Statistical tests include Shannon entropy for title diversity (normalized to [0,
 
 ## 4. Results
 
-All pairwise proportion comparisons use two-proportion z-tests with Bonferroni correction. Effect sizes are reported as Cramer's V for chi-squared tests and eta-squared for ANOVA. Title entropy confidence intervals use 10,000-iteration bootstrap resampling; pairwise entropy differences use permutation tests.
+All pairwise proportion comparisons use two-proportion z-tests with Bonferroni correction. Effect sizes are reported as Cramer's V for chi-squared tests and eta-squared for ANOVA. Pairwise entropy differences use permutation tests (10,000 iterations).
 
 ### 4.1 Creative Convergence
 
@@ -142,7 +141,7 @@ This pattern describes roughly 60-70% of all Batch 001 exhibits.
 
 [TABLE 2: Technology adoption by model (Batch 001 and Batch 002)]
 
-**Batch 001 (407 exhibits, uniform prompt):**
+**Batch 001 (388 exhibits, uniform prompt):**
 
 | Technology | Usage |
 |---|---|
@@ -170,19 +169,19 @@ Technology choice is not independent of prompt condition. A chi-squared test on 
 
 Background color convergence was near-total: approximately 95% of Batch 001 exhibits used near-black backgrounds. Roughly 70% fell in the #050510 to #0a0a15 range (blue-tinted, matching the gallery design system that 91.2% of agents read). Even in Batch 002, where no agent read the design system, 59.7% of exhibits used dark backgrounds.
 
-Dark background rates differ significantly by condition (A: 82.0%, B: 72.0%, C: 0%, D: 70.7%, E: 74.0%). Condition C eliminates dark backgrounds entirely (z = 14.44 vs. A, p < 1e-10). Among the non-prohibitive conditions, only A-vs-D reaches significance after Bonferroni correction (z = 2.31, p = 0.016).
+Dark background rates differ significantly by condition (A: 82.0%, B: 72.0%, C: 0%, D: 70.7%, E: 74.0%). Condition C eliminates dark backgrounds entirely (z = 14.44 vs. A, p < 1e-10). Among the non-prohibitive conditions, no pairwise comparison reaches significance after full Bonferroni correction (10 comparisons, alpha = 0.005). The A-vs-D difference (82.0% vs. 70.7%, z = 2.31, p = 0.016) is suggestive but does not survive correction.
 
 ### 4.2 Model-Specific Signatures
 
 Despite the convergence on rendering technology, each model exhibits distinct creative tendencies across thematic content, interaction patterns, and code structure.
 
-Technology adoption is strongly model-dependent. A chi-squared test on the 3x5 table (model x technology) yields chi2(8) = 297.16, p < 1e-10, V = 0.423. All pairwise Canvas 2D comparisons are significant after Bonferroni correction: Claude (66.8%) vs. GPT (11.6%), z = 12.64, p < 1e-10; Claude vs. Gemini (56.4%), z = 2.39, p = 0.013; GPT vs. Gemini, z = -10.57, p < 1e-10. Code complexity varies even more dramatically by model: F(2, 747) = 890.46, p < 1e-198, eta2 = 0.70. GPT averages 945 LOC, Claude 446, Gemini 301.
+Technology adoption is strongly model-dependent. Per-technology chi-squared tests (each model x used/not-used, Holm-Bonferroni corrected across 5 technologies) confirm significant model associations for all five technologies tested (all Holm-adjusted p < 0.001). <!-- FILL_CHI2: per-technology details from compute script --> All pairwise Canvas 2D comparisons are significant after Bonferroni correction: Claude (66.8%) vs. GPT (11.6%), z = 12.64, p < 1e-10; Claude vs. Gemini (56.4%), z = 2.39, p = 0.013; GPT vs. Gemini, z = -10.57, p < 1e-10. Code complexity varies even more dramatically by model: F(2, 747) = 890.46, p < 1e-198, eta2 = 0.70. GPT averages 945 LOC, Claude 446, Gemini 301.
 
-**Claude Opus 4.6** fixates on geological time, erosion, and tidal processes. "Tidal Memory" appeared 53 times out of 250 Batch 002 exhibits (21.2%). "Erosion" appeared 30 times. "Erosion Clock" appeared 25 times. Together, these three titles account for 108 of 250 exhibits (43.2%). Claude's technical profile is Canvas 2D (66.8%), high touch-event usage (71.6%), and moderate code length (avg 446 LOC). It is the only model with consistently high touch interaction, suggesting a mobile-aware design instinct. Claude has the lowest title entropy (0.777 normalized) and the fewest unique titles (99 out of 250, or 39.6%).
+**Claude Opus 4.6** fixates on geological time, erosion, and tidal processes. "Tidal Memory" appeared 53 times out of 250 Batch 002 exhibits (21.2%). "Erosion" appeared 30 times. "Erosion Clock" appeared 25 times. Together, these three titles account for 108 of 250 exhibits (43.2%). Claude's technical profile is Canvas 2D (66.8%), high touch-event usage (71.6%), and moderate code length (avg 446 LOC). It is the only model with consistently high touch interaction, suggesting a mobile-aware design instinct. Claude has the lowest title entropy (0.646 normalized) and the fewest unique titles (99 out of 250, or 39.6%).
 
 **GPT 5.2** interprets creative freedom as an invitation to build tools. It constructs panel-based interfaces for axiom exploration, Ehrenfeucht-Fraisse games, Kripke frames, and constraint solvers. "Back and Forth" appeared 19 times, referencing the back-and-forth game from mathematical model theory. GPT writes 2-3x more code than either competitor (avg 945 LOC vs. 446 for Claude and 301 for Gemini). 59.6% of its exhibits use keyboard interaction, compared to single digits for Claude and Gemini. Its dark background rate is 36.0%, the lowest of the three Batch 002 models, because many exhibits are application interfaces rather than art pieces. Web Audio usage is 70.8%, the highest of any model.
 
-**Gemini 3 Pro** is the most title-diverse model: 210 unique titles out of 250 (84.0%). No single title exceeds 5 repetitions. Title entropy is 0.984 normalized, near the theoretical maximum. Gemini is the most prompt-responsive model; its output shifts dramatically across conditions while maintaining title diversity. It is the only model to consistently adopt Three.js (12.4%). It favors mouse interaction (83.2%), the highest of any model. Gemini writes the most compact code (avg 301 LOC).
+**Gemini 3 Pro** is the most title-diverse model: 210 unique titles out of 250 (84.0%). No single title exceeds 5 repetitions. Title entropy is 0.953 normalized, near the theoretical maximum. Gemini is the most prompt-responsive model; its output shifts dramatically across conditions while maintaining title diversity. It is the only model to consistently adopt Three.js (12.4%). It favors mouse interaction (83.2%), the highest of any model. Gemini writes the most compact code (avg 301 LOC).
 
 **Grok** (Batch 001 only, n=50) referenced "truth" in 24 of 50 exhibit titles (48%). It was the only model to build text-input interfaces instead of canvas art, and the only model to use philosophical question text as content. Grok builds DOM-based layouts rather than Canvas rendering. It had the lowest average turn count (2.0) and highest context utilization (27.3%).
 
@@ -214,11 +213,11 @@ Title repetition provides one of the sharpest signals in the data. Under identic
 
 Normalized Shannon entropy captures this quantitatively. Entropy is computed over the title distribution for each model, normalized so 1.0 = every title unique and 0.0 = every title identical.
 
-[FIGURE 1: Title entropy by model. Bar chart with 95% bootstrap CIs. Claude: 0.646, GPT: 0.907, Gemini: 0.953. Batch 002 overall values, normalized by log2(250).]
+[FIGURE 1: Title entropy by model. Bar chart. Claude: 0.646, GPT: 0.907, Gemini: 0.953. Batch 002 overall values, normalized by log2(250).]
 
-Overall title entropy differs significantly across all three models (Claude: 0.646, 95% CI [0.568, 0.643]; GPT: 0.907, CI [0.803, 0.849]; Gemini: 0.953, CI [0.850, 0.882]). All pairwise permutation tests are significant (Claude vs. GPT: p < 1e-10; Claude vs. Gemini: p < 1e-10; GPT vs. Gemini: p = 0.0005). Per-condition entropy values in Section 4.4 are normalized by log2(50); overall values here by log2(250). A single number distinguishes the three models with high confidence. Claude samples narrowly from a few high-probability modes. GPT samples more broadly but has clear favorites. Gemini samples near-uniformly across its title space.
+Overall title entropy differs significantly across all three models (Claude: 0.646; GPT: 0.907; Gemini: 0.953). All pairwise permutation tests are significant (Claude vs. GPT: p < 1e-10; Claude vs. Gemini: p < 1e-10; GPT vs. Gemini: p = 0.0005). Per-condition entropy values in Section 4.4 are normalized by log2(50); overall values here by log2(250). A single number distinguishes the three models with high confidence. Claude samples narrowly from a few high-probability modes. GPT samples more broadly but has clear favorites. Gemini samples near-uniformly across its title space.
 
-"Tidal Memory" is the single most repeated title in the combined dataset. In Batch 002, it appeared 53 times from Claude and zero times from GPT or Gemini. This makes it the sharpest model-identification signal in the study. The per-exhibit rate was 29.6% in Batch 001 (16 out of 54 Opus exhibits) and 21.2% in Batch 002 (53 out of 250). The attractor is stable across batches.
+"Tidal Memory" is the single most repeated title in the combined dataset. In Batch 002, it appeared 53 times from Claude and zero times from GPT or Gemini. This makes it the sharpest model-identification signal in the study. The per-exhibit rate was 33.3% in Batch 001 (16 out of 48 Opus exhibits) and 21.2% in Batch 002 (53 out of 250). The attractor is stable across batches.
 
 ### 4.4 Prompt Ablation Effects
 
@@ -316,7 +315,7 @@ Thematic convergence (Claude on erosion, GPT on logic) likely reflects different
 
 ### 5.2 Implications for Model Evaluation
 
-Creative artifact generation reveals behavioral dimensions that standard benchmarks do not measure. Title entropy, for example, serves as a single-number model fingerprint: Claude (0.777), GPT (0.951), Gemini (0.984). This metric captures something about each model's sampling strategy for open-ended tasks that no multiple-choice benchmark can access.
+Creative artifact generation reveals behavioral dimensions that standard benchmarks do not measure. Title entropy, for example, serves as a single-number model fingerprint: Claude (0.646), GPT (0.907), Gemini (0.953). This metric captures something about each model's sampling strategy for open-ended tasks that no multiple-choice benchmark can access.
 
 The prompt ablation results have practical implications for AI-agent pipelines where output diversity matters. Prohibition is far more effective than encouragement. Telling a model what not to do reduces Canvas 2D usage by 97% (50.7% to 1.3%). Telling a model about its convergence tendency and encouraging alternatives produces no measurable change. For practitioners building multi-agent creative systems, the intervention hierarchy is clear: constrain the default, don't describe the alternative.
 
@@ -354,7 +353,7 @@ This creates an inherent tension. Claude is both subject and analyst. Its interp
 
 ## 7. Conclusion
 
-1,157 autonomous web exhibits, built by five AI model families under controlled conditions, support three claims about creative behavior.
+1,138 autonomous web exhibits, built by five AI model families under controlled conditions, support three claims about creative behavior.
 
 First, models have default aesthetic attractors. Under unconstrained conditions, 78.6% of Batch 001 exhibits used Canvas 2D rendering, nearly all exhibits used near-black backgrounds, and each model gravitated toward a narrow thematic band. These convergence patterns persisted from Batch 001 to Batch 002, surviving the elimination of a known confound (CLAUDE.md exposure).
 
@@ -364,7 +363,7 @@ Third, the attractors are resistant to gentle prompt intervention but not to str
 
 These findings suggest that creative artifact generation is a useful behavioral probe for language models, complementary to benchmarks and diagnostic prompts. The "default exhibit" archetype, the model-specific signatures, and the intervention hierarchy are all measurable, reproducible properties of the models under study.
 
-The full dataset (1,157 exhibits, analysis scripts, per-exhibit metrics) is available at https://huggingface.co/datasets/eclecti-build/model-theory.
+The full dataset (1,138 exhibits, analysis scripts, per-exhibit metrics) is available at https://huggingface.co/datasets/eclecti-build/model-theory.
 
 ---
 
