@@ -1,10 +1,10 @@
 # Statistical Tests: Model Theory Batch 002
 
-Generated: 2026-03-30T15:36:14.981Z
+Generated: 2026-03-30T15:45:10.136Z
 Scope: batch-002 (n=750)
 Conditions: A, B, C, D, E
 Models: Claude, GPT, Gemini
-PRNG seed: 42 (permutation/bootstrap tests use seeded mulberry32 for reproducibility)
+PRNG seed: 42 (permutation tests use seeded mulberry32 for reproducibility)
 
 ---
 

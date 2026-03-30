@@ -48,7 +48,7 @@ function seededRandom() {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-// Replace Math.random in bootstrap/permutation functions
+// Replace Math.random in permutation test functions
 const rng = seededRandom;
 
 // ─── Utility: Hex Color Luminance ────────────────────────
@@ -325,38 +325,6 @@ function shannonEntropy(titles) {
   const maxH = Math.log2(n);
   const Hnorm = maxH > 0 ? H / maxH : 0;
   return { H, Hnorm, n, uniqueCount, maxH, freqs: freq };
-}
-
-/**
- * Bootstrap confidence interval for Shannon entropy.
- * @param {string[]} titles - array of title strings
- * @param {number} nBoot - number of bootstrap iterations
- * @param {number} alpha - significance level (default 0.05 for 95% CI)
- * @returns {{ observed, ciLower, ciUpper, bootEntropies }}
- */
-function bootstrapEntropyCI(titles, nBoot = 10000, alpha = 0.05) {
-  const observed = shannonEntropy(titles).Hnorm;
-  const n = titles.length;
-  const bootEntropies = [];
-
-  for (let b = 0; b < nBoot; b++) {
-    const sample = [];
-    for (let i = 0; i < n; i++) {
-      sample.push(titles[Math.floor(rng() * n)]);
-    }
-    bootEntropies.push(shannonEntropy(sample).Hnorm);
-  }
-
-  bootEntropies.sort((a, b) => a - b);
-  const lo = Math.floor((alpha / 2) * nBoot);
-  const hi = Math.floor((1 - alpha / 2) * nBoot);
-
-  return {
-    observed,
-    ciLower: bootEntropies[lo],
-    ciUpper: bootEntropies[hi],
-    bootMean: bootEntropies.reduce((a, b) => a + b, 0) / nBoot,
-  };
 }
 
 /**
@@ -746,7 +714,7 @@ function test8_anovaLOCByModel() {
   return { F: result.F, dfBetween: result.dfBetween, dfWithin: result.dfWithin, p: result.p, etaSquared: result.etaSquared, grandMean: result.grandMean, groups: labeled };
 }
 
-// ─── Test 9: Title entropy with bootstrap CIs ───────────
+// ─── Test 9: Title entropy by model ──────────────────────
 
 function test9_titleEntropyByModel() {
   console.log('\n=== Test 9: Title entropy by model ===');
@@ -1049,7 +1017,7 @@ Generated: ${new Date().toISOString()}
 Scope: batch-002 (n=${batch002.length})
 Conditions: ${CONDITIONS.join(', ')}
 Models: ${MODELS.join(', ')}
-PRNG seed: ${SEED} (permutation/bootstrap tests use seeded mulberry32 for reproducibility)
+PRNG seed: ${SEED} (permutation tests use seeded mulberry32 for reproducibility)
 
 ---
 
