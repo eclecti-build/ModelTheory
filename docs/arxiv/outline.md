@@ -1,6 +1,6 @@
 # Paper Outline: Default Aesthetic Attractors
 
-**Working title:** "Default Aesthetic Attractors: What 1,157 Autonomous Web Exhibits Reveal About AI Creative Disposition"
+**Working title:** "Default Aesthetic Attractors: What 1,138 Autonomous Web Exhibits Reveal About AI Creative Disposition"
 
 **Target length:** 4,000-5,000 words (8-10 pages in standard format)
 **Target venue:** arXiv cs.AI (cross-list cs.CL, cs.HC)
@@ -16,7 +16,7 @@
 
 **Content notes:**
 - Lead with the finding, not the motivation.
-- Key numbers: 1,157 exhibits, 5 model families, 78.6% Canvas 2D convergence (Batch 001), prompt ablation across 5 conditions (Batch 002, n=750).
+- Key numbers: 1,138 exhibits, 5 model families, 78.6% Canvas 2D convergence (Batch 001), prompt ablation across 5 conditions (Batch 002, n=750).
 - Core claim: models have "default aesthetic attractors" that are prompt-resistant and statistically significant.
 - End with the practical implication (prohibition works; awareness does not).
 
@@ -30,7 +30,7 @@
 
 **Content notes:**
 - Why this matters: current model evaluation relies on benchmarks, surveys, and diagnostic prompts. No prior work gives models unconstrained creative freedom and measures what they produce.
-- What we did: 1,157 autonomous web exhibits across 5 model families (Batch 001: 407 exhibits, uniform prompt; Batch 002: 750 exhibits, 5 prompt conditions).
+- What we did: 1,138 autonomous web exhibits across 5 model families (Batch 001: 388 exhibits, uniform prompt; Batch 002: 750 exhibits, 5 prompt conditions).
 - What we found: universal convergence on a single archetype (dark background, Canvas 2D particles, mouse interaction); model-specific thematic signatures (erosion, logic, truth); prompt ablation showing prohibition works but awareness does not.
 - Contribution statement: first large-scale study of autonomous creative artifact generation as a behavioral probe.
 
@@ -61,7 +61,7 @@ Organize into three thematic groups:
 
 ### 3.4 Our Positioning
 - First large-scale study using unconstrained creative output (not surveys, diagnostic prompts, or benchmark tasks) to characterize model behavior.
-- 1,157 artifacts vs. typical N<100 in personality studies.
+- 1,138 artifacts vs. typical N<100 in personality studies.
 - Prompt ablation design (5 conditions) is novel in this domain.
 
 ---

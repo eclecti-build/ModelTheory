@@ -25,7 +25,7 @@ Analyzed 33,580 pull requests from five AI coding agents (OpenAI Codex, GitHub C
 Administered standardized creativity assessments to humans and multiple LLMs. Found that LLM outputs exhibit substantially greater mutual similarity than human outputs, even after controlling for response structure. This is the closest prior work to our study. Our work extends theirs from constrained creativity tests to unconstrained artifact generation, and from textual responses to full interactive web experiences.
 
 **Xu et al. (2025). "Echoes in AI: Quantifying Lack of Plot Diversity in LLM Outputs." arXiv:2501.00273.**
-Introduced the "Sui Generis score" for measuring plot element uniqueness across LLM-generated stories. Found that LLMs frequently repeat specific plot combinations while human stories do not. Directly parallels our title repetition findings. We differ in medium (code artifacts vs. narrative text) and scale (1,157 trials, 5 model families, controlled ablation).
+Introduced the "Sui Generis score" for measuring plot element uniqueness across LLM-generated stories. Found that LLMs frequently repeat specific plot combinations while human stories do not. Directly parallels our title repetition findings. We differ in medium (code artifacts vs. narrative text) and scale (1,138 trials, 5 model families, controlled ablation).
 
 **Zierahn et al. (2026). "LLMs Aren't Human: A Critical Perspective on LLM Personality." arXiv:2603.19030.**
 Evaluated whether LLM responses to personality assessments satisfy the six defining characteristics of human personality traits. Found that none are fully met. Argues for shifting toward functional evaluations and LLM-specific frameworks rather than anthropomorphic personality tests. Our work aligns with this recommendation: we do not apply human personality inventories. Instead, we measure stable behavioral patterns in creative output, which Zierahn et al. would classify as "functional evaluation."
@@ -93,7 +93,7 @@ The computational creativity literature provides a theoretical frame for our fin
 
 Chollet (2019) argued that intelligence measurement should focus on skill-acquisition efficiency rather than task-specific performance, a critique that applies equally to current LLM evaluation practice. Standard benchmarks (MMLU, HumanEval, GPQA) measure what a model can do when asked a specific question. They do not capture what a model chooses to do when given freedom. Our creative sandbox methodology addresses this gap. When the prompt says "build something" instead of "solve this," the model's response reveals priorities, aesthetic defaults, and structural tendencies that no benchmark elicits.
 
-The approach is most comparable to open-ended evaluation paradigms in human psychology, where unconstrained tasks (drawing, storytelling, free association) reveal cognitive patterns that structured tests miss. We apply this logic at scale: 1,157 independent creative trials across 5 model families, with a controlled ablation study (5 prompt conditions, n=750) to test whether the observed patterns are prompt-driven or model-intrinsic.
+The approach is most comparable to open-ended evaluation paradigms in human psychology, where unconstrained tasks (drawing, storytelling, free association) reveal cognitive patterns that structured tests miss. We apply this logic at scale: 1,138 independent creative trials across 5 model families, with a controlled ablation study (5 prompt conditions, n=750) to test whether the observed patterns are prompt-driven or model-intrinsic.
 
 ### Our Contribution
 

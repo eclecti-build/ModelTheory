@@ -1,6 +1,6 @@
 # Statistical Tests: Model Theory Batch 002
 
-Generated: 2026-03-30T14:21:38.634Z
+Generated: 2026-03-30T15:36:14.981Z
 Scope: batch-002 (n=750)
 Conditions: A, B, C, D, E
 Models: Claude, GPT, Gemini
@@ -14,7 +14,7 @@ PRNG seed: 42 (permutation/bootstrap tests use seeded mulberry32 for reproducibi
 - **Canvas 2D rate varies dramatically by condition**: chi2(4)=174.03, p=< 1e-10, V=0.482
 - **Canvas 2D rate varies by model**: chi2(2)=173.86, p=< 1e-10, V=0.481
 - **Condition A (baseline) Canvas 2D rate**: 50.7%
-- **Condition C (guardrails removed) Canvas 2D rate**: 1.3%
+- **Condition C (anti-default / explicit prohibition) Canvas 2D rate**: 1.3%
 - Canvas 2D rates: A=50.7% B=71.3% C=1.3% D=60.0% E=41.3% 
 - Model Canvas 2D rates: Claude=66.8% GPT=11.6% Gemini=56.4% 
 - **Per-technology model association** (Holm-corrected): 5/5 technologies show significant model differences (canvas2d, webgl, svg, webAudio, threeJs)

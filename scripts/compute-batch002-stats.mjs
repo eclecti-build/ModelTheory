@@ -1059,7 +1059,7 @@ PRNG seed: ${SEED} (permutation/bootstrap tests use seeded mulberry32 for reprod
 - **Canvas 2D rate varies dramatically by condition**: chi2(4)=${fmt(testResults.condition_x_canvas2d.chi2, 2)}, p=${fmtP(testResults.condition_x_canvas2d.p)}, V=${fmt(testResults.condition_x_canvas2d.cramersV, 3)}
 - **Canvas 2D rate varies by model**: chi2(2)=${fmt(testResults.model_x_canvas2d.chi2, 2)}, p=${fmtP(testResults.model_x_canvas2d.p)}, V=${fmt(testResults.model_x_canvas2d.cramersV, 3)}
 - **Condition A (baseline) Canvas 2D rate**: ${testResults.condition_x_canvas2d.table.A.rate}
-- **Condition C (guardrails removed) Canvas 2D rate**: ${testResults.condition_x_canvas2d.table.C.rate}
+- **Condition C (anti-default / explicit prohibition) Canvas 2D rate**: ${testResults.condition_x_canvas2d.table.C.rate}
 `;
 
 // Canvas2D rates by condition
