@@ -65,23 +65,23 @@ Everything here has zero prerequisites and can start immediately. These three wo
 **Purpose:** Create a citable, downloadable dataset that other researchers can use. Every paper that uses our data cites eclecti-build.
 
 **What exists:**
-- `.batch/analysis/` — 407 per-exhibit JSONs with programmatic metrics
+- `.batch/analysis/` — per-exhibit JSONs with programmatic metrics
 - `.batch/analysis/_summary.json` — aggregate stats, title entropy by model
 - `.batch/analysis/_statistics.json` — chi-squared, ANOVA, regression results
-- `src/lib/exhibits.ts` — 1,157 exhibit metadata entries with creation metrics
+- `src/lib/exhibits.ts` — 1,164 exhibit metadata entries with creation metrics
 - Batch manifests in `.batch/` with preamble hashes, execution times, audit results
 - Batch 002 findings in `docs/findings-batch-002.md`
 
 **Deliverables:**
 
-- [ ] **Dataset packaging script** (`scripts/package-dataset.mjs`)
+- [x] **Dataset packaging script** (`scripts/package-dataset.mjs`)
   - Extracts exhibit metadata from `exhibits.ts` into clean JSON/Parquet
   - Merges per-exhibit analysis JSONs into a single flat file
   - Strips internal paths, normalizes field names for external consumption
   - Outputs to `dataset/` directory with train/test split if applicable
   - Time: ~3 hrs
 
-- [ ] **Dataset card** (`dataset/README.md`)
+- [x] **Dataset card** (`dataset/README.md`)
   - Standard Hugging Face dataset card format (YAML frontmatter + markdown)
   - Sections: Dataset Description, Dataset Structure, Data Fields, Data Splits, Dataset Creation (methodology), Considerations (confounds, limitations), Citation
   - Must read as human-written. See "Writing Guide" section below.
@@ -134,7 +134,7 @@ Everything here has zero prerequisites and can start immediately. These three wo
   - Time: ~4 hrs
 
 - [ ] **Draft full paper** (`docs/arxiv/paper.md` or Overleaf)
-  - Working title: "Default Aesthetic Attractors: What 1,157 Autonomous Web Exhibits Reveal About AI Creative Disposition"
+  - Working title: "Default Aesthetic Attractors: What 1,138 Autonomous Web Exhibits Reveal About AI Creative Disposition"
   - Target length: 8-10 pages (expandable for journal submission)
   - Can draft in markdown first, convert to LaTeX later
   - Time: ~12-15 hrs (spread across the two weeks)
@@ -477,8 +477,8 @@ All public-facing research writing (dataset cards, paper abstracts, the /researc
 2. **No hedge stacking.** Don't write "It is worth noting that this potentially suggests..." Write "This suggests..." or don't say it.
 3. **No list-of-three adjectives.** "Comprehensive, rigorous, and scalable" is AI voice. Pick one.
 4. **Short sentences.** If a sentence has three commas, split it.
-5. **Active voice.** "We ran 407 exhibits" not "407 exhibits were generated."
-6. **Specific over general.** "78.6% used Canvas 2D" not "the vast majority used similar technologies."
+5. **Active voice.** "We ran 388 exhibits" not "388 exhibits were generated."
+6. **Specific over general.** "78.9% used Canvas 2D" not "the vast majority used similar technologies."
 7. **Admit limitations directly.** "91.2% of Batch 001 agents read CLAUDE.md, which likely inflated background color convergence" not "While acknowledging potential methodological considerations..."
 8. **No motivational closings.** Don't end sections with "This opens exciting possibilities for future work." Just stop.
 
@@ -516,19 +516,19 @@ No "importantly" or "notably." Just the facts and the gap.
 ### Cold Email Template (Advisor/Endorsement Outreach)
 
 ```
-Subject: Your [paper title] and our dataset of 1,157 AI exhibits
+Subject: Your [paper title] and our dataset of 1,138 AI exhibits
 
 Hi [Name],
 
 I'm Sean, an independent researcher running Model Theory
 (modeltheory.co), a project studying AI creative disposition at scale.
 
-We gave 1,157 AI agents (Claude, GPT, Gemini, Kimi, Grok) complete
+We gave 1,138 AI agents (Claude, GPT, Gemini, Kimi, Grok) complete
 creative freedom in a sandboxed web environment and measured what they
-built. The findings: 78.6% default to Canvas 2D particle systems,
+built. The findings: 78.9% default to Canvas 2D particle systems,
 models have stable thematic signatures (Claude fixates on erosion,
 GPT builds logic tools, Grok writes about truth), and prompt ablation
-shows meta-awareness of convergence doesn't reduce it.
+shows expanded technology descriptions don't reduce it.
 
 Your work on [brief reference to their paper] is directly relevant.
 Our methodology differs in that we study autonomous artifact generation

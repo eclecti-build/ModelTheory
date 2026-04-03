@@ -16,7 +16,7 @@
 
 **Content notes:**
 - Lead with the finding, not the motivation.
-- Key numbers: 1,138 exhibits, 5 model families, 78.6% Canvas 2D convergence (Batch 001), prompt ablation across 5 conditions (Batch 002, n=750).
+- Key numbers: 1,138 exhibits, 5 model families, 78.9% Canvas 2D convergence (Batch 001), prompt ablation across 5 conditions (Batch 002, n=750).
 - Core claim: models have "default aesthetic attractors" that are prompt-resistant and statistically significant.
 - End with the practical implication (prohibition works; awareness does not).
 
@@ -87,7 +87,7 @@ Organize into three thematic groups:
 **Estimated words:** 250
 
 **Content notes:**
-- 407 exhibits, 5 model families (Claude, GPT, Gemini, Kimi, Grok).
+- 388 exhibits, 5 model families (Claude, GPT, Gemini, Kimi, Grok).
 - Uniform vanilla prompt. Identical guardrails.
 - CLAUDE.md confound: 91.2% of agents read it; contains design system hex colors.
 - Retroactive audit results: 0/388 agents read other exhibits' source files; 33/388 read full registry.
@@ -128,7 +128,7 @@ Organize into three thematic groups:
 
 **Content notes:**
 - The Default Exhibit archetype: dark background, Canvas 2D, particles, mouse interaction.
-- 78.6% Canvas 2D in Batch 001. 0% WebGL, SVG, Three.js.
+- 78.9% Canvas 2D in Batch 001. 0% WebGL, SVG, Three.js.
 - Color convergence: ~70% in #050510-#0a0a15 range.
 - Interaction convergence: ~70% mouse attraction/repulsion.
 - Figures: Table 2 (technology adoption by model).
@@ -143,7 +143,7 @@ Organize into three thematic groups:
 - Claude: erosion/tidal metaphors, Canvas 2D (66.8% in B002), touch-first, avg 446 LOC.
 - GPT: logic tools, keyboard-heavy (59.6%), highest LOC (945), lowest dark bg (36.0%).
 - Gemini: title-diverse (84% unique), prompt-responsive, compact (301 LOC), mouse-driven (83.2%).
-- Grok (B001 only): truth fixation (27/50 = 54%), DOM-based, text-input interfaces.
+- Grok (B001 only): truth fixation (24/50 = 48%), DOM-based, text-input interfaces.
 - Kimi (B001 only): "Resonance Fields", formulaic repetition.
 - Figures: Figure 2 (behavioral profiles radar chart), Table 1 (exhibit counts).
 
@@ -155,7 +155,7 @@ Organize into three thematic groups:
 
 **Content notes:**
 - Most repeated titles with counts (Tidal Memory: 53 across B002, Erosion: 30, etc.).
-- Shannon entropy by model: Claude 0.777, GPT 0.951, Gemini 0.984 (B002 overall).
+- Shannon entropy by model: Claude 0.646, GPT 0.907, Gemini 0.953 (B002, normalized).
 - Entropy by condition and model (Table from B002 Section 6.4).
 - "Tidal Memory" deep dive: 53/250 Claude exhibits (21.2%), 0 from GPT, 0 from Gemini.
 - Figures: Figure 1 (entropy bar chart), Table 4 (repeated titles).
@@ -258,7 +258,7 @@ Organize into three thematic groups:
 **Content notes:**
 - Restate core finding: default aesthetic attractors are real, model-specific, and prompt-resistant.
 - Intervention hierarchy: prohibition > iteration > framing > awareness > nothing.
-- Meta-awareness paradox: knowing about convergence does not reduce it (and may increase it for Claude).
+- Expanded descriptions ineffective: richer technology information does not reduce convergence (and may increase it for Claude).
 - Creative disposition as a stable model property, distinct from capability benchmarks.
 - Future directions (brief): temperature ablation, cross-batch stability, Condition C decomposition.
 - No motivational closing.

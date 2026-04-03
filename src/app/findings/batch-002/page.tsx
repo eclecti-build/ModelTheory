@@ -605,8 +605,8 @@ export default function Batch002Page() {
                 </p>
                 <p>
                   Condition D is Claude&apos;s worst condition for diversity (0.464),
-                  not its best. Awareness of the convergence problem does not
-                  help Claude avoid it. This is consistent with the Tidal Memory
+                  not its best. Expanded technology descriptions do not
+                  help Claude avoid defaults. This is consistent with the Tidal Memory
                   data: Condition D produced the most repetitions.
                 </p>
               </Prose>

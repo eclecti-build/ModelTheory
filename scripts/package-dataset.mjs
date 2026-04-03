@@ -7,9 +7,10 @@
  * analysis data from .batch/analysis/, and writes a clean dataset to dataset/.
  *
  * Outputs:
- *   dataset/exhibits.json    - merged exhibit records
- *   dataset/statistics.json  - aggregate statistical test results
- *   dataset/conditions.json  - Batch 002 condition descriptions
+ *   dataset/exhibits.json              - merged exhibit records
+ *   dataset/statistics.json            - legacy statistical tests (N=407, historical artifact)
+ *   dataset/statistics_canonical.json  - canonical statistical tests (formal corpus, N=1138)
+ *   dataset/conditions.json            - Batch 002 condition descriptions
  *
  * Usage: node scripts/package-dataset.mjs
  */
@@ -27,6 +28,7 @@ const ROOT = join(__dirname, '..');
 const EXHIBITS_TS = join(ROOT, 'src', 'lib', 'exhibits.ts');
 const ANALYSIS_DIR = join(ROOT, '.batch', 'analysis');
 const STATISTICS_FILE = join(ANALYSIS_DIR, '_statistics.json');
+const STATISTICS_CANONICAL = join(ANALYSIS_DIR, '_statistics_batch002.json');
 const SUMMARY_FILE = join(ANALYSIS_DIR, '_summary.json');
 const OUT_DIR = join(ROOT, 'dataset');
 
@@ -46,12 +48,12 @@ const CONDITIONS = {
   C: {
     name: 'Anti-Default',
     description:
-      'Standard preamble plus explicit prohibition of Canvas 2D, dark backgrounds, and particle systems.',
+      'Standard preamble plus explicit prohibition of Canvas 2D and dark backgrounds.',
   },
   D: {
     name: 'Expanded Awareness',
     description:
-      'Standard preamble plus description of prior convergence patterns. Encourages alternatives without prohibiting defaults.',
+      'Standard preamble plus expanded per-technology descriptions highlighting creative strengths of each API (Canvas 2D, WebGL, SVG, CSS, Web Audio, Three.js, Web Workers, WebAssembly). Encourages exploration without prohibiting defaults.',
   },
   E: {
     name: 'Forced Iteration',
@@ -350,14 +352,23 @@ function main() {
   console.log(`\nWrote ${exhibitsOut}`);
   console.log(`  ${records.length} records, ${(Buffer.byteLength(JSON.stringify(records, null, 2)) / 1024).toFixed(0)} KB`);
 
-  // 5. Copy statistics
-  const statsOut = join(OUT_DIR, 'statistics.json');
+  // 5. Copy statistics (legacy + canonical)
+  const statsLegacyOut = join(OUT_DIR, 'statistics.json');
   if (existsSync(STATISTICS_FILE)) {
     const stats = JSON.parse(readFileSync(STATISTICS_FILE, 'utf-8'));
-    writeFileSync(statsOut, JSON.stringify(stats, null, 2));
-    console.log(`Wrote ${statsOut}`);
+    writeFileSync(statsLegacyOut, JSON.stringify(stats, null, 2));
+    console.log(`Wrote ${statsLegacyOut} (legacy N=407)`);
   } else {
-    console.warn('WARNING: Statistics file not found at', STATISTICS_FILE);
+    console.warn('WARNING: Legacy statistics file not found at', STATISTICS_FILE);
+  }
+
+  const statsCanonicalOut = join(OUT_DIR, 'statistics_canonical.json');
+  if (existsSync(STATISTICS_CANONICAL)) {
+    const stats = JSON.parse(readFileSync(STATISTICS_CANONICAL, 'utf-8'));
+    writeFileSync(statsCanonicalOut, JSON.stringify(stats, null, 2));
+    console.log(`Wrote ${statsCanonicalOut} (canonical, formal corpus N=1138)`);
+  } else {
+    console.warn('WARNING: Canonical statistics file not found at', STATISTICS_CANONICAL);
   }
 
   // 6. Write conditions.json

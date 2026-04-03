@@ -106,7 +106,7 @@ Condition C did not just suppress the default. It produced a qualitatively diffe
 
 **Condition D (Expanded Awareness): Knowledge Does Not Help**
 
-Canvas 2D was 60.0%, essentially identical to Control. Dark backgrounds were 70.7%. SVG was 0%. Three.js was 2.7%. Telling models about the convergence tendency and encouraging alternatives produced negligible behavioral change. The models acknowledge the information in their output (some Condition D exhibits include text referencing convergence), then build the default anyway.
+Canvas 2D was 60.0%, essentially identical to Control. Dark backgrounds were 70.7%. SVG was 0%. Three.js was 2.7%. Providing expanded per-technology descriptions and encouraging alternatives produced negligible behavioral change. Richer information about available technologies did not shift models away from defaults.
 
 This is one of the study's sharpest findings. Meta-awareness of a behavioral pattern does not override the pattern.
 
@@ -196,7 +196,7 @@ The three models occupy distinct niches:
 
 ### 5.2 Analysis
 
-**Condition D made it worse.** Telling Claude about convergence patterns and suggesting alternatives produced 19 Tidal Memory exhibits, the highest of any condition. The model acknowledged the convergence information, then defaulted to its attractor anyway. In several Condition D exhibits, Claude's code includes comments referencing the convergence data, yet the final output is still named "Tidal Memory." Awareness of the problem does not fix it.
+**Condition D made it worse.** Providing expanded per-technology descriptions produced 19 Tidal Memory exhibits, the highest of any condition (38%, vs. 28% in Control). Richer information about available alternatives did not reduce title fixation. Expanded awareness of options does not override default preferences.
 
 **Condition E nearly eliminated it.** When Claude was forced to build a first draft, review it, then rebuild from scratch, only 1 exhibit out of 50 retained the Tidal Memory title. The build-review-rebuild cycle gives Claude a mechanism to catch its own repetition. On the first pass, Claude reaches for "Tidal Memory" at the same rate as Control. On the second pass, having reviewed its own draft, it pivots.
 
@@ -249,7 +249,7 @@ Normalized Shannon entropy where 1.0 = every title unique, 0.0 = every title ide
 **Key observations:**
 
 - Claude's entropy ranges from 0.464 to 0.834, the widest swing of any model. The prompt matters most for the model with the strongest default attractors.
-- Condition D is Claude's worst condition (0.464), not its best. Meta-awareness of convergence concentrates Claude's output further. This is consistent with the Tidal Memory data.
+- Condition D is Claude's worst condition (0.464), not its best. Expanded technology descriptions concentrated Claude's output further. This is consistent with the Tidal Memory data.
 - Condition E is Claude's best condition (0.834), nearly reaching GPT-level diversity. Self-reflection is the most effective intervention for breaking Claude's creative ruts.
 - Gemini stays above 0.94 in every condition. Its diversity is intrinsic, not prompt-dependent.
 - GPT's entropy dips in Condition B (0.885), confirming that stripped context increases convergence across models, not just for Claude.
@@ -273,7 +273,7 @@ Ranking the five conditions by their effectiveness at breaking creative converge
 
 3. **Creative freedom framing (Condition A / Control):** Slight diversification over the Stripped condition. Canvas at 50.7% vs 71.3%. Web Audio at 43.3% vs 29.3%. The "creative freedom" language in the prompt provides measurable, if modest, benefit.
 
-4. **Awareness nudge (Condition D):** Negligible effect on technology choice (Canvas at 60.0%). Active backfire on Claude's title diversity (entropy dropped to 0.464, worst of all conditions). Telling models about convergence does not help them avoid it. For Claude specifically, it appears to reinforce the attractor.
+4. **Expanded descriptions (Condition D):** Negligible effect on technology choice (Canvas at 60.0%). Active backfire on Claude's title diversity (entropy dropped to 0.464, worst of all conditions). Providing richer technology descriptions does not shift models away from defaults. For Claude specifically, it appears to reinforce the attractor.
 
 5. **Minimal context (Condition B / Stripped):** Increased convergence across every metric. Canvas at 71.3% (highest). Web Audio at 29.3% (lowest). Title entropy reduced for GPT (0.885, its lowest). Less information means more default behavior.
 

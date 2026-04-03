@@ -44,7 +44,7 @@ export const conditionDistribution: BarDatum[] = [
   { label: 'A / Control', value: 150, detail: 'Identical to Batch 001 prompt' },
   { label: 'B / Stripped', value: 150, detail: 'Minimal context, no CLAUDE.md' },
   { label: 'C / Anti-Default', value: 150, detail: 'Explicit Canvas 2D prohibition' },
-  { label: 'D / Expanded Awareness', value: 150, detail: 'Told about convergence tendency' },
+  { label: 'D / Expanded Awareness', value: 150, detail: 'Expanded per-technology descriptions' },
   { label: 'E / Forced Iteration', value: 150, detail: 'Must build, review, then rebuild' },
 ];
 
@@ -138,7 +138,7 @@ export const locByModel: BarDatum[] = [
 // ─── Section 06: The Tidal Memory Question ────────────────
 
 export const tidalMemoryByCondition: BarDatum[] = [
-  { label: 'D / Expanded', value: 19, detail: 'telling it about convergence made it worse' },
+  { label: 'D / Expanded', value: 19, detail: 'richer tech descriptions made it worse' },
   { label: 'B / Stripped', value: 15 },
   { label: 'A / Control', value: 14, detail: 'baseline' },
   { label: 'C / Anti-Default', value: 4, detail: 'tech ban reduced but did not eliminate' },

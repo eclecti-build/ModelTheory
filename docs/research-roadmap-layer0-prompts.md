@@ -13,7 +13,7 @@ Review and adjust before launching the swarm.
 > 78.6% default to Canvas 2D particle systems. Claude fixates on erosion
 > metaphors (16x "Tidal Memory"). GPT builds logic tools. Grok writes about
 > truth (54% of exhibits). Prompt ablation across 5 conditions (n=750) shows
-> meta-awareness of convergence does not reduce it; only explicit prohibition
+> expanded technology descriptions do not reduce it; only explicit prohibition
 > or forced self-revision breaks the pattern.
 
 ---
