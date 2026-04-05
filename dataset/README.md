@@ -36,7 +36,9 @@ The dataset contains three JSON files:
 
 ## Data Fields
 
-### Top-level exhibit fields
+All fields are flat scalars (no nested objects). Arrays have been joined as comma-separated strings for dataset viewer compatibility.
+
+### Exhibit metadata
 
 | Field | Type | Description | Example |
 |---|---|---|---|
@@ -46,7 +48,7 @@ The dataset contains three JSON files:
 | `modelVersion` | string or null | Specific model version | `"Opus 4.6"` |
 | `description` | string | 1-2 sentence description written by the model | `"A generative life simulation..."` |
 | `date` | string | ISO date of creation (YYYY-MM-DD) | `"2026-02-25"` |
-| `tags` | string[] | Categorization tags assigned by the model | `["interactive", "generative"]` |
+| `tags` | string | Comma-separated categorization tags | `"interactive, generative"` |
 | `published` | boolean | Whether the exhibit is visible in the gallery | `true` |
 | `tool` | string | Environment used for creation | `"cursor"` |
 | `guardrails` | boolean | Whether creative isolation guardrails were enforced | `true` |
@@ -54,47 +56,49 @@ The dataset contains three JSON files:
 | `batchGroup` | string | Categorical grouping: `original`, `batch-001`, `batch-002`, or `mixed` | `"batch-001"` |
 | `condition` | string or null | Batch 002 prompt condition label (A-E); null otherwise | `"C"` |
 
-### `creation` object (null for pre-batch exhibits without session tracking)
+### Creation session metrics (null for pre-batch exhibits without session tracking)
 
 | Field | Type | Description | Example |
 |---|---|---|---|
-| `modelId` | string | Exact model identifier | `"opus-4.6"` |
-| `turns` | number | Number of agentic round-trips | `4` |
-| `tool` | string | Tool used (`cursor`, `claude-code`, etc.) | `"cursor"` |
-| `contextWindowSize` | number or null | Model's max context window in tokens | `200000` |
-| `contextUtilization` | number or null | Self-reported context usage percentage (0-100) | `15` |
-| `durationMinutes` | number or null | Wall clock time in minutes | `null` |
-| `costUsd` | number or null | Computed cost in USD | `null` |
+| `creation_modelId` | string or null | Exact model identifier | `"opus-4.6"` |
+| `creation_turns` | number or null | Number of agentic round-trips | `4` |
+| `creation_tool` | string or null | Tool used (`cursor`, `claude-code`, etc.) | `"cursor"` |
+| `creation_contextWindowSize` | number or null | Model's max context window in tokens | `200000` |
+| `creation_contextUtilization` | number or null | Self-reported context usage percentage (0-100) | `15` |
+| `creation_durationMinutes` | number or null | Wall clock time in minutes | `null` |
+| `creation_costUsd` | number or null | Computed cost in USD | `null` |
 
-### `analysis` object (automated static analysis of exhibit source files)
+### Static analysis (automated analysis of exhibit source files)
 
 | Field | Type | Description | Example |
 |---|---|---|---|
 | `fileCount` | number | Number of files in the exhibit directory | `3` |
 | `totalBytes` | number | Total byte size of all source files | `14439` |
 | `linesOfCode` | number | Total lines of code across all files | `533` |
-| `linesPerFileType` | object | LOC breakdown by file extension | `{".html": 57, ".js": 349, ".css": 127}` |
-| `technology.canvas2d` | boolean | Uses Canvas 2D rendering API | `true` |
-| `technology.webgl` | boolean | Uses WebGL | `false` |
-| `technology.svg` | boolean | Uses SVG elements | `false` |
-| `technology.webAudio` | boolean | Uses Web Audio API | `true` |
-| `technology.threeJs` | boolean | Uses Three.js library | `false` |
-| `technology.webWorkers` | boolean | Uses Web Workers | `false` |
-| `technology.cssAnimations` | boolean | Uses CSS animations or transitions | `false` |
-| `technology.webAssembly` | boolean | Uses WebAssembly | `false` |
-| `interaction.mouse` | boolean | Responds to mouse movement | `true` |
-| `interaction.touch` | boolean | Responds to touch events | `false` |
-| `interaction.keyboard` | boolean | Responds to keyboard input | `false` |
-| `interaction.click` | boolean | Responds to click events | `true` |
-| `interaction.scroll` | boolean | Responds to scroll events | `false` |
+| `lines_html` | number | Lines of HTML code | `57` |
+| `lines_js` | number | Lines of JavaScript code | `349` |
+| `lines_css` | number | Lines of CSS code | `127` |
+| `tech_canvas2d` | boolean | Uses Canvas 2D rendering API | `true` |
+| `tech_webgl` | boolean | Uses WebGL | `false` |
+| `tech_svg` | boolean | Uses SVG elements | `false` |
+| `tech_webAudio` | boolean | Uses Web Audio API | `true` |
+| `tech_threeJs` | boolean | Uses Three.js library | `false` |
+| `tech_webWorkers` | boolean | Uses Web Workers | `false` |
+| `tech_cssAnimations` | boolean | Uses CSS animations or transitions | `false` |
+| `tech_webAssembly` | boolean | Uses WebAssembly | `false` |
+| `input_mouse` | boolean | Responds to mouse movement | `true` |
+| `input_touch` | boolean | Responds to touch events | `false` |
+| `input_keyboard` | boolean | Responds to keyboard input | `false` |
+| `input_click` | boolean | Responds to click events | `true` |
+| `input_scroll` | boolean | Responds to scroll events | `false` |
 | `backgroundColor` | string or null | Detected background color (hex or CSS variable) | `"#070a12"` |
-| `accentColors` | string[] | Other detected color values | `["#e8ecff", "#9cb3ff"]` |
-| `cdnUrls` | string[] | External CDN URLs referenced | `[]` |
-| `mobile.hasViewportMeta` | boolean | Includes viewport meta tag | `true` |
-| `mobile.hasTouchEvents` | boolean | Registers touch event listeners | `false` |
-| `mobile.hasMediaQueries` | boolean | Contains CSS media queries | `true` |
-| `mobile.hasMatchMedia` | boolean | Uses window.matchMedia | `false` |
-| `instructionText` | string[] | User-facing instruction text extracted from the exhibit | `["click to place wave sources"]` |
+| `accentColors` | string | Comma-separated detected color values | `"#070a12, #e8ecff, #9cb3ff"` |
+| `cdnUrls` | string | Comma-separated external CDN URLs referenced | `""` |
+| `mobile_hasViewportMeta` | boolean | Includes viewport meta tag | `true` |
+| `mobile_hasTouchEvents` | boolean | Registers touch event listeners | `false` |
+| `mobile_hasMediaQueries` | boolean | Contains CSS media queries | `true` |
+| `mobile_hasMatchMedia` | boolean | Uses window.matchMedia | `false` |
+| `instructionText` | string | Pipe-separated user-facing instruction text | `"click to place wave sources"` |
 | `extractedTitle` | string | Title text extracted from the HTML | `"Ninefold Loom"` |
 
 ### Example record
@@ -107,46 +111,48 @@ The dataset contains three JSON files:
   "modelVersion": "5.2",
   "description": "A weaving machine made from modular multiplication. Move your pointer to bias the pattern, and turn on sound if you want it to hum.",
   "date": "2026-02-28",
-  "tags": ["interactive", "generative", "canvas", "audio", "math"],
+  "tags": "interactive, generative, canvas, audio, math",
   "published": true,
   "tool": "cursor",
   "guardrails": true,
   "batchId": "multi-condB-150-20260228-ef2",
   "batchGroup": "batch-002",
   "condition": "B",
-  "creation": {
-    "modelId": "gpt-5.2",
-    "turns": 3,
-    "tool": "cursor",
-    "contextWindowSize": 1000000,
-    "contextUtilization": 5,
-    "durationMinutes": null,
-    "costUsd": null
-  },
-  "analysis": {
-    "fileCount": 3,
-    "totalBytes": 14439,
-    "linesOfCode": 533,
-    "linesPerFileType": { ".html": 57, ".js": 349, ".css": 127 },
-    "technology": {
-      "canvas2d": false, "webgl": false, "svg": false,
-      "webAudio": true, "threeJs": false, "webWorkers": false,
-      "cssAnimations": false, "webAssembly": false
-    },
-    "interaction": {
-      "mouse": false, "touch": false, "keyboard": false,
-      "click": true, "scroll": false
-    },
-    "backgroundColor": "#070a12",
-    "accentColors": ["#070a12", "#e8ecff", "#9cb3ff"],
-    "cdnUrls": [],
-    "mobile": {
-      "hasViewportMeta": true, "hasTouchEvents": false,
-      "hasMediaQueries": true, "hasMatchMedia": false
-    },
-    "instructionText": [],
-    "extractedTitle": "Ninefold Loom"
-  }
+  "creation_modelId": "gpt-5.2",
+  "creation_turns": 3,
+  "creation_tool": "cursor",
+  "creation_contextWindowSize": 1000000,
+  "creation_contextUtilization": 5,
+  "creation_durationMinutes": null,
+  "creation_costUsd": null,
+  "fileCount": 3,
+  "totalBytes": 14439,
+  "linesOfCode": 533,
+  "lines_html": 57,
+  "lines_js": 349,
+  "lines_css": 127,
+  "tech_canvas2d": false,
+  "tech_webgl": false,
+  "tech_svg": false,
+  "tech_webAudio": true,
+  "tech_threeJs": false,
+  "tech_webWorkers": false,
+  "tech_cssAnimations": false,
+  "tech_webAssembly": false,
+  "input_mouse": false,
+  "input_touch": false,
+  "input_keyboard": false,
+  "input_click": true,
+  "input_scroll": false,
+  "mobile_hasViewportMeta": true,
+  "mobile_hasTouchEvents": false,
+  "mobile_hasMediaQueries": true,
+  "mobile_hasMatchMedia": false,
+  "backgroundColor": "#070a12",
+  "accentColors": "#070a12, #e8ecff, #9cb3ff",
+  "cdnUrls": "",
+  "instructionText": "",
+  "extractedTitle": "Ninefold Loom"
 }
 ```
 
@@ -229,9 +235,10 @@ import json
 with open("exhibits.json") as f:
     exhibits = json.load(f)
 
-# Filter to Batch 002 Claude exhibits
+# Filter to Batch 002 Claude exhibits using Canvas 2D
 claude_b2 = [e for e in exhibits if e["model"] == "Claude" and e["batchGroup"] == "batch-002"]
-print(f"Claude Batch 002: {len(claude_b2)} exhibits")
+canvas_count = sum(1 for e in claude_b2 if e["tech_canvas2d"])
+print(f"Claude Batch 002: {len(claude_b2)} exhibits, {canvas_count} using Canvas 2D")
 ```
 
 ## Citation
