@@ -1,0 +1,184 @@
+# Batch 003 Preregistration Outline
+
+## Title
+
+Batch 003: Confirmatory replication of model-specific creative attractors under tighter prompt, environment, sampling, and measurement control
+
+## Research question
+
+Do model-specific creative attractors persist when the task prompt is frozen, hidden context is minimized structurally, sampling settings are pinned, and measurement is manually validated?
+
+## Design
+
+- Models: Claude Opus 4.6, GPT-5.2, Gemini 3 Pro
+- Prompt conditions: `Control-Sterile`, `Forced-Iteration`
+- Environments:
+  - primary plan: `Cursor-Sterile` and `Native-Runner`
+  - fallback plan if native parity fails: one sterile environment only
+- Target clean sample size:
+  - primary plan: 60 exhibits per cell, 720 total
+  - fallback plan: 60 exhibits per cell, 360 total
+
+Only clean, auditable runs count toward the target `n`.
+
+## Confirmatory hypotheses
+
+H1. In `Control-Sterile`, model family predicts Canvas 2D adoption.
+
+Expected direction:
+
+- GPT lower than Claude
+- GPT lower than Gemini
+
+H2. In `Control-Sterile`, normalized title entropy differs by model family.
+
+Expected ordering:
+
+- Claude lowest
+- GPT intermediate
+- Gemini highest
+
+## Secondary hypotheses
+
+H3. Forced iteration reduces repetition pressure, especially for Claude, but does not eliminate the main cross-model ordering on the primary outcomes.
+
+H4. Environment may shift base rates, but should not erase the primary model ordering. Testable only in the two-environment design; marked not testable under the one-environment fallback.
+
+## Primary outcomes
+
+### Outcome 1: Canvas 2D adoption
+
+- binary per exhibit
+- derived from the frozen static-analysis extractor
+
+Primary test:
+
+- model effect in `Control-Sterile`, pooled across environments
+
+### Outcome 2: Normalized title entropy
+
+- computed by model in `Control-Sterile`
+- pooled across environments for the main confirmatory comparison
+
+Primary tests:
+
+- Claude vs GPT
+- Claude vs Gemini
+- GPT vs Gemini
+
+## Secondary outcomes
+
+- dark vs non-dark background share
+- background class: dark / light / mid / unknown
+- Web Audio usage
+- keyboard interaction usage
+- lines of code
+- top-title concentration
+- pre-registered title-family repetition if the codebook is frozen before lock
+- model x prompt interaction
+- model x environment interaction
+
+## Prompt policy
+
+- Freeze exact prompt text before generation starts.
+- No technology-list randomization.
+- No model self-identification in the prompt.
+- No gallery branding or prior-convergence language.
+- The only difference between the two prompt conditions is the forced-iteration block.
+
+## Model and sampling policy
+
+- Record exact provider model IDs for every run.
+- Pin temperature, top-p, penalties, and max output tokens where exposed.
+- Use one pre-generated seed per exhibit where supported.
+- Log unsupported seed behavior explicitly rather than ignoring it.
+
+## Environment policy
+
+- Each run takes place in a sterile workspace with no access to prior exhibits, the gallery shell, or registry history.
+- Both environments use the same prompt files and output contract.
+- The native runner must pass a parity pilot before inclusion in the confirmatory design.
+
+## Inclusion rules
+
+Include only runs that:
+
+- use the assigned model ID
+- use the assigned prompt hash
+- produce the required output files
+- pass a minimal load check
+- pass the file-read audit
+- pass automated analysis
+
+## Exclusion rules
+
+Exclude and rerun the slot if:
+
+- contamination occurs
+- output is incomplete or corrupted
+- model version drift occurs
+- the analysis extractor fails irrecoverably
+- the run cannot be audited
+
+## Missing-data policy
+
+- No imputation.
+- Unknown values remain unknown.
+- Outcome-specific missingness removes a record only from that outcome's analysis.
+- Report missingness counts and reasons in the final release.
+
+## Manual validation plan
+
+Two blinded reviewers will inspect:
+
+- all `unknown` background cases
+- all rare-technology positives
+- all records driving primary title findings
+- a stratified random 15% sample of the remainder
+
+If disagreement on a primary metric exceeds 5% in the validated set, the extractor will be revised and rerun before confirmatory testing.
+
+## Statistical analysis plan
+
+### Primary
+
+- Canvas 2D:
+  - penalized or Firth logistic regression
+  - main predictor: model family
+  - dataset: `Control-Sterile`, pooled across environments
+
+- Title entropy:
+  - permutation tests on pooled control titles by model
+  - bootstrap confidence intervals for entropy estimates
+
+### Secondary
+
+- prompt and environment interaction models for Canvas
+- background models using multinomial or binary dark vs non-dark coding
+- lines of code using OLS with robust SEs and a nonparametric sensitivity check
+
+## Multiple-comparisons policy
+
+Use Holm correction for the primary confirmatory family:
+
+- one Canvas model-effect test
+- three title-entropy pairwise tests
+
+Secondary families will be corrected separately with Holm and labeled secondary.
+
+## Stopping and deviations
+
+- Stop and do not launch the full two-environment design if the native parity pilot fails.
+- If the two-environment design is not feasible, switch to the one-environment fallback and label the change explicitly in the preregistration record.
+- Any deviation after data collection begins must be logged in a dated deviations section before outcome analysis.
+
+## Dataset lock
+
+The dataset is locked only after:
+
+- all target clean cells are full
+- audit statuses are finalized
+- manual validation is complete
+- the frozen extractor has been rerun on the full corpus
+
+No post-lock prompt edits, model substitutions, or metric-definition changes are allowed.
