@@ -330,7 +330,7 @@ This creates an inherent tension. Claude is both subject and analyst. Its interp
 
 **.cursorrules confound.** Cursor automatically reads a `.cursorrules` file at session start, before tool-call logging begins. This file contains the project framing ("gallery of autonomous AI creation") but no design tokens. Its effect is tracked as a known confound but cannot be eliminated without abandoning Cursor's CLI.
 
-**Background color classification.** The raw dataset stores literal background expressions, which may be unresolved CSS variables or multi-layer gradients. The canonical analysis resolves these expressions from source files where possible, but 27 of 750 Batch 002 exhibits still fall into mid/unknown categories rather than clean dark/light bins.
+**Background color classification.** The raw dataset stores literal background expressions, which may be unresolved CSS variables or multi-layer gradients. The canonical analysis resolves these expressions from source files where possible, but 7 of 750 Batch 002 exhibits still fall into mid/unknown categories rather than clean dark/light bins.
 
 **Temperature and sampling.** All exhibits used Cursor's default sampling parameters. We did not vary temperature, top-p, or other generation settings. The convergence patterns may be sensitive to sampling configuration. A temperature ablation study would clarify whether convergence is a sampling artifact or a structural property of the output distribution.
 
