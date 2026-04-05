@@ -1,5 +1,27 @@
 # Model Theory Dataset Release Notes
 
+## v1.1.0 (2026-04-04)
+
+### Added
+
+- **Prompt templates** (`dataset/prompts/`): Exact prompt text for all 5 Batch 002 conditions (A-E), reconstructed from `scripts/batch-lib.mjs`. Each file includes YAML frontmatter, the full prompt text with `{{placeholder}}` variable substitutions, and notes on technology list shuffling behavior.
+- **Provenance package** (`dataset/provenance/`): Four files documenting the full traceability chain from dataset records to source materials, including per-batch summaries with verified manifest counts and audit statistics, and a comprehensive known-limitations document.
+- **Dataset card enhancements** (`dataset/README.md`): Added "Provenance" section with audit trail quality comparison, cross-reference to known limitations doc, and arXiv paper placeholder.
+
+### Files added
+
+- `dataset/prompts/condition-a-control.md`
+- `dataset/prompts/condition-b-stripped.md`
+- `dataset/prompts/condition-c-anti-default.md`
+- `dataset/prompts/condition-d-expanded-awareness.md`
+- `dataset/prompts/condition-e-forced-iteration.md`
+- `dataset/provenance/README.md`
+- `dataset/provenance/batch-001-summary.md`
+- `dataset/provenance/batch-002-summary.md`
+- `dataset/provenance/known-limitations.md`
+
+---
+
 ## Scope clarification
 
 The packaged dataset in this repository contains `1,164` total records.

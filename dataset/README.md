@@ -183,6 +183,8 @@ The legacy file `statistics.json` contains an early Batch 001 pipeline run (N=40
 
 ## Known Limitations
 
+For a comprehensive treatment of all known confounds and methodological caveats, see `provenance/known-limitations.md`. Key items are summarized here.
+
 **CLAUDE.md confound (Batch 001 only).** 91.2% of Batch 001 agents read the gallery's design system file, which contains hex color values, font names, and the phrase "dark, minimal, gallery/museum aesthetic." This likely inflated background color convergence (roughly 70% of exhibits matched the gallery palette). It does not explain thematic attractors, technology convergence, or title repetition, since none of those appear in the file. The confound was eliminated in Batch 002 by removing the file during execution. Zero Batch 002 agents read it.
 
 **Single-turn pipeline.** Batch agents ran in headless mode with limited iteration (median 4-8 turns). Pre-batch exhibits built in multi-turn interactive sessions are categorically more complex. The batch pipeline measures default behavior under constrained conditions, not the upper bound of what models can produce.
@@ -194,6 +196,24 @@ The legacy file `statistics.json` contains an early Batch 001 pipeline run (N=40
 **Regex-based analysis.** Technology detection (Canvas 2D, WebGL, SVG, etc.) and interaction pattern flags are extracted via regex matching on source code. This approach is reproducible and deterministic but may produce false positives (matching commented-out code) or false negatives (missing dynamically generated API calls).
 
 **Incomplete model coverage in Batch 002.** Batch 002 tested 3 of the original 5 model families. Kimi and Grok were dropped due to pipeline constraints and lower output quality. Conclusions about prompt-resistance of attractors apply only to Claude, GPT, and Gemini.
+
+## Provenance
+
+Full provenance documentation is included in `provenance/` and `prompts/`:
+
+- **`prompts/`** -- Exact prompt templates for each of the 5 Batch 002 conditions (A-E), reconstructed from `scripts/batch-lib.mjs` with variable substitution placeholders and notes on technology list shuffling.
+- **`provenance/README.md`** -- How to trace any dataset record back to its manifest, saved preamble, agent log, and audit result.
+- **`provenance/batch-001-summary.md`** -- Batch 001 manifests, model breakdown, confound analysis, and audit results.
+- **`provenance/batch-002-summary.md`** -- Batch 002 manifests, per-condition breakdown, audit results, and violation details.
+- **`provenance/known-limitations.md`** -- All known confounds and methodological caveats.
+
+### Audit Trail Quality
+
+Batch 002 has strictly richer provenance metadata than Batch 001. Every Batch 002 manifest item includes a `preambleHash` (SHA-256), `condition` label, and inline `audit` results. Batch 001 manifests lack these fields but are still fully auditable via separate audit files in `.batch/audit/` and raw agent logs in `.batch/logs/`.
+
+Agent execution logs (~242 MB total) are archived separately on Zenodo. Each manifest item includes a `logFile` path for traceability.
+
+**Paper:** [arXiv link forthcoming]
 
 ## Quick Start
 
