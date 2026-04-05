@@ -12,6 +12,11 @@ tags:
   - behavioral-fingerprinting
 size_categories:
   - 1K<n<10K
+configs:
+  - config_name: default
+    data_files:
+      - split: train
+        path: exhibits.json
 ---
 
 # Model Theory: AI Creative Disposition Dataset
