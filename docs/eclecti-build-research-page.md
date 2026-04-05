@@ -50,7 +50,7 @@ What do AI models build when given complete creative freedom and no instructions
 
 ## Open Data
 
-- **Model Theory Dataset** (forthcoming on Hugging Face) - 1,164 records with per-exhibit behavioral analysis, including 1,138 formal batch exhibits plus 26 earlier originals and pilot runs.
+- **[Model Theory Dataset](https://huggingface.co/datasets/eclecti-build/model-theory)** - 1,164 records with per-exhibit behavioral analysis, including 1,138 formal batch exhibits plus 26 earlier originals and pilot runs.
 - **Analysis pipeline** - Open-source scripts for automated metric extraction (regex-based HTML/JS analysis) and statistical testing (Shannon entropy, chi-squared, ANOVA, regression). Available in the [Model Theory repository](https://github.com/seanoliver/ModelTheory).
 
 ---
