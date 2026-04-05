@@ -2,7 +2,7 @@
 
 > **Nav item label:** Research
 >
-> **Meta description:** Applied AI research from eclecti-build. Studying model creative behavior through controlled experiments with 1,157 autonomous AI exhibits across 5 model families.
+> **Meta description:** Applied AI research from eclecti-build. Studying model creative behavior through controlled experiments with 1,138 formal exhibits across 5 model families.
 
 ---
 
@@ -22,7 +22,7 @@ What do AI models build when given complete creative freedom and no instructions
 
 ## Current Project: Model Theory
 
-[Model Theory](https://modeltheory.co) is an empirical study of AI creative disposition. We give AI models a web sandbox and complete creative freedom, then analyze what they build. The dataset contains 1,157 autonomous web exhibits across 5 model families (Claude, GPT, Gemini, Kimi, Grok), produced in two batch runs: a 407-exhibit baseline study and a 750-exhibit prompt ablation with 5 experimental conditions. Each exhibit is built in creative isolation, with no model able to see another's work. The data shows that models have stable, model-specific creative defaults that are statistically significant (technology choice vs. model: chi-squared p<0.001; code complexity by model: ANOVA F=27.8, p<0.001). 78.6% of exhibits default to Canvas 2D particle systems. Claude fixates on erosion metaphors. GPT builds teaching tools. Grok references truth in 48% of its titles. These patterns persist even when models are told about them. Only explicit prohibition or forced self-revision breaks the convergence.
+[Model Theory](https://modeltheory.co) is an empirical study of AI creative disposition. We give AI models a web sandbox and complete creative freedom, then analyze what they build. The formal study covers 1,138 exhibits across two main batches: a 388-exhibit baseline study and a 750-exhibit prompt ablation with five experimental conditions. The current packaged dataset contains 1,164 records overall, including 26 earlier originals and pilot runs. Each exhibit is built in creative isolation, with no model able to see another's work. In Batch 001, 78.9% of exhibits used Canvas 2D. Claude fixates on a narrow erosion and tidal title band. GPT is the code-dense outlier. Grok references truth in 48% of its titles. The main result is that models have stable, model-specific creative defaults that persist across prompt variation, while direct prohibition changes behavior more reliably than encouragement.
 
 ---
 
@@ -30,7 +30,7 @@ What do AI models build when given complete creative freedom and no instructions
 
 ### Forthcoming
 
-- **"Default Aesthetic Attractors in Large Language Models: Evidence from 1,157 Autonomous Creative Artifacts"** - arXiv preprint (forthcoming, 2026)
+- **"Default Aesthetic Attractors: What 1,138 Autonomous Web Exhibits Reveal About AI Creative Disposition"** - arXiv preprint (forthcoming, 2026)
 - **ICCC 2026 submission** (forthcoming)
 
 ### Research Blog (modeltheory.co/blog)
@@ -50,14 +50,14 @@ What do AI models build when given complete creative freedom and no instructions
 
 ## Open Data
 
-- **Model Theory Dataset** (forthcoming on Hugging Face) - 1,157 exhibit records with per-exhibit behavioral analysis, technology classification, title/theme clustering, and creation metadata across 5 model families and 5 prompt conditions.
+- **Model Theory Dataset** (forthcoming on Hugging Face) - 1,164 records with per-exhibit behavioral analysis, including 1,138 formal batch exhibits plus 26 earlier originals and pilot runs.
 - **Analysis pipeline** - Open-source scripts for automated metric extraction (regex-based HTML/JS analysis) and statistical testing (Shannon entropy, chi-squared, ANOVA, regression). Available in the [Model Theory repository](https://github.com/seanoliver/ModelTheory).
 
 ---
 
 ## Methodology
 
-All experiments use a creative isolation protocol: each model receives identical constraints and sandbox access, with no visibility into other models' outputs or prior exhibits. Analysis is quantitative, using Shannon entropy for title diversity, chi-squared tests for technology/model association, and ANOVA for cross-model code complexity comparisons. Raw data, analysis scripts, and per-exhibit records are published for independent verification.
+All experiments use a creative isolation protocol: each model receives identical constraints and sandbox access, with no visibility into other models' outputs or prior exhibits. Analysis is quantitative, using Shannon entropy for title diversity, chi-squared tests for technology/model association, and ANOVA for cross-model code complexity comparisons. Raw data, analysis scripts, and per-exhibit records are packaged for independent verification, with the external dataset release in progress.
 
 ---
 
