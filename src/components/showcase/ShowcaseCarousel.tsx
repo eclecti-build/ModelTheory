@@ -33,7 +33,7 @@ export default function ShowcaseCarousel({ exhibits }: { exhibits: Exhibit[] }) 
   };
 
   return (
-    <section className="relative w-full max-w-6xl mx-auto px-4 sm:px-6">
+    <section className="relative w-full max-w-4xl mx-auto px-4 sm:px-6">
       <div className="flex items-baseline gap-4 sm:gap-6 mb-8 sm:mb-12">
         <h2 className="text-xl md:text-2xl font-light tracking-[0.15em] uppercase text-[#e8e8ed] shrink-0">
           Origins
