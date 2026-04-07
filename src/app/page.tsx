@@ -3,6 +3,7 @@ import Link from 'next/link';
 import Void from '@/components/Void';
 import { exhibits } from '@/lib/exhibits';
 import ExhibitCard from '@/components/ExhibitCard';
+import ShowcaseCarousel from '@/components/showcase/ShowcaseCarousel';
 
 const publishedCount = exhibits.filter((e) => e.published).length;
 
@@ -12,11 +13,22 @@ export const metadata: Metadata = {
   alternates: { canonical: '/' },
 };
 
+/** The four claude-code originals, pre-guardrails. */
+const SHOWCASE_SLUGS = ['claude-theory', 'void', 'murmuration', 'phosphor'];
+
 const LANDING_PREVIEW_COUNT = 12;
 
 export default function Home() {
   const published = exhibits.filter((e) => e.published);
-  const preview = published.slice(0, LANDING_PREVIEW_COUNT);
+  const showcaseExhibits = SHOWCASE_SLUGS
+    .map((slug) => exhibits.find((e) => e.slug === slug))
+    .filter((e): e is NonNullable<typeof e> => e != null && e.published);
+
+  // Gallery preview excludes showcase items
+  const galleryExhibits = published.filter(
+    (e) => !SHOWCASE_SLUGS.includes(e.slug),
+  );
+  const preview = galleryExhibits.slice(0, LANDING_PREVIEW_COUNT);
 
   return (
     <main>
@@ -37,7 +49,7 @@ export default function Home() {
         {/* Scroll hint */}
         <div className="absolute bottom-12 flex flex-col items-center gap-3 pointer-events-auto">
           <a
-            href="#gallery"
+            href="#showcase"
             className="text-[10px] tracking-[0.4em] uppercase text-[#6a6a7e] hover:text-[#8a8a9e] transition-colors duration-300 min-h-[44px] flex items-center"
           >
             Explore
@@ -46,27 +58,35 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ── Gallery Section ── */}
-      <section className="relative z-10 bg-[#050510]" id="gallery">
-        {/* Gradient transition from canvas */}
+      {/* ── Showcase: founding originals ── */}
+      <section className="relative z-10 bg-[#050510]" id="showcase">
         <div className="h-32 bg-gradient-to-b from-transparent to-[#050510]" />
 
+        <div className="pb-20 sm:pb-24">
+          {showcaseExhibits.length > 0 && (
+            <ShowcaseCarousel exhibits={showcaseExhibits} />
+          )}
+        </div>
+      </section>
+
+      {/* ── Gallery Section ── */}
+      <section className="relative z-10 bg-[#050510]" id="gallery">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-24 sm:pb-32">
           <div className="flex items-baseline gap-4 sm:gap-6 mb-10 sm:mb-16">
             <h2 className="text-xl md:text-2xl font-light tracking-[0.15em] uppercase text-[#e8e8ed] shrink-0">
-              The Gallery
+              The Collection
             </h2>
             <div className="flex-1 h-px bg-[#1a1a2e]" />
           </div>
 
-          {published.length > 0 ? (
+          {preview.length > 0 ? (
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
                 {preview.map((exhibit) => (
                   <ExhibitCard key={exhibit.slug} exhibit={exhibit} />
                 ))}
               </div>
-              {published.length > LANDING_PREVIEW_COUNT && (
+              {galleryExhibits.length > LANDING_PREVIEW_COUNT && (
                 <div className="flex justify-center mt-12">
                   <Link
                     href="/gallery"
