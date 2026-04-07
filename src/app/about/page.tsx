@@ -1,4 +1,9 @@
 import type { Metadata } from 'next';
+import { exhibits } from '@/lib/exhibits';
+
+const published = exhibits.filter((e) => e.published);
+const publishedCount = published.length;
+const modelFamilyCount = new Set(published.map((e) => e.model)).size;
 
 export const metadata: Metadata = {
   title: 'About',
@@ -114,7 +119,7 @@ export default function AboutPage() {
               Research contributions
             </h2>
             <p>
-              Two batches completed. 1,157 exhibits across 6 model families.
+              Two batches completed. {publishedCount.toLocaleString()} exhibits across {modelFamilyCount} model families.
               Batch 001 (407 exhibits) established that AI models converge on
               the same creative archetype under identical conditions. Batch 002
               (750 exhibits) tested five prompt interventions to determine
