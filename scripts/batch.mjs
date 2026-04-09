@@ -24,6 +24,7 @@ const PENDING_DIR = resolve(BATCH_DIR, 'pending');
 const REGISTRY_PATH = resolve(ROOT, 'src/lib/exhibits.ts');
 const CONTEXT_PATH = resolve(ROOT, '.cursor/dispatch-context.json');
 const PREAMBLE_PATH = resolve(ROOT, 'AGENT_PROMPT_PREAMBLE.md');
+const BATCH003_CONSTRAINTS_FILE = 'prompts/batch003-constraints.md';
 
 // ─── Model Rolodex ─────────────────────────────────────
 // Same models as dispatch.mjs. `modelId` is passed to `agent --model`.
@@ -167,8 +168,9 @@ function createSterileWorkspace(slug, promptText, constraintsPath) {
 
 /**
  * Copy results from sterile workspace back to the main repo.
+ * Race-safe: each worker targets a unique slug directory, so no concurrent overlap.
  * @param {string} workspace  Absolute path to sterile workspace
- * @param {string} slug       Exhibit slug
+ * @param {string} slug       Exhibit slug (unique per batch item, ensures no overlap)
  */
 function copyResultsBack(workspace, slug) {
   const wsExhibitDir = resolve(workspace, 'exhibits', slug);
@@ -179,6 +181,8 @@ function copyResultsBack(workspace, slug) {
       rmSync(targetExhibitDir, { recursive: true, force: true });
     }
     cpSync(wsExhibitDir, targetExhibitDir, { recursive: true });
+    const fileCount = readdirSync(targetExhibitDir, { recursive: true }).length;
+    process.stdout.write(`[copy]  ${slug}: ${fileCount} file(s) copied back\n`);
   }
 
   const wsPending = resolve(workspace, 'pending', `${slug}.json`);
@@ -190,14 +194,23 @@ function copyResultsBack(workspace, slug) {
 }
 
 /**
- * Clean up sterile workspace. Logs warning on failure (Windows file locks).
+ * Clean up sterile workspace with retry logic for Windows file locks.
  * @param {string} workspace  Absolute path to sterile workspace
  */
-function cleanupWorkspace(workspace) {
-  try {
-    rmSync(workspace, { recursive: true, force: true });
-  } catch (err) {
-    process.stdout.write(`[warn] Could not clean workspace ${workspace}: ${err.message}\n`);
+async function cleanupWorkspace(workspace) {
+  const MAX_RETRIES = 3;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      rmSync(workspace, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (attempt < MAX_RETRIES) {
+        await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt)));
+      } else {
+        process.stdout.write(`[warn] Could not clean workspace after ${MAX_RETRIES + 1} attempts: ${workspace}\n`);
+        process.stdout.write(`[warn] Manual cleanup may be needed: ${err.message}\n`);
+      }
+    }
   }
 }
 
@@ -416,7 +429,7 @@ function cmdGenerate(args) {
     if (!existsSync(promptFullPath)) {
       throw new Error(`Prompt file not found: ${promptArg}`);
     }
-    const constraintsFile = 'prompts/batch003-constraints.md';
+    const constraintsFile = BATCH003_CONSTRAINTS_FILE;
     const constraintsPath = resolve(ROOT, constraintsFile);
     if (!existsSync(constraintsPath)) {
       throw new Error(`Constraints file not found: ${constraintsFile}`);
@@ -515,7 +528,7 @@ async function cmdRun(args) {
   process.stdout.write('\n');
 
   // Load frozen prompt template for sterile mode
-  const constraintsPath = resolve(ROOT, 'prompts/batch003-constraints.md');
+  const constraintsPath = resolve(ROOT, BATCH003_CONSTRAINTS_FILE);
   if (sterile) {
     const promptFile = manifest.config.promptFile;
     if (!promptFile) throw new Error('Sterile batch missing config.promptFile');
@@ -536,6 +549,7 @@ async function cmdRun(args) {
       );
     }
     const constraintsFile = manifest.config.constraintsFile;
+    if (!constraintsFile) throw new Error('Sterile batch missing config.constraintsFile');
     if (constraintsFile) {
       const constraintsFullPath = resolve(ROOT, constraintsFile);
       if (!existsSync(constraintsFullPath)) {
@@ -552,6 +566,13 @@ async function cmdRun(args) {
       }
     }
   }
+
+  // ── Sterile vs. Legacy mode ──────────────────────────────
+  // Sterile (Batch 003+): agents run in isolated temp workspaces with frozen prompts.
+  //   cmdRun produces + audits only; cmdMerge handles registry integration separately.
+  // Legacy (Batch 001-002): agents run in the project root with dynamic preambles.
+  //   cmdRun produces, merges, and builds in one pass.
+  // See docs/batch-003-implementation.md for design rationale.
 
   // Prepare preambles (legacy mode) or ensure pending dir exists (sterile mode)
   mkdirSync(resolve(BATCH_DIR, 'preambles'), { recursive: true });
@@ -587,6 +608,7 @@ async function cmdRun(args) {
       // Also write to .batch/preambles/ for archival
       const archivePath = resolve(BATCH_DIR, 'preambles', `${item.slug}.md`);
       writeFileSync(archivePath, substituted, 'utf8');
+      writeFileSync(resolve(BATCH_DIR, 'preambles', `${item.slug}.hash`), item.preambleHash, 'utf8');
 
       // Create sterile workspace
       workspace = createSterileWorkspace(item.slug, substituted, constraintsPath);
@@ -623,7 +645,11 @@ async function cmdRun(args) {
     } catch (err) {
       // Still try to copy results even on failure (partial output)
       if (workspace) {
-        try { copyResultsBack(workspace, item.slug); } catch {}
+        try {
+          copyResultsBack(workspace, item.slug);
+        } catch (copyErr) {
+          process.stdout.write(`[warn] ${item.slug}: could not copy partial results: ${copyErr.message}\n`);
+        }
       }
       item.status = 'failed';
       if (err.killed) {
@@ -634,7 +660,7 @@ async function cmdRun(args) {
       process.stdout.write(`[done]  ${item.slug} -> failed: ${item.error}\n`);
     } finally {
       // Clean up sterile workspace
-      if (workspace) cleanupWorkspace(workspace);
+      if (workspace) await cleanupWorkspace(workspace);
     }
 
     // Post-run audit
@@ -782,6 +808,8 @@ async function cmdMerge(args) {
       if (item) {
         hydratePendingForMerge(data, item, manifest.config);
         writeFileSync(pendingPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+      } else {
+        process.stdout.write(`[warn] No manifest entry found for ${slug}, skipping hydration\n`);
       }
     }
   }
