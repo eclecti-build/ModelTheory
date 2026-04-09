@@ -203,10 +203,10 @@ function cleanupWorkspace(workspace) {
 
 // ─── Completion detection ──────────────────────────────
 
-function verifyCompletion(slug) {
+function verifyCompletion(slug, options) {
   const exhibitDir = resolve(ROOT, 'public/exhibits', slug);
   const hasIndex = existsSync(resolve(exhibitDir, 'index.html'));
-  const pending = verifyPendingEntry(slug, PENDING_DIR);
+  const pending = verifyPendingEntry(slug, PENDING_DIR, options);
   const hasPending = pending.valid;
   return { hasIndex, hasPending };
 }
@@ -312,6 +312,16 @@ function cmdGenerate(args) {
 
   if (conditionArg && !VALID_CONDITIONS.includes(conditionArg)) {
     throw new Error(`Invalid condition "${conditionArg}". Must be one of: ${VALID_CONDITIONS.join(', ')}`);
+  }
+
+  // Batch 003 conditions require --prompt to enable sterile mode
+  const STERILE_CONDITIONS = ['Control-Sterile', 'Forced-Iteration'];
+  if (conditionArg && STERILE_CONDITIONS.includes(conditionArg) && !promptArg) {
+    throw new Error(
+      `Batch 003 condition "${conditionArg}" requires --prompt <path>. ` +
+      `Without it, legacy buildPreamble() runs instead, which includes model self-identification ` +
+      `and shuffled tech lists that would invalidate experiment controls.`
+    );
   }
 
   let assignments = [];
@@ -513,6 +523,34 @@ async function cmdRun(args) {
     if (!existsSync(resolve(ROOT, promptFile))) {
       throw new Error(`Prompt file not found: ${promptFile}`);
     }
+
+    // Verify prompt and constraints haven't changed since manifest generation
+    const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
+    const currentPromptHash = sha256(readFileSync(resolve(ROOT, promptFile), 'utf8'));
+    if (currentPromptHash !== manifest.config.promptHash) {
+      throw new Error(
+        `Prompt file has changed since manifest was generated.\n` +
+        `  Expected hash: ${manifest.config.promptHash.slice(0, 16)}...\n` +
+        `  Current hash:  ${currentPromptHash.slice(0, 16)}...\n` +
+        `Re-generate the manifest or restore the original prompt file.`
+      );
+    }
+    const constraintsFile = manifest.config.constraintsFile;
+    if (constraintsFile) {
+      const constraintsFullPath = resolve(ROOT, constraintsFile);
+      if (!existsSync(constraintsFullPath)) {
+        throw new Error(`Constraints file not found: ${constraintsFile}`);
+      }
+      const currentConstraintsHash = sha256(readFileSync(constraintsFullPath, 'utf8'));
+      if (currentConstraintsHash !== manifest.config.constraintsHash) {
+        throw new Error(
+          `Constraints file has changed since manifest was generated.\n` +
+          `  Expected hash: ${manifest.config.constraintsHash.slice(0, 16)}...\n` +
+          `  Current hash:  ${currentConstraintsHash.slice(0, 16)}...\n` +
+          `Re-generate the manifest or restore the original constraints file.`
+        );
+      }
+    }
   }
 
   // Prepare preambles (legacy mode) or ensure pending dir exists (sterile mode)
@@ -569,7 +607,7 @@ async function cmdRun(args) {
       }
 
       // Verify the agent produced output
-      const { hasIndex, hasPending } = verifyCompletion(item.slug);
+      const { hasIndex, hasPending } = verifyCompletion(item.slug, { sterile });
 
       if (hasIndex && hasPending) {
         item.status = 'completed';
@@ -861,6 +899,16 @@ function cmdNext(args) {
   if (!batchId) throw new Error('Must specify --batch <batchId>');
 
   const manifest = loadManifest(batchId);
+
+  // Sterile batches must use cmdRun, not manual paste mode
+  if (manifest.config?.sterile) {
+    throw new Error(
+      `Manual paste mode (next) is not supported for sterile batches.\n` +
+      `Sterile batches require isolated workspaces that only cmdRun provides.\n` +
+      `Use: node scripts/batch.mjs run --batch ${batchId}`
+    );
+  }
+
   const next = manifest.items.find((i) => i.status === 'queued');
   if (!next) {
     process.stdout.write(`No queued items remaining in batch ${batchId}.\n`);
