@@ -87,6 +87,9 @@ export function buildRegistryBlock(data) {
   if (data.batchId) {
     lines.push(`    batchId: '${esc(data.batchId)}',`);
   }
+  if (data.condition) {
+    lines.push(`    condition: '${esc(data.condition)}',`);
+  }
 
   // Creation block
   const c = data.creation;
@@ -113,14 +116,23 @@ export const REQUIRED_PENDING_FIELDS = [
   'entryPoint', 'published', 'tool', 'guardrails',
 ];
 
+export const REQUIRED_STERILE_PENDING_FIELDS = [
+  'slug', 'title', 'description', 'date',
+  'entryPoint', 'published',
+];
+
 /**
  * Validate a pending JSON file for an exhibit.
  *
  * @param {string} slug        Expected slug
  * @param {string} pendingDir  Directory containing pending JSON files
+ * @param {object} [options]   Optional settings
+ * @param {boolean} [options.sterile] When true, validate against REQUIRED_STERILE_PENDING_FIELDS
+ *   (6 fields) instead of REQUIRED_PENDING_FIELDS (9 fields). Sterile batch agents intentionally
+ *   omit model/tool/guardrails; those are backfilled by hydratePendingForMerge() before merge.
  * @returns {{ valid: boolean, data?: Record<string, unknown>, error?: string }}
  */
-export function verifyPendingEntry(slug, pendingDir) {
+export function verifyPendingEntry(slug, pendingDir, options) {
   const filePath = resolve(pendingDir, `${slug}.json`);
 
   if (!existsSync(filePath)) {
@@ -141,7 +153,11 @@ export function verifyPendingEntry(slug, pendingDir) {
     return { valid: false, error: `Invalid JSON in ${filePath}` };
   }
 
-  for (const field of REQUIRED_PENDING_FIELDS) {
+  const requiredFields = options?.sterile
+    ? REQUIRED_STERILE_PENDING_FIELDS
+    : REQUIRED_PENDING_FIELDS;
+
+  for (const field of requiredFields) {
     if (data[field] === undefined || data[field] === null) {
       return { valid: false, error: `Missing required field "${field}" in ${filePath}` };
     }
@@ -152,6 +168,37 @@ export function verifyPendingEntry(slug, pendingDir) {
   }
 
   return { valid: true, data };
+}
+
+// ─── Pending Entry Hydration (Batch 003+) ───────────────
+
+/**
+ * Hydrate a minimal agent-written pending JSON with manifest metadata.
+ * The agent prompt intentionally omits model/tool/guardrails fields;
+ * this function backfills them from the manifest item and config.
+ *
+ * Mutates and returns the data object.
+ *
+ * @param {Record<string, unknown>} data         Parsed pending JSON
+ * @param {object}                  manifestItem Manifest item for this slug
+ * @param {object}                  manifestConfig Manifest config object
+ * @returns {Record<string, unknown>} The mutated data object
+ */
+export function hydratePendingForMerge(data, manifestItem, manifestConfig) {
+  // Top-level fields
+  data.model = manifestItem.model;
+  data.modelVersion = manifestItem.modelVersion;
+  data.tool = 'cursor';
+  data.guardrails = true;
+  data.condition = manifestItem.condition || manifestConfig?.condition || null;
+
+  // Creation sub-object backfill
+  if (!data.creation) data.creation = {};
+  data.creation.modelId = manifestItem.modelId;
+  data.creation.tool = 'cursor';
+  data.creation.contextWindowSize = manifestItem.contextWindow;
+
+  return data;
 }
 
 // ─── Registry Merge ──────────────────────────────────────
@@ -232,7 +279,7 @@ function shuffle(arr) {
  * D: Expanded awareness (shuffled tech list with rich per-technology descriptions)
  * E: Forced iteration (standard + self-critique and rebuild-from-scratch after v1)
  */
-const VALID_CONDITIONS = ['A', 'B', 'C', 'D', 'E'];
+const VALID_CONDITIONS = ['A', 'B', 'C', 'D', 'E', 'Control-Sterile', 'Forced-Iteration'];
 
 /**
  * Build the agent preamble for a batch item.
@@ -412,6 +459,24 @@ When done, report:
 `;
 }
 
+// ─── Frozen Preamble (Batch 003+) ────────────────────────
+
+/**
+ * Build a preamble from a frozen prompt template file.
+ * Only {{slug}} and {{date}} are substituted. No dynamic content.
+ *
+ * @param {string} promptFilePath  Absolute path to the frozen prompt template
+ * @param {string} slug            Exhibit slug
+ * @param {string} date            ISO date string (YYYY-MM-DD)
+ * @returns {string}  Substituted prompt text
+ */
+export function buildFrozenPreamble(promptFilePath, slug, date) {
+  let text = readFileSync(promptFilePath, 'utf8');
+  text = text.replaceAll('{{slug}}', slug);
+  text = text.replaceAll('{{date}}', date);
+  return text;
+}
+
 // ─── Preamble Hash ───────────────────────────────────────
 
 /**
@@ -484,17 +549,43 @@ export function classifyRead(relativePath, slug, meta) {
 }
 
 /**
+ * Normalize a sterile workspace path to its project-relative equivalent.
+ * Maps workspace-internal paths to the project paths the classifier expects:
+ *   <ws>/constraints.md           -> EXHIBIT_CONSTRAINTS.md
+ *   <ws>/prompt.md                -> <allowed> (own preamble)
+ *   <ws>/exhibits/<slug>/...      -> public/exhibits/<slug>/...
+ *   <ws>/pending/<slug>.json      -> .batch/pending/<slug>.json
+ *
+ * @param {string} relativePath  Path relative to workspace root (forward slashes)
+ * @param {string} slug          The agent's exhibit slug
+ * @returns {string}  Project-relative equivalent path
+ */
+function normalizeSterilePath(relativePath, slug) {
+  const p = relativePath.replace(/\\/g, '/');
+  if (p === 'constraints.md') return 'EXHIBIT_CONSTRAINTS.md';
+  if (p === 'prompt.md') return `.batch/preambles/${slug}.md`;
+  if (p.startsWith('exhibits/')) return `public/${p}`;
+  if (p.startsWith('pending/')) return `.batch/${p}`;
+  return p;
+}
+
+/**
  * Audit an agent's log file for file access violations.
  * @param {string} logPath - Absolute path to the .log file
  * @param {string} slug - The agent's exhibit slug
  * @param {string} projectRoot - Absolute path to project root
- * @returns {{ totalReads, totalEdits, totalGlobs, totalGreps, classifications, reads, edits, globs, greps, confoundFiles, violations, clean, unparseable }}
+ * @param {object} [options] - Optional settings
+ * @param {string} [options.workspaceRoot] - Absolute path to sterile workspace (for path normalization)
+ * @returns {{ totalReads, totalEdits, totalGlobs, totalGreps, classifications, reads, edits, globs, greps, confoundFiles, violations, clean, strictClean, unparseable }}
  */
-export function auditAgentLog(logPath, slug, projectRoot) {
+export function auditAgentLog(logPath, slug, projectRoot, options) {
   const content = readFileSync(logPath, 'utf8');
   const lines = content.split('\n');
 
   const root = projectRoot.replace(/\\/g, '/').replace(/\/$/, '') + '/';
+  const wsRoot = options?.workspaceRoot
+    ? options.workspaceRoot.replace(/\\/g, '/').replace(/\/$/, '') + '/'
+    : null;
 
   const reads = [];
   const edits = [];
@@ -523,11 +614,20 @@ export function auditAgentLog(logPath, slug, projectRoot) {
 
     const timestamp_ms = parsed.timestamp_ms;
 
+    // Helper: normalize raw path to project-relative, handling sterile workspace paths
+    const toRelPath = (rawPath) => {
+      let p = rawPath.replace(/\\/g, '/');
+      if (wsRoot && p.startsWith(wsRoot)) {
+        return normalizeSterilePath(p.slice(wsRoot.length), slug);
+      }
+      return normalizePath(p, root);
+    };
+
     if (toolType === 'readToolCall') {
       const read = tc.readToolCall;
       const rawPath = read?.result?.success?.path || read?.args?.path;
       if (!rawPath) continue;
-      const relPath = normalizePath(rawPath, root);
+      const relPath = toRelPath(rawPath);
       const readRange = read?.result?.success?.readRange;
       const category = classifyRead(relPath, slug, { readRange });
       const entry = { path: relPath, toolType, category, timestamp_ms };
@@ -537,25 +637,62 @@ export function auditAgentLog(logPath, slug, projectRoot) {
       const edit = tc.editToolCall;
       const rawPath = edit?.result?.success?.path || edit?.args?.path;
       if (!rawPath) continue;
-      const relPath = normalizePath(rawPath, root);
+      const relPath = toRelPath(rawPath);
       const category = classifyRead(relPath, slug);
       edits.push({ path: relPath, toolType, category, timestamp_ms });
     } else if (toolType === 'globToolCall') {
       const glob = tc.globToolCall;
       const pattern = glob?.args?.globPattern || '';
-      globs.push({ pattern, toolType, timestamp_ms });
+      const globEntry = { pattern, toolType, timestamp_ms };
+
+      // Extract and classify file paths from glob result payload
+      const globFiles = glob?.result?.success?.files;
+      if (Array.isArray(globFiles) && globFiles.length > 0) {
+        const resultFiles = [];
+        const resultClassifications = { allowed: 0, confound: 0, contamination: 0, neutral: 0 };
+        for (const filePath of globFiles) {
+          if (typeof filePath !== 'string') continue;
+          const relPath = toRelPath(filePath);
+          const category = classifyRead(relPath, slug);
+          resultFiles.push({ path: relPath, category });
+          resultClassifications[category]++;
+        }
+        globEntry.resultFiles = resultFiles;
+        globEntry.resultClassifications = resultClassifications;
+      }
+
+      globs.push(globEntry);
     } else if (toolType === 'grepToolCall') {
       const grep = tc.grepToolCall;
       const rawPath = grep?.args?.path;
       if (!rawPath) continue;
-      const relPath = normalizePath(rawPath, root);
+      const relPath = toRelPath(rawPath);
       const category = classifyRead(relPath, slug);
-      greps.push({ path: relPath, toolType, category, timestamp_ms });
+      const grepEntry = { path: relPath, toolType, category, timestamp_ms };
+
+      // Extract and classify matched file paths from grep result payload
+      const grepMatches = grep?.result?.success?.matches;
+      if (Array.isArray(grepMatches) && grepMatches.length > 0) {
+        const resultFiles = [];
+        const resultClassifications = { allowed: 0, confound: 0, contamination: 0, neutral: 0 };
+        for (const match of grepMatches) {
+          const matchPath = match?.path;
+          if (typeof matchPath !== 'string') continue;
+          const matchRelPath = toRelPath(matchPath);
+          const matchCategory = classifyRead(matchRelPath, slug);
+          resultFiles.push({ path: matchRelPath, category: matchCategory });
+          resultClassifications[matchCategory]++;
+        }
+        grepEntry.resultFiles = resultFiles;
+        grepEntry.resultClassifications = resultClassifications;
+      }
+
+      greps.push(grepEntry);
     } else if (toolType === 'deleteToolCall') {
       const del = tc.deleteToolCall;
       const rawPath = del?.args?.path;
       if (!rawPath) continue;
-      const relPath = normalizePath(rawPath, root);
+      const relPath = toRelPath(rawPath);
       const category = classifyRead(relPath, slug);
       edits.push({ path: relPath, toolType: 'deleteToolCall', category, timestamp_ms });
     }
@@ -580,6 +717,34 @@ export function auditAgentLog(logPath, slug, projectRoot) {
     if (g.category === 'confound') confoundFilesSet.add(g.path);
     if (g.category === 'contamination') violationsSet.add(g.path);
   }
+  // Aggregate classifications from glob result payloads
+  for (const g of globs) {
+    if (g.resultClassifications) {
+      for (const [cat, count] of Object.entries(g.resultClassifications)) {
+        classifications[cat] += count;
+      }
+    }
+    if (g.resultFiles) {
+      for (const f of g.resultFiles) {
+        if (f.category === 'confound') confoundFilesSet.add(f.path);
+        if (f.category === 'contamination') violationsSet.add(f.path);
+      }
+    }
+  }
+  // Aggregate classifications from grep result payloads
+  for (const g of greps) {
+    if (g.resultClassifications) {
+      for (const [cat, count] of Object.entries(g.resultClassifications)) {
+        classifications[cat] += count;
+      }
+    }
+    if (g.resultFiles) {
+      for (const f of g.resultFiles) {
+        if (f.category === 'confound') confoundFilesSet.add(f.path);
+        if (f.category === 'contamination') violationsSet.add(f.path);
+      }
+    }
+  }
 
   return {
     totalReads: reads.length,
@@ -594,6 +759,7 @@ export function auditAgentLog(logPath, slug, projectRoot) {
     confoundFiles: [...confoundFilesSet],
     violations: [...violationsSet],
     clean: classifications.contamination === 0,
+    strictClean: classifications.contamination === 0 && classifications.confound === 0,
     unparseable,
   };
 }
