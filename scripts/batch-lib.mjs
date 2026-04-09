@@ -146,6 +146,12 @@ export function verifyPendingEntry(slug, pendingDir, options) {
     return { valid: false, error: `Cannot read ${filePath}: ${err.message}` };
   }
 
+  // Guard against oversized pending files (corruption or malicious agent output)
+  const MAX_PENDING_SIZE = 1_000_000; // 1 MB
+  if (raw.length > MAX_PENDING_SIZE) {
+    return { valid: false, error: `Pending file exceeds ${MAX_PENDING_SIZE} bytes: ${filePath}` };
+  }
+
   let data;
   try {
     data = JSON.parse(raw);
