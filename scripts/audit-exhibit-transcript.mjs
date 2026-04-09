@@ -72,13 +72,11 @@ function main() {
   const exhibitPathRegex = /public[\\/]+exhibits[\\/]+([a-z0-9-]+)/gi;
 
   for (const line of lines) {
-    let match = exhibitPathRegex.exec(line);
-    while (match) {
+    for (const match of line.matchAll(exhibitPathRegex)) {
       const seenSlug = match[1];
       if (seenSlug !== slug) {
         violations.push(`Referenced other exhibit slug "${seenSlug}"`);
       }
-      match = exhibitPathRegex.exec(line);
     }
 
     const touchedRegistry = line.includes('src/lib/exhibits.ts');

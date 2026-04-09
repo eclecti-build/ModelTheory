@@ -114,7 +114,7 @@ export default async function ExhibitPage({ params }: Props) {
               src={exhibit.entryPoint}
               className="w-full border-0"
               style={{ minHeight: '75vh' }}
-              sandbox="allow-scripts allow-same-origin"
+              sandbox="allow-scripts"
               title={exhibit.title}
             />
           </div>

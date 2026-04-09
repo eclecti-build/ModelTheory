@@ -72,7 +72,7 @@ function ensureGitRepo() {
   run('git rev-parse --is-inside-work-tree');
 }
 
-function startSession(slug) {
+function startSession(slug, force = false) {
   if (!slug) {
     throw new Error('Missing --slug. Example: npm run exhibit:session:start -- --slug prism-garden');
   }
@@ -80,6 +80,23 @@ function startSession(slug) {
     throw new Error('Session already active. Run: npm run exhibit:session:end');
   }
   const baseline = getGitChanges();
+  const dirtyDisallowed = baseline.filter((p) => !isAllowedPath(p, slug));
+  if (dirtyDisallowed.length > 0 && !force) {
+    throw new Error(
+      [
+        `${dirtyDisallowed.length} dirty file(s) outside allowed scope:`,
+        ...dirtyDisallowed.map((v) => `  - ${v}`),
+        '',
+        'These could mask in-session isolation violations.',
+        'Commit or stash them first, or pass --force to proceed anyway.',
+      ].join('\n')
+    );
+  }
+  if (dirtyDisallowed.length > 0) {
+    process.stderr.write(
+      `Warning: ${dirtyDisallowed.length} pre-existing dirty file(s) outside allowed scope (--force used).\n`
+    );
+  }
   const session = {
     slug,
     startedAt: new Date().toISOString(),
@@ -139,7 +156,7 @@ function main() {
   }
 
   if (command === 'start') {
-    startSession(args.slug);
+    startSession(args.slug, !!args.force);
     return;
   }
   if (command === 'check') {

@@ -78,7 +78,7 @@ export default function ShowcaseCarousel({ exhibits }: { exhibits: Exhibit[] }) 
                       src={exhibit.entryPoint}
                       title={exhibit.title}
                       className="w-full h-full border-0 pointer-events-none"
-                      sandbox="allow-scripts allow-same-origin"
+                      sandbox="allow-scripts"
                       loading="lazy"
                       tabIndex={-1}
                     />
