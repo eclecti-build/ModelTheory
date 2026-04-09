@@ -7,9 +7,13 @@ import {
   createPool,
   buildRegistryBlock,
   verifyPendingEntry,
+  REQUIRED_PENDING_FIELDS,
+  REQUIRED_STERILE_PENDING_FIELDS,
   mergeRegistryEntries,
   buildPreamble,
   createManifestWriter,
+  auditAgentLog,
+  classifyRead,
 } from '../batch-lib.mjs';
 
 // ─── Helpers ─────────────────────────────────────────────
@@ -52,6 +56,41 @@ function makePendingEntry(pendingDir, slug, overrides = {}) {
   mkdirSync(pendingDir, { recursive: true });
   writeFileSync(join(pendingDir, `${slug}.json`), JSON.stringify(data, null, 2), 'utf8');
   return data;
+}
+
+/** Create a minimal sterile pending entry (no model/tool/guardrails). */
+function makeSterilePendingEntry(pendingDir, slug, overrides = {}) {
+  const data = {
+    slug,
+    title: `Test ${slug}`,
+    description: 'A test exhibit.',
+    date: '2026-02-25',
+    tags: ['test'],
+    entryPoint: `/exhibits/${slug}/index.html`,
+    published: true,
+    creation: {
+      turns: 5,
+      contextUtilization: 10,
+    },
+    ...overrides,
+  };
+  mkdirSync(pendingDir, { recursive: true });
+  writeFileSync(join(pendingDir, `${slug}.json`), JSON.stringify(data, null, 2), 'utf8');
+  return data;
+}
+
+/** Create a fake agent log with the given tool calls. */
+function makeAgentLog(logDir, slug, toolCalls) {
+  mkdirSync(logDir, { recursive: true });
+  const logPath = join(logDir, `${slug}.log`);
+  const lines = toolCalls.map((tc) => JSON.stringify({
+    type: 'tool_call',
+    subtype: 'completed',
+    timestamp_ms: Date.now(),
+    tool_call: tc,
+  }));
+  writeFileSync(logPath, lines.join('\n') + '\n', 'utf8');
+  return logPath;
 }
 
 // ─── createPool ──────────────────────────────────────────
@@ -440,5 +479,230 @@ describe('createManifestWriter', () => {
 
     const content = JSON.parse(readFileSync(path, 'utf8'));
     expect(content.batchId).toBe('v3');
+  });
+});
+
+// ─── verifyPendingEntry: sterile mode ───────────────────
+
+describe('verifyPendingEntry (sterile mode)', () => {
+  let tmpDir;
+
+  beforeEach(() => {
+    tmpDir = makeTmpDir();
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('REQUIRED_STERILE_PENDING_FIELDS has exactly 6 fields', () => {
+    expect(REQUIRED_STERILE_PENDING_FIELDS).toHaveLength(6);
+    expect(REQUIRED_STERILE_PENDING_FIELDS).toEqual(
+      expect.arrayContaining(['slug', 'title', 'description', 'date', 'entryPoint', 'published'])
+    );
+    // Must NOT require model, tool, guardrails
+    expect(REQUIRED_STERILE_PENDING_FIELDS).not.toContain('model');
+    expect(REQUIRED_STERILE_PENDING_FIELDS).not.toContain('tool');
+    expect(REQUIRED_STERILE_PENDING_FIELDS).not.toContain('guardrails');
+  });
+
+  it('accepts minimal sterile entry (no model/tool/guardrails)', () => {
+    makeSterilePendingEntry(tmpDir, 'sterile-ok');
+    const result = verifyPendingEntry('sterile-ok', tmpDir, { sterile: true });
+    expect(result.valid).toBe(true);
+    expect(result.data.slug).toBe('sterile-ok');
+  });
+
+  it('rejects minimal sterile entry in legacy mode', () => {
+    makeSterilePendingEntry(tmpDir, 'sterile-legacy');
+    const result = verifyPendingEntry('sterile-legacy', tmpDir);
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('Missing required field');
+  });
+
+  it('rejects sterile entry missing a sterile-required field', () => {
+    // Missing title
+    const data = {
+      slug: 'no-title',
+      description: 'Test',
+      date: '2026-02-25',
+      entryPoint: '/exhibits/no-title/index.html',
+      published: true,
+    };
+    mkdirSync(tmpDir, { recursive: true });
+    writeFileSync(join(tmpDir, 'no-title.json'), JSON.stringify(data), 'utf8');
+    const result = verifyPendingEntry('no-title', tmpDir, { sterile: true });
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('Missing required field "title"');
+  });
+
+  it('still checks slug mismatch in sterile mode', () => {
+    makeSterilePendingEntry(tmpDir, 'wrong-name');
+    const src = join(tmpDir, 'wrong-name.json');
+    const dest = join(tmpDir, 'expected-name.json');
+    const data = JSON.parse(readFileSync(src, 'utf8'));
+    writeFileSync(dest, JSON.stringify(data), 'utf8');
+    const result = verifyPendingEntry('expected-name', tmpDir, { sterile: true });
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('Slug mismatch');
+  });
+
+  it('full legacy entry still passes sterile validation', () => {
+    makePendingEntry(tmpDir, 'full-entry');
+    const result = verifyPendingEntry('full-entry', tmpDir, { sterile: true });
+    expect(result.valid).toBe(true);
+  });
+});
+
+// ─── auditAgentLog: glob/grep result classification ─────
+
+describe('auditAgentLog (glob/grep result payloads)', () => {
+  let tmpDir;
+  const projectRoot = '/mock/project';
+  const slug = 'test-slug';
+
+  beforeEach(() => {
+    tmpDir = makeTmpDir();
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('classifies glob result files that reveal other exhibits as contamination', () => {
+    const logPath = makeAgentLog(tmpDir, slug, [{
+      globToolCall: {
+        args: { globPattern: '**/*.html' },
+        result: {
+          success: {
+            files: [
+              `${projectRoot}/public/exhibits/${slug}/index.html`,
+              `${projectRoot}/public/exhibits/other-exhibit/index.html`,
+            ],
+          },
+        },
+      },
+    }]);
+
+    const audit = auditAgentLog(logPath, slug, projectRoot);
+    expect(audit.totalGlobs).toBe(1);
+    expect(audit.globs[0].resultFiles).toHaveLength(2);
+    expect(audit.classifications.allowed).toBeGreaterThanOrEqual(1);
+    expect(audit.classifications.contamination).toBeGreaterThanOrEqual(1);
+    expect(audit.violations).toContain('public/exhibits/other-exhibit/index.html');
+    expect(audit.clean).toBe(false);
+  });
+
+  it('classifies grep result matches that reveal confound files', () => {
+    const logPath = makeAgentLog(tmpDir, slug, [{
+      grepToolCall: {
+        args: { path: `${projectRoot}/` },
+        result: {
+          success: {
+            matches: [
+              { path: `${projectRoot}/CLAUDE.md` },
+              { path: `${projectRoot}/public/exhibits/${slug}/index.html` },
+            ],
+          },
+        },
+      },
+    }]);
+
+    const audit = auditAgentLog(logPath, slug, projectRoot);
+    expect(audit.totalGreps).toBe(1);
+    expect(audit.greps[0].resultFiles).toHaveLength(2);
+    expect(audit.classifications.confound).toBeGreaterThanOrEqual(1);
+    expect(audit.confoundFiles).toContain('CLAUDE.md');
+    expect(audit.strictClean).toBe(false);
+  });
+
+  it('glob with only allowed result files stays clean', () => {
+    const logPath = makeAgentLog(tmpDir, slug, [{
+      globToolCall: {
+        args: { globPattern: '*.html' },
+        result: {
+          success: {
+            files: [
+              `${projectRoot}/public/exhibits/${slug}/index.html`,
+              `${projectRoot}/public/exhibits/${slug}/page2.html`,
+            ],
+          },
+        },
+      },
+    }]);
+
+    const audit = auditAgentLog(logPath, slug, projectRoot);
+    expect(audit.clean).toBe(true);
+    expect(audit.strictClean).toBe(true);
+    expect(audit.classifications.contamination).toBe(0);
+    expect(audit.classifications.confound).toBe(0);
+  });
+
+  it('handles glob with no result payload gracefully', () => {
+    const logPath = makeAgentLog(tmpDir, slug, [{
+      globToolCall: {
+        args: { globPattern: '*.xyz' },
+        // No result field
+      },
+    }]);
+
+    const audit = auditAgentLog(logPath, slug, projectRoot);
+    expect(audit.totalGlobs).toBe(1);
+    expect(audit.globs[0].resultFiles).toBeUndefined();
+    expect(audit.clean).toBe(true);
+  });
+
+  it('handles grep with empty matches array', () => {
+    const logPath = makeAgentLog(tmpDir, slug, [{
+      grepToolCall: {
+        args: { path: `${projectRoot}/public/exhibits/${slug}/` },
+        result: {
+          success: {
+            matches: [],
+          },
+        },
+      },
+    }]);
+
+    const audit = auditAgentLog(logPath, slug, projectRoot);
+    expect(audit.totalGreps).toBe(1);
+    expect(audit.greps[0].resultFiles).toBeUndefined();
+    expect(audit.clean).toBe(true);
+  });
+});
+
+// ─── classifyRead ───────────────────────────────────────
+
+describe('classifyRead', () => {
+  const slug = 'my-exhibit';
+
+  it('allows own exhibit files', () => {
+    expect(classifyRead(`public/exhibits/${slug}/index.html`, slug)).toBe('allowed');
+  });
+
+  it('flags other exhibits as contamination', () => {
+    expect(classifyRead('public/exhibits/other/index.html', slug)).toBe('contamination');
+  });
+
+  it('flags CLAUDE.md as confound', () => {
+    expect(classifyRead('CLAUDE.md', slug)).toBe('confound');
+  });
+
+  it('flags .cursorrules as confound', () => {
+    expect(classifyRead('.cursorrules', slug)).toBe('confound');
+  });
+
+  it('flags gallery shell code as confound', () => {
+    expect(classifyRead('src/app/page.tsx', slug)).toBe('confound');
+    expect(classifyRead('src/components/Nav.tsx', slug)).toBe('confound');
+  });
+
+  it('allows EXHIBIT_CONSTRAINTS.md', () => {
+    expect(classifyRead('EXHIBIT_CONSTRAINTS.md', slug)).toBe('allowed');
+  });
+
+  it('classifies unrelated files as neutral', () => {
+    expect(classifyRead('package.json', slug)).toBe('neutral');
+    expect(classifyRead('README.md', slug)).toBe('neutral');
   });
 });
