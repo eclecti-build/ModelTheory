@@ -1,15 +1,18 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, createWriteStream, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, createWriteStream, renameSync, cpSync, copyFileSync, rmSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { execSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 import {
   createPool,
   buildPreamble as buildPreambleLib,
+  buildFrozenPreamble,
   preambleHash as computePreambleHash,
   verifyPendingEntry,
   mergeRegistryEntries,
+  hydratePendingForMerge,
   createManifestWriter,
   auditAgentLog,
 } from './batch-lib.mjs';
@@ -124,6 +127,80 @@ function writeDispatchContext(item) {
   writeFileSync(CONTEXT_PATH, JSON.stringify(ctx, null, 2) + '\n', 'utf8');
 }
 
+// ─── Sterile Workspace (Batch 003+) ───────────────────
+
+/**
+ * Create a sterile temp workspace for a single agent.
+ * Contains only the files the agent is allowed to see.
+ *
+ * Layout:
+ *   <tempdir>/constraints.md        (copy of prompts/batch003-constraints.md)
+ *   <tempdir>/prompt.md             (substituted frozen prompt)
+ *   <tempdir>/exhibits/<slug>/      (empty, agent writes here)
+ *   <tempdir>/pending/              (empty, agent writes <slug>.json here)
+ *
+ * @param {string} slug           Exhibit slug
+ * @param {string} promptText     Already-substituted prompt text
+ * @param {string} constraintsPath Absolute path to prompts/batch003-constraints.md
+ * @returns {string} Absolute path to the temp workspace directory
+ */
+function createSterileWorkspace(slug, promptText, constraintsPath) {
+  const hex = randomBytes(4).toString('hex');
+  const wsDir = resolve(tmpdir(), `model-theory-batch003-${slug}-${hex}`);
+
+  mkdirSync(wsDir, { recursive: true });
+
+  // Copy constraints file (renamed for neutrality)
+  copyFileSync(constraintsPath, resolve(wsDir, 'constraints.md'));
+
+  // Write the substituted prompt
+  writeFileSync(resolve(wsDir, 'prompt.md'), promptText, 'utf8');
+
+  // Create empty exhibit directory
+  mkdirSync(resolve(wsDir, 'exhibits', slug), { recursive: true });
+
+  // Create empty pending directory
+  mkdirSync(resolve(wsDir, 'pending'), { recursive: true });
+
+  return wsDir;
+}
+
+/**
+ * Copy results from sterile workspace back to the main repo.
+ * @param {string} workspace  Absolute path to sterile workspace
+ * @param {string} slug       Exhibit slug
+ */
+function copyResultsBack(workspace, slug) {
+  const wsExhibitDir = resolve(workspace, 'exhibits', slug);
+  const targetExhibitDir = resolve(ROOT, 'public', 'exhibits', slug);
+  if (existsSync(wsExhibitDir)) {
+    // Clear stale artifacts from prior runs before copying
+    if (existsSync(targetExhibitDir)) {
+      rmSync(targetExhibitDir, { recursive: true, force: true });
+    }
+    cpSync(wsExhibitDir, targetExhibitDir, { recursive: true });
+  }
+
+  const wsPending = resolve(workspace, 'pending', `${slug}.json`);
+  const targetPending = resolve(PENDING_DIR, `${slug}.json`);
+  if (existsSync(wsPending)) {
+    mkdirSync(PENDING_DIR, { recursive: true });
+    copyFileSync(wsPending, targetPending);
+  }
+}
+
+/**
+ * Clean up sterile workspace. Logs warning on failure (Windows file locks).
+ * @param {string} workspace  Absolute path to sterile workspace
+ */
+function cleanupWorkspace(workspace) {
+  try {
+    rmSync(workspace, { recursive: true, force: true });
+  } catch (err) {
+    process.stdout.write(`[warn] Could not clean workspace ${workspace}: ${err.message}\n`);
+  }
+}
+
 // ─── Completion detection ──────────────────────────────
 
 function verifyCompletion(slug) {
@@ -147,9 +224,13 @@ function checkAgentCli() {
   }
 }
 
-function launchAgent(item, timeoutMs, batchId) {
-  const preambleFile = `.batch/preambles/${item.slug}.md`;
-  const prompt = `Read ${preambleFile} in the project root. It contains your full exhibit assignment (slug: ${item.slug}). Follow every instruction in it exactly. IMPORTANT: Do NOT run any shell commands or terminal commands. Use only file read/write/edit and glob tools.`;
+function launchAgent(item, timeoutMs, batchId, workspace) {
+  // In sterile mode, prompt is at <workspace>/prompt.md; otherwise project-relative preamble
+  const prompt = workspace
+    ? `Read prompt.md and follow it exactly. IMPORTANT: Do NOT run any shell commands or terminal commands. Use only file read/write/edit and glob tools.`
+    : `Read .batch/preambles/${item.slug}.md in the project root. It contains your full exhibit assignment (slug: ${item.slug}). Follow every instruction in it exactly. IMPORTANT: Do NOT run any shell commands or terminal commands. Use only file read/write/edit and glob tools.`;
+
+  const agentCwd = workspace || ROOT;
 
   const logDir = resolve(BATCH_DIR, 'logs', batchId);
   mkdirSync(logDir, { recursive: true });
@@ -157,7 +238,7 @@ function launchAgent(item, timeoutMs, batchId) {
   const logStream = createWriteStream(logPath, { flags: 'w' });
   const startTime = new Date().toISOString();
   logStream.write(`[${startTime}] agent --print --force --trust --approve-mcps --model ${item.modelId}\n`);
-  logStream.write(`[${startTime}] slug: ${item.slug} | timeout: ${timeoutMs / 60000}min\n---\n`);
+  logStream.write(`[${startTime}] slug: ${item.slug} | timeout: ${timeoutMs / 60000}min | cwd: ${agentCwd}\n---\n`);
 
   return new Promise((resolve_, reject) => {
     const child = spawn('agent', [
@@ -165,7 +246,7 @@ function launchAgent(item, timeoutMs, batchId) {
       '--output-format', 'stream-json', '--stream-partial-output',
       '--model', item.modelId, prompt,
     ], {
-      cwd: ROOT,
+      cwd: agentCwd,
       shell: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -214,14 +295,20 @@ function agentLogPath(batchId, slug) {
 
 // ─── Subcommands ───────────────────────────────────────
 
-const VALID_CONDITIONS = ['A', 'B', 'C', 'D', 'E'];
+const VALID_CONDITIONS = ['A', 'B', 'C', 'D', 'E', 'Control-Sterile', 'Forced-Iteration'];
 
 function cmdGenerate(args) {
   const modelArg = args.model;
   const modelsArg = args.models;
   const count = args.count ? Number(args.count) : undefined;
   const perModel = args['per-model'] ? Number(args['per-model']) : undefined;
-  const conditionArg = args.condition ? String(args.condition).toUpperCase() : undefined;
+  const promptArg = args.prompt; // path to frozen prompt file (Batch 003+)
+
+  // Condition: preserve case for Batch 003 string labels, uppercase for legacy A-E
+  let conditionArg = args.condition ? String(args.condition) : undefined;
+  if (conditionArg && /^[a-eA-E]$/.test(conditionArg)) {
+    conditionArg = conditionArg.toUpperCase();
+  }
 
   if (conditionArg && !VALID_CONDITIONS.includes(conditionArg)) {
     throw new Error(`Invalid condition "${conditionArg}". Must be one of: ${VALID_CONDITIONS.join(', ')}`);
@@ -285,31 +372,74 @@ function cmdGenerate(args) {
       modelVersion: entry.modelVersion,
       modelId: entry.modelId,
       contextWindow: entry.contextWindow,
+      condition: conditionArg || null,
       status: 'queued',
+      workspaceRoot: null,
+      preambleHash: null,
       startedAt: null,
       completedAt: null,
       error: null,
     };
-    if (conditionArg) item.condition = conditionArg;
     return item;
   });
 
-  // Generate batch ID (include condition letter when specified)
+  // Generate batch ID (include condition tag when specified)
   const shortId = randomBytes(3).toString('hex').slice(0, 3);
   const modelTag = modelArg
     ? modelArg.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)
     : 'multi';
   const dateTag = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const condTag = conditionArg ? `-cond${conditionArg}` : '';
+  const condTag = conditionArg
+    ? `-cond${conditionArg.replace(/[^a-zA-Z0-9-]/g, '')}`
+    : '';
   const batchId = `${modelTag}${condTag}-${items.length}-${dateTag}-${shortId}`;
+
+  // Build config
+  const config = {
+    backend: 'cursor-agent',
+    condition: conditionArg || null,
+  };
+
+  // Sterile mode config (Batch 003+): when --prompt is provided
+  if (promptArg) {
+    const promptFullPath = resolve(ROOT, promptArg);
+    if (!existsSync(promptFullPath)) {
+      throw new Error(`Prompt file not found: ${promptArg}`);
+    }
+    const constraintsFile = 'prompts/batch003-constraints.md';
+    const constraintsPath = resolve(ROOT, constraintsFile);
+    if (!existsSync(constraintsPath)) {
+      throw new Error(`Constraints file not found: ${constraintsFile}`);
+    }
+
+    const promptContent = readFileSync(promptFullPath, 'utf8');
+    const constraintsContent = readFileSync(constraintsPath, 'utf8');
+    const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
+
+    config.promptFile = promptArg;
+    config.promptHash = sha256(promptContent);
+    config.constraintsFile = constraintsFile;
+    config.constraintsHash = sha256(constraintsContent);
+    config.sterile = true;
+    config.batchVersion = 3;
+    // Cursor Agent CLI version (best-effort; falls back if unavailable)
+    try {
+      config.cursorVersion = execSync('agent --version', { stdio: 'pipe', shell: true }).toString().trim();
+    } catch {
+      config.cursorVersion = 'unknown';
+    }
+    config.samplingNote = 'Cursor Agent CLI does not expose sampling parameters. Default sampling used for all exhibits.';
+    // Extractor hash for provenance
+    const extractorPath = resolve(ROOT, 'scripts', 'analyze-exhibit.mjs');
+    if (existsSync(extractorPath)) {
+      config.extractorHash = sha256(readFileSync(extractorPath, 'utf8'));
+    }
+  }
 
   const manifest = {
     batchId,
     created: new Date().toISOString(),
-    config: {
-      backend: 'cursor-agent',
-      condition: conditionArg || null,
-    },
+    config,
     items,
   };
 
@@ -320,6 +450,11 @@ function cmdGenerate(args) {
   process.stdout.write(`  Models:    ${[...new Set(items.map((i) => `${i.model} ${i.modelVersion}`))].join(', ')}\n`);
   if (conditionArg) {
     process.stdout.write(`  Condition: ${conditionArg}\n`);
+  }
+  if (promptArg) {
+    process.stdout.write(`  Prompt:    ${promptArg}\n`);
+    process.stdout.write(`  Mode:      sterile\n`);
+    process.stdout.write(`  Prompt hash:  ${config.promptHash.slice(0, 12)}...\n`);
   }
   process.stdout.write(`  Path:      .batch/${batchId}.json\n`);
   process.stdout.write(`\nRun with: node scripts/batch.mjs run --batch ${batchId}\n\n`);
@@ -335,6 +470,10 @@ async function cmdRun(args) {
 
   checkAgentCli();
 
+  const manifest = loadManifest(batchId);
+  const sterile = !!manifest.config?.sterile;
+  const today = new Date().toISOString().slice(0, 10);
+
   const claudeMdPath = resolve(ROOT, 'CLAUDE.md');
   const claudeMdBackup = resolve(ROOT, '.CLAUDE.md.batch-backup');
   let claudeMdMoved = false;
@@ -345,7 +484,7 @@ async function cmdRun(args) {
     process.stdout.write('Restored CLAUDE.md from stale backup (previous run crashed?).\n');
   }
 
-  // Temporarily hide CLAUDE.md from agents
+  // Temporarily hide CLAUDE.md from agents (belt+suspenders even in sterile mode)
   if (existsSync(claudeMdPath)) {
     renameSync(claudeMdPath, claudeMdBackup);
     claudeMdMoved = true;
@@ -353,7 +492,6 @@ async function cmdRun(args) {
   }
 
   try {
-  const manifest = loadManifest(batchId);
   const queued = manifest.items.filter((i) => i.status === 'queued');
   if (queued.length === 0) {
     process.stdout.write(`No queued items in batch ${batchId}.\n`);
@@ -362,42 +500,79 @@ async function cmdRun(args) {
   }
 
   process.stdout.write(`\nRunning batch ${batchId}: ${queued.length} items via agent CLI (concurrency: ${concurrency})\n`);
-  process.stdout.write(`  Timeout per exhibit: ${timeoutMin} min\n\n`);
+  process.stdout.write(`  Timeout per exhibit: ${timeoutMin} min\n`);
+  if (sterile) process.stdout.write(`  Mode: sterile workspace\n`);
+  process.stdout.write('\n');
 
-  // 1. Prepare all preambles up front and store their hashes
-  mkdirSync(resolve(BATCH_DIR, 'preambles'), { recursive: true });
-  mkdirSync(PENDING_DIR, { recursive: true });
-  for (const item of queued) {
-    const preamble = buildPreambleLib(item);
-    const itemPreamblePath = resolve(BATCH_DIR, 'preambles', `${item.slug}.md`);
-    writeFileSync(itemPreamblePath, preamble, 'utf8');
-    item.preambleHash = computePreambleHash(preamble);
+  // Load frozen prompt template for sterile mode
+  const constraintsPath = resolve(ROOT, 'prompts/batch003-constraints.md');
+  if (sterile) {
+    const promptFile = manifest.config.promptFile;
+    if (!promptFile) throw new Error('Sterile batch missing config.promptFile');
+    // Validate prompt file exists (read is deferred to per-item substitution)
+    if (!existsSync(resolve(ROOT, promptFile))) {
+      throw new Error(`Prompt file not found: ${promptFile}`);
+    }
   }
 
-  // 2. Create serialized manifest writer
+  // Prepare preambles (legacy mode) or ensure pending dir exists (sterile mode)
+  mkdirSync(resolve(BATCH_DIR, 'preambles'), { recursive: true });
+  mkdirSync(PENDING_DIR, { recursive: true });
+
+  if (!sterile) {
+    // Legacy: generate preambles up front
+    for (const item of queued) {
+      const preamble = buildPreambleLib(item);
+      const itemPreamblePath = resolve(BATCH_DIR, 'preambles', `${item.slug}.md`);
+      writeFileSync(itemPreamblePath, preamble, 'utf8');
+      item.preambleHash = computePreambleHash(preamble);
+    }
+  }
+
+  // Create serialized manifest writer
   const manifestWriter = createManifestWriter();
   const batchFilePath = batchPath(batchId);
 
-  // 3. Build task closures for the pool
-  const completedSlugs = [];
+  // Build task closures for the pool
   const tasks = queued.map((item) => async () => {
     // Mark running
     item.status = 'running';
     item.startedAt = new Date().toISOString();
+
+    let workspace = null;
+
+    if (sterile) {
+      // Build substituted prompt from frozen template
+      const substituted = buildFrozenPreamble(resolve(ROOT, manifest.config.promptFile), item.slug, today);
+      item.preambleHash = computePreambleHash(substituted);
+
+      // Also write to .batch/preambles/ for archival
+      const archivePath = resolve(BATCH_DIR, 'preambles', `${item.slug}.md`);
+      writeFileSync(archivePath, substituted, 'utf8');
+
+      // Create sterile workspace
+      workspace = createSterileWorkspace(item.slug, substituted, constraintsPath);
+      item.workspaceRoot = workspace;
+    }
+
     await manifestWriter(manifest, batchFilePath);
 
     process.stdout.write(`[start] ${item.slug} (${item.model} ${item.modelVersion})\n`);
     const logFile = agentLogPath(batchId, item.slug);
 
     try {
-      await launchAgent(item, timeoutMs, batchId);
+      await launchAgent(item, timeoutMs, batchId, workspace);
+
+      // In sterile mode, copy results back before verification
+      if (workspace) {
+        copyResultsBack(workspace, item.slug);
+      }
 
       // Verify the agent produced output
       const { hasIndex, hasPending } = verifyCompletion(item.slug);
 
       if (hasIndex && hasPending) {
         item.status = 'completed';
-        completedSlugs.push(item.slug);
         process.stdout.write(`[done]  ${item.slug} -> completed\n`);
       } else {
         const missing = [];
@@ -408,6 +583,10 @@ async function cmdRun(args) {
         process.stdout.write(`[done]  ${item.slug} -> incomplete: ${item.error}\n`);
       }
     } catch (err) {
+      // Still try to copy results even on failure (partial output)
+      if (workspace) {
+        try { copyResultsBack(workspace, item.slug); } catch {}
+      }
       item.status = 'failed';
       if (err.killed) {
         item.error = `Timed out after ${timeoutMin} min`;
@@ -415,19 +594,27 @@ async function cmdRun(args) {
         item.error = err.message.split('\n')[0].slice(0, 200);
       }
       process.stdout.write(`[done]  ${item.slug} -> failed: ${item.error}\n`);
+    } finally {
+      // Clean up sterile workspace
+      if (workspace) cleanupWorkspace(workspace);
     }
 
     // Post-run audit
     try {
-      const audit = auditAgentLog(logFile, item.slug, ROOT);
+      const auditOpts = {};
+      if (item.workspaceRoot) auditOpts.workspaceRoot = item.workspaceRoot;
+      const audit = auditAgentLog(logFile, item.slug, ROOT, auditOpts);
       item.audit = {
         totalReads: audit.totalReads,
         classifications: audit.classifications,
         confoundFiles: audit.confoundFiles,
         violations: audit.violations,
         clean: audit.clean,
+        strictClean: audit.strictClean,
       };
-      if (!audit.clean) {
+      if (sterile && !audit.strictClean) {
+        process.stdout.write(`[warn]  ${item.slug} -> not strict-clean (confounds: ${audit.confoundFiles.length}, violations: ${audit.violations.length})\n`);
+      } else if (!audit.clean) {
         process.stdout.write(`[warn]  ${item.slug} -> isolation violation detected\n`);
       }
     } catch (auditErr) {
@@ -439,37 +626,47 @@ async function cmdRun(args) {
     await manifestWriter(manifest, batchFilePath);
   });
 
-  // 4. Run pool
+  // Run pool
   const runPool = createPool(concurrency);
   await runPool(tasks);
 
   process.stdout.write(`\nBatch run complete.\n`);
   printStatus(manifest);
 
-  // 5. Merge registry entries from pending JSON files
-  if (completedSlugs.length > 0) {
-    process.stdout.write(`\nMerging ${completedSlugs.length} exhibit(s) into registry...\n`);
-    const mergeResult = mergeRegistryEntries(completedSlugs, REGISTRY_PATH, PENDING_DIR, { batchId: manifest.batchId });
+  // For sterile batches: cmdRun is a producer and auditor only.
+  // No merge, no build. Use `cmdMerge --batch <id>` separately.
+  if (sterile) {
+    const completed = manifest.items.filter((i) => i.status === 'completed');
+    const strictCleanCount = completed.filter((i) => i.audit?.strictClean).length;
+    process.stdout.write(`\nSterile mode: ${completed.length} completed, ${strictCleanCount} strict-clean.\n`);
+    process.stdout.write(`Run merge separately: node scripts/batch.mjs merge --batch ${batchId}\n`);
+  } else {
+    // Legacy behavior: auto-merge and build
+    const completedSlugs = manifest.items
+      .filter((i) => i.status === 'completed')
+      .map((i) => i.slug);
 
-    if (mergeResult.merged.length > 0) {
-      process.stdout.write(`  Merged: ${mergeResult.merged.join(', ')}\n`);
-    }
-    if (mergeResult.skipped.length > 0) {
-      process.stdout.write(`  Skipped (already registered): ${mergeResult.skipped.join(', ')}\n`);
-    }
-    for (const err of mergeResult.errors) {
-      process.stdout.write(`  Error (${err.slug}): ${err.error}\n`);
-    }
-  }
+    if (completedSlugs.length > 0) {
+      process.stdout.write(`\nMerging ${completedSlugs.length} exhibit(s) into registry...\n`);
+      const mergeResult = mergeRegistryEntries(completedSlugs, REGISTRY_PATH, PENDING_DIR, { batchId: manifest.batchId });
 
-  // 6. Final build
-  if (completedSlugs.length > 0) {
-    process.stdout.write(`\nRunning final build validation...\n`);
-    try {
-      execSync('npm run build', { cwd: ROOT, stdio: 'pipe', timeout: 120_000 });
-      process.stdout.write(`Build passed.\n`);
-    } catch {
-      process.stdout.write(`Build failed. Check errors before deploying.\n`);
+      if (mergeResult.merged.length > 0) {
+        process.stdout.write(`  Merged: ${mergeResult.merged.join(', ')}\n`);
+      }
+      if (mergeResult.skipped.length > 0) {
+        process.stdout.write(`  Skipped (already registered): ${mergeResult.skipped.join(', ')}\n`);
+      }
+      for (const err of mergeResult.errors) {
+        process.stdout.write(`  Error (${err.slug}): ${err.error}\n`);
+      }
+
+      process.stdout.write(`\nRunning final build validation...\n`);
+      try {
+        execSync('npm run build', { cwd: ROOT, stdio: 'pipe', timeout: 120_000 });
+        process.stdout.write(`Build passed.\n`);
+      } catch {
+        process.stdout.write(`Build failed. Check errors before deploying.\n`);
+      }
     }
   }
   } finally {
@@ -484,17 +681,39 @@ async function cmdMerge(args) {
   const batchId = args.batch;
   const singleSlug = args.slug;
 
+  let manifest = null;
   let slugsToMerge = [];
+  let skippedNotClean = [];
 
   if (singleSlug) {
+    if (batchId) {
+      manifest = loadManifest(batchId);
+      // Enforce strict-clean gate for sterile batches even on single-slug merge
+      if (manifest.config?.sterile) {
+        const item = manifest.items.find((i) => i.slug === singleSlug);
+        if (item && !item.audit?.strictClean) {
+          process.stdout.write(`Rejected: ${singleSlug} is not strict-clean. Use batch-level merge or inspect audit.\n`);
+          return;
+        }
+      }
+    }
     slugsToMerge = [singleSlug];
   } else if (batchId) {
-    const manifest = loadManifest(batchId);
-    slugsToMerge = manifest.items
-      .filter((i) => i.status === 'completed')
-      .map((i) => i.slug);
+    manifest = loadManifest(batchId);
+    const sterile = !!manifest.config?.sterile;
+
+    // For sterile batches, only merge strict-clean completed items
+    slugsToMerge = [];
+    for (const item of manifest.items) {
+      if (item.status !== 'completed') continue;
+      if (sterile && !item.audit?.strictClean) {
+        skippedNotClean.push(item.slug);
+        continue;
+      }
+      slugsToMerge.push(item.slug);
+    }
   } else {
-    // Merge all files in .batch/pending/
+    // Merge all files in .batch/pending/ (legacy/manual mode, no hydration)
     if (existsSync(PENDING_DIR)) {
       slugsToMerge = readdirSync(PENDING_DIR)
         .filter((f) => f.endsWith('.json'))
@@ -502,9 +721,31 @@ async function cmdMerge(args) {
     }
   }
 
+  if (skippedNotClean.length > 0) {
+    process.stdout.write(`Skipped (not strict-clean): ${skippedNotClean.length} exhibit(s)\n`);
+    for (const s of skippedNotClean) {
+      process.stdout.write(`  ${s}\n`);
+    }
+  }
+
   if (slugsToMerge.length === 0) {
     process.stdout.write('No pending entries to merge.\n');
     return;
+  }
+
+  // Hydrate pending entries from manifest metadata (Batch 003+)
+  if (manifest?.config?.sterile) {
+    const itemMap = new Map(manifest.items.map((i) => [i.slug, i]));
+    for (const slug of slugsToMerge) {
+      const pendingPath = resolve(PENDING_DIR, `${slug}.json`);
+      if (!existsSync(pendingPath)) continue;
+      const data = JSON.parse(readFileSync(pendingPath, 'utf8'));
+      const item = itemMap.get(slug);
+      if (item) {
+        hydratePendingForMerge(data, item, manifest.config);
+        writeFileSync(pendingPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+      }
+    }
   }
 
   process.stdout.write(`Merging ${slugsToMerge.length} pending entry/entries into registry...\n`);
@@ -663,19 +904,22 @@ Commands:
   next       Advance to next queued item (manual paste mode)
 
 Options for generate:
-  --model <label>       Single model (e.g. "GPT-5.2")
+  --model <label>       Single model (e.g. "GPT-5.3 Codex")
   --count <n>           Number of exhibits for single model (default: 1)
   --models <list|all>   Comma-separated model labels, or "all"
   --per-model <n>       Exhibits per model for multi-model (default: 1)
-  --condition <A-E>     Experimental condition (A=control, B=stripped, C=anti-default, D=expanded, E=forced-iteration)
+  --condition <label>   Experimental condition (A-E for Batch 002, or Control-Sterile / Forced-Iteration for Batch 003)
+  --prompt <path>       Path to frozen prompt file (enables sterile mode, Batch 003+)
 
 Options for run:
   --batch <batchId>     Batch to run (required)
   --concurrency <n>     Max simultaneous agents (default: 3)
   --timeout <minutes>   Per-exhibit timeout (default: 10)
+                        (sterile batches skip auto-merge and build; use merge separately)
 
 Options for merge:
   --batch <batchId>     Merge all completed items from a batch
+                        (sterile batches: only strict-clean exhibits are merged)
   --slug <slug>         Merge a single pending entry
   (no args)             Merge all files in .batch/pending/
 
@@ -693,15 +937,29 @@ Options for next:
   --batch <batchId>     Batch to advance (required)
 
 Available models:
-${MODELS.map((m) => `  ${m.label}`).join('\n')}
+${MODELS.map((m) => `  ${m.label.padEnd(22)} (${m.modelId})`).join('\n')}
 
-Examples:
-  node scripts/batch.mjs generate --model "GPT-5.2" --count 10
-  node scripts/batch.mjs run --batch gpt52-10-20260225-a3f --concurrency 5
-  node scripts/batch.mjs merge --batch gpt52-10-20260225-a3f
+Batch 003 examples (sterile mode):
+  node scripts/batch.mjs generate \\
+    --models "Claude Opus 4.6,GPT-5.3 Codex,Gemini 3 Pro" \\
+    --per-model 60 \\
+    --condition Control-Sterile \\
+    --prompt prompts/batch003-control-v1.md
+
+  node scripts/batch.mjs generate \\
+    --models "Claude Opus 4.6,GPT-5.3 Codex,Gemini 3 Pro" \\
+    --per-model 60 \\
+    --condition Forced-Iteration \\
+    --prompt prompts/batch003-iteration-v1.md
+
+  node scripts/batch.mjs run --batch <id> --concurrency 3 --timeout 15
+  node scripts/batch.mjs merge --batch <id>
+
+Legacy examples:
+  node scripts/batch.mjs generate --model "GPT-5.3 Codex" --count 10
+  node scripts/batch.mjs run --batch gpt53codex-10-20260407-a3f --concurrency 5
   node scripts/batch.mjs merge --slug abc-123
   node scripts/batch.mjs status
-  node scripts/batch.mjs retry --batch gpt52-10-20260225-a3f
 `);
 }
 
