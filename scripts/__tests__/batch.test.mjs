@@ -305,6 +305,24 @@ describe('verifyPendingEntry', () => {
     expect(result.valid).toBe(false);
     expect(result.error).toContain('Slug mismatch');
   });
+
+  it('rejects oversized pending files (>1MB)', () => {
+    const huge = JSON.stringify({
+      slug: 'big',
+      title: 'x'.repeat(1_100_000),
+      description: 'test',
+      date: '2026-01-01',
+      entryPoint: '/exhibits/big/index.html',
+      published: true,
+      model: 'Test',
+      tool: 'cursor',
+      guardrails: true,
+    });
+    writeFileSync(join(tmpDir, 'big.json'), huge, 'utf8');
+    const result = verifyPendingEntry('big', tmpDir);
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('exceeds');
+  });
 });
 
 // ─── mergeRegistryEntries ────────────────────────────────
