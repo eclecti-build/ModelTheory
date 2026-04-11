@@ -496,24 +496,6 @@ When done, report:
 `;
 }
 
-// ─── Frozen Preamble (Batch 003+) ────────────────────────
-
-/**
- * Build a preamble from a frozen prompt template file.
- * Only {{slug}} and {{date}} are substituted. No dynamic content.
- *
- * @param {string} promptFilePath  Absolute path to the frozen prompt template
- * @param {string} slug            Exhibit slug
- * @param {string} date            ISO date string (YYYY-MM-DD)
- * @returns {string}  Substituted prompt text
- */
-export function buildFrozenPreamble(promptFilePath, slug, date) {
-  let text = readFileSync(promptFilePath, 'utf8');
-  text = text.replaceAll('{{slug}}', slug);
-  text = text.replaceAll('{{date}}', date);
-  return text;
-}
-
 // ─── Preamble Hash ───────────────────────────────────────
 
 /**
