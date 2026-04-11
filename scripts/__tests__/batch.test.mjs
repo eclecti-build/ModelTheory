@@ -14,6 +14,7 @@ import {
   createManifestWriter,
   auditAgentLog,
   classifyRead,
+  hydratePendingForMerge,
 } from '../batch-lib.mjs';
 
 // ─── Helpers ─────────────────────────────────────────────
@@ -722,5 +723,141 @@ describe('classifyRead', () => {
   it('classifies unrelated files as neutral', () => {
     expect(classifyRead('package.json', slug)).toBe('neutral');
     expect(classifyRead('README.md', slug)).toBe('neutral');
+  });
+});
+
+// ─── hydratePendingForMerge ─────────────────────────────
+
+describe('hydratePendingForMerge', () => {
+  const manifestItem = {
+    model: 'Claude',
+    modelVersion: 'Opus 4.6',
+    modelId: 'claude-opus-4-6',
+    contextWindow: 200000,
+    condition: 'Control-Sterile',
+  };
+
+  it('backfills top-level fields from manifest item', () => {
+    const data = { slug: 'test-hydrate' };
+    hydratePendingForMerge(data, manifestItem, {});
+    expect(data.model).toBe('Claude');
+    expect(data.modelVersion).toBe('Opus 4.6');
+    expect(data.tool).toBe('cursor');
+    expect(data.guardrails).toBe(true);
+  });
+
+  it('sets condition from manifestItem', () => {
+    const data = { slug: 'test-condition' };
+    hydratePendingForMerge(data, manifestItem, {});
+    expect(data.condition).toBe('Control-Sterile');
+  });
+
+  it('falls back to manifestConfig.condition when manifestItem has none', () => {
+    const itemNoCondition = { ...manifestItem, condition: undefined };
+    const data = { slug: 'test-fallback' };
+    hydratePendingForMerge(data, itemNoCondition, { condition: 'Forced-Iteration' });
+    expect(data.condition).toBe('Forced-Iteration');
+  });
+
+  it('sets condition to null when both sources lack it', () => {
+    const itemNoCondition = { ...manifestItem, condition: undefined };
+    const data = { slug: 'test-null-condition' };
+    hydratePendingForMerge(data, itemNoCondition, {});
+    expect(data.condition).toBe(null);
+  });
+
+  it('creates creation sub-object from scratch when undefined', () => {
+    const data = { slug: 'test-creation' };
+    hydratePendingForMerge(data, manifestItem, {});
+    expect(data.creation).toBeDefined();
+    expect(data.creation.modelId).toBe('claude-opus-4-6');
+    expect(data.creation.tool).toBe('cursor');
+    expect(data.creation.contextWindowSize).toBe(200000);
+  });
+
+  it('preserves existing creation fields while adding new ones', () => {
+    const data = {
+      slug: 'test-preserve',
+      creation: { turns: 5, contextUtilization: 42 },
+    };
+    hydratePendingForMerge(data, manifestItem, {});
+    expect(data.creation.turns).toBe(5);
+    expect(data.creation.contextUtilization).toBe(42);
+    expect(data.creation.modelId).toBe('claude-opus-4-6');
+    expect(data.creation.tool).toBe('cursor');
+    expect(data.creation.contextWindowSize).toBe(200000);
+  });
+
+  it('mutates the object in-place (same reference)', () => {
+    const data = { slug: 'test-mutation' };
+    const returned = hydratePendingForMerge(data, manifestItem, {});
+    expect(returned).toBe(data);
+  });
+
+  it('handles undefined manifestConfig gracefully', () => {
+    const itemNoCondition = { ...manifestItem, condition: undefined };
+    const data = { slug: 'test-no-config' };
+    expect(() => hydratePendingForMerge(data, itemNoCondition, undefined)).not.toThrow();
+    expect(data.condition).toBe(null);
+    expect(data.model).toBe('Claude');
+  });
+});
+
+// ─── buildPreamble: condition-specific ──────────────────
+
+describe('buildPreamble (condition-specific)', () => {
+  const baseItem = {
+    slug: 'test-exhibit',
+    model: 'Claude',
+    modelVersion: 'Opus 4.6',
+    modelId: 'claude-opus-4-6',
+    contextWindow: 200000,
+    date: '2026-04-11',
+    batchId: 'test-batch',
+  };
+
+  it('condition A (default): contains Available technologies and creative freedom', () => {
+    const preamble = buildPreamble({ ...baseItem, condition: 'A' });
+    expect(preamble).toContain('Available technologies');
+    expect(preamble).toContain('complete creative freedom');
+  });
+
+  it('condition B (stripped): contains standard web APIs, no creative freedom line', () => {
+    const preamble = buildPreamble({ ...baseItem, condition: 'B' });
+    expect(preamble).toContain('standard web APIs');
+    expect(preamble).not.toContain('complete creative freedom');
+  });
+
+  it('condition C (anti-default): contains Do NOT use Canvas 2D and dark backgrounds warning', () => {
+    const preamble = buildPreamble({ ...baseItem, condition: 'C' });
+    expect(preamble).toContain('Do NOT use Canvas 2D');
+    expect(preamble).toContain('Do NOT use dark backgrounds');
+  });
+
+  it('condition D (expanded): contains per-tech descriptions', () => {
+    const preamble = buildPreamble({ ...baseItem, condition: 'D' });
+    expect(preamble).toContain('GPU-accelerated');
+    expect(preamble).toContain('pixel manipulation');
+    expect(preamble).toContain('unique creative strengths');
+  });
+
+  it('condition E (forced iteration): contains Critical: Forced Iteration', () => {
+    const preamble = buildPreamble({ ...baseItem, condition: 'E' });
+    expect(preamble).toContain('Critical: Forced Iteration');
+    expect(preamble).toContain('Self-critique');
+    expect(preamble).toContain('Rebuild from scratch');
+  });
+
+  it('Control-Sterile falls through to default without crashing', () => {
+    const preamble = buildPreamble({ ...baseItem, condition: 'Control-Sterile' });
+    expect(preamble).toContain('Available technologies');
+    expect(preamble).toContain(`Slug: \`test-exhibit\``);
+    expect(preamble).toContain('complete creative freedom');
+  });
+
+  it('Forced-Iteration falls through to default and does NOT contain forced iteration block', () => {
+    const preamble = buildPreamble({ ...baseItem, condition: 'Forced-Iteration' });
+    expect(preamble).toContain('Available technologies');
+    expect(preamble).not.toContain('Critical: Forced Iteration');
   });
 });
