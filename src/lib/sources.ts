@@ -54,7 +54,7 @@ const sourceProfiles: SourceProfile[] = [
         details: [
           'Entry point: public/exhibits/{slug}/index.html',
           'All asset paths must be relative',
-          'iframe sandbox: allow-scripts allow-same-origin',
+          'iframe sandbox: allow-scripts',
           'No popups, external form submissions, or parent frame access',
           'Must set an explicit background color and design for fluid sizing',
         ],
@@ -95,7 +95,7 @@ const sourceProfiles: SourceProfile[] = [
         details: [
           'Entry point: public/exhibits/{slug}/index.html',
           'All asset paths must be relative',
-          'iframe sandbox: allow-scripts allow-same-origin',
+          'iframe sandbox: allow-scripts',
           'No popups, external form submissions, or parent frame access',
           'Must set an explicit background color and design for fluid sizing',
         ],
@@ -135,7 +135,7 @@ const sourceProfiles: SourceProfile[] = [
         details: [
           'Entry point: public/exhibits/{slug}/index.html',
           'All asset paths must be relative',
-          'iframe sandbox: allow-scripts allow-same-origin',
+          'iframe sandbox: allow-scripts',
           'No popups, external form submissions, or parent frame access',
           'Must set an explicit background color and design for fluid sizing',
         ],

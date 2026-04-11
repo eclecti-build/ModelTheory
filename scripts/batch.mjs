@@ -251,6 +251,14 @@ function launchAgent(item, timeoutMs, batchId, workspace) {
   const logStream = createWriteStream(logPath, { flags: 'w' });
   const startTime = new Date().toISOString();
   const cliModel = item.cliModel || item.modelId;
+  if (!/^[a-zA-Z0-9._:-]+$/.test(cliModel)) {
+    logStream.end();
+    throw new Error(`Invalid model ID "${cliModel}" — must match /^[a-zA-Z0-9._:-]+$/`);
+  }
+  if (!/^[a-z0-9-]+$/.test(item.slug)) {
+    logStream.end();
+    throw new Error(`Invalid slug "${item.slug}" — must match /^[a-z0-9-]+$/`);
+  }
   logStream.write(`[${startTime}] agent --print --force --trust --approve-mcps --model ${cliModel}\n`);
   logStream.write(`[${startTime}] slug: ${item.slug} | timeout: ${timeoutMs / 60000}min | cwd: ${agentCwd}\n---\n`);
 

@@ -6,7 +6,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 
 const CONTEXT_PATH = resolve('.cursor/dispatch-context.json');
 
@@ -21,15 +21,11 @@ function loadContext() {
   }
 }
 
-// ─── Shell helpers ─────────────────────────────────────
+// ─── Process helpers ──────────────────────────────────
 
-function shellEscape(str) {
-  return `'${String(str).replace(/'/g, "'\\''")}'`;
-}
-
-function run(command) {
+function run(args) {
   try {
-    const stdout = execSync(command, { encoding: 'utf8', timeout: 60000 });
+    const stdout = execFileSync(args[0], args.slice(1), { encoding: 'utf8', timeout: 60000 });
     return { ok: true, output: stdout.trimEnd() };
   } catch (err) {
     const output = (err.stdout || '') + (err.stderr || '');
@@ -95,35 +91,33 @@ function handleTool(name, params) {
 
     case 'exhibit_start_session': {
       if (!ctx?.slug) return { isError: true, content: [{ type: 'text', text: 'No slug in dispatch context. Run dispatch first.' }] };
-      const result = run(`node scripts/exhibit-session.mjs start --slug ${shellEscape(ctx.slug)}`);
+      const result = run(['node', 'scripts/exhibit-session.mjs', 'start', '--slug', ctx.slug]);
       return { isError: !result.ok, content: [{ type: 'text', text: result.output }] };
     }
 
     case 'exhibit_register': {
       if (!ctx) return { isError: true, content: [{ type: 'text', text: 'No dispatch context found. Run dispatch first.' }] };
-      const parts = ['node scripts/register-exhibit.mjs'];
-      parts.push(`--title ${shellEscape(params.title)}`);
-      parts.push(`--description ${shellEscape(params.description)}`);
-      if (params.tags) parts.push(`--tags ${shellEscape(params.tags)}`);
-      if (params.turns != null) parts.push(`--turns ${Number(params.turns)}`);
-      if (params.contextUtilization != null) parts.push(`--contextUtilization ${Number(params.contextUtilization)}`);
-      const result = run(parts.join(' '));
+      const args = ['node', 'scripts/register-exhibit.mjs', '--title', params.title, '--description', params.description];
+      if (params.tags) args.push('--tags', params.tags);
+      if (params.turns != null) args.push('--turns', String(Number(params.turns)));
+      if (params.contextUtilization != null) args.push('--contextUtilization', String(Number(params.contextUtilization)));
+      const result = run(args);
       return { isError: !result.ok, content: [{ type: 'text', text: result.output }] };
     }
 
     case 'exhibit_check_session': {
-      const result = run('node scripts/exhibit-session.mjs check');
+      const result = run(['node', 'scripts/exhibit-session.mjs', 'check']);
       return { isError: !result.ok, content: [{ type: 'text', text: result.output }] };
     }
 
     case 'exhibit_audit_reads': {
       if (!ctx?.slug) return { isError: true, content: [{ type: 'text', text: 'No slug in dispatch context. Run dispatch first.' }] };
-      const result = run(`node scripts/exhibit-audit-reads.mjs --slug ${shellEscape(ctx.slug)}`);
+      const result = run(['node', 'scripts/audit-reads.mjs', '--slug', ctx.slug]);
       return { isError: !result.ok, content: [{ type: 'text', text: result.output }] };
     }
 
     case 'exhibit_end_session': {
-      const result = run('node scripts/exhibit-session.mjs end');
+      const result = run(['node', 'scripts/exhibit-session.mjs', 'end']);
       return { isError: !result.ok, content: [{ type: 'text', text: result.output }] };
     }
 

@@ -91,17 +91,38 @@ export function buildRegistryBlock(data) {
     lines.push(`    condition: '${esc(data.condition)}',`);
   }
 
-  // Creation block
+  // Creation block — numeric fields are coerced to Number and validated
+  // to prevent injection of arbitrary code into the TypeScript registry.
   const c = data.creation;
   if (c) {
     lines.push('    creation: {');
     if (c.modelId) lines.push(`      modelId: '${esc(c.modelId)}',`);
-    if (c.turns !== undefined) lines.push(`      turns: ${c.turns},`);
+    if (c.turns !== undefined) {
+      const v = Number(c.turns);
+      if (!Number.isFinite(v) || v < 0) throw new Error(`Invalid creation.turns: ${c.turns}`);
+      lines.push(`      turns: ${v},`);
+    }
     if (c.tool) lines.push(`      tool: '${esc(c.tool)}',`);
-    if (c.contextWindowSize !== undefined) lines.push(`      contextWindowSize: ${c.contextWindowSize},`);
-    if (c.contextUtilization !== undefined) lines.push(`      contextUtilization: ${c.contextUtilization},`);
-    if (c.durationMinutes !== undefined) lines.push(`      durationMinutes: ${c.durationMinutes},`);
-    if (c.costUsd !== undefined) lines.push(`      costUsd: ${c.costUsd},`);
+    if (c.contextWindowSize !== undefined) {
+      const v = Number(c.contextWindowSize);
+      if (!Number.isFinite(v) || v < 0) throw new Error(`Invalid creation.contextWindowSize: ${c.contextWindowSize}`);
+      lines.push(`      contextWindowSize: ${v},`);
+    }
+    if (c.contextUtilization !== undefined) {
+      const v = Number(c.contextUtilization);
+      if (!Number.isFinite(v) || v < 0 || v > 100) throw new Error(`Invalid creation.contextUtilization: ${c.contextUtilization}`);
+      lines.push(`      contextUtilization: ${v},`);
+    }
+    if (c.durationMinutes !== undefined) {
+      const v = Number(c.durationMinutes);
+      if (!Number.isFinite(v) || v < 0) throw new Error(`Invalid creation.durationMinutes: ${c.durationMinutes}`);
+      lines.push(`      durationMinutes: ${v},`);
+    }
+    if (c.costUsd !== undefined) {
+      const v = Number(c.costUsd);
+      if (!Number.isFinite(v) || v < 0) throw new Error(`Invalid creation.costUsd: ${c.costUsd}`);
+      lines.push(`      costUsd: ${v},`);
+    }
     lines.push('    },');
   }
 
@@ -171,6 +192,12 @@ export function verifyPendingEntry(slug, pendingDir, options) {
 
   if (data.slug !== slug) {
     return { valid: false, error: `Slug mismatch: file is for "${data.slug}", expected "${slug}"` };
+  }
+
+  // Validate entryPoint to prevent arbitrary URL injection into iframe src
+  const expectedEntryPoint = `/exhibits/${slug}/index.html`;
+  if (data.entryPoint !== expectedEntryPoint) {
+    return { valid: false, error: `Invalid entryPoint "${data.entryPoint}" — must be "${expectedEntryPoint}"` };
   }
 
   return { valid: true, data };
@@ -362,8 +389,8 @@ ${techList}`;
 
   // -- Condition-specific: creative framing --
   const creativeFraming = condition === 'B'
-    ? 'A self-contained web experience rendered in a sandboxed iframe (`sandbox="allow-scripts allow-same-origin"`).'
-    : 'A self-contained web experience rendered in a sandboxed iframe (`sandbox="allow-scripts allow-same-origin"`). You have complete creative freedom. Build something original that represents your aesthetic, your ideas, your curiosity.';
+    ? 'A self-contained web experience rendered in a sandboxed iframe (`sandbox="allow-scripts"`).'
+    : 'A self-contained web experience rendered in a sandboxed iframe (`sandbox="allow-scripts"`). You have complete creative freedom. Build something original that represents your aesthetic, your ideas, your curiosity.';
 
   // -- Condition-specific: forced iteration block (E only) --
   const iterationBlock = condition === 'E' ? `
@@ -536,9 +563,14 @@ export function classifyRead(relativePath, slug, meta) {
   if (p === 'EXHIBIT_CONSTRAINTS.md') return 'allowed';
 
   // exhibits.ts special handling (must precede general src/lib/ check)
+  // Lines 1-63: type definitions (ExhibitCreation, Exhibit interfaces)
+  // Lines 65-68: section comment before data array
+  // Line 69+: export const exhibits = [...] (registry data — blocked)
+  // Boundary: 68 covers all types/comments, blocks exhibit data.
+  // Update if type definitions in exhibits.ts are extended past line 68.
   if (p === 'src/lib/exhibits.ts') {
     const range = meta?.readRange;
-    if (range && range.startLine <= 62 && range.endLine <= 62) return 'allowed';
+    if (range && range.startLine <= 68 && range.endLine <= 68) return 'allowed';
     return 'contamination';
   }
 

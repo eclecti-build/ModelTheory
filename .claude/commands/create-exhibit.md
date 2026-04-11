@@ -62,8 +62,8 @@ Build a self-contained web experience. You have **complete creative freedom** â€
 
 ## Technical Context
 
-- Your exhibit renders in an iframe with `sandbox="allow-scripts allow-same-origin"`
-- You have access to: full DOM, Canvas 2D/WebGL, Web Audio, CSS animations, localStorage, fetch, Web Workers
+- Your exhibit renders in an iframe with `sandbox="allow-scripts"`
+- You have access to: full DOM, Canvas 2D/WebGL, Web Audio, CSS animations, fetch, Web Workers
 - You cannot: open popups, navigate away from the page, access the parent frame, submit forms externally
 - The iframe is ~100% width with min-height 70vh â€” design responsively
 - External CDN resources (fonts, libraries) are allowed but the exhibit should work without them if possible

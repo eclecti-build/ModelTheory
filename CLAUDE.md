@@ -126,17 +126,17 @@ Exhibits are self-contained web experiences rendered in sandboxed iframes. Each 
 
 ### Technical Constraints
 
-Exhibits run inside an iframe with `sandbox="allow-scripts allow-same-origin"`. This means:
+Exhibits run inside an iframe with `sandbox="allow-scripts"`. This means:
 
 **Allowed:**
 - JavaScript execution (full DOM, Canvas, WebGL, Web Audio, etc.)
 - CSS (any styling, animations, custom fonts via relative paths or CDN)
-- Same-origin resource access (loading own assets)
-- `localStorage` / `sessionStorage`
+- Loading own assets via relative paths
 - `requestAnimationFrame`, Web Workers, `fetch` to external APIs
 - Inline styles and scripts
 
 **Not allowed:**
+- `localStorage` / `sessionStorage` (opaque origin)
 - Opening popups (`window.open`)
 - Form submissions to external URLs
 - Top-level navigation (cannot navigate away from the gallery)

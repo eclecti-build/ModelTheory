@@ -77,6 +77,10 @@ function main() {
   }
 
   const entryPoint = args.entryPoint || `/exhibits/${slug}/index.html`;
+  const expectedEntryPoint = `/exhibits/${slug}/index.html`;
+  if (entryPoint !== expectedEntryPoint) {
+    throw new Error(`Invalid --entryPoint "${entryPoint}" — must be "${expectedEntryPoint}"`);
+  }
   const modelVersion = resolve_(args, 'modelVersion', ctx);
   const thumbnail = args.thumbnail;
   const published = args.published ? args.published === 'true' : true;
@@ -148,12 +152,27 @@ function main() {
   if (hasCreation) {
     lines.push('    creation: {');
     if (modelId) lines.push(`      modelId: '${esc(modelId)}',`);
-    if (turns !== undefined) lines.push(`      turns: ${turns},`);
+    if (turns !== undefined) {
+      if (!Number.isFinite(turns) || turns < 0) throw new Error(`Invalid --turns: ${args.turns}`);
+      lines.push(`      turns: ${turns},`);
+    }
     lines.push(`      tool: '${esc(creationTool)}',`);
-    if (contextWindowSize !== undefined) lines.push(`      contextWindowSize: ${contextWindowSize},`);
-    if (contextUtilization !== undefined) lines.push(`      contextUtilization: ${contextUtilization},`);
-    if (durationMinutes !== undefined) lines.push(`      durationMinutes: ${durationMinutes},`);
-    if (costUsd !== undefined) lines.push(`      costUsd: ${costUsd},`);
+    if (contextWindowSize !== undefined) {
+      if (!Number.isFinite(contextWindowSize) || contextWindowSize < 0) throw new Error(`Invalid --contextWindowSize: ${args.contextWindowSize}`);
+      lines.push(`      contextWindowSize: ${contextWindowSize},`);
+    }
+    if (contextUtilization !== undefined) {
+      if (!Number.isFinite(contextUtilization) || contextUtilization < 0 || contextUtilization > 100) throw new Error(`Invalid --contextUtilization: ${args.contextUtilization}`);
+      lines.push(`      contextUtilization: ${contextUtilization},`);
+    }
+    if (durationMinutes !== undefined) {
+      if (!Number.isFinite(durationMinutes) || durationMinutes < 0) throw new Error(`Invalid --durationMinutes: ${args.durationMinutes}`);
+      lines.push(`      durationMinutes: ${durationMinutes},`);
+    }
+    if (costUsd !== undefined) {
+      if (!Number.isFinite(costUsd) || costUsd < 0) throw new Error(`Invalid --costUsd: ${args.costUsd}`);
+      lines.push(`      costUsd: ${costUsd},`);
+    }
     lines.push('    },');
   }
 
