@@ -200,7 +200,7 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
               className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-700 ${
                 iframeLoaded ? 'opacity-100' : 'opacity-0'
               }`}
-              sandbox="allow-scripts"
+              sandbox="allow-scripts allow-same-origin"
               onLoad={() => setIframeLoaded(true)}
               title={`${exhibit.title} preview`}
               aria-hidden="true"

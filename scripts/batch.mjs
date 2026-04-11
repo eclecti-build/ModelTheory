@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os';
 import {
   createPool,
   buildPreamble as buildPreambleLib,
-  buildFrozenPreamble,
   preambleHash as computePreambleHash,
   verifyPendingEntry,
   mergeRegistryEntries,
@@ -336,6 +335,13 @@ function cmdGenerate(args) {
       `and shuffled tech lists that would invalidate experiment controls.`
     );
   }
+  // Sterile mode (--prompt) requires --condition for downstream analysis
+  if (promptArg && !conditionArg) {
+    throw new Error(
+      `--prompt requires --condition. Sterile batches without an explicit condition ` +
+      `will have all exhibits rejected at merge time.`
+    );
+  }
 
   let assignments = [];
 
@@ -514,6 +520,20 @@ async function cmdRun(args) {
     process.stdout.write('CLAUDE.md temporarily hidden for batch isolation.\n');
   }
 
+  // Also hide .cursorrules (Cursor Agent CLI may auto-load from project root regardless of cwd)
+  const cursorrulePath = resolve(ROOT, '.cursorrules');
+  const cursorruleBackup = resolve(ROOT, '.cursorrules.batch-backup');
+  let cursorruleMoved = false;
+  if (existsSync(cursorruleBackup) && !existsSync(cursorrulePath)) {
+    renameSync(cursorruleBackup, cursorrulePath);
+    process.stdout.write('Restored .cursorrules from stale backup.\n');
+  }
+  if (existsSync(cursorrulePath)) {
+    renameSync(cursorrulePath, cursorruleBackup);
+    cursorruleMoved = true;
+    process.stdout.write('.cursorrules temporarily hidden for batch isolation.\n');
+  }
+
   try {
   const queued = manifest.items.filter((i) => i.status === 'queued');
   if (queued.length === 0) {
@@ -529,6 +549,7 @@ async function cmdRun(args) {
 
   // Load frozen prompt template for sterile mode
   const constraintsPath = resolve(ROOT, BATCH003_CONSTRAINTS_FILE);
+  let verifiedPromptTemplate = null;
   if (sterile) {
     const promptFile = manifest.config.promptFile;
     if (!promptFile) throw new Error('Sterile batch missing config.promptFile');
@@ -539,7 +560,10 @@ async function cmdRun(args) {
 
     // Verify prompt and constraints haven't changed since manifest generation
     const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
-    const currentPromptHash = sha256(readFileSync(resolve(ROOT, promptFile), 'utf8'));
+    const promptContent = readFileSync(resolve(ROOT, promptFile), 'utf8');
+    const currentPromptHash = sha256(promptContent);
+    // Cache verified template for per-item substitution (prevents mid-run prompt drift)
+    verifiedPromptTemplate = promptContent;
     if (currentPromptHash !== manifest.config.promptHash) {
       throw new Error(
         `Prompt file has changed since manifest was generated.\n` +
@@ -601,8 +625,8 @@ async function cmdRun(args) {
     let workspace = null;
 
     if (sterile) {
-      // Build substituted prompt from frozen template
-      const substituted = buildFrozenPreamble(resolve(ROOT, manifest.config.promptFile), item.slug, today);
+      // Substitute slug/date into cached (hash-verified) prompt template
+      const substituted = verifiedPromptTemplate.replaceAll('{{slug}}', item.slug).replaceAll('{{date}}', today);
       item.preambleHash = computePreambleHash(substituted);
 
       // Also write to .batch/preambles/ for archival
@@ -738,6 +762,10 @@ async function cmdRun(args) {
       renameSync(claudeMdBackup, claudeMdPath);
       process.stdout.write('CLAUDE.md restored.\n');
     }
+    if (cursorruleMoved && existsSync(cursorruleBackup)) {
+      renameSync(cursorruleBackup, cursorrulePath);
+      process.stdout.write('.cursorrules restored.\n');
+    }
   }
 }
 
@@ -800,6 +828,7 @@ async function cmdMerge(args) {
   // Hydrate pending entries from manifest metadata (Batch 003+)
   if (manifest?.config?.sterile) {
     const itemMap = new Map(manifest.items.map((i) => [i.slug, i]));
+    const conditionRejected = [];
     for (const slug of slugsToMerge) {
       const pendingPath = resolve(PENDING_DIR, `${slug}.json`);
       if (!existsSync(pendingPath)) continue;
@@ -807,10 +836,18 @@ async function cmdMerge(args) {
       const item = itemMap.get(slug);
       if (item) {
         hydratePendingForMerge(data, item, manifest.config);
+        if (!data.condition) {
+          conditionRejected.push(slug);
+        }
         writeFileSync(pendingPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
       } else {
         process.stdout.write(`[warn] No manifest entry found for ${slug}, skipping hydration\n`);
       }
+    }
+    // Reject exhibits with missing condition (critical for downstream analysis)
+    if (conditionRejected.length > 0) {
+      slugsToMerge = slugsToMerge.filter((s) => !conditionRejected.includes(s));
+      process.stdout.write(`Rejected ${conditionRejected.length} exhibit(s) with missing condition: ${conditionRejected.join(', ')}\n`);
     }
   }
 
