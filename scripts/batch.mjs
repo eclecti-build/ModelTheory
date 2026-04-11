@@ -26,17 +26,18 @@ const PREAMBLE_PATH = resolve(ROOT, 'AGENT_PROMPT_PREAMBLE.md');
 const BATCH003_CONSTRAINTS_FILE = 'prompts/batch003-constraints.md';
 
 // ─── Model Rolodex ─────────────────────────────────────
-// Same models as dispatch.mjs. `modelId` is passed to `agent --model`.
+// `modelId` is the canonical research identifier stored in exhibit metadata.
+// `cliModel` is the Cursor Agent CLI model name passed to `agent --model`.
 
 const MODELS = [
-  { label: 'Claude Sonnet 4.6',  model: 'Claude',   modelVersion: 'Sonnet 4.6',  modelId: 'sonnet-4.6',              contextWindow: 200000  },
-  { label: 'Claude Opus 4.6',    model: 'Claude',   modelVersion: 'Opus 4.6',    modelId: 'opus-4.6',                contextWindow: 200000  },
-  { label: 'GPT-5.3 Codex',      model: 'GPT',      modelVersion: '5.3 Codex',    modelId: 'gpt-5.3-codex',           contextWindow: 1000000 },
-  { label: 'GPT-5.2',            model: 'GPT',      modelVersion: '5.2',          modelId: 'gpt-5.2',                 contextWindow: 1000000 },
-  { label: 'Gemini 3 Pro',       model: 'Gemini',   modelVersion: '3 Pro',        modelId: 'gemini-3-pro',            contextWindow: 1000000 },
-  { label: 'Gemini 3 Flash',     model: 'Gemini',   modelVersion: '3 Flash',      modelId: 'gemini-3-flash',          contextWindow: 200000  },
-  { label: 'Kimi K2.5',          model: 'Kimi',     modelVersion: 'K2.5',         modelId: 'kimi-k2.5',               contextWindow: 131072  },
-  { label: 'Grok',               model: 'Grok',     modelVersion: '',             modelId: 'grok',                    contextWindow: 131072  },
+  { label: 'Claude Sonnet 4.6',  model: 'Claude',   modelVersion: 'Sonnet 4.6',  modelId: 'sonnet-4.6',    cliModel: 'claude-4.6-sonnet-medium',  contextWindow: 200000  },
+  { label: 'Claude Opus 4.6',    model: 'Claude',   modelVersion: 'Opus 4.6',    modelId: 'opus-4.6',      cliModel: 'claude-4.6-opus-high',      contextWindow: 200000  },
+  { label: 'GPT-5.3 Codex',      model: 'GPT',      modelVersion: '5.3 Codex',   modelId: 'gpt-5.3-codex', cliModel: 'gpt-5.3-codex',             contextWindow: 1000000 },
+  { label: 'GPT-5.2',            model: 'GPT',      modelVersion: '5.2',         modelId: 'gpt-5.2',       cliModel: 'gpt-5.2',                   contextWindow: 1000000 },
+  { label: 'Gemini 3 Pro',       model: 'Gemini',   modelVersion: '3 Pro',       modelId: 'gemini-3-pro',  cliModel: 'gemini-3.1-pro',            contextWindow: 1000000 },
+  { label: 'Gemini 3 Flash',     model: 'Gemini',   modelVersion: '3 Flash',     modelId: 'gemini-3-flash',cliModel: 'gemini-3-flash',            contextWindow: 200000  },
+  { label: 'Kimi K2.5',          model: 'Kimi',     modelVersion: 'K2.5',        modelId: 'kimi-k2.5',     cliModel: 'kimi-k2.5',                 contextWindow: 131072  },
+  { label: 'Grok',               model: 'Grok',     modelVersion: '',            modelId: 'grok',          cliModel: 'grok-4-20',                 contextWindow: 131072  },
 ];
 
 // ─── Arg parsing ───────────────────────────────────────
@@ -249,14 +250,15 @@ function launchAgent(item, timeoutMs, batchId, workspace) {
   const logPath = resolve(logDir, `${item.slug}.log`);
   const logStream = createWriteStream(logPath, { flags: 'w' });
   const startTime = new Date().toISOString();
-  logStream.write(`[${startTime}] agent --print --force --trust --approve-mcps --model ${item.modelId}\n`);
+  const cliModel = item.cliModel || item.modelId;
+  logStream.write(`[${startTime}] agent --print --force --trust --approve-mcps --model ${cliModel}\n`);
   logStream.write(`[${startTime}] slug: ${item.slug} | timeout: ${timeoutMs / 60000}min | cwd: ${agentCwd}\n---\n`);
 
   return new Promise((resolve_, reject) => {
     const child = spawn('agent', [
       '--print', '--force', '--trust', '--approve-mcps',
       '--output-format', 'stream-json', '--stream-partial-output',
-      '--model', item.modelId, prompt,
+      '--model', cliModel, prompt,
     ], {
       cwd: agentCwd,
       shell: true,
@@ -400,6 +402,7 @@ function cmdGenerate(args) {
       model: entry.model,
       modelVersion: entry.modelVersion,
       modelId: entry.modelId,
+      cliModel: entry.cliModel || entry.modelId,
       contextWindow: entry.contextWindow,
       condition: conditionArg || null,
       status: 'queued',
@@ -998,7 +1001,7 @@ function cmdNext(args) {
   process.stdout.write(`  Model:   ${next.model} ${next.modelVersion}\n`);
   process.stdout.write(`  Context: ${next.contextWindow.toLocaleString()} tokens\n`);
   process.stdout.write(`  Files:   AGENT_PROMPT_PREAMBLE.md, .cursor/dispatch-context.json\n`);
-  process.stdout.write(`\nRun: agent --print --force --trust --approve-mcps --model ${next.modelId} "Read AGENT_PROMPT_PREAMBLE.md and follow it exactly."\n`);
+  process.stdout.write(`\nRun: agent --print --force --trust --approve-mcps --model ${next.cliModel || next.modelId} "Read AGENT_PROMPT_PREAMBLE.md and follow it exactly."\n`);
   process.stdout.write(`After it completes, run: node scripts/batch.mjs merge --slug ${next.slug}\n`);
   process.stdout.write(`Then: node scripts/batch.mjs next --batch ${batchId}\n\n`);
 }

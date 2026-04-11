@@ -252,7 +252,11 @@ export function mergeRegistryEntries(slugs, registryPath, pendingDir, options) {
   // Write all blocks in one atomic operation
   if (blocks.length > 0) {
     const insertion = '\n' + blocks.join('\n') + '\n';
-    const output = source.replace(/\n\];\n/, `${insertion}];\n`);
+    // Handle both Unix (\n) and Windows (\r\n) line endings
+    const output = source.replace(/\r?\n\];\r?\n/, `${insertion}];\n`);
+    if (output === source) {
+      throw new Error('Registry merge failed: could not find insertion point (];\\ pattern) in exhibits.ts');
+    }
     writeFileSync(registryPath, output, 'utf8');
   }
 

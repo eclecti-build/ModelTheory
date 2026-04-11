@@ -55,6 +55,9 @@ export interface Exhibit {
   /** Batch run identifier (e.g. "claudeopus46-48-20260225-334") */
   batchId?: string;
 
+  /** Experimental condition label (e.g. "Control-Sterile", "Forced-Iteration") */
+  condition?: string;
+
   /** Creation session metrics (token usage, cost, tool) */
   creation?: ExhibitCreation;
 }
