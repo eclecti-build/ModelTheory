@@ -24377,10 +24377,12 @@ export const exhibits: Exhibit[] = [
 
 // ─── Batch Group Utilities ─────────────────────────────
 
-export type BatchGroup = 'original' | 'batch-001' | 'batch-002' | 'mixed';
+export type BatchGroup = 'original' | 'batch-001' | 'batch-002' | 'batch-003' | 'mixed';
 
 export function getBatchGroup(exhibit: Exhibit): BatchGroup {
   if (!exhibit.batchId) return 'original';
+  if (exhibit.batchId.startsWith('multi-condControl-Sterile') ||
+      exhibit.batchId.startsWith('multi-condForced-Iteration')) return 'batch-003';
   if (exhibit.batchId.startsWith('multi-cond')) return 'batch-002';
   if (exhibit.batchId.startsWith('multi-')) return 'mixed';
   return 'batch-001';
@@ -24391,6 +24393,7 @@ export function getBatchLabel(group: BatchGroup): string {
     case 'original': return 'Original';
     case 'batch-001': return 'Batch 001';
     case 'batch-002': return 'Batch 002';
+    case 'batch-003': return 'Batch 003';
     case 'mixed': return 'Mixed';
   }
 }

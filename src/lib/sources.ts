@@ -124,6 +124,55 @@ const sourceProfiles: SourceProfile[] = [
     ],
   },
   {
+    group: 'batch-003',
+    label: 'Batch 003',
+    description:
+      'Sterile workspace study. 360 exhibits across 3 models and 2 conditions, testing forced iteration vs. control in isolated temp directories.',
+    constraints: [
+      {
+        name: 'Sterile Workspace',
+        summary: 'Each agent runs in an empty temp directory with only four paths visible.',
+        details: [
+          'Workspace contains only: constraints.md, prompt.md, exhibits/<slug>/, pending/<slug>.json',
+          'No gallery shell, .cursorrules, CLAUDE.md, node_modules, or .batch history',
+          'Results copied back to project root after agent completes',
+          'Workspace deleted after each run',
+        ],
+      },
+      {
+        name: 'Frozen Prompts',
+        summary: 'Two prompt templates (control and forced-iteration), committed and hashed before generation.',
+        details: [
+          'No model name, version, or ID in the prompt',
+          'No technology list (eliminates list-ordering confound)',
+          'Only {{slug}} and {{date}} are substituted per exhibit',
+          'Template hash stored in manifest config for provenance',
+        ],
+      },
+      {
+        name: 'Two Conditions',
+        summary: 'Control-Sterile (baseline) and Forced-Iteration (self-critique then rebuild).',
+        details: [
+          'Control-Sterile: standard creative prompt, no tech list, no model identity',
+          'Forced-Iteration: same as control plus mandatory self-critique and rebuild from scratch',
+          'Condition stored explicitly in exhibit.condition field',
+          '60 clean exhibits per model per condition (3 models x 2 conditions = 6 cells)',
+        ],
+      },
+      {
+        name: 'Technical Sandbox',
+        summary: 'Same iframe sandbox as all batches.',
+        details: [
+          'Entry point: public/exhibits/{slug}/index.html',
+          'All asset paths must be relative',
+          'iframe sandbox: allow-scripts',
+          'No popups, external form submissions, or parent frame access',
+          'Must set an explicit background color and design for fluid sizing',
+        ],
+      },
+    ],
+  },
+  {
     group: 'mixed',
     label: 'Mixed',
     description:
