@@ -363,9 +363,9 @@ function cmdGenerate(args) {
   }
 
   let assignments = [];
+  let selectedModels;
 
   if (modelsArg) {
-    let selectedModels;
     if (modelsArg === 'all') {
       selectedModels = [...MODELS];
     } else {
