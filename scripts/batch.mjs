@@ -28,6 +28,15 @@ const BATCH003_CONSTRAINTS_FILE = 'prompts/batch003-constraints.md';
 // ─── Model Rolodex ─────────────────────────────────────
 // `modelId` is the canonical research identifier stored in exhibit metadata.
 // `cliModel` is the Cursor Agent CLI model name passed to `agent --model`.
+//
+// Pinning caveat (Batch 003):
+//   These are floating aliases routed through the Cursor Agent CLI, not
+//   provider-pinned snapshot IDs (e.g. claude-opus-4-6-20250514). The CLI
+//   is an opaque intermediary; we cannot verify or control the exact
+//   provider-side model endpoint it resolves to. For reproducibility we
+//   record: (1) the cliModel string, (2) the Cursor CLI build version
+//   (`config.cursorVersion`), and (3) per-item execution timestamps.
+//   A future batch may use direct provider APIs to obtain date-pinned IDs.
 
 const MODELS = [
   { label: 'Claude Sonnet 4.6',  model: 'Claude',   modelVersion: 'Sonnet 4.6',  modelId: 'sonnet-4.6',    cliModel: 'claude-4.6-sonnet-medium',  contextWindow: 200000  },
@@ -469,6 +478,20 @@ function cmdGenerate(args) {
       config.cursorVersion = 'unknown';
     }
     config.samplingNote = 'Cursor Agent CLI does not expose sampling parameters. Default sampling used for all exhibits.';
+    // Model-pinning provenance: record the full rolodex snapshot so reviewers
+    // can see exactly which aliases were available and which were selected.
+    config.modelPinning = {
+      method: 'cursor-cli-alias',
+      note: 'Model IDs are floating aliases routed through the Cursor Agent CLI. '
+          + 'We cannot verify the provider-side snapshot these resolve to. '
+          + 'Cursor CLI version and per-item timestamps are the best available provenance.',
+      rolodex: selectedModels.map((m) => ({
+        label: m.label,
+        modelId: m.modelId,
+        cliModel: m.cliModel,
+        contextWindow: m.contextWindow,
+      })),
+    };
     // Extractor hash for provenance
     const extractorPath = resolve(ROOT, 'scripts', 'analyze-exhibit.mjs');
     if (existsSync(extractorPath)) {
@@ -585,20 +608,18 @@ async function cmdRun(args) {
     }
     const constraintsFile = manifest.config.constraintsFile;
     if (!constraintsFile) throw new Error('Sterile batch missing config.constraintsFile');
-    if (constraintsFile) {
-      const constraintsFullPath = resolve(ROOT, constraintsFile);
-      if (!existsSync(constraintsFullPath)) {
-        throw new Error(`Constraints file not found: ${constraintsFile}`);
-      }
-      const currentConstraintsHash = sha256(readFileSync(constraintsFullPath, 'utf8'));
-      if (currentConstraintsHash !== manifest.config.constraintsHash) {
-        throw new Error(
-          `Constraints file has changed since manifest was generated.\n` +
-          `  Expected hash: ${manifest.config.constraintsHash.slice(0, 16)}...\n` +
-          `  Current hash:  ${currentConstraintsHash.slice(0, 16)}...\n` +
-          `Re-generate the manifest or restore the original constraints file.`
-        );
-      }
+    const constraintsFullPath = resolve(ROOT, constraintsFile);
+    if (!existsSync(constraintsFullPath)) {
+      throw new Error(`Constraints file not found: ${constraintsFile}`);
+    }
+    const currentConstraintsHash = sha256(readFileSync(constraintsFullPath, 'utf8'));
+    if (currentConstraintsHash !== manifest.config.constraintsHash) {
+      throw new Error(
+        `Constraints file has changed since manifest was generated.\n` +
+        `  Expected hash: ${manifest.config.constraintsHash.slice(0, 16)}...\n` +
+        `  Current hash:  ${currentConstraintsHash.slice(0, 16)}...\n` +
+        `Re-generate the manifest or restore the original constraints file.`
+      );
     }
   }
 
@@ -770,12 +791,24 @@ async function cmdRun(args) {
   }
   } finally {
     if (claudeMdMoved && existsSync(claudeMdBackup)) {
-      renameSync(claudeMdBackup, claudeMdPath);
-      process.stdout.write('CLAUDE.md restored.\n');
+      try {
+        renameSync(claudeMdBackup, claudeMdPath);
+        process.stdout.write('CLAUDE.md restored.\n');
+      } catch (err) {
+        process.stderr.write(`[CRITICAL] Failed to restore CLAUDE.md from backup: ${err.message}\n`);
+        process.stderr.write(`  Backup location: ${claudeMdBackup}\n`);
+        process.stderr.write(`  Restore manually: rename .CLAUDE.md.batch-backup -> CLAUDE.md\n`);
+      }
     }
     if (cursorruleMoved && existsSync(cursorruleBackup)) {
-      renameSync(cursorruleBackup, cursorrulePath);
-      process.stdout.write('.cursorrules restored.\n');
+      try {
+        renameSync(cursorruleBackup, cursorrulePath);
+        process.stdout.write('.cursorrules restored.\n');
+      } catch (err) {
+        process.stderr.write(`[CRITICAL] Failed to restore .cursorrules from backup: ${err.message}\n`);
+        process.stderr.write(`  Backup location: ${cursorruleBackup}\n`);
+        process.stderr.write(`  Restore manually: rename .cursorrules.batch-backup -> .cursorrules\n`);
+      }
     }
   }
 }
@@ -840,10 +873,18 @@ async function cmdMerge(args) {
   if (manifest?.config?.sterile) {
     const itemMap = new Map(manifest.items.map((i) => [i.slug, i]));
     const conditionRejected = [];
+    const hydrationFailed = [];
     for (const slug of slugsToMerge) {
       const pendingPath = resolve(PENDING_DIR, `${slug}.json`);
       if (!existsSync(pendingPath)) continue;
-      const data = JSON.parse(readFileSync(pendingPath, 'utf8'));
+      let data;
+      try {
+        data = JSON.parse(readFileSync(pendingPath, 'utf8'));
+      } catch (err) {
+        process.stderr.write(`[error] Corrupted pending JSON for ${slug}: ${err.message}\n`);
+        hydrationFailed.push(slug);
+        continue;
+      }
       const item = itemMap.get(slug);
       if (item) {
         hydratePendingForMerge(data, item, manifest.config);
@@ -854,6 +895,10 @@ async function cmdMerge(args) {
       } else {
         process.stdout.write(`[warn] No manifest entry found for ${slug}, skipping hydration\n`);
       }
+    }
+    if (hydrationFailed.length > 0) {
+      slugsToMerge = slugsToMerge.filter((s) => !hydrationFailed.includes(s));
+      process.stdout.write(`Skipped ${hydrationFailed.length} exhibit(s) with corrupted pending JSON: ${hydrationFailed.join(', ')}\n`);
     }
     // Reject exhibits with missing condition (critical for downstream analysis)
     if (conditionRejected.length > 0) {
