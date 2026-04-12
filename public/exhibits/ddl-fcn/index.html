@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Function Garden</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="DDL function playground">
+      <header class="top">
+        <div class="brand">
+          <div class="mark" aria-hidden="true"></div>
+          <div>
+            <div class="title">Function Garden</div>
+            <div class="subtitle">Type a function. Grow a shape.</div>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="btnExample" class="btn" type="button">Load example</button>
+          <button id="btnRandom" class="btn" type="button">Shuffle</button>
+          <button id="btnResetView" class="btn btn-quiet" type="button">Recenter</button>
+        </div>
+      </header>
+
+      <section class="grid" aria-label="Editor and visualization">
+        <section class="panel editor" aria-label="DDL editor">
+          <div class="panelHead">
+            <div class="panelTitle">DDL</div>
+            <div class="panelMeta">
+              <span class="pill" id="pillStatus">Ready</span>
+              <span class="pill pill-quiet" id="pillSeed" title="Deterministic seed from your text">seed: 0</span>
+            </div>
+          </div>
+
+          <label class="srOnly" for="ddlInput">SQL input</label>
+          <textarea
+            id="ddlInput"
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="off"
+            wrap="off"
+            aria-describedby="helpText"
+          ></textarea>
+
+          <div class="help" id="helpText">
+            No database here. This is a toy parser. It likes <code>CREATE FUNCTION</code>.
+          </div>
+
+          <div class="miniRow" aria-label="Parsed function summary">
+            <div class="miniCard">
+              <div class="miniK">name</div>
+              <div class="miniV" id="outName">-</div>
+            </div>
+            <div class="miniCard">
+              <div class="miniK">args</div>
+              <div class="miniV" id="outArgs">-</div>
+            </div>
+            <div class="miniCard">
+              <div class="miniK">returns</div>
+              <div class="miniV" id="outReturns">-</div>
+            </div>
+            <div class="miniCard">
+              <div class="miniK">traits</div>
+              <div class="miniV" id="outTraits">-</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel viz" aria-label="Canvas visualization">
+          <div class="panelHead">
+            <div class="panelTitle">Garden</div>
+            <div class="panelMeta">
+              <button id="btnPause" class="btn btn-quiet" type="button" aria-pressed="false">Pause</button>
+              <button id="btnCopy" class="btn btn-quiet" type="button">Copy seed</button>
+            </div>
+          </div>
+
+          <div class="stage" id="stage">
+            <canvas id="canvas" aria-label="Generated drawing"></canvas>
+            <div class="hud" aria-hidden="true">
+              <div class="hudLine" id="hudLine1"></div>
+              <div class="hudLine" id="hudLine2"></div>
+            </div>
+          </div>
+
+          <div class="foot">
+            <div class="hint">
+              Tip: change volatility words like <code>IMMUTABLE</code> or <code>VOLATILE</code>.
+            </div>
+            <div class="hint">
+              Tip: add arguments. More commas, more branches.
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <footer class="bottom">
+        <div class="fine">
+          Your text is stored locally in this browser tab. Nothing is uploaded.
+        </div>
+        <div class="fine">
+          Made for an iframe. No popups. No navigation.
+        </div>
+      </footer>
+    </main>
+
+    <script src="./script.js" defer></script>
+  </body>
+</html>

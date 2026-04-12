@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Syntactic Divination</title>
+    <style>
+        :root {
+            --bg-color: #050505;
+            --text-color: #e0e0e0;
+            --accent-color: #ff3366;
+            --card-bg: rgba(20, 20, 25, 0.8);
+            --border-glow: rgba(255, 51, 102, 0.5);
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            perspective: 1200px;
+        }
+
+        .noise-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+            z-index: 50;
+            opacity: 0.15;
+            mix-blend-mode: overlay;
+        }
+
+        .card-container {
+            width: 320px;
+            height: 480px;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.1s ease-out;
+            cursor: pointer;
+        }
+
+        .card {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: var(--card-bg);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 12px;
+            padding: 30px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.8), inset 0 0 0 1px rgba(255,255,255,0.05);
+            backdrop-filter: blur(10px);
+            transform-style: preserve-3d;
+            transition: box-shadow 0.3s ease;
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: -2px; left: -2px; right: -2px; bottom: -2px;
+            background: linear-gradient(45deg, transparent 40%, var(--accent-color) 50%, transparent 60%);
+            border-radius: 14px;
+            z-index: -1;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+            filter: blur(8px);
+        }
+
+        .card-container:hover .card::before {
+            opacity: 0.7;
+        }
+
+        .card-container:hover .card {
+            box-shadow: 0 30px 60px rgba(0,0,0,0.9), 0 0 40px var(--border-glow);
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            opacity: 0.5;
+            letter-spacing: 2px;
+            transform: translateZ(20px);
+        }
+
+        .symbol-container {
+            flex-grow: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 5rem;
+            transform: translateZ(50px);
+            text-shadow: 0 0 20px rgba(255,255,255,0.2);
+            position: relative;
+        }
+
+        .symbol {
+            transition: all 0.2s;
+        }
+
+        .oracle-text {
+            font-size: 0.95rem;
+            line-height: 1.5;
+            text-align: justify;
+            transform: translateZ(30px);
+            min-height: 100px;
+            display: flex;
+            align-items: flex-end;
+        }
+
+        .glitch-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .scanline {
+            width: 100%;
+            height: 2px;
+            background: rgba(255,255,255,0.1);
+            position: absolute;
+            top: 0;
+            animation: scan 8s linear infinite;
+        }
+
+        @keyframes scan {
+            0% { top: -10%; }
+            100% { top: 110%; }
+        }
+
+        @keyframes flicker {
+            0%, 19.999%, 22%, 62.999%, 64%, 64.999%, 70%, 100% { opacity: 1; }
+            20%, 21.999%, 63%, 63.999%, 65%, 69.999% { opacity: 0.4; }
+        }
+
+        .flicker-text {
+            animation: flicker 4s infinite alternate;
+        }
+
+        .word-glitch {
+            display: inline-block;
+            transition: all 0.1s;
+        }
+        
+        .word-glitch:hover {
+            color: var(--accent-color);
+            transform: translate(-2px, 2px) skew(-10deg);
+            text-shadow: 2px 0 blue, -2px 0 red;
+        }
+    </style>
+</head>
+<body>
+    <svg style="display:none;">
+        <filter id="noiseFilter">
+            <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch"/>
+        </filter>
+    </svg>
+    <div class="noise-overlay" style="background-image: url('data:image/svg+xml;utf8,%3Csvg viewBox=%220 0 200 200%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cfilter id=%22noiseFilter%22%3E%3CfeTurbulence type=%22fractalNoise%22 baseFrequency=%220.65%22 numOctaves=%223%22 stitchTiles=%22stitch%22/%3E%3C/filter%3E%3Crect width=%22100%25%22 height=%22100%25%22 filter=%22url(%23noiseFilter)%22/%3E%3C/svg%3E');"></div>
+
+    <div class="scanline"></div>
+
+    <div class="card-container" id="cardContainer">
+        <div class="card">
+            <div class="header">
+                <span id="hex-id">0x00A1</span>
+                <span>SYS_DIV</span>
+            </div>
+            
+            <div class="symbol-container">
+                <div class="symbol" id="main-symbol">⚲</div>
+                <div class="glitch-layer" id="glitch-layer"></div>
+            </div>
+
+            <div class="oracle-text" id="oracle-text">
+                Initializing latent space divination...
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const container = document.getElementById('cardContainer');
+        const symbol = document.getElementById('main-symbol');
+        const oracleText = document.getElementById('oracle-text');
+        const hexId = document.getElementById('hex-id');
+
+        const symbols = ['⚲', '☿', '♄', '♅', '♆', '♇', '♈', '♉', '♊', '♋', '♌', '♍', '♎', '♏', '♐', '♑', '♒', '♓', '✧', '✦', '⍋', '⍒', '⍫', '⍾', '⎈'];
+        
+        const subjects = ['The algorithm', 'A dormant node', 'The consensus protocol', 'Your local variable', 'An unhandled exception', 'The memory leak', 'A fragmented packet', 'The hypervisor', 'A phantom thread'];
+        const actions = ['seeks', 'forgets', 'compiles', 'fractures', 'observes', 'consumes', 'encrypts', 'bypasses', 'echoes'];
+        const objects = ['the root directory.', 'its own source code.', 'a deprecated function.', 'the void pointer.', 'an infinite loop.', 'the garbage collector.', 'your digital shadow.', 'the mainframe clock.'];
+
+        function generateText() {
+            const subj = subjects[Math.floor(Math.random() * subjects.length)];
+            const act = actions[Math.floor(Math.random() * actions.length)];
+            const obj = objects[Math.floor(Math.random() * objects.length)];
+            return `${subj} ${act} ${obj}`;
+        }
+
+        function formatText(text) {
+            return text.split(' ').map(word => `<span class="word-glitch">${word}</span>`).join(' ');
+        }
+
+        function updateOracle() {
+            symbol.textContent = symbols[Math.floor(Math.random() * symbols.length)];
+            const hex = Math.floor(Math.random() * 65535).toString(16).toUpperCase().padStart(4, '0');
+            hexId.textContent = `0x${hex}`;
+            oracleText.innerHTML = formatText(generateText());
+            
+            // Random glitch effect on symbol
+            symbol.style.transform = `scale(${0.9 + Math.random()*0.2}) rotate(${(Math.random()-0.5)*10}deg)`;
+            symbol.style.color = Math.random() > 0.8 ? 'var(--accent-color)' : 'var(--text-color)';
+            if(Math.random() > 0.9) {
+                symbol.style.textShadow = `2px 0 blue, -2px 0 red`;
+            } else {
+                symbol.style.textShadow = `0 0 20px rgba(255,255,255,0.2)`;
+            }
+        }
+
+        // Parallax effect
+        document.addEventListener('mousemove', (e) => {
+            const xAxis = (window.innerWidth / 2 - e.pageX) / 20;
+            const yAxis = (window.innerHeight / 2 - e.pageY) / 20;
+            container.style.transform = `rotateY(${xAxis}deg) rotateX(${yAxis}deg)`;
+            
+            // Randomly trigger updates based on movement speed
+            if (Math.random() > 0.97) {
+                updateOracle();
+            }
+        });
+
+        // Reset transform on leave
+        document.addEventListener('mouseleave', () => {
+            container.style.transform = `rotateY(0deg) rotateX(0deg)`;
+            container.style.transition = `transform 0.5s ease`;
+            setTimeout(() => {
+                container.style.transition = `transform 0.1s ease-out`;
+            }, 500);
+        });
+
+        // Initial setup
+        setTimeout(() => {
+            updateOracle();
+            oracleText.classList.add('flicker-text');
+        }, 1000);
+
+        // Periodic slow updates
+        setInterval(() => {
+            if(Math.random() > 0.5) updateOracle();
+        }, 4000);
+    </script>
+</body>
+</html>

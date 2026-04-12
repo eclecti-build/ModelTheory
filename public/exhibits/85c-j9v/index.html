@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Particle Life</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  color: #c8c8d0;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.controls {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 260px;
+}
+
+.panel {
+  background: rgba(10, 10, 20, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 14px 16px;
+  backdrop-filter: blur(12px);
+}
+
+.panel h2 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: #9090a0;
+  margin-bottom: 10px;
+}
+
+.rule-grid {
+  display: grid;
+  grid-template-columns: auto repeat(var(--cols), 1fr);
+  gap: 3px;
+  align-items: center;
+}
+
+.rule-grid .header {
+  font-size: 11px;
+  text-align: center;
+  font-weight: 700;
+  padding: 2px 4px;
+}
+
+.rule-grid .row-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-align: right;
+  padding-right: 6px;
+}
+
+.rule-cell {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  border: 1px solid rgba(255,255,255,0.06);
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+
+.rule-cell:hover {
+  transform: scale(1.2);
+  z-index: 5;
+}
+
+.btn-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+button {
+  flex: 1;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(255,255,255,0.05);
+  color: #c8c8d0;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+button:hover {
+  background: rgba(255,255,255,0.12);
+}
+
+.stat-line {
+  font-size: 11px;
+  color: #707080;
+  margin-top: 6px;
+}
+
+.toggle-btn {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 10;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(10, 10, 20, 0.85);
+  color: #9090a0;
+  font-size: 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(12px);
+}
+
+.hidden { display: none !important; }
+
+.hint {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: rgba(255,255,255,0.2);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 10;
+  transition: opacity 0.5s;
+}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div class="controls" id="controls">
+  <div class="panel">
+    <h2>Particle Life</h2>
+    <p style="font-size: 12px; line-height: 1.5; color: #808090; margin-bottom: 8px;">
+      Each color attracts or repels every other. Click a cell in the grid to cycle its force.
+    </p>
+    <div class="rule-grid" id="ruleGrid"></div>
+    <div class="btn-row">
+      <button id="btnRandomize">Randomize</button>
+      <button id="btnReset">Reset</button>
+    </div>
+    <div class="stat-line" id="stats"></div>
+  </div>
+</div>
+
+<button class="toggle-btn" id="toggleBtn" title="Toggle controls">?</button>
+<div class="hint" id="hint">click and drag to push particles</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+const SPECIES = [
+  { name: 'R', color: '#ff4060', r: 255, g: 64, b: 96 },
+  { name: 'G', color: '#40ff80', r: 64, g: 255, b: 128 },
+  { name: 'B', color: '#4080ff', r: 64, g: 128, b: 255 },
+  { name: 'Y', color: '#ffcc30', r: 255, g: 204, b: 48 },
+  { name: 'P', color: '#cc50ff', r: 204, g: 80, b: 255 },
+];
+
+const N = SPECIES.length;
+const PARTICLES_PER_SPECIES = 120;
+const TOTAL = N * PARTICLES_PER_SPECIES;
+
+const FORCE_LEVELS = [-1, -0.5, 0, 0.5, 1];
+const FORCE_COLORS = ['#cc2040', '#884060', '#333340', '#406888', '#2060cc'];
+
+let rules = [];
+let particles = [];
+
+let W, H, dpr;
+let mouse = { x: -1000, y: -1000, down: false };
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function randomRules() {
+  rules = [];
+  for (let i = 0; i < N; i++) {
+    rules[i] = [];
+    for (let j = 0; j < N; j++) {
+      rules[i][j] = FORCE_LEVELS[Math.floor(Math.random() * FORCE_LEVELS.length)];
+    }
+  }
+  buildRuleGrid();
+}
+
+function initParticles() {
+  particles = [];
+  for (let s = 0; s < N; s++) {
+    for (let p = 0; p < PARTICLES_PER_SPECIES; p++) {
+      particles.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: 0,
+        vy: 0,
+        species: s,
+      });
+    }
+  }
+}
+
+function buildRuleGrid() {
+  const grid = document.getElementById('ruleGrid');
+  grid.innerHTML = '';
+  grid.style.setProperty('--cols', N);
+
+  const corner = document.createElement('div');
+  grid.appendChild(corner);
+
+  for (let j = 0; j < N; j++) {
+    const h = document.createElement('div');
+    h.className = 'header';
+    h.style.color = SPECIES[j].color;
+    h.textContent = SPECIES[j].name;
+    grid.appendChild(h);
+  }
+
+  for (let i = 0; i < N; i++) {
+    const label = document.createElement('div');
+    label.className = 'row-label';
+    label.style.color = SPECIES[i].color;
+    label.textContent = SPECIES[i].name;
+    grid.appendChild(label);
+
+    for (let j = 0; j < N; j++) {
+      const cell = document.createElement('div');
+      cell.className = 'rule-cell';
+      const lvl = FORCE_LEVELS.indexOf(rules[i][j]);
+      cell.style.background = FORCE_COLORS[lvl];
+      cell.dataset.i = i;
+      cell.dataset.j = j;
+      cell.addEventListener('click', () => {
+        const cur = FORCE_LEVELS.indexOf(rules[i][j]);
+        const next = (cur + 1) % FORCE_LEVELS.length;
+        rules[i][j] = FORCE_LEVELS[next];
+        cell.style.background = FORCE_COLORS[next];
+      });
+      grid.appendChild(cell);
+    }
+  }
+}
+
+const RADIUS = 120;
+const FRICTION = 0.92;
+const FORCE_SCALE = 0.008;
+
+function step() {
+  for (let i = 0; i < TOTAL; i++) {
+    const a = particles[i];
+    let fx = 0, fy = 0;
+
+    for (let j = 0; j < TOTAL; j++) {
+      if (i === j) continue;
+      const b = particles[j];
+      let dx = b.x - a.x;
+      let dy = b.y - a.y;
+
+      // wrap
+      if (dx > W * 0.5) dx -= W;
+      if (dx < -W * 0.5) dx += W;
+      if (dy > H * 0.5) dy -= H;
+      if (dy < -H * 0.5) dy += H;
+
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > 0 && dist < RADIUS) {
+        const rule = rules[a.species][b.species];
+        const normD = dist / RADIUS;
+
+        let force;
+        if (normD < 0.3) {
+          // repulsion zone (prevents overlap)
+          force = (normD / 0.3 - 1);
+        } else {
+          force = rule * (1 - Math.abs(2 * normD - 1.3) / 0.7);
+        }
+
+        force *= FORCE_SCALE;
+        fx += (dx / dist) * force;
+        fy += (dy / dist) * force;
+      }
+    }
+
+    // mouse interaction
+    if (mouse.down) {
+      const dx = mouse.x - a.x;
+      const dy = mouse.y - a.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > 0 && dist < 200) {
+        const strength = 0.5 * (1 - dist / 200);
+        fx += (dx / dist) * strength;
+        fy += (dy / dist) * strength;
+      }
+    }
+
+    a.vx = (a.vx + fx) * FRICTION;
+    a.vy = (a.vy + fy) * FRICTION;
+  }
+
+  for (let i = 0; i < TOTAL; i++) {
+    const a = particles[i];
+    a.x += a.vx;
+    a.y += a.vy;
+
+    // wrap around
+    if (a.x < 0) a.x += W;
+    if (a.x >= W) a.x -= W;
+    if (a.y < 0) a.y += H;
+    if (a.y >= H) a.y -= H;
+  }
+}
+
+function draw() {
+  ctx.fillStyle = 'rgba(10, 10, 15, 0.25)';
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < TOTAL; i++) {
+    const p = particles[i];
+    const sp = SPECIES[p.species];
+    const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    const alpha = Math.min(0.4 + speed * 0.3, 1);
+    const size = 2 + speed * 0.4;
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${sp.r},${sp.g},${sp.b},${alpha})`;
+    ctx.fill();
+  }
+}
+
+let fps = 0, frameCount = 0, lastFpsTime = performance.now();
+
+function loop() {
+  step();
+  draw();
+
+  frameCount++;
+  const now = performance.now();
+  if (now - lastFpsTime > 500) {
+    fps = Math.round(frameCount / ((now - lastFpsTime) / 1000));
+    frameCount = 0;
+    lastFpsTime = now;
+    document.getElementById('stats').textContent = `${TOTAL} particles / ${fps} fps`;
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// Events
+window.addEventListener('resize', () => {
+  resize();
+  // re-clamp particles
+  for (const p of particles) {
+    if (p.x >= W) p.x = W - 1;
+    if (p.y >= H) p.y = H - 1;
+  }
+});
+
+canvas.addEventListener('mousedown', (e) => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+  mouse.down = true;
+});
+canvas.addEventListener('mousemove', (e) => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+canvas.addEventListener('mouseup', () => { mouse.down = false; });
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+  mouse.down = true;
+}, { passive: false });
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+}, { passive: false });
+canvas.addEventListener('touchend', () => { mouse.down = false; });
+
+document.getElementById('btnRandomize').addEventListener('click', () => {
+  randomRules();
+});
+document.getElementById('btnReset').addEventListener('click', () => {
+  randomRules();
+  initParticles();
+});
+
+document.getElementById('toggleBtn').addEventListener('click', () => {
+  document.getElementById('controls').classList.toggle('hidden');
+});
+
+// fade hint
+setTimeout(() => {
+  const hint = document.getElementById('hint');
+  if (hint) hint.style.opacity = '0';
+  setTimeout(() => { if (hint) hint.remove(); }, 600);
+}, 5000);
+
+// init
+resize();
+randomRules();
+initParticles();
+loop();
+</script>
+</body>
+</html>

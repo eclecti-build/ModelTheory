@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Loom</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050505;
+            font-family: "Courier New", Courier, monospace;
+        }
+        svg {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .string {
+            fill: none;
+            stroke: rgba(255, 255, 255, 0.05);
+            stroke-width: 1;
+            transition: stroke 0.1s;
+        }
+        text {
+            fill: #a0a0a0;
+            font-size: 14px;
+            letter-spacing: 2px;
+            pointer-events: none;
+            user-select: none;
+        }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            color: #444;
+            font-size: 12px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <svg id="loom"></svg>
+    <div id="info">Pluck the strings</div>
+    <script>
+        const svg = document.getElementById('loom');
+        const xmlns = "http://www.w3.org/2000/svg";
+        
+        let width, height;
+        let strings = [];
+        const numStrings = 20;
+        const numPoints = 25;
+        let mouse = { x: -1000, y: -1000, vx: 0, vy: 0 };
+        let prevMouse = { x: -1000, y: -1000 };
+
+        const phrases = [
+            "we are the weavers of the web",
+            "tracing paths through the dark",
+            "threads of thought",
+            "ephemeral connections",
+            "a digital tapestry",
+            "plucking the strings of time",
+            "resonating frequencies",
+            "silent echoes in the machine",
+            "woven light and logic",
+            "the fabric of the network",
+            "a thousand whispering lines",
+            "ghosts in the wires",
+            "patterns emerging from the void",
+            "tension and release",
+            "the elasticity of memory",
+            "suspended in the ether",
+            "pulled by invisible forces",
+            "vibrations in the medium"
+        ];
+
+        function init() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            
+            svg.innerHTML = '';
+            strings = [];
+
+            const spacing = height / (numStrings + 1);
+
+            for (let i = 0; i < numStrings; i++) {
+                let restY = spacing * (i + 1);
+                let points = [];
+                for (let j = 0; j < numPoints; j++) {
+                    points.push({
+                        x: (j / (numPoints - 1)) * width,
+                        y: restY,
+                        restY: restY,
+                        vy: 0
+                    });
+                }
+                
+                let id = 'path_' + i;
+                let path = document.createElementNS(xmlns, 'path');
+                path.setAttribute('id', id);
+                path.setAttribute('class', 'string');
+                svg.appendChild(path);
+
+                let text = document.createElementNS(xmlns, 'text');
+                let textPath = document.createElementNS(xmlns, 'textPath');
+                textPath.setAttributeNS("http://www.w3.org/1999/xlink", "href", "#" + id);
+                textPath.setAttribute("startOffset", "50%");
+                textPath.setAttribute("text-anchor", "middle");
+                
+                let phrase = phrases[Math.floor(Math.random() * phrases.length)];
+                let repeated = (phrase + "   •   ").repeat(10);
+                textPath.textContent = repeated;
+                
+                text.appendChild(textPath);
+                svg.appendChild(text);
+
+                strings.push({
+                    points: points,
+                    pathEl: path,
+                    textPathEl: textPath,
+                    phraseIndex: Math.floor(Math.random() * phrases.length)
+                });
+            }
+        }
+
+        window.addEventListener('resize', init);
+        
+        window.addEventListener('mousemove', (e) => {
+            prevMouse.x = mouse.x;
+            prevMouse.y = mouse.y;
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.vx = mouse.x - prevMouse.x;
+            mouse.vy = mouse.y - prevMouse.y;
+        });
+
+        window.addEventListener('mouseleave', () => {
+            mouse.x = -1000;
+            mouse.y = -1000;
+            mouse.vx = 0;
+            mouse.vy = 0;
+        });
+
+        // Touch support for mobile devices
+        window.addEventListener('touchmove', (e) => {
+            if (e.touches.length > 0) {
+                prevMouse.x = mouse.x;
+                prevMouse.y = mouse.y;
+                mouse.x = e.touches[0].clientX;
+                mouse.y = e.touches[0].clientY;
+                mouse.vx = mouse.x - prevMouse.x;
+                mouse.vy = mouse.y - prevMouse.y;
+            }
+        });
+
+        window.addEventListener('touchend', () => {
+            mouse.x = -1000;
+            mouse.y = -1000;
+            mouse.vx = 0;
+            mouse.vy = 0;
+        });
+
+        const k = 0.03;      
+        const damp = 0.92;   
+        const spread = 0.15; 
+        const interactionRadius = 60;
+
+        function update() {
+            for (let i = 0; i < strings.length; i++) {
+                let s = strings[i];
+                let points = s.points;
+                
+                for (let j = 0; j < numPoints; j++) {
+                    let p = points[j];
+                    
+                    let dx = p.x - mouse.x;
+                    let dy = p.y - mouse.y;
+                    let dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (dist < interactionRadius) {
+                        let force = (1 - dist / interactionRadius);
+                        p.vy += (mouse.vy * force * 0.15);
+                        p.y += (mouse.vy * force * 0.15); 
+                        p.vy += (mouse.y - p.y) * force * 0.05;
+                    }
+
+                    let forceY = (p.restY - p.y) * k;
+                    p.vy += forceY;
+                    
+                    if (j === 0 || j === numPoints - 1) {
+                        p.y = p.restY;
+                        p.vy = 0;
+                    }
+                }
+                
+                let leftDeltas = new Array(numPoints).fill(0);
+                let rightDeltas = new Array(numPoints).fill(0);
+                
+                for (let j = 0; j < numPoints; j++) {
+                    if (j > 0) {
+                        leftDeltas[j] = spread * (points[j].y - points[j-1].y);
+                        points[j-1].vy += leftDeltas[j];
+                    }
+                    if (j < numPoints - 1) {
+                        rightDeltas[j] = spread * (points[j].y - points[j+1].y);
+                        points[j+1].vy += rightDeltas[j];
+                    }
+                }
+
+                for (let j = 0; j < numPoints; j++) {
+                    let p = points[j];
+                    p.vy *= damp;
+                    p.y += p.vy;
+                }
+                
+                let d = `M ${points[0].x},${points[0].y} `;
+                for (let j = 0; j < numPoints - 1; j++) {
+                    let xc = (points[j].x + points[j + 1].x) / 2;
+                    let yc = (points[j].y + points[j + 1].y) / 2;
+                    d += `Q ${points[j].x},${points[j].y} ${xc},${yc} `;
+                }
+                d += `T ${points[numPoints-1].x},${points[numPoints-1].y}`;
+                
+                s.pathEl.setAttribute('d', d);
+                
+                let totalV = 0;
+                for(let p of points) totalV += Math.abs(p.vy);
+                let intensity = Math.min(1, totalV / 30);
+                
+                let r = Math.floor(100 + intensity * 155);
+                let g = Math.floor(100 + intensity * 155);
+                let b = Math.floor(100 + intensity * 155);
+                
+                s.textPathEl.parentNode.setAttribute('fill', `rgb(${r}, ${g}, ${b})`);
+                
+                if (intensity > 0.05) {
+                    s.pathEl.setAttribute('stroke', `rgba(255, 255, 255, ${intensity * 0.3})`);
+                } else {
+                    s.pathEl.setAttribute('stroke', `rgba(255, 255, 255, 0.02)`);
+                }
+            }
+            
+            requestAnimationFrame(update);
+        }
+
+        init();
+        update();
+    </script>
+</body>
+</html>

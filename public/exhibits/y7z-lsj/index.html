@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ambient Kaleidoscope</title>
+  <style>
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #111;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    
+    let width, height;
+    let cx, cy;
+    let mouse = { x: 0, y: 0 };
+    let time = 0;
+    
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width;
+      canvas.height = height;
+      cx = width / 2;
+      cy = height / 2;
+      mouse.x = cx;
+      mouse.y = cy;
+    }
+    
+    window.addEventListener('resize', resize);
+    window.addEventListener('mousemove', (e) => {
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+    });
+    window.addEventListener('touchmove', (e) => {
+      mouse.x = e.touches[0].clientX;
+      mouse.y = e.touches[0].clientY;
+    }, {passive: true});
+    
+    resize();
+    
+    const numSlices = 12;
+    const sliceAngle = (Math.PI * 2) / numSlices;
+    
+    function draw() {
+      ctx.fillStyle = 'rgba(17, 17, 17, 0.1)';
+      ctx.fillRect(0, 0, width, height);
+      
+      time += 0.02;
+      
+      const mx = mouse.x - cx;
+      const my = mouse.y - cy;
+      const mouseDist = Math.sqrt(mx * mx + my * my) || 1;
+      
+      ctx.translate(cx, cy);
+      
+      for (let i = 0; i < numSlices; i++) {
+        ctx.rotate(sliceAngle);
+        
+        ctx.save();
+        if (i % 2 === 1) {
+            ctx.scale(1, -1);
+        }
+        
+        ctx.beginPath();
+        const r = Math.sin(time) * 50 + 100 + mouseDist * 0.2;
+        const x = Math.cos(time * 0.5) * 100 + mx * 0.3;
+        const y = Math.sin(time * 0.3) * 100 + my * 0.3;
+        
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        
+        const hue = (time * 20 + i * 5) % 360;
+        ctx.strokeStyle = `hsl(${hue}, 80%, 60%)`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        
+        ctx.beginPath();
+        ctx.arc(x * 0.5, y * 0.5, r * 0.3, 0, Math.PI * 2);
+        ctx.fillStyle = `hsl(${(hue + 180) % 360}, 80%, 60%)`;
+        ctx.fill();
+        
+        ctx.restore();
+      }
+      
+      ctx.translate(-cx, -cy);
+      
+      requestAnimationFrame(draw);
+    }
+    
+    draw();
+  </script>
+</body>
+</html>

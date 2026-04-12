@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Small Worlds, Simple Sentences</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="topbar__title">
+          <div class="topbar__name">Small Worlds, Simple Sentences</div>
+          <div class="topbar__hint">
+            Click to add points. Connect them. Watch the truth values change.
+          </div>
+        </div>
+        <div class="topbar__actions">
+          <button class="btn" type="button" data-action="mode" data-mode="add">Add</button>
+          <button class="btn" type="button" data-action="mode" data-mode="select">Move</button>
+          <button class="btn" type="button" data-action="mode" data-mode="connect">Connect</button>
+          <span class="sep" aria-hidden="true"></span>
+          <button class="btn" type="button" data-action="preset" data-preset="random">Random</button>
+          <button class="btn" type="button" data-action="preset" data-preset="chain">Chain</button>
+          <button class="btn" type="button" data-action="preset" data-preset="empty">Clear</button>
+        </div>
+      </header>
+
+      <main class="layout">
+        <aside class="panel">
+          <section class="card">
+            <h2 class="card__title">Model</h2>
+            <div class="row">
+              <div class="row__label">Mode</div>
+              <div class="row__value" id="modeLabel">Add</div>
+            </div>
+            <div class="row">
+              <div class="row__label">Universe</div>
+              <div class="row__value"><span id="nodeCount">0</span> points</div>
+            </div>
+            <div class="row">
+              <div class="row__label">Relation</div>
+              <div class="row__value"><span class="mono">R</span> (directed edges)</div>
+            </div>
+            <div class="row">
+              <div class="row__label">Relax</div>
+              <div class="row__value">
+                <label class="toggle">
+                  <input id="relaxToggle" type="checkbox" checked />
+                  <span>On</span>
+                </label>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row__label">Selected</div>
+              <div class="row__value" id="selectedLabel">None</div>
+            </div>
+            <div class="panel__buttons">
+              <button class="btn btn--quiet" type="button" data-action="removeSelected">
+                Remove selected
+              </button>
+              <button class="btn btn--quiet" type="button" data-action="clearEdges">
+                Clear edges
+              </button>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 class="card__title">Sentences</h2>
+            <div class="card__subtitle">All statements are about the current R.</div>
+            <ul class="checks" id="sentenceList" aria-live="polite"></ul>
+          </section>
+
+          <section class="card">
+            <h2 class="card__title">Tools</h2>
+            <div class="toolgrid">
+              <button class="btn btn--quiet" type="button" data-action="closure" data-kind="sym">
+                Symmetric closure
+              </button>
+              <button class="btn btn--quiet" type="button" data-action="closure" data-kind="trans">
+                Transitive closure
+              </button>
+              <button class="btn btn--quiet" type="button" data-action="closure" data-kind="removeLoops">
+                Remove loops
+              </button>
+              <button class="btn btn--quiet" type="button" data-action="closure" data-kind="addLoops">
+                Add loops
+              </button>
+            </div>
+            <div class="panel__buttons">
+              <button class="btn btn--quiet" type="button" data-action="save">Save</button>
+              <button class="btn btn--quiet" type="button" data-action="load">Load</button>
+              <button class="btn btn--quiet" type="button" data-action="resetView">Center view</button>
+            </div>
+            <details class="keys">
+              <summary>Keys</summary>
+              <ul>
+                <li><span class="mono">A</span> Add mode</li>
+                <li><span class="mono">M</span> Move mode</li>
+                <li><span class="mono">K</span> Connect mode</li>
+                <li><span class="mono">R</span> Toggle relax</li>
+                <li><span class="mono">Backspace</span> Remove selected</li>
+                <li><span class="mono">C</span> Clear edges</li>
+              </ul>
+            </details>
+          </section>
+
+          <section class="card card--small">
+            <div class="fine">
+              This is a tiny playground for directed graphs. It does not try to be a full logic engine.
+              It is just enough to feel a few sentences.
+            </div>
+          </section>
+        </aside>
+
+        <section class="stage" aria-label="Canvas stage">
+          <canvas id="scene"></canvas>
+          <div class="hud" id="hud" aria-live="polite"></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Relation Forge</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" role="application" aria-label="Relation Forge">
+      <header class="top">
+        <div class="brand">
+          <div class="kicker">Relation Forge</div>
+          <div class="sub">
+            Pick a few rules. I will try to build a tiny world that follows them.
+          </div>
+        </div>
+        <div class="topRight">
+          <button id="btnReforge" type="button" class="primary">
+            Reforge
+          </button>
+          <button id="btnShuffle" type="button">Shuffle labels</button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel">
+          <div class="panelTitle">Rules</div>
+
+          <div class="row">
+            <label class="field">
+              <span class="label">Size</span>
+              <input id="size" type="range" min="3" max="8" step="1" value="6" />
+              <span class="value" id="sizeVal">6</span>
+            </label>
+          </div>
+
+          <div class="checks" id="checks">
+            <label class="check">
+              <input type="checkbox" id="ax_reflexive" />
+              <span>Reflexive</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="ax_irreflexive" />
+              <span>Irreflexive</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="ax_symmetric" checked />
+              <span>Symmetric</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="ax_antisymmetric" />
+              <span>Antisymmetric</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="ax_transitive" />
+              <span>Transitive</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="ax_total" />
+              <span>Total (for distinct points)</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="ax_function" />
+              <span>Exactly one outgoing per point</span>
+            </label>
+          </div>
+
+          <div class="panelTitle">Actions</div>
+          <div class="actions">
+            <button id="btnFreeze" type="button">Freeze drawing</button>
+            <button id="btnSound" type="button">Sound off</button>
+          </div>
+
+          <div class="status" aria-live="polite">
+            <div class="badge" id="badge">ready</div>
+            <div class="msg" id="msg">
+              Tip: symmetric + transitive makes clumps.
+            </div>
+          </div>
+
+          <details class="help">
+            <summary>What is this?</summary>
+            <p>
+              This is a small constraint solver. It tries to assign true or false
+              to each arrow \(x \to y\) so the chosen rules hold. If it cannot
+              find a world, it will say so.
+            </p>
+            <p>
+              You can think of the arrows as a relation \(R(x,y)\). This is the
+              whole universe. Nothing is hiding behind it.
+            </p>
+          </details>
+        </section>
+
+        <section class="viz">
+          <div class="vizTop">
+            <div class="vizTitle">Graph</div>
+            <div class="mini">
+              <span id="edgeCount">0</span> arrows
+            </div>
+          </div>
+          <div class="canvasWrap">
+            <svg
+              id="svg"
+              viewBox="0 0 1000 700"
+              preserveAspectRatio="xMidYMid meet"
+              aria-label="Relation graph"
+              role="img"
+            ></svg>
+          </div>
+
+          <div class="vizBottom">
+            <div class="vizTitle">Matrix</div>
+            <div class="mini">
+              Click a cell to pin it. Double click to clear pins.
+            </div>
+          </div>
+          <div class="matrixWrap" id="matrixWrap" aria-label="Relation matrix"></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

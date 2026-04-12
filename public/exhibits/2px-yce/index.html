@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #0a0a12;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #info {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(255, 255, 255, 0.35);
+    font-size: 12px;
+    letter-spacing: 0.5px;
+    pointer-events: none;
+    transition: opacity 2s ease;
+    user-select: none;
+  }
+  #info.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">move your cursor or tap to disturb the field</div>
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let mouse = { x: -1000, y: -1000, active: false };
+  let time = 0;
+  let hasInteracted = false;
+
+  const PARTICLE_COUNT = 1800;
+  const NOISE_SCALE = 0.003;
+  const SPEED = 1.2;
+  const TRAIL_ALPHA = 0.04;
+
+  // Simple 2D noise using permutation table
+  const perm = new Uint8Array(512);
+  const grad = [
+    [1,1],[-1,1],[1,-1],[-1,-1],
+    [1,0],[-1,0],[0,1],[0,-1]
+  ];
+
+  function initNoise() {
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  }
+
+  function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+  function lerp(a, b, t) { return a + t * (b - a); }
+
+  function dot2(gi, x, y) {
+    const g = grad[gi % 8];
+    return g[0] * x + g[1] * y;
+  }
+
+  function noise2d(x, y) {
+    const X = Math.floor(x) & 255;
+    const Y = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = fade(xf);
+    const v = fade(yf);
+    const aa = perm[perm[X] + Y];
+    const ab = perm[perm[X] + Y + 1];
+    const ba = perm[perm[X + 1] + Y];
+    const bb = perm[perm[X + 1] + Y + 1];
+    return lerp(
+      lerp(dot2(aa, xf, yf), dot2(ba, xf - 1, yf), u),
+      lerp(dot2(ab, xf, yf - 1), dot2(bb, xf - 1, yf - 1), u),
+      v
+    );
+  }
+
+  // Palette: soft gradients between teal, violet, and warm rose
+  function hueFromNoise(n) {
+    // n ranges roughly -1 to 1, map to hue 180-320
+    return 180 + (n + 1) * 70;
+  }
+
+  class Particle {
+    constructor() {
+      this.reset();
+      // Scatter initial positions randomly through their lifetime
+      this.life = Math.random() * this.maxLife;
+    }
+
+    reset() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.maxLife = 300 + Math.random() * 400;
+      this.life = 0;
+      this.speed = (0.5 + Math.random() * 1.0) * SPEED;
+      this.size = 0.8 + Math.random() * 1.2;
+    }
+
+    update() {
+      const nx = this.x * NOISE_SCALE;
+      const ny = this.y * NOISE_SCALE;
+      const nt = time * 0.0004;
+
+      let angle = noise2d(nx + nt, ny + nt) * Math.PI * 2;
+
+      // Mouse influence
+      if (mouse.active) {
+        const dx = this.x - mouse.x;
+        const dy = this.y - mouse.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const radius = 180;
+        if (dist < radius) {
+          const force = (1 - dist / radius) * 0.6;
+          const mouseAngle = Math.atan2(dy, dx);
+          // Swirl: perpendicular to radial direction
+          const swirlAngle = mouseAngle + Math.PI * 0.5;
+          angle = angle * (1 - force) + swirlAngle * force;
+        }
+      }
+
+      this.x += Math.cos(angle) * this.speed;
+      this.y += Math.sin(angle) * this.speed;
+      this.life++;
+
+      // Wrap around edges with a margin
+      if (this.x < -10) this.x = W + 10;
+      if (this.x > W + 10) this.x = -10;
+      if (this.y < -10) this.y = H + 10;
+      if (this.y > H + 10) this.y = -10;
+
+      if (this.life > this.maxLife) this.reset();
+    }
+
+    draw() {
+      const lifeRatio = this.life / this.maxLife;
+      // Fade in and out
+      let alpha = 1;
+      if (lifeRatio < 0.1) alpha = lifeRatio / 0.1;
+      else if (lifeRatio > 0.8) alpha = (1 - lifeRatio) / 0.2;
+      alpha = Math.max(0, Math.min(1, alpha)) * 0.7;
+
+      const n = noise2d(this.x * 0.005, this.y * 0.005 + time * 0.0002);
+      const hue = hueFromNoise(n);
+      const sat = 55 + n * 20;
+      const light = 55 + n * 15;
+
+      ctx.fillStyle = `hsla(${hue}, ${sat}%, ${light}%, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  let particles = [];
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function init() {
+    initNoise();
+    resize();
+    particles = [];
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      particles.push(new Particle());
+    }
+  }
+
+  function animate() {
+    // Slowly fade previous frame
+    ctx.fillStyle = `rgba(10, 10, 18, ${TRAIL_ALPHA})`;
+    ctx.fillRect(0, 0, W, H);
+
+    for (const p of particles) {
+      p.update();
+      p.draw();
+    }
+
+    time++;
+    requestAnimationFrame(animate);
+  }
+
+  // Input handling
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+    mouse.active = true;
+
+    if (!hasInteracted) {
+      hasInteracted = true;
+      info.classList.add('hidden');
+    }
+  }
+
+  function onPointerLeave() {
+    mouse.active = false;
+  }
+
+  function onTouchMove(e) {
+    if (e.touches.length > 0) {
+      const t = e.touches[0];
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = t.clientX - rect.left;
+      mouse.y = t.clientY - rect.top;
+      mouse.active = true;
+
+      if (!hasInteracted) {
+        hasInteracted = true;
+        info.classList.add('hidden');
+      }
+    }
+  }
+
+  function onTouchEnd() {
+    mouse.active = false;
+  }
+
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerleave', onPointerLeave);
+  canvas.addEventListener('touchmove', onTouchMove, { passive: true });
+  canvas.addEventListener('touchend', onTouchEnd);
+  window.addEventListener('resize', () => {
+    resize();
+  });
+
+  init();
+  animate();
+})();
+</script>
+</body>
+</html>

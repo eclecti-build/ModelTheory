@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Terrain of Sound</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a1a;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  cursor: crosshair;
+}
+#hint {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255,255,255,0.5);
+  font-size: 13px;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+  transition: opacity 1.5s;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click anywhere to make sound</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H;
+  let time = 0;
+  let audioCtx = null;
+  let clickCount = 0;
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Noise helper (simple value noise)
+  const PERM = new Uint8Array(512);
+  (function seedPerm() {
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) PERM[i] = p[i & 255];
+  })();
+
+  function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function grad1d(hash, x) { return (hash & 1) === 0 ? x : -x; }
+
+  function noise1d(x) {
+    const xi = Math.floor(x) & 255;
+    const xf = x - Math.floor(x);
+    const u = fade(xf);
+    return lerp(grad1d(PERM[xi], xf), grad1d(PERM[xi + 1], xf - 1), u);
+  }
+
+  function fbm(x, octaves, lacunarity, gain) {
+    let sum = 0, amp = 1, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+      sum += noise1d(x * freq) * amp;
+      max += amp;
+      amp *= gain;
+      freq *= lacunarity;
+    }
+    return sum / max;
+  }
+
+  // Day/night cycle: 0 = midnight, 0.5 = noon
+  function getDayPhase() {
+    return (Math.sin(time * 0.00004) + 1) / 2;
+  }
+
+  function lerpColor(c1, c2, t) {
+    return [
+      c1[0] + (c2[0] - c1[0]) * t,
+      c1[1] + (c2[1] - c1[1]) * t,
+      c1[2] + (c2[2] - c1[2]) * t
+    ];
+  }
+
+  function rgbStr(c, a) {
+    if (a !== undefined) return `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a})`;
+    return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
+  }
+
+  // Sky gradient
+  function drawSky(phase) {
+    const nightTop = [8, 8, 30];
+    const nightBot = [15, 15, 50];
+    const dayTop = [70, 130, 200];
+    const dayBot = [180, 210, 240];
+    const sunsetTop = [40, 30, 80];
+    const sunsetBot = [200, 100, 60];
+
+    let topColor, botColor;
+    if (phase < 0.3) {
+      const t = phase / 0.3;
+      topColor = lerpColor(nightTop, sunsetTop, t);
+      botColor = lerpColor(nightBot, sunsetBot, t);
+    } else if (phase < 0.5) {
+      const t = (phase - 0.3) / 0.2;
+      topColor = lerpColor(sunsetTop, dayTop, t);
+      botColor = lerpColor(sunsetBot, dayBot, t);
+    } else if (phase < 0.7) {
+      const t = (phase - 0.5) / 0.2;
+      topColor = lerpColor(dayTop, sunsetTop, t);
+      botColor = lerpColor(dayBot, sunsetBot, t);
+    } else {
+      const t = (phase - 0.7) / 0.3;
+      topColor = lerpColor(sunsetTop, nightTop, t);
+      botColor = lerpColor(sunsetBot, nightBot, t);
+    }
+
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, rgbStr(topColor));
+    grad.addColorStop(1, rgbStr(botColor));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Stars
+  const stars = [];
+  for (let i = 0; i < 200; i++) {
+    stars.push({
+      x: Math.random(),
+      y: Math.random() * 0.6,
+      size: Math.random() * 1.5 + 0.5,
+      twinkleSpeed: Math.random() * 0.003 + 0.001,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+
+  function drawStars(dayPhase) {
+    const alpha = Math.max(0, 1 - dayPhase * 3);
+    if (alpha <= 0) return;
+    stars.forEach(s => {
+      const twinkle = 0.5 + 0.5 * Math.sin(time * s.twinkleSpeed + s.phase);
+      ctx.fillStyle = `rgba(255,255,240,${alpha * twinkle * 0.8})`;
+      ctx.beginPath();
+      ctx.arc(s.x * W, s.y * H, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // Sun / Moon
+  function drawCelestial(phase) {
+    const cx = W * 0.5 + W * 0.3 * Math.cos(time * 0.00004 + Math.PI);
+    const baseY = H * 0.35;
+    const arcHeight = H * 0.3;
+    const cy = baseY - arcHeight * Math.sin(Math.max(0, phase) * Math.PI);
+
+    if (phase > 0.2 && phase < 0.8) {
+      const sunAlpha = Math.min(1, (phase - 0.2) * 5, (0.8 - phase) * 5);
+      const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, 80);
+      glow.addColorStop(0, `rgba(255,220,100,${sunAlpha})`);
+      glow.addColorStop(0.3, `rgba(255,180,60,${sunAlpha * 0.4})`);
+      glow.addColorStop(1, `rgba(255,150,50,0)`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(cx - 100, cy - 100, 200, 200);
+
+      ctx.fillStyle = `rgba(255,230,150,${sunAlpha})`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (phase < 0.15) {
+      const moonAlpha = 1 - phase / 0.15;
+      const mx = W * 0.6;
+      const my = H * 0.15;
+      ctx.fillStyle = `rgba(220,220,240,${moonAlpha * 0.9})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, 18, 0, Math.PI * 2);
+      ctx.fill();
+
+      const moonGlow = ctx.createRadialGradient(mx, my, 15, mx, my, 60);
+      moonGlow.addColorStop(0, `rgba(180,190,220,${moonAlpha * 0.15})`);
+      moonGlow.addColorStop(1, `rgba(180,190,220,0)`);
+      ctx.fillStyle = moonGlow;
+      ctx.fillRect(mx - 70, my - 70, 140, 140);
+    }
+  }
+
+  // Clouds
+  const clouds = [];
+  for (let i = 0; i < 8; i++) {
+    clouds.push({
+      x: Math.random() * W,
+      y: H * 0.08 + Math.random() * H * 0.25,
+      w: 80 + Math.random() * 160,
+      h: 25 + Math.random() * 30,
+      speed: 0.15 + Math.random() * 0.3,
+      blobs: Array.from({length: 4 + Math.floor(Math.random() * 4)}, () => ({
+        dx: (Math.random() - 0.5) * 0.8,
+        dy: (Math.random() - 0.5) * 0.6,
+        r: 0.4 + Math.random() * 0.6
+      }))
+    });
+  }
+
+  function drawClouds(phase) {
+    const alpha = Math.min(0.6, phase * 2) * 0.5;
+    if (alpha < 0.02) return;
+    clouds.forEach(c => {
+      c.x += c.speed;
+      if (c.x > W + c.w) c.x = -c.w;
+      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+      c.blobs.forEach(b => {
+        ctx.beginPath();
+        ctx.ellipse(c.x + b.dx * c.w, c.y + b.dy * c.h, b.r * c.w * 0.3, b.r * c.h * 0.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    });
+  }
+
+  // Mountain layers
+  function drawMountainLayer(seed, yBase, height, colorFn, detail) {
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 2) {
+      const nx = x / W;
+      const y = yBase - height * (0.5 + 0.5 * fbm(nx * 3 + seed, detail, 2.0, 0.5));
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fillStyle = colorFn();
+    ctx.fill();
+  }
+
+  function drawTerrain(phase) {
+    const brightness = 0.3 + phase * 0.5;
+
+    drawMountainLayer(42.7, H * 0.55, H * 0.35, () => {
+      const c = lerpColor([20, 25, 50], [60, 80, 110], brightness);
+      return rgbStr(c);
+    }, 5);
+
+    drawMountainLayer(17.3, H * 0.65, H * 0.28, () => {
+      const c = lerpColor([15, 20, 40], [45, 70, 55], brightness);
+      return rgbStr(c);
+    }, 4);
+
+    drawMountainLayer(91.1, H * 0.75, H * 0.2, () => {
+      const c = lerpColor([10, 15, 30], [35, 55, 40], brightness);
+      return rgbStr(c);
+    }, 3);
+
+    // Foreground
+    drawMountainLayer(63.5, H * 0.88, H * 0.12, () => {
+      const c = lerpColor([5, 8, 18], [20, 35, 25], brightness);
+      return rgbStr(c);
+    }, 2);
+  }
+
+  // Water reflection at the bottom
+  function drawWater(phase) {
+    const waterTop = H * 0.85;
+    const grad = ctx.createLinearGradient(0, waterTop, 0, H);
+    const brightness = phase;
+    const c1 = lerpColor([5, 8, 25], [40, 70, 100], brightness);
+    const c2 = lerpColor([2, 4, 15], [20, 40, 60], brightness);
+    grad.addColorStop(0, rgbStr(c1, 0.5));
+    grad.addColorStop(1, rgbStr(c2, 0.8));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, waterTop, W, H - waterTop);
+
+    // Shimmer lines
+    const shimmerAlpha = 0.03 + brightness * 0.06;
+    ctx.strokeStyle = `rgba(255,255,255,${shimmerAlpha})`;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 15; i++) {
+      const y = waterTop + 5 + i * ((H - waterTop) / 16);
+      const offset = Math.sin(time * 0.001 + i * 0.7) * 20;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.1 + offset, y);
+      ctx.lineTo(W * 0.1 + offset + 30 + Math.sin(i) * 20, y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(W * 0.5 + offset * 1.3, y + 2);
+      ctx.lineTo(W * 0.5 + offset * 1.3 + 40, y + 2);
+      ctx.stroke();
+    }
+  }
+
+  // Fireflies (night particles)
+  const fireflies = [];
+  for (let i = 0; i < 40; i++) {
+    fireflies.push({
+      x: Math.random() * W,
+      y: H * 0.4 + Math.random() * H * 0.45,
+      vx: (Math.random() - 0.5) * 0.4,
+      vy: (Math.random() - 0.5) * 0.3,
+      phase: Math.random() * Math.PI * 2,
+      pulseSpeed: 0.01 + Math.random() * 0.02,
+      size: 1.5 + Math.random() * 2
+    });
+  }
+
+  function drawFireflies(dayPhase) {
+    const alpha = Math.max(0, 1 - dayPhase * 4);
+    if (alpha <= 0) return;
+    fireflies.forEach(f => {
+      f.x += f.vx + Math.sin(time * 0.0005 + f.phase) * 0.3;
+      f.y += f.vy + Math.cos(time * 0.0007 + f.phase) * 0.2;
+      if (f.x < 0) f.x = W;
+      if (f.x > W) f.x = 0;
+      if (f.y < H * 0.3) f.y = H * 0.8;
+      if (f.y > H * 0.88) f.y = H * 0.4;
+
+      const pulse = 0.3 + 0.7 * Math.pow(Math.sin(time * f.pulseSpeed + f.phase), 2);
+      const glow = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.size * 4);
+      glow.addColorStop(0, `rgba(200,230,100,${alpha * pulse * 0.8})`);
+      glow.addColorStop(0.5, `rgba(150,200,80,${alpha * pulse * 0.2})`);
+      glow.addColorStop(1, `rgba(100,180,60,0)`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(f.x - f.size * 4, f.y - f.size * 4, f.size * 8, f.size * 8);
+
+      ctx.fillStyle = `rgba(220,240,140,${alpha * pulse})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.size * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // Ripples from clicks
+  const ripples = [];
+
+  function drawRipples() {
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i];
+      r.radius += 1.5;
+      r.alpha -= 0.008;
+      if (r.alpha <= 0) { ripples.splice(i, 1); continue; }
+      ctx.strokeStyle = `rgba(${r.color},${r.alpha})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      if (r.radius > 15) {
+        ctx.strokeStyle = `rgba(${r.color},${r.alpha * 0.4})`;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius * 0.6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Sound
+  function initAudio() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+  }
+
+  const PENTATONIC = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
+
+  function playTone(x, y) {
+    if (!audioCtx) return;
+    const noteIndex = Math.floor((x / W) * PENTATONIC.length);
+    const semitone = PENTATONIC[Math.min(noteIndex, PENTATONIC.length - 1)];
+    const baseFreq = 220;
+    const freq = baseFreq * Math.pow(2, semitone / 12);
+    const volume = 0.12 + (1 - y / H) * 0.08;
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const filter = audioCtx.createBiquadFilter();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.98, audioCtx.currentTime + 1.5);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1200, audioCtx.currentTime);
+    filter.Q.setValueAtTime(2, audioCtx.currentTime);
+
+    gain.gain.setValueAtTime(0, audioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(volume, audioCtx.currentTime + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 2.5);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(audioCtx.currentTime);
+    osc.stop(audioCtx.currentTime + 2.5);
+  }
+
+  canvas.addEventListener('click', (e) => {
+    initAudio();
+    clickCount++;
+    if (clickCount >= 2) hint.style.opacity = '0';
+
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (W / rect.width);
+    const y = (e.clientY - rect.top) * (H / rect.height);
+
+    const phase = getDayPhase();
+    const isNight = phase < 0.25;
+    const color = isNight ? '180,220,130' : '255,255,255';
+
+    ripples.push({ x, y, radius: 2, alpha: 0.7, color });
+    playTone(x, y);
+  });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    canvas.dispatchEvent(new MouseEvent('click', {
+      clientX: touch.clientX,
+      clientY: touch.clientY
+    }));
+  }, { passive: false });
+
+  // Main loop
+  function draw() {
+    time++;
+    const phase = getDayPhase();
+
+    drawSky(phase);
+    drawStars(phase);
+    drawCelestial(phase);
+    drawClouds(phase);
+    drawTerrain(phase);
+    drawWater(phase);
+    drawFireflies(phase);
+    drawRipples();
+
+    requestAnimationFrame(draw);
+  }
+
+  draw();
+})();
+</script>
+</body>
+</html>

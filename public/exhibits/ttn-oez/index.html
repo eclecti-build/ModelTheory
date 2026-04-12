@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erode</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #f5f0e8;
+    overflow: hidden;
+    font-family: 'IBM Plex Mono', 'Courier New', monospace;
+    cursor: crosshair;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  #grid {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    line-height: 1;
+    white-space: pre;
+    color: #2a2520;
+    font-size: 14px;
+    letter-spacing: 0.5px;
+    pointer-events: none;
+  }
+
+  .cell {
+    display: inline-block;
+    width: 1ch;
+    text-align: center;
+    transition: none;
+    pointer-events: all;
+  }
+
+  .cell.falling {
+    position: fixed;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .cell.landed {
+    position: fixed;
+    pointer-events: none;
+    z-index: 5;
+    opacity: 0.6;
+  }
+
+  #hint {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #8a8078;
+    font-size: 12px;
+    font-family: 'IBM Plex Mono', monospace;
+    z-index: 100;
+    opacity: 1;
+    transition: opacity 3s ease;
+    pointer-events: none;
+  }
+
+  #hint.hidden { opacity: 0; }
+
+  #sediment-canvas {
+    position: fixed;
+    bottom: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 2;
+  }
+</style>
+</head>
+<body>
+
+<div id="grid"></div>
+<canvas id="sediment-canvas"></canvas>
+<div id="hint">move your cursor to erode</div>
+
+<script>
+const TEXT_BLOCKS = [
+  "Every piece of writing is an act of faith that the symbols will hold still long enough to be read. But letters are not stone. They are patterns of light on glass, magnetic charges on spinning disks, voltages in silicon. They exist only because we keep refreshing them. Stop the current and they vanish. The permanence of digital text is an illusion maintained by an unbroken chain of copying.",
+  "We trust that what we write today will be readable tomorrow. But file formats decay. Storage media corrode. The average lifespan of a webpage is about 100 days. Link rot consumes the web from the edges inward. The Library of Alexandria burns continuously, in slow motion, across a million servers.",
+  "What does it mean to erode a text? Not to delete it. Deletion is clean, surgical. Erosion is weather. It is the slow action of forces on surfaces. Wind lifts grains of sand from rock. Your cursor is wind. These characters are sand. The meaning dissolves not all at once but grain by grain, word by word, until what remains is rubble.",
+  "This text knows it will not survive your reading of it. Every sentence here is already loosening. The spaces between words are cracks where the wind gets in. Move slowly and you might preserve a phrase. Move fast and watch paragraphs collapse into sediment. There is no undo. What falls, stays fallen.",
+  "The pile at the bottom is not garbage. It is the material residue of meaning. A compost heap of language. Letters stripped from their words lose their function but not their form. An 'e' torn from 'erode' is still an 'e'. It just no longer points at anything. It becomes pure shape."
+];
+
+const CELL_W = 8.44;
+const LINE_H = 14;
+
+let cols, rows;
+let grid = [];
+let fallingChars = [];
+let sedimentHeights;
+let mouseX = -1000, mouseY = -1000;
+let mouseActive = false;
+let hintShown = false;
+let animFrame;
+let cachedCW, cachedCH;
+
+const sedimentCanvas = document.getElementById('sediment-canvas');
+const sedimentCtx = sedimentCanvas.getContext('2d');
+
+function measureCell() {
+  const test = document.createElement('span');
+  test.className = 'cell';
+  test.textContent = 'M';
+  test.style.fontSize = '14px';
+  test.style.position = 'absolute';
+  test.style.visibility = 'hidden';
+  document.body.appendChild(test);
+  const rect = test.getBoundingClientRect();
+  document.body.removeChild(test);
+  return { w: rect.width, h: rect.height };
+}
+
+function init() {
+  const cellSize = measureCell();
+  const cw = cachedCW = cellSize.w;
+  const ch = cachedCH = cellSize.h;
+
+  cols = Math.floor(window.innerWidth / cw);
+  rows = Math.floor(window.innerHeight / ch);
+
+  sedimentCanvas.width = window.innerWidth;
+  sedimentCanvas.height = window.innerHeight;
+
+  const fullText = TEXT_BLOCKS.join('\n\n');
+  const wrappedLines = wrapText(fullText, cols - 4);
+
+  const startRow = Math.max(2, Math.floor((rows - wrappedLines.length) / 2));
+
+  grid = [];
+  const gridEl = document.getElementById('grid');
+  gridEl.innerHTML = '';
+
+  for (let r = 0; r < rows; r++) {
+    const rowArr = [];
+    const rowDiv = document.createElement('div');
+    rowDiv.style.height = ch + 'px';
+    rowDiv.style.lineHeight = ch + 'px';
+    rowDiv.style.fontSize = '14px';
+
+    for (let c = 0; c < cols; c++) {
+      const textRowIdx = r - startRow;
+      let char = ' ';
+      if (textRowIdx >= 0 && textRowIdx < wrappedLines.length) {
+        const line = wrappedLines[textRowIdx];
+        const padLeft = 2;
+        const lineIdx = c - padLeft;
+        if (lineIdx >= 0 && lineIdx < line.length) {
+          char = line[lineIdx];
+        }
+      }
+
+      const span = document.createElement('span');
+      span.className = 'cell';
+      span.textContent = char;
+      span.style.width = cw + 'px';
+      span.style.height = ch + 'px';
+      span.style.lineHeight = ch + 'px';
+
+      const cell = {
+        el: span,
+        char: char,
+        row: r,
+        col: c,
+        alive: char !== ' ',
+        x: c * cw,
+        y: r * ch
+      };
+
+      if (cell.alive) {
+        const shade = Math.floor(Math.random() * 30) + 25;
+        span.style.color = `rgb(${shade + 10}, ${shade + 5}, ${shade})`;
+      }
+
+      rowArr.push(cell);
+      rowDiv.appendChild(span);
+    }
+
+    grid.push(rowArr);
+    gridEl.appendChild(rowDiv);
+  }
+
+  sedimentHeights = new Float32Array(Math.ceil(window.innerWidth));
+  sedimentCtx.clearRect(0, 0, sedimentCanvas.width, sedimentCanvas.height);
+}
+
+function wrapText(text, maxWidth) {
+  const paragraphs = text.split('\n');
+  const lines = [];
+
+  for (const para of paragraphs) {
+    if (para.trim() === '') {
+      lines.push('');
+      continue;
+    }
+    const words = para.split(' ');
+    let currentLine = '';
+    for (const word of words) {
+      if (currentLine.length + word.length + 1 <= maxWidth) {
+        currentLine += (currentLine ? ' ' : '') + word;
+      } else {
+        if (currentLine) lines.push(currentLine);
+        currentLine = word;
+      }
+    }
+    if (currentLine) lines.push(currentLine);
+  }
+
+  return lines;
+}
+
+const ERODE_RADIUS = 60;
+const ERODE_STRENGTH = 0.15;
+
+function erodeNear(mx, my) {
+  const cw = cachedCW;
+  const ch = cachedCH;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cell = grid[r][c];
+      if (!cell.alive) continue;
+
+      const cellCX = cell.x + cw / 2;
+      const cellCY = cell.y + ch / 2;
+      const dx = cellCX - mx;
+      const dy = cellCY - my;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist < ERODE_RADIUS) {
+        const probability = ERODE_STRENGTH * (1 - dist / ERODE_RADIUS);
+        if (Math.random() < probability) {
+          dislodge(cell, cw, ch, mx, my);
+        }
+      }
+    }
+  }
+}
+
+function dislodge(cell, cw, ch, mx, my) {
+  cell.alive = false;
+  cell.el.textContent = ' ';
+  cell.el.style.color = 'transparent';
+
+  const dx = cell.x + cw / 2 - mx;
+  const dy = cell.y + ch / 2 - my;
+  const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+
+  fallingChars.push({
+    char: cell.char,
+    x: cell.x,
+    y: cell.y,
+    vx: (dx / dist) * (2 + Math.random() * 3),
+    vy: -1 - Math.random() * 2,
+    rotation: 0,
+    rotSpeed: (Math.random() - 0.5) * 8,
+    opacity: 1,
+    w: cw,
+    h: ch,
+    landed: false,
+    shade: Math.floor(Math.random() * 30) + 25
+  });
+}
+
+function updateFalling() {
+  const gravity = 0.25;
+  const groundY = window.innerHeight;
+  const drag = 0.995;
+  const windDrift = (Math.random() - 0.5) * 0.1;
+
+  for (let i = fallingChars.length - 1; i >= 0; i--) {
+    const f = fallingChars[i];
+    if (f.landed) continue;
+
+    f.vy += gravity;
+    f.vx *= drag;
+    f.vx += windDrift;
+    f.x += f.vx;
+    f.y += f.vy;
+    f.rotation += f.rotSpeed;
+    f.rotSpeed *= 0.98;
+
+    const floorX = Math.floor(f.x);
+    const sedimentY = floorX >= 0 && floorX < sedimentHeights.length
+      ? sedimentHeights[floorX]
+      : 0;
+    const landingY = groundY - sedimentY - f.h;
+
+    if (f.y >= landingY) {
+      f.y = landingY;
+      f.landed = true;
+      f.opacity = 0.5 + Math.random() * 0.3;
+      f.rotation = (Math.random() - 0.5) * 20;
+
+      for (let px = Math.max(0, floorX - 3); px < Math.min(sedimentHeights.length, floorX + 4); px++) {
+        const d = Math.abs(px - floorX);
+        const add = d === 0 ? 2.5 : d <= 1 ? 1.5 : d <= 2 ? 0.8 : 0.3;
+        sedimentHeights[px] += add;
+      }
+
+      depositSediment(f);
+    }
+  }
+
+  fallingChars = fallingChars.filter(f => {
+    if (!f.landed && f.y > groundY + 100) return false;
+    return true;
+  });
+}
+
+function depositSediment(f) {
+  sedimentCtx.save();
+  sedimentCtx.translate(f.x + f.w / 2, f.y + f.h / 2);
+  sedimentCtx.rotate(f.rotation * Math.PI / 180);
+  sedimentCtx.font = '14px "IBM Plex Mono", monospace';
+  sedimentCtx.fillStyle = `rgba(${f.shade + 10}, ${f.shade + 5}, ${f.shade}, ${f.opacity})`;
+  sedimentCtx.textAlign = 'center';
+  sedimentCtx.textBaseline = 'middle';
+  sedimentCtx.fillText(f.char, 0, 0);
+  sedimentCtx.restore();
+}
+
+function drawFalling() {
+  for (const f of fallingChars) {
+    if (f.landed) continue;
+
+    sedimentCtx.save();
+    sedimentCtx.translate(f.x + f.w / 2, f.y + f.h / 2);
+    sedimentCtx.rotate(f.rotation * Math.PI / 180);
+    sedimentCtx.font = '14px "IBM Plex Mono", monospace';
+    sedimentCtx.fillStyle = `rgba(${f.shade + 10}, ${f.shade + 5}, ${f.shade}, ${f.opacity})`;
+    sedimentCtx.textAlign = 'center';
+    sedimentCtx.textBaseline = 'middle';
+    sedimentCtx.fillText(f.char, 0, 0);
+    sedimentCtx.restore();
+  }
+}
+
+function clearFallingFromCanvas() {
+  sedimentCtx.clearRect(0, 0, sedimentCanvas.width, sedimentCanvas.height);
+
+  for (const f of fallingChars) {
+    if (f.landed) {
+      depositSediment(f);
+    }
+  }
+}
+
+function loop() {
+  if (mouseActive) {
+    erodeNear(mouseX, mouseY);
+  }
+
+  clearFallingFromCanvas();
+  updateFalling();
+  drawFalling();
+
+  animFrame = requestAnimationFrame(loop);
+}
+
+document.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  mouseActive = true;
+
+  if (!hintShown) {
+    hintShown = true;
+    document.getElementById('hint').classList.add('hidden');
+  }
+});
+
+document.addEventListener('mouseleave', () => {
+  mouseActive = false;
+});
+
+document.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+  mouseActive = true;
+
+  if (!hintShown) {
+    hintShown = true;
+    document.getElementById('hint').classList.add('hidden');
+  }
+}, { passive: false });
+
+document.addEventListener('touchend', () => {
+  mouseActive = false;
+});
+
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(animFrame);
+  fallingChars = [];
+  init();
+  loop();
+});
+
+init();
+loop();
+</script>
+</body>
+</html>

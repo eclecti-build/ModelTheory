@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gravity Wells</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0a12;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color: #c8c8d4;
+    cursor: crosshair;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #ui {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    background: rgba(10, 10, 18, 0.75);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 24px;
+    padding: 8px 20px;
+    font-size: 13px;
+    z-index: 10;
+    user-select: none;
+    white-space: nowrap;
+  }
+
+  #ui .hint {
+    opacity: 0.5;
+  }
+
+  #ui button {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #c8c8d4;
+    border-radius: 14px;
+    padding: 4px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+
+  #ui button:hover {
+    background: rgba(255,255,255,0.15);
+  }
+
+  #counter {
+    font-variant-numeric: tabular-nums;
+    min-width: 60px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <span class="hint">Click to place wells</span>
+  <span id="counter">0 particles</span>
+  <button id="resetBtn">Reset</button>
+</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const counterEl = document.getElementById('counter');
+  const resetBtn = document.getElementById('resetBtn');
+
+  let W, H, dpr;
+  const particles = [];
+  const wells = [];
+  const MAX_PARTICLES = 1800;
+  const SPAWN_RATE = 4;
+  let mouseDown = false;
+  let mouseX = 0, mouseY = 0;
+  let hue = 0;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Color palette for wells
+  const palette = [
+    [100, 200, 255],
+    [255, 130, 180],
+    [130, 255, 180],
+    [255, 200, 100],
+    [180, 140, 255],
+    [255, 120, 100],
+    [100, 255, 240],
+  ];
+
+  function pickColor() {
+    return palette[wells.length % palette.length];
+  }
+
+  function createWell(x, y) {
+    const col = pickColor();
+    wells.push({
+      x, y,
+      mass: 300 + Math.random() * 200,
+      color: col,
+      radius: 0,
+      targetRadius: 6,
+      age: 0,
+    });
+  }
+
+  function createParticle() {
+    const edge = Math.random() * 4;
+    let x, y, vx, vy;
+    const speed = 0.3 + Math.random() * 0.5;
+
+    if (edge < 1) {
+      x = Math.random() * W; y = -4;
+      vx = (Math.random() - 0.5) * speed; vy = speed;
+    } else if (edge < 2) {
+      x = Math.random() * W; y = H + 4;
+      vx = (Math.random() - 0.5) * speed; vy = -speed;
+    } else if (edge < 3) {
+      x = -4; y = Math.random() * H;
+      vx = speed; vy = (Math.random() - 0.5) * speed;
+    } else {
+      x = W + 4; y = Math.random() * H;
+      vx = -speed; vy = (Math.random() - 0.5) * speed;
+    }
+
+    particles.push({
+      x, y, vx, vy,
+      life: 1,
+      decay: 0.0003 + Math.random() * 0.0004,
+      size: 1 + Math.random() * 1.5,
+      captured: false,
+      wellIndex: -1,
+    });
+  }
+
+  function reset() {
+    particles.length = 0;
+    wells.length = 0;
+  }
+
+  resetBtn.addEventListener('click', reset);
+
+  canvas.addEventListener('mousedown', (e) => {
+    mouseDown = true;
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    createWell(mouseX, mouseY);
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+
+  canvas.addEventListener('mouseup', () => { mouseDown = false; });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouseX = t.clientX;
+    mouseY = t.clientY;
+    createWell(mouseX, mouseY);
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouseX = t.clientX;
+    mouseY = t.clientY;
+  }, { passive: false });
+
+  function update() {
+    // Spawn particles from edges
+    if (particles.length < MAX_PARTICLES) {
+      for (let i = 0; i < SPAWN_RATE; i++) {
+        createParticle();
+      }
+    }
+
+    // Update wells
+    for (let w = 0; w < wells.length; w++) {
+      const well = wells[w];
+      well.age++;
+      well.radius += (well.targetRadius - well.radius) * 0.1;
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+
+      // Gravity from each well
+      for (let w = 0; w < wells.length; w++) {
+        const well = wells[w];
+        const dx = well.x - p.x;
+        const dy = well.y - p.y;
+        const distSq = dx * dx + dy * dy + 100;
+        const dist = Math.sqrt(distSq);
+        const force = well.mass / distSq;
+
+        p.vx += (dx / dist) * force;
+        p.vy += (dy / dist) * force;
+
+        // If very close, mark captured
+        if (dist < 8) {
+          p.captured = true;
+          p.wellIndex = w;
+          p.life -= 0.05;
+        }
+      }
+
+      // Slight drag
+      p.vx *= 0.998;
+      p.vy *= 0.998;
+
+      // Speed cap
+      const spd = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      if (spd > 6) {
+        p.vx = (p.vx / spd) * 6;
+        p.vy = (p.vy / spd) * 6;
+      }
+
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life -= p.decay;
+
+      // Remove dead or far-offscreen particles
+      if (p.life <= 0 || p.x < -200 || p.x > W + 200 || p.y < -200 || p.y > H + 200) {
+        particles.splice(i, 1);
+      }
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = 'rgba(10, 10, 18, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      let r = 180, g = 200, b = 240;
+
+      if (p.captured && p.wellIndex >= 0 && p.wellIndex < wells.length) {
+        const wc = wells[p.wellIndex].color;
+        r = wc[0]; g = wc[1]; b = wc[2];
+      } else if (wells.length > 0) {
+        // Color based on nearest well influence
+        let minDist = Infinity;
+        let nearest = 0;
+        for (let w = 0; w < wells.length; w++) {
+          const dx = wells[w].x - p.x;
+          const dy = wells[w].y - p.y;
+          const d = dx * dx + dy * dy;
+          if (d < minDist) {
+            minDist = d;
+            nearest = w;
+          }
+        }
+        const influence = Math.max(0, 1 - Math.sqrt(minDist) / 400);
+        const wc = wells[nearest].color;
+        r = Math.round(180 + (wc[0] - 180) * influence);
+        g = Math.round(200 + (wc[1] - 200) * influence);
+        b = Math.round(240 + (wc[2] - 240) * influence);
+      }
+
+      const alpha = p.life * 0.8;
+      ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draw wells
+    for (let w = 0; w < wells.length; w++) {
+      const well = wells[w];
+      const col = well.color;
+
+      // Glow rings
+      for (let ring = 3; ring >= 0; ring--) {
+        const ringR = well.radius + ring * 12;
+        const alpha = 0.04 * (4 - ring);
+        ctx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},${alpha})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(well.x, well.y, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Core
+      const grad = ctx.createRadialGradient(well.x, well.y, 0, well.x, well.y, well.radius * 2);
+      grad.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},0.9)`);
+      grad.addColorStop(0.5, `rgba(${col[0]},${col[1]},${col[2]},0.3)`);
+      grad.addColorStop(1, `rgba(${col[0]},${col[1]},${col[2]},0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(well.x, well.y, well.radius * 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bright center
+      ctx.fillStyle = `rgba(255,255,255,0.8)`;
+      ctx.beginPath();
+      ctx.arc(well.x, well.y, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    counterEl.textContent = particles.length + ' particles';
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // Seed some initial wells so it's not blank
+  setTimeout(() => {
+    createWell(W * 0.35, H * 0.45);
+    createWell(W * 0.65, H * 0.55);
+  }, 100);
+
+  loop();
+})();
+</script>
+</body>
+</html>

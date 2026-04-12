@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Arboreta</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0b0f19;
+            font-family: monospace;
+            cursor: crosshair;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #4a5c75;
+            pointer-events: none;
+            user-select: none;
+            opacity: 0.7;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E");
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="overlay"></div>
+    <div class="ui">
+        DIGITAL ARBORETA<br>
+        [CLICK] TO PLANT SEED
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+
+        function resize() {
+            width = canvas.width = window.innerWidth * window.devicePixelRatio;
+            height = canvas.height = window.innerHeight * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // L-System profiles
+        const plantTypes = [
+            { // Classic Weed
+                axiom: "X",
+                rules: {
+                    "X": "F+[[X]-X]-F[-FX]+X",
+                    "F": "FF"
+                },
+                angle: 25,
+                iterations: 6,
+                len: 3,
+                color: "#2ecc71"
+            },
+            { // Bushy
+                axiom: "F",
+                rules: {
+                    "F": "FF+[+F-F-F]-[-F+F+F]"
+                },
+                angle: 22.5,
+                iterations: 4,
+                len: 12,
+                color: "#1abc9c"
+            },
+            { // Tall tree
+                axiom: "X",
+                rules: {
+                    "X": "F-[[[X]+X]+F[+FX]-X]",
+                    "F": "FF"
+                },
+                angle: 30,
+                iterations: 5,
+                len: 5,
+                color: "#27ae60"
+            },
+            { // Abstract Coral
+                axiom: "Y",
+                rules: {
+                    "X": "X[-FFF][+FFF]FX",
+                    "Y": "YFX[+Y][-Y]"
+                },
+                angle: 25.7,
+                iterations: 5,
+                len: 6,
+                color: "#16a085"
+            }
+        ];
+
+        class LSystem {
+            constructor(x, y, type) {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                this.sentence = type.axiom;
+                this.generate();
+                this.instructions = this.sentence.split('');
+                this.index = 0;
+                
+                // Drawing state
+                this.currentX = x;
+                this.currentY = y;
+                this.currentAngle = -Math.PI / 2;
+                this.stack = [];
+                
+                // Slight randomization
+                this.baseAngle = (type.angle * Math.PI / 180);
+                this.length = type.len;
+                this.hueOff = Math.random() * 40 - 20;
+                
+                this.done = false;
+            }
+
+            generate() {
+                for (let i = 0; i < this.type.iterations; i++) {
+                    let nextSentence = "";
+                    for (let char of this.sentence) {
+                        nextSentence += this.type.rules[char] || char;
+                    }
+                    this.sentence = nextSentence;
+                }
+            }
+
+            grow(steps = 10) {
+                if (this.done) return;
+                
+                ctx.beginPath();
+                ctx.strokeStyle = this.type.color;
+                
+                // Add slight color variation
+                ctx.fillStyle = `hsl(${140 + this.hueOff}, 70%, 40%)`;
+
+                for (let i = 0; i < steps; i++) {
+                    if (this.index >= this.instructions.length) {
+                        this.done = true;
+                        break;
+                    }
+
+                    const char = this.instructions[this.index];
+                    const noiseAngle = (Math.random() - 0.5) * 0.1;
+                    
+                    if (char === 'F') {
+                        const lenVar = this.length * (0.8 + Math.random() * 0.4);
+                        const nextX = this.currentX + Math.cos(this.currentAngle) * lenVar;
+                        const nextY = this.currentY + Math.sin(this.currentAngle) * lenVar;
+                        
+                        ctx.moveTo(this.currentX, this.currentY);
+                        ctx.lineTo(nextX, nextY);
+                        
+                        this.currentX = nextX;
+                        this.currentY = nextY;
+                    } else if (char === '+') {
+                        this.currentAngle += this.baseAngle + noiseAngle;
+                    } else if (char === '-') {
+                        this.currentAngle -= this.baseAngle + noiseAngle;
+                    } else if (char === '[') {
+                        this.stack.push({
+                            x: this.currentX,
+                            y: this.currentY,
+                            angle: this.currentAngle
+                        });
+                    } else if (char === ']') {
+                        const state = this.stack.pop();
+                        this.currentX = state.x;
+                        this.currentY = state.y;
+                        this.currentAngle = state.angle;
+                        
+                        // Draw a small leaf sometimes
+                        if (Math.random() > 0.5) {
+                            ctx.stroke();
+                            ctx.beginPath();
+                            ctx.arc(this.currentX, this.currentY, Math.random() * 2 + 1, 0, Math.PI*2);
+                            ctx.fill();
+                            ctx.beginPath();
+                        }
+                    }
+                    this.index++;
+                }
+                
+                ctx.lineWidth = 1;
+                ctx.stroke();
+                // We fill the leaves drawn during bracket pops
+                ctx.fill();
+            }
+        }
+
+        const plants = [];
+
+        function addPlant(x, y) {
+            const type = plantTypes[Math.floor(Math.random() * plantTypes.length)];
+            plants.push(new LSystem(x, y, type));
+            
+            if (!isAnimating) {
+                isAnimating = true;
+                animate();
+            }
+            
+            // Soft ripple effect
+            let radius = 0;
+            function ripple() {
+                if (radius > 50) return;
+                ctx.beginPath();
+                ctx.strokeStyle = `rgba(100, 150, 200, ${1 - radius/50})`;
+                ctx.arc(x, y, radius, 0, Math.PI * 2);
+                ctx.stroke();
+                radius += 2;
+                requestAnimationFrame(ripple);
+            }
+            ripple();
+        }
+
+        window.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            addPlant(e.clientX - rect.left, e.clientY - rect.top);
+        });
+
+        // Initialize with a few plants
+        setTimeout(() => {
+            const initialCount = window.innerWidth > 800 ? 5 : 2;
+            for(let i=0; i<initialCount; i++) {
+                addPlant(
+                    window.innerWidth * (0.2 + 0.6 * Math.random()), 
+                    window.innerHeight * 0.9 + Math.random() * 20
+                );
+            }
+        }, 500);
+
+        let isAnimating = true;
+
+        function animate() {
+            let active = false;
+            plants.forEach(plant => {
+                if (!plant.done) {
+                    plant.grow(20); // number of lines per frame
+                    active = true;
+                }
+            });
+            
+            if (active) {
+                isAnimating = true;
+                requestAnimationFrame(animate);
+            } else {
+                isAnimating = false;
+            }
+        }
+
+        animate();
+    </script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Little Model Checker</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Little Model Checker</div>
+          <div class="subtitle">Draw a small graph. See which sentences are true.</div>
+        </div>
+        <div class="controls">
+          <button class="btn" id="btnClear" type="button" title="Remove everything">Clear</button>
+          <button class="btn" id="btnRandom" type="button" title="Make a small random graph">Random</button>
+          <button class="btn btnPrimary" id="btnHelp" type="button" title="Show instructions">Help</button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel">
+          <div class="panelHeader">
+            <div class="panelTitle">Sentences</div>
+            <div class="panelMeta" id="modelMeta">0 nodes, 0 edges</div>
+          </div>
+
+          <ul class="sentenceList" id="sentenceList" aria-label="Sentences and truth values"></ul>
+
+          <div class="panelFooter">
+            <div class="hint">
+              Tip: click empty space to add a node. Click two nodes to toggle an edge.
+            </div>
+            <label class="toggle">
+              <input id="toggleLayout" type="checkbox" checked />
+              <span>Auto layout</span>
+            </label>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Graph canvas">
+          <canvas id="canvas"></canvas>
+          <div class="stageOverlay" id="stageOverlay" aria-hidden="true">
+            <div class="overlayCard">
+              <div class="overlayTitle">How to use this</div>
+              <ul class="overlayList">
+                <li>Click empty space to add a node.</li>
+                <li>Click a node, then click another node to add or remove an edge.</li>
+                <li>Drag nodes to move them.</li>
+                <li>Press Backspace to delete the selected node.</li>
+              </ul>
+              <div class="overlayRow">
+                <button class="btn btnPrimary" id="btnCloseHelp" type="button">Got it</button>
+              </div>
+              <div class="overlayNote">
+                These checks are simple and small on purpose. They are about the current drawing only.
+              </div>
+            </div>
+          </div>
+          <div class="statusBar" id="statusBar" aria-live="polite">
+            <span class="statusKey">Selected:</span>
+            <span id="selectedLabel">none</span>
+            <span class="statusDot">•</span>
+            <span class="statusKey">Mode:</span>
+            <span id="modeLabel">click to add</span>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

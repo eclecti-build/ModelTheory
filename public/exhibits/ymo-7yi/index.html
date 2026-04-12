@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift Field</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #0a0a12;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 2s ease;
+}
+#info.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">move your cursor to shape the field</div>
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H, dpr;
+  let mouse = { x: -9999, y: -9999, active: false };
+  let particles = [];
+  let time = 0;
+  let hueBase = 0;
+  let infoHidden = false;
+
+  const PARTICLE_COUNT = 1800;
+  const TRAIL_LENGTH = 0.08;
+  const NOISE_SCALE = 0.003;
+  const SPEED = 1.2;
+  const MOUSE_RADIUS = 180;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // Simple 2D noise using sine mixing (no external lib needed)
+  function pseudoNoise(x, y, t) {
+    const a = Math.sin(x * 12.9898 + y * 78.233 + t * 0.5) * 43758.5453;
+    const b = Math.sin(x * 39.346 + y * 11.135 + t * 0.3) * 22578.1459;
+    const c = Math.sin(x * 73.156 + y * 44.922 + t * 0.7) * 19234.6721;
+    return (a - Math.floor(a)) * 0.5 + (b - Math.floor(b)) * 0.3 + (c - Math.floor(c)) * 0.2;
+  }
+
+  function flowAngle(x, y, t) {
+    const nx = x * NOISE_SCALE;
+    const ny = y * NOISE_SCALE;
+    const n1 = pseudoNoise(nx, ny, t * 0.4);
+    const n2 = pseudoNoise(nx + 100, ny + 100, t * 0.3);
+    return (n1 + n2) * Math.PI * 4;
+  }
+
+  function createParticle() {
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: 0,
+      vy: 0,
+      life: Math.random() * 300 + 100,
+      maxLife: 0,
+      age: 0,
+      size: Math.random() * 1.5 + 0.5,
+      hueOffset: Math.random() * 60 - 30
+    };
+  }
+
+  function resetParticle(p) {
+    p.x = Math.random() * W;
+    p.y = Math.random() * H;
+    p.vx = 0;
+    p.vy = 0;
+    p.life = Math.random() * 300 + 100;
+    p.maxLife = p.life;
+    p.age = 0;
+    p.size = Math.random() * 1.5 + 0.5;
+    p.hueOffset = Math.random() * 60 - 30;
+  }
+
+  function init() {
+    resize();
+    particles = [];
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = createParticle();
+      p.maxLife = p.life;
+      particles.push(p);
+    }
+  }
+
+  function update() {
+    time += 0.01;
+    hueBase = (hueBase + 0.15) % 360;
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.age++;
+
+      if (p.age > p.life || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) {
+        resetParticle(p);
+        continue;
+      }
+
+      let angle = flowAngle(p.x, p.y, time);
+
+      if (mouse.active) {
+        const dx = p.x - mouse.x;
+        const dy = p.y - mouse.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < MOUSE_RADIUS && dist > 0) {
+          const influence = 1 - dist / MOUSE_RADIUS;
+          const curl = influence * influence * 3;
+          angle += Math.atan2(dy, dx) + Math.PI * 0.5 * curl;
+          p.vx += (dx / dist) * influence * 0.3;
+          p.vy += (dy / dist) * influence * 0.3;
+        }
+      }
+
+      p.vx += Math.cos(angle) * SPEED * 0.1;
+      p.vy += Math.sin(angle) * SPEED * 0.1;
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+      p.x += p.vx;
+      p.y += p.vy;
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = 'rgba(10, 10, 18, ' + TRAIL_LENGTH + ')';
+    ctx.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const lifeRatio = p.age / p.life;
+      const fade = lifeRatio < 0.1 ? lifeRatio / 0.1 : lifeRatio > 0.8 ? (1 - lifeRatio) / 0.2 : 1;
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const brightness = Math.min(70 + speed * 15, 95);
+      const saturation = Math.min(60 + speed * 20, 90);
+      const hue = (hueBase + p.hueOffset + p.y * 0.1) % 360;
+      const alpha = fade * Math.min(speed * 0.5, 0.85);
+
+      ctx.fillStyle = 'hsla(' + hue + ',' + saturation + '%,' + brightness + '%,' + alpha + ')';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size + speed * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+    if (!infoHidden) {
+      infoHidden = true;
+      info.classList.add('hidden');
+    }
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    mouse.active = false;
+  });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.active = true;
+    if (!infoHidden) {
+      infoHidden = true;
+      info.classList.add('hidden');
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => {
+    mouse.active = false;
+  });
+
+  window.addEventListener('resize', () => {
+    resize();
+  });
+
+  init();
+  loop();
+})();
+</script>
+</body>
+</html>

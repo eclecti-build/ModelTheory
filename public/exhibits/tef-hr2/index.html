@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reaction-Diffusion Ecosystem</title>
+  <style>
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #000;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    #container {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      cursor: crosshair;
+      /* smooth interpolation when scaled up */
+      image-rendering: auto;
+    }
+    #ui {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      color: rgba(255, 255, 255, 0.7);
+      background: rgba(0, 0, 0, 0.5);
+      padding: 15px;
+      border-radius: 8px;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+    h1 {
+      margin: 0 0 5px 0;
+      font-size: 1.2rem;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      color: #fff;
+    }
+    p {
+      margin: 0;
+      font-size: 0.85rem;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div id="container">
+    <canvas id="rd-canvas"></canvas>
+  </div>
+  <div id="ui">
+    <h1>Primordial Soup</h1>
+    <p>Move your mouse or touch to seed life.</p>
+    <p>Watch the chemical ecosystem evolve.</p>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('rd-canvas');
+    const ctx = canvas.getContext('2d');
+
+    // Simulation resolution (independent of screen size)
+    const SIM_SIZE = 200;
+    canvas.width = SIM_SIZE;
+    canvas.height = SIM_SIZE;
+
+    let gridA = new Float32Array(SIM_SIZE * SIM_SIZE);
+    let gridB = new Float32Array(SIM_SIZE * SIM_SIZE);
+    let nextA = new Float32Array(SIM_SIZE * SIM_SIZE);
+    let nextB = new Float32Array(SIM_SIZE * SIM_SIZE);
+
+    // Gray-Scott parameters for a coral-like pattern
+    const dA = 1.0;
+    const dB = 0.5;
+    let feed = 0.0545;
+    let k = 0.0620;
+    
+    // Time step
+    const dt = 1.0;
+    
+    // Palette parameters
+    const colorMap = new Uint8Array(256 * 4);
+    
+    function init() {
+      // Precompute color map (cool deep sea to bright organic coral colors)
+      for (let i = 0; i < 256; i++) {
+        let t = i / 255;
+        let r = 0, g = 0, b = 0;
+        
+        if (t < 0.2) {
+          // Deep blue
+          r = 5;
+          g = 10 + t * 5 * 30;
+          b = 20 + t * 5 * 80;
+        } else if (t < 0.5) {
+          // Cyan to teal
+          let t2 = (t - 0.2) / 0.3;
+          r = 5 + t2 * 20;
+          g = 40 + t2 * 120;
+          b = 100 + t2 * 100;
+        } else if (t < 0.8) {
+          // Teal to coral/orange
+          let t2 = (t - 0.5) / 0.3;
+          r = 25 + t2 * 230;
+          g = 160 - t2 * 60;
+          b = 200 - t2 * 150;
+        } else {
+          // Coral to bright yellow/white
+          let t2 = (t - 0.8) / 0.2;
+          r = 255;
+          g = 100 + t2 * 155;
+          b = 50 + t2 * 205;
+        }
+        
+        colorMap[i * 4] = Math.min(255, Math.max(0, r));
+        colorMap[i * 4 + 1] = Math.min(255, Math.max(0, g));
+        colorMap[i * 4 + 2] = Math.min(255, Math.max(0, b));
+        colorMap[i * 4 + 3] = 255;
+      }
+
+      // Initialize grids
+      for (let i = 0; i < SIM_SIZE * SIM_SIZE; i++) {
+        gridA[i] = 1.0;
+        gridB[i] = 0.0;
+      }
+
+      // Seed initial spots
+      seedRect(SIM_SIZE / 2, SIM_SIZE / 2, 10);
+      seedRect(SIM_SIZE / 3, SIM_SIZE / 3, 5);
+      seedRect(SIM_SIZE * 2 / 3, SIM_SIZE * 2 / 3, 8);
+    }
+
+    function seedRect(cx, cy, radius) {
+      const cxInt = Math.floor(cx);
+      const cyInt = Math.floor(cy);
+      for (let x = cxInt - radius; x < cxInt + radius; x++) {
+        for (let y = cyInt - radius; y < cyInt + radius; y++) {
+          if (x >= 0 && x < SIM_SIZE && y >= 0 && y < SIM_SIZE) {
+            gridB[y * SIM_SIZE + x] = 1.0;
+          }
+        }
+      }
+    }
+
+    function update() {
+      for (let x = 1; x < SIM_SIZE - 1; x++) {
+        for (let y = 1; y < SIM_SIZE - 1; y++) {
+          const idx = y * SIM_SIZE + x;
+          const a = gridA[idx];
+          const b = gridB[idx];
+          
+          // Laplacian approximation
+          let lapA = a * -1.0;
+          let lapB = b * -1.0;
+          
+          // Adjacent
+          const idxL = idx - 1;
+          const idxR = idx + 1;
+          const idxU = idx - SIM_SIZE;
+          const idxD = idx + SIM_SIZE;
+          
+          lapA += (gridA[idxL] + gridA[idxR] + gridA[idxU] + gridA[idxD]) * 0.2;
+          lapB += (gridB[idxL] + gridB[idxR] + gridB[idxU] + gridB[idxD]) * 0.2;
+          
+          // Diagonals
+          const idxUL = idxU - 1;
+          const idxUR = idxU + 1;
+          const idxDL = idxD - 1;
+          const idxDR = idxD + 1;
+          
+          lapA += (gridA[idxUL] + gridA[idxUR] + gridA[idxDL] + gridA[idxDR]) * 0.05;
+          lapB += (gridB[idxUL] + gridB[idxUR] + gridB[idxDL] + gridB[idxDR]) * 0.05;
+          
+          const abb = a * b * b;
+          
+          // Next state equations
+          nextA[idx] = a + (dA * lapA - abb + feed * (1 - a)) * dt;
+          nextB[idx] = b + (dB * lapB + abb - (k + feed) * b) * dt;
+          
+          // Clamp to prevent instability
+          nextA[idx] = Math.max(0, Math.min(1, nextA[idx]));
+          nextB[idx] = Math.max(0, Math.min(1, nextB[idx]));
+        }
+      }
+      
+      // Swap buffers
+      let tempA = gridA;
+      gridA = nextA;
+      nextA = tempA;
+      
+      let tempB = gridB;
+      gridB = nextB;
+      nextB = tempB;
+    }
+
+    let imgData = ctx.createImageData(SIM_SIZE, SIM_SIZE);
+    
+    function draw() {
+      const data = imgData.data;
+      for (let i = 0; i < SIM_SIZE * SIM_SIZE; i++) {
+        let a = gridA[i];
+        let b = gridB[i];
+        
+        // Map the difference between A and B to a 0-255 index
+        let val = (a - b + 1) / 2; // Roughly 0 to 1
+        val = Math.max(0, Math.min(1, val));
+        
+        // Reverse and shift slightly for better visuals
+        let colorIdx = Math.floor((1 - val) * 255 * 1.5);
+        colorIdx = Math.max(0, Math.min(255, colorIdx));
+        
+        const mapIdx = colorIdx * 4;
+        const pIdx = i * 4;
+        data[pIdx] = colorMap[mapIdx];
+        data[pIdx + 1] = colorMap[mapIdx + 1];
+        data[pIdx + 2] = colorMap[mapIdx + 2];
+        data[pIdx + 3] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    // Run multiple steps per frame to speed up visual evolution
+    const STEPS_PER_FRAME = 8;
+    
+    function loop() {
+      // Slowly vary the 'feed' and 'k' parameters over time to create evolving patterns
+      const time = Date.now() * 0.0001;
+      feed = 0.0545 + Math.sin(time * 0.5) * 0.001;
+      k = 0.0620 + Math.cos(time * 0.3) * 0.001;
+
+      for (let i = 0; i < STEPS_PER_FRAME; i++) {
+        update();
+      }
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    // Interaction handling
+    let isDrawing = false;
+    
+    function getCanvasCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      let clientX, clientY;
+      
+      if (e.touches && e.touches.length > 0) {
+        clientX = e.touches[0].clientX;
+        clientY = e.touches[0].clientY;
+      } else {
+        clientX = e.clientX;
+        clientY = e.clientY;
+      }
+      
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      
+      return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY
+      };
+    }
+    
+    function inject(e) {
+      const { x, y } = getCanvasCoords(e);
+      seedRect(x, y, 6);
+    }
+    
+    canvas.addEventListener('mousedown', (e) => {
+      isDrawing = true;
+      inject(e);
+    });
+    canvas.addEventListener('mousemove', (e) => {
+      if (isDrawing) inject(e);
+    });
+    window.addEventListener('mouseup', () => isDrawing = false);
+    
+    canvas.addEventListener('touchstart', (e) => {
+      isDrawing = true;
+      inject(e);
+    });
+    canvas.addEventListener('touchmove', (e) => {
+      if (isDrawing) inject(e);
+    });
+    window.addEventListener('touchend', () => isDrawing = false);
+
+    init();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gravity Wells</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a12;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  color: #c8c8d8;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#ui-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+  z-index: 10;
+  padding: 16px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+#title-block {
+  opacity: 0.7;
+  transition: opacity 0.3s;
+}
+
+#title-block:hover {
+  opacity: 1;
+}
+
+#title-block h1 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: #e0e0f0;
+}
+
+#title-block p {
+  font-size: 11px;
+  margin-top: 3px;
+  color: #8888aa;
+}
+
+#controls {
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+#controls button {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #aaaacc;
+  font-size: 11px;
+  padding: 5px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+#controls button:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ddddee;
+}
+
+#controls button.active {
+  background: rgba(100, 140, 255, 0.2);
+  border-color: rgba(100, 140, 255, 0.4);
+  color: #aaccff;
+}
+
+#particle-count {
+  position: fixed;
+  bottom: 16px;
+  right: 20px;
+  font-size: 11px;
+  color: #555570;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="ui-overlay">
+  <div id="title-block">
+    <h1>Gravity Wells</h1>
+    <p>Click to place attractors. Hold shift to repel.</p>
+  </div>
+  <div id="controls">
+    <button id="btn-burst">Burst</button>
+    <button id="btn-trails" class="active">Trails</button>
+    <button id="btn-clear">Clear</button>
+  </div>
+</div>
+
+<div id="particle-count"></div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const countEl = document.getElementById('particle-count');
+
+let W, H, dpr;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+resize();
+window.addEventListener('resize', resize);
+
+// State
+let particles = [];
+let attractors = [];
+let trails = true;
+let mouseDown = false;
+let mouseX = 0, mouseY = 0;
+let shiftHeld = false;
+
+const MAX_PARTICLES = 3000;
+const COLORS = [
+  [100, 160, 255],
+  [140, 100, 255],
+  [255, 100, 180],
+  [100, 255, 200],
+  [255, 200, 100],
+  [255, 120, 80],
+];
+
+function randomColor() {
+  return COLORS[Math.floor(Math.random() * COLORS.length)];
+}
+
+class Particle {
+  constructor(x, y, vx, vy) {
+    this.x = x;
+    this.y = y;
+    this.vx = vx || (Math.random() - 0.5) * 0.5;
+    this.vy = vy || (Math.random() - 0.5) * 0.5;
+    this.life = 1.0;
+    this.decay = 0.0004 + Math.random() * 0.0008;
+    this.color = randomColor();
+    this.size = 1 + Math.random() * 1.5;
+  }
+
+  update(dt) {
+    for (const a of attractors) {
+      const dx = a.x - this.x;
+      const dy = a.y - this.y;
+      const distSq = dx * dx + dy * dy + 200;
+      const dist = Math.sqrt(distSq);
+      const force = (a.strength * 60) / distSq;
+      this.vx += (dx / dist) * force * dt;
+      this.vy += (dy / dist) * force * dt;
+    }
+
+    // Gentle drag
+    this.vx *= 0.999;
+    this.vy *= 0.999;
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.life -= this.decay * dt;
+
+    // Soft boundary wrapping
+    const margin = 50;
+    if (this.x < -margin) this.x = W + margin;
+    if (this.x > W + margin) this.x = -margin;
+    if (this.y < -margin) this.y = H + margin;
+    if (this.y > H + margin) this.y = -margin;
+
+    return this.life > 0;
+  }
+
+  draw() {
+    const alpha = this.life * 0.7;
+    const [r, g, b] = this.color;
+    ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+    ctx.fillRect(this.x - this.size / 2, this.y - this.size / 2, this.size, this.size);
+  }
+}
+
+class Attractor {
+  constructor(x, y, strength) {
+    this.x = x;
+    this.y = y;
+    this.strength = strength;
+    this.birth = performance.now();
+    this.radius = 0;
+    this.targetRadius = Math.abs(strength) * 3;
+  }
+
+  update() {
+    this.radius += (this.targetRadius - this.radius) * 0.08;
+  }
+
+  draw() {
+    const age = (performance.now() - this.birth) / 1000;
+    const pulse = 1 + 0.15 * Math.sin(age * 2.5);
+    const r = this.radius * pulse;
+
+    if (this.strength > 0) {
+      // Attractor: blue/purple glow
+      const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, r + 20);
+      grad.addColorStop(0, 'rgba(120, 140, 255, 0.3)');
+      grad.addColorStop(0.5, 'rgba(100, 120, 255, 0.08)');
+      grad.addColorStop(1, 'rgba(80, 100, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, r + 20, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(180, 200, 255, 0.8)';
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Repulsor: red/orange glow
+      const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, r + 20);
+      grad.addColorStop(0, 'rgba(255, 100, 80, 0.25)');
+      grad.addColorStop(0.5, 'rgba(255, 80, 60, 0.06)');
+      grad.addColorStop(1, 'rgba(255, 60, 40, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, r + 20, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 140, 100, 0.4)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+}
+
+// Seed initial particles
+function spawnBurst(x, y, count) {
+  for (let i = 0; i < count && particles.length < MAX_PARTICLES; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 0.5 + Math.random() * 2;
+    particles.push(new Particle(
+      x + (Math.random() - 0.5) * 20,
+      y + (Math.random() - 0.5) * 20,
+      Math.cos(angle) * speed,
+      Math.sin(angle) * speed
+    ));
+  }
+}
+
+function seedField() {
+  for (let i = 0; i < 600; i++) {
+    particles.push(new Particle(
+      Math.random() * W,
+      Math.random() * H
+    ));
+  }
+}
+
+seedField();
+
+// Continuously emit particles when mouse is down
+let emitTimer = 0;
+
+// Input handling
+canvas.addEventListener('mousedown', (e) => {
+  mouseDown = true;
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  const strength = shiftHeld ? -8 : 8;
+  attractors.push(new Attractor(mouseX, mouseY, strength));
+  spawnBurst(mouseX, mouseY, 80);
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouseDown = true;
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+  attractors.push(new Attractor(mouseX, mouseY, 8));
+  spawnBurst(mouseX, mouseY, 80);
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Shift') shiftHeld = true;
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'Shift') shiftHeld = false;
+});
+
+// Buttons
+document.getElementById('btn-burst').addEventListener('click', () => {
+  spawnBurst(W / 2, H / 2, 200);
+});
+
+document.getElementById('btn-trails').addEventListener('click', (e) => {
+  trails = !trails;
+  e.target.classList.toggle('active', trails);
+});
+
+document.getElementById('btn-clear').addEventListener('click', () => {
+  attractors = [];
+  particles = [];
+  seedField();
+});
+
+// Animation loop
+let lastTime = performance.now();
+let frameCount = 0;
+
+function animate(now) {
+  const rawDt = now - lastTime;
+  lastTime = now;
+  const dt = Math.min(rawDt, 50);
+
+  // Background fade
+  if (trails) {
+    ctx.fillStyle = 'rgba(10, 10, 18, 0.08)';
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    ctx.fillStyle = '#0a0a12';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Continuous emission when mouse is held
+  if (mouseDown) {
+    emitTimer += dt;
+    while (emitTimer > 16) {
+      spawnBurst(mouseX + (Math.random() - 0.5) * 30, mouseY + (Math.random() - 0.5) * 30, 3);
+      emitTimer -= 16;
+    }
+  }
+
+  // Update attractors
+  for (const a of attractors) {
+    a.update();
+  }
+
+  // Update and draw particles
+  particles = particles.filter(p => p.update(dt / 16));
+
+  for (const p of particles) {
+    p.draw();
+  }
+
+  // Draw attractors on top
+  for (const a of attractors) {
+    a.draw();
+  }
+
+  // Update count display
+  frameCount++;
+  if (frameCount % 30 === 0) {
+    countEl.textContent = `${particles.length} particles, ${attractors.length} wells`;
+  }
+
+  requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

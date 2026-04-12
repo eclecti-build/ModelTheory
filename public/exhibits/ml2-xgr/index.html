@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dissolving Library</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0c0b0f;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+const CELL = 14;
+const FONT_SIZE = 13;
+let cols, rows;
+let grid = [];
+let coherenceField = [];
+let noiseTime = 0;
+
+const phrases = [
+  "you were here a moment ago",
+  "the shape of what was said",
+  "already forgetting this",
+  "it meant something once",
+  "the room where we",
+  "a name on the tip of",
+  "was it tuesday or",
+  "the color of the light then",
+  "what did you say before",
+  "slowly becoming nothing",
+  "the sound of closing doors",
+  "something about water",
+  "i think it was winter",
+  "where did that go",
+  "between one thought and",
+  "the weight of a word",
+  "not quite lost not quite",
+  "if you could hold onto",
+  "the feeling just after",
+  "a sentence that trails",
+  "like smoke through fingers",
+  "the last page was blank",
+  "who said that first",
+  "all the unfinished",
+  "somewhere in the middle of",
+  "the pause before speaking",
+  "what the silence held",
+  "it slipped through",
+  "nearly remembered",
+  "everything fades but",
+];
+
+const glyphSets = [
+  'abcdefghijklmnopqrstuvwxyz',
+  '.,;:\'"-()!?',
+  '\u2591\u2592\u2593\u2588\u2584\u2580\u258C\u2590',
+  '\u00B7\u2022\u25E6\u25AA\u25AB\u25CB\u25CF',
+];
+
+function permutation(n) {
+  const p = new Uint8Array(512);
+  const base = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) base[i] = i;
+  for (let i = 255; i > 0; i--) {
+    const j = (n * (i + 1) * 2654435761 >>> 0) % (i + 1);
+    [base[i], base[j]] = [base[j], base[i]];
+  }
+  for (let i = 0; i < 512; i++) p[i] = base[i & 255];
+  return p;
+}
+
+const perm = permutation(42);
+
+function noise2d(x, y) {
+  const X = Math.floor(x) & 255;
+  const Y = Math.floor(y) & 255;
+  const xf = x - Math.floor(x);
+  const yf = y - Math.floor(y);
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const a = perm[X] + Y;
+  const b = perm[X + 1] + Y;
+  const hash = (h, gx, gy) => {
+    const hh = h & 3;
+    return (hh === 0 ? gx + gy : hh === 1 ? -gx + gy : hh === 2 ? gx - gy : -gx - gy);
+  };
+  return (1 - v) * ((1 - u) * hash(perm[a], xf, yf) + u * hash(perm[b], xf - 1, yf)) +
+         v * ((1 - u) * hash(perm[a + 1], xf, yf - 1) + u * hash(perm[b + 1], xf - 1, yf - 1));
+}
+
+function noise3d(x, y, z) {
+  const n1 = noise2d(x + z * 31.7, y + z * 17.3);
+  const n2 = noise2d(x + z * 47.1 + 100, y + z * 23.9 + 100);
+  return (n1 + n2) * 0.5;
+}
+
+const ripples = [];
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  cols = Math.floor(canvas.width / CELL);
+  rows = Math.floor(canvas.height / CELL);
+  buildGrid();
+}
+
+function buildGrid() {
+  grid = [];
+  coherenceField = [];
+  const totalCells = cols * rows;
+
+  const textLayer = new Array(totalCells).fill(' ');
+  const phrasesCopy = [...phrases];
+
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const phrase = phrasesCopy[attempt % phrasesCopy.length];
+    const horizontal = Math.random() > 0.3;
+
+    if (horizontal) {
+      const row = Math.floor(Math.random() * rows);
+      const maxStart = cols - phrase.length;
+      if (maxStart < 0) continue;
+      const startCol = Math.floor(Math.random() * maxStart);
+      for (let i = 0; i < phrase.length; i++) {
+        textLayer[row * cols + startCol + i] = phrase[i];
+      }
+    } else {
+      const col = Math.floor(Math.random() * cols);
+      const maxStart = rows - phrase.length;
+      if (maxStart < 0) continue;
+      const startRow = Math.floor(Math.random() * maxStart);
+      for (let i = 0; i < phrase.length; i++) {
+        textLayer[(startRow + i) * cols + col] = phrase[i];
+      }
+    }
+  }
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c;
+      const trueChar = textLayer[idx];
+      const isText = trueChar !== ' ';
+      const garbleSet = glyphSets[Math.floor(Math.random() * glyphSets.length)];
+
+      grid.push({
+        trueChar,
+        isText,
+        displayChar: garbleSet[Math.floor(Math.random() * garbleSet.length)],
+        coherence: 0,
+        targetCoherence: 0,
+        garbleSet,
+        garbleTimer: Math.random() * 100,
+        hue: isText ? 35 + Math.random() * 20 : 260 + Math.random() * 40,
+        saturation: isText ? 15 + Math.random() * 20 : 10 + Math.random() * 15,
+        lightness: isText ? 70 : 25 + Math.random() * 15,
+        birthDelay: Math.random() * 3,
+      });
+      coherenceField.push(0);
+    }
+  }
+}
+
+function addRipple(px, py) {
+  const col = Math.floor(px / CELL);
+  const row = Math.floor(py / CELL);
+  ripples.push({
+    cx: col,
+    cy: row,
+    radius: 0,
+    maxRadius: 12 + Math.random() * 18,
+    speed: 0.3 + Math.random() * 0.2,
+    strength: 0.7 + Math.random() * 0.3,
+    born: noiseTime,
+  });
+}
+
+canvas.addEventListener('click', e => addRipple(e.clientX, e.clientY));
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  for (const t of e.touches) addRipple(t.clientX, t.clientY);
+}, { passive: false });
+
+let lastPointer = null;
+canvas.addEventListener('mousemove', e => {
+  lastPointer = { x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener('mouseleave', () => { lastPointer = null; });
+
+resize();
+window.addEventListener('resize', resize);
+
+function frame() {
+  noiseTime += 0.004;
+
+  ctx.fillStyle = '#0c0b0f';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const rip = ripples[i];
+    rip.radius += rip.speed;
+    if (rip.radius > rip.maxRadius + 5) {
+      ripples.splice(i, 1);
+    }
+  }
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c;
+      const cell = grid[idx];
+
+      const nx = c * 0.06;
+      const ny = r * 0.06;
+      const n = noise3d(nx, ny, noiseTime) * 0.5 + 0.5;
+
+      const wave1 = Math.sin(noiseTime * 2.5 + c * 0.04 + r * 0.02) * 0.5 + 0.5;
+      const wave2 = Math.sin(noiseTime * 1.7 - r * 0.05 + c * 0.01) * 0.5 + 0.5;
+      let naturalCoherence = n * 0.5 + wave1 * 0.25 + wave2 * 0.25;
+
+      let rippleBoost = 0;
+      for (const rip of ripples) {
+        const dx = c - rip.cx;
+        const dy = r - rip.cy;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const ringDist = Math.abs(dist - rip.radius);
+        if (ringDist < 3) {
+          const age = (rip.radius / rip.maxRadius);
+          const fade = 1 - age;
+          const ring = 1 - ringDist / 3;
+          rippleBoost = Math.max(rippleBoost, ring * fade * rip.strength);
+        }
+        if (dist < rip.radius) {
+          const fill = 1 - (rip.radius - dist) / rip.maxRadius;
+          const fillFade = Math.max(0, 1 - (noiseTime - rip.born) * 0.6);
+          rippleBoost = Math.max(rippleBoost, fill * fillFade * rip.strength * 0.5);
+        }
+      }
+
+      if (lastPointer) {
+        const px = lastPointer.x / CELL;
+        const py = lastPointer.y / CELL;
+        const pdx = c - px;
+        const pdy = r - py;
+        const pdist = Math.sqrt(pdx * pdx + pdy * pdy);
+        if (pdist < 8) {
+          const prox = 1 - pdist / 8;
+          rippleBoost = Math.max(rippleBoost, prox * 0.4);
+        }
+      }
+
+      cell.targetCoherence = Math.min(1, naturalCoherence + rippleBoost);
+      cell.coherence += (cell.targetCoherence - cell.coherence) * 0.08;
+
+      const coh = cell.coherence;
+
+      cell.garbleTimer += 0.5 + (1 - coh) * 2;
+
+      let ch;
+      if (cell.isText && coh > 0.55) {
+        ch = cell.trueChar;
+      } else if (coh > 0.3) {
+        if (cell.isText) {
+          const showTrue = Math.random() < (coh - 0.3) * 4;
+          ch = showTrue ? cell.trueChar : cell.garbleSet[Math.floor(cell.garbleTimer) % cell.garbleSet.length];
+        } else {
+          ch = cell.garbleSet[Math.floor(cell.garbleTimer) % cell.garbleSet.length];
+        }
+      } else {
+        if (Math.random() < 0.02) {
+          ch = cell.garbleSet[Math.floor(cell.garbleTimer) % cell.garbleSet.length];
+        } else {
+          ch = coh > 0.1 ? '\u00B7' : ' ';
+        }
+      }
+
+      if (ch === ' ' && !cell.isText && coh < 0.15) continue;
+
+      let alpha, lightness, saturation, hue;
+
+      if (cell.isText && coh > 0.5) {
+        alpha = 0.4 + coh * 0.6;
+        hue = cell.hue;
+        saturation = cell.saturation + coh * 15;
+        lightness = cell.lightness + coh * 15;
+      } else {
+        alpha = 0.1 + coh * 0.4;
+        hue = cell.hue + Math.sin(noiseTime + idx * 0.01) * 15;
+        saturation = cell.saturation;
+        lightness = cell.lightness + coh * 10;
+      }
+
+      const x = c * CELL + CELL * 0.5;
+      const y = r * CELL + CELL * 0.75;
+
+      ctx.font = `${FONT_SIZE}px "Courier New", monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = `hsla(${hue}, ${saturation}%, ${lightness}%, ${alpha})`;
+      ctx.fillText(ch, x, y);
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+frame();
+</script>
+</body>
+</html>

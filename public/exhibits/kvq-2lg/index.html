@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Grid Voices</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { background: #111116; }
+body {
+  width: 100%; min-height: 100vh; overflow: hidden;
+  background: #111116; color: #ccc;
+  font-family: 'Courier New', monospace;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+#ui {
+  position: fixed; top: 0; left: 0; right: 0;
+  display: flex; align-items: center; justify-content: center;
+  gap: 12px; padding: 10px 16px;
+  background: rgba(17,17,22,0.9); z-index: 10;
+  flex-wrap: wrap;
+}
+#ui button {
+  background: #222230; color: #aab; border: 1px solid #333;
+  padding: 6px 14px; cursor: pointer; font-family: inherit; font-size: 13px;
+  border-radius: 3px; transition: background 0.15s;
+}
+#ui button:hover { background: #333345; }
+#ui button.active { background: #445; border-color: #668; color: #dde; }
+#ui .sep { width: 1px; height: 20px; background: #333; }
+#ui label { font-size: 12px; color: #889; user-select: none; }
+#ui select {
+  background: #222230; color: #aab; border: 1px solid #333;
+  padding: 4px 8px; font-family: inherit; font-size: 12px; border-radius: 3px;
+}
+canvas {
+  display: block; cursor: crosshair;
+  image-rendering: pixelated;
+}
+#hint {
+  position: fixed; bottom: 12px; left: 0; right: 0;
+  text-align: center; font-size: 11px; color: #556;
+  pointer-events: none; z-index: 10;
+}
+</style>
+</head>
+<body>
+<div id="ui">
+  <button id="playBtn">play</button>
+  <button id="stepBtn">step</button>
+  <button id="clearBtn">clear</button>
+  <div class="sep"></div>
+  <label>scale</label>
+  <select id="scaleSelect">
+    <option value="pentatonic" selected>pentatonic</option>
+    <option value="minor">minor</option>
+    <option value="chromatic">chromatic</option>
+    <option value="wholetone">whole tone</option>
+    <option value="blues">blues</option>
+  </select>
+  <div class="sep"></div>
+  <label>speed</label>
+  <select id="speedSelect">
+    <option value="500">slow</option>
+    <option value="250" selected>medium</option>
+    <option value="120">fast</option>
+  </select>
+  <div class="sep"></div>
+  <button id="randBtn">seed random</button>
+</div>
+<canvas id="grid"></canvas>
+<div id="hint">click to draw cells. they follow Game of Life rules and sing based on position.</div>
+<script>
+const canvas = document.getElementById('grid');
+const ctx = canvas.getContext('2d');
+
+const SCALES = {
+  pentatonic: [0, 2, 4, 7, 9],
+  minor: [0, 2, 3, 5, 7, 8, 10],
+  chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+  wholetone: [0, 2, 4, 6, 8, 10],
+  blues: [0, 3, 5, 6, 7, 10]
+};
+
+let cols, rows, cellSize;
+let cells, nextCells;
+let playing = false;
+let interval = null;
+let speed = 250;
+let scale = 'pentatonic';
+let audioCtx = null;
+let drawing = false;
+let drawValue = 1;
+let generation = 0;
+
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function calcGrid() {
+  const maxCellSize = 24;
+  const minCellSize = 8;
+  const W = window.innerWidth;
+  const H = window.innerHeight - 50;
+  cellSize = Math.max(minCellSize, Math.min(maxCellSize, Math.floor(Math.min(W, H) / 40)));
+  cols = Math.floor(W / cellSize);
+  rows = Math.floor(H / cellSize);
+  canvas.width = cols * cellSize;
+  canvas.height = rows * cellSize;
+}
+
+function makeGrid() {
+  return new Uint8Array(cols * rows);
+}
+
+function idx(x, y) { return y * cols + x; }
+
+function get(g, x, y) {
+  if (x < 0 || x >= cols || y < 0 || y >= rows) return 0;
+  return g[idx(x, y)];
+}
+
+function countNeighbors(g, x, y) {
+  let n = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      n += get(g, x + dx, y + dy);
+    }
+  }
+  return n;
+}
+
+function step() {
+  generation++;
+  nextCells = makeGrid();
+  const born = [];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const alive = cells[idx(x, y)];
+      const n = countNeighbors(cells, x, y);
+      if (alive) {
+        nextCells[idx(x, y)] = (n === 2 || n === 3) ? 1 : 0;
+      } else {
+        if (n === 3) {
+          nextCells[idx(x, y)] = 1;
+          born.push({ x, y });
+        }
+      }
+    }
+  }
+  cells = nextCells;
+
+  if (audioCtx && born.length > 0) {
+    sonifyBirths(born);
+  }
+  draw();
+}
+
+function noteFreq(midiNote) {
+  return 440 * Math.pow(2, (midiNote - 69) / 12);
+}
+
+function sonifyBirths(born) {
+  const now = audioCtx.currentTime;
+  const scaleNotes = SCALES[scale];
+  const maxVoices = 12;
+  const subset = born.length > maxVoices
+    ? born.filter((_, i) => i % Math.ceil(born.length / maxVoices) === 0)
+    : born;
+
+  for (const cell of subset) {
+    const colRatio = cell.x / cols;
+    const rowRatio = cell.y / rows;
+
+    const octave = 3 + Math.floor(colRatio * 3);
+    const noteIdx = Math.floor(colRatio * cols) % scaleNotes.length;
+    const semitone = scaleNotes[noteIdx];
+    const midi = octave * 12 + semitone;
+    const freq = noteFreq(midi);
+
+    const vol = 0.02 + (1 - rowRatio) * 0.06;
+    const pan = (colRatio - 0.5) * 2;
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const panner = audioCtx.createStereoPanner();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    panner.pan.setValueAtTime(pan, now);
+
+    osc.connect(gain);
+    gain.connect(panner);
+    panner.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.35);
+  }
+}
+
+function cellColor(x, y, alive) {
+  if (!alive) return null;
+  const hue = (x / cols) * 280 + 160;
+  const light = 45 + (y / rows) * 20;
+  const sat = 60 + (1 - y / rows) * 30;
+  return `hsl(${hue % 360}, ${sat}%, ${light}%)`;
+}
+
+function draw() {
+  ctx.fillStyle = '#111116';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // grid lines
+  ctx.strokeStyle = '#1a1a22';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x <= cols; x++) {
+    ctx.beginPath();
+    ctx.moveTo(x * cellSize, 0);
+    ctx.lineTo(x * cellSize, rows * cellSize);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= rows; y++) {
+    ctx.beginPath();
+    ctx.moveTo(0, y * cellSize);
+    ctx.lineTo(cols * cellSize, y * cellSize);
+    ctx.stroke();
+  }
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (cells[idx(x, y)]) {
+        const c = cellColor(x, y, true);
+        ctx.fillStyle = c;
+        const pad = 1;
+        ctx.fillRect(x * cellSize + pad, y * cellSize + pad, cellSize - pad * 2, cellSize - pad * 2);
+
+        // glow effect
+        ctx.shadowColor = c;
+        ctx.shadowBlur = 6;
+        ctx.fillRect(x * cellSize + pad, y * cellSize + pad, cellSize - pad * 2, cellSize - pad * 2);
+        ctx.shadowBlur = 0;
+      }
+    }
+  }
+}
+
+function getCellFromEvent(e) {
+  const rect = canvas.getBoundingClientRect();
+  const touch = e.touches && e.touches[0];
+  const sx = (touch ? touch.clientX : e.clientX) - rect.left;
+  const sy = (touch ? touch.clientY : e.clientY) - rect.top;
+  const cx = Math.floor(sx / cellSize);
+  const cy = Math.floor(sy / cellSize);
+  if (cx >= 0 && cx < cols && cy >= 0 && cy < rows) return { x: cx, y: cy };
+  return null;
+}
+
+function toggleCell(x, y, val) {
+  cells[idx(x, y)] = val;
+  draw();
+}
+
+canvas.addEventListener('mousedown', e => {
+  initAudio();
+  drawing = true;
+  const c = getCellFromEvent(e);
+  if (c) {
+    drawValue = cells[idx(c.x, c.y)] ? 0 : 1;
+    toggleCell(c.x, c.y, drawValue);
+  }
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (!drawing) return;
+  const c = getCellFromEvent(e);
+  if (c) toggleCell(c.x, c.y, drawValue);
+});
+
+window.addEventListener('mouseup', () => { drawing = false; });
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  initAudio();
+  drawing = true;
+  const c = getCellFromEvent(e);
+  if (c) {
+    drawValue = cells[idx(c.x, c.y)] ? 0 : 1;
+    toggleCell(c.x, c.y, drawValue);
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!drawing) return;
+  const c = getCellFromEvent(e);
+  if (c) toggleCell(c.x, c.y, drawValue);
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { drawing = false; });
+
+// UI
+const playBtn = document.getElementById('playBtn');
+const stepBtn = document.getElementById('stepBtn');
+const clearBtn = document.getElementById('clearBtn');
+const randBtn = document.getElementById('randBtn');
+const scaleSelect = document.getElementById('scaleSelect');
+const speedSelect = document.getElementById('speedSelect');
+
+function startPlaying() {
+  initAudio();
+  playing = true;
+  playBtn.textContent = 'pause';
+  playBtn.classList.add('active');
+  interval = setInterval(step, speed);
+}
+
+function stopPlaying() {
+  playing = false;
+  playBtn.textContent = 'play';
+  playBtn.classList.remove('active');
+  if (interval) clearInterval(interval);
+  interval = null;
+}
+
+playBtn.addEventListener('click', () => {
+  if (playing) stopPlaying(); else startPlaying();
+});
+
+stepBtn.addEventListener('click', () => {
+  initAudio();
+  if (playing) stopPlaying();
+  step();
+});
+
+clearBtn.addEventListener('click', () => {
+  stopPlaying();
+  cells = makeGrid();
+  generation = 0;
+  draw();
+});
+
+randBtn.addEventListener('click', () => {
+  initAudio();
+  cells = makeGrid();
+  const density = 0.2 + Math.random() * 0.15;
+  for (let i = 0; i < cells.length; i++) {
+    cells[i] = Math.random() < density ? 1 : 0;
+  }
+  generation = 0;
+  draw();
+});
+
+scaleSelect.addEventListener('change', e => { scale = e.target.value; });
+
+speedSelect.addEventListener('change', e => {
+  speed = parseInt(e.target.value);
+  if (playing) { stopPlaying(); startPlaying(); }
+});
+
+function init() {
+  calcGrid();
+  cells = makeGrid();
+
+  // seed with a few classic patterns near center
+  const cx = Math.floor(cols / 2);
+  const cy = Math.floor(rows / 2);
+
+  // R-pentomino
+  const offsets = [[0,-1],[1,-1],[-1,0],[0,0],[0,1]];
+  for (const [dx, dy] of offsets) {
+    const nx = cx + dx, ny = cy + dy;
+    if (nx >= 0 && nx < cols && ny >= 0 && ny < rows) cells[idx(nx, ny)] = 1;
+  }
+
+  // Glider top-left area
+  const gx = Math.floor(cols * 0.2), gy = Math.floor(rows * 0.3);
+  const glider = [[0,0],[1,0],[2,0],[2,-1],[1,-2]];
+  for (const [dx, dy] of glider) {
+    const nx = gx + dx, ny = gy + dy;
+    if (nx >= 0 && nx < cols && ny >= 0 && ny < rows) cells[idx(nx, ny)] = 1;
+  }
+
+  draw();
+}
+
+window.addEventListener('resize', () => {
+  const oldCells = cells;
+  const oldCols = cols;
+  const oldRows = rows;
+  calcGrid();
+  cells = makeGrid();
+  const copyW = Math.min(oldCols, cols);
+  const copyH = Math.min(oldRows, rows);
+  for (let y = 0; y < copyH; y++) {
+    for (let x = 0; x < copyW; x++) {
+      cells[idx(x, y)] = oldCells[y * oldCols + x];
+    }
+  }
+  draw();
+});
+
+init();
+</script>
+</body>
+</html>

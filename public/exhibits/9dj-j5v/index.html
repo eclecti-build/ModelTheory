@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Monolith</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050505;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            perspective: 1000px;
+            font-family: monospace;
+            color: #444;
+        }
+
+        #light {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 200vmax;
+            height: 200vmax;
+            background: radial-gradient(circle at center, rgba(255, 255, 255, 0.1) 0%, transparent 40%);
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .monolith-container {
+            position: relative;
+            width: 20vmin;
+            height: 60vmin;
+            transform-style: preserve-3d;
+            transition: transform 0.1s ease-out;
+            cursor: pointer;
+        }
+
+        .face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            border: 1px solid #111;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .face::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(to bottom, rgba(255,255,255,0.05), transparent);
+            pointer-events: none;
+        }
+
+        .front  { transform: translateZ(5vmin); }
+        .back   { transform: rotateY(180deg) translateZ(5vmin); }
+        .left   { transform: rotateY(-90deg) translateZ(10vmin); width: 10vmin; }
+        .right  { transform: rotateY(90deg) translateZ(10vmin); width: 10vmin; left: 5vmin; }
+        .top    { transform: rotateX(90deg) translateZ(30vmin); height: 10vmin; top: -5vmin; }
+        .bottom { transform: rotateX(-90deg) translateZ(30vmin); height: 10vmin; bottom: -5vmin; }
+
+        .glyph {
+            font-size: 2vmin;
+            opacity: 0;
+            transition: opacity 1s, color 0.5s;
+            text-align: center;
+            line-height: 1.5;
+            user-select: none;
+        }
+
+        .monolith-container:hover .glyph {
+            opacity: 0.8;
+            color: #a0a0a0;
+        }
+        
+        #instruction {
+            position: absolute;
+            bottom: 5vmin;
+            font-size: 1.5vmin;
+            opacity: 0.5;
+            letter-spacing: 0.5em;
+            text-transform: uppercase;
+            pointer-events: none;
+            transition: opacity 1s;
+        }
+    </style>
+</head>
+<body>
+    <div id="light"></div>
+    <div class="monolith-container" id="monolith">
+        <div class="face front">
+            <div class="glyph">▚▞▚<br>▚▚▞<br>▞▚▚</div>
+        </div>
+        <div class="face back"></div>
+        <div class="face left"></div>
+        <div class="face right"></div>
+        <div class="face top"></div>
+        <div class="face bottom"></div>
+    </div>
+    <div id="instruction">Click to awaken</div>
+
+    <script>
+        const monolith = document.getElementById('monolith');
+        const light = document.getElementById('light');
+        const instruction = document.getElementById('instruction');
+        let audioCtx, osc, gainNode, filterNode;
+        let isAwake = false;
+
+        document.addEventListener('mousemove', (e) => {
+            const x = (e.clientX / window.innerWidth - 0.5) * 2;
+            const y = (e.clientY / window.innerHeight - 0.5) * 2;
+            
+            monolith.style.transform = `rotateX(${-y * 15}deg) rotateY(${x * 25}deg)`;
+            light.style.background = `radial-gradient(circle at ${e.clientX}px ${e.clientY}px, rgba(255, 255, 255, 0.08) 0%, transparent 40%)`;
+
+            if (isAwake && filterNode) {
+                // Modulate sound based on mouse position
+                const freq = 100 + ((x + 1) / 2) * 200;
+                filterNode.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.1);
+                
+                const detune = y * 10;
+                osc.detune.setTargetAtTime(detune, audioCtx.currentTime, 0.1);
+            }
+        });
+
+        monolith.addEventListener('click', () => {
+            if (isAwake) return;
+            isAwake = true;
+            instruction.style.opacity = '0';
+            
+            try {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                
+                osc = audioCtx.createOscillator();
+                osc.type = 'sawtooth';
+                osc.frequency.value = 55; // Low A
+                
+                filterNode = audioCtx.createBiquadFilter();
+                filterNode.type = 'lowpass';
+                filterNode.frequency.value = 150;
+                filterNode.Q.value = 5;
+                
+                const lfo = audioCtx.createOscillator();
+                lfo.type = 'sine';
+                lfo.frequency.value = 0.1; // Slow modulation
+                
+                const lfoGain = audioCtx.createGain();
+                lfoGain.gain.value = 50;
+                
+                gainNode = audioCtx.createGain();
+                gainNode.gain.value = 0;
+                
+                lfo.connect(lfoGain);
+                lfoGain.connect(filterNode.frequency);
+                
+                osc.connect(filterNode);
+                filterNode.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                
+                osc.start();
+                lfo.start();
+                
+                // Fade in
+                gainNode.gain.setTargetAtTime(0.5, audioCtx.currentTime, 2);
+                
+                // Add some subtle delay/reverb effect for atmosphere
+                const delay = audioCtx.createDelay(1.0);
+                delay.delayTime.value = 0.3;
+                const feedback = audioCtx.createGain();
+                feedback.gain.value = 0.4;
+                
+                filterNode.connect(delay);
+                delay.connect(feedback);
+                feedback.connect(delay);
+                delay.connect(gainNode);
+
+                // Add random glyph changes
+                const glyphDiv = document.querySelector('.glyph');
+                const chars = ['▚', '▞', '█', '▓', '▒', '░'];
+                setInterval(() => {
+                    let newText = '';
+                    for(let i=0; i<3; i++) {
+                        for(let j=0; j<3; j++) {
+                            newText += chars[Math.floor(Math.random() * chars.length)];
+                        }
+                        if(i<2) newText += '<br>';
+                    }
+                    glyphDiv.innerHTML = newText;
+                }, 2000);
+                
+            } catch (err) {
+                console.log("Audio context failed to start");
+            }
+        });
+    </script>
+</body>
+</html>

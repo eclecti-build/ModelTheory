@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tension</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #0c0b0f;
+    overflow: hidden;
+    cursor: crosshair;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+  #ui {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    font: 12px/1.4 'SF Mono', 'Consolas', monospace;
+    color: rgba(180, 170, 200, 0.45);
+    text-align: center;
+    pointer-events: none;
+    transition: opacity 2s;
+    letter-spacing: 0.5px;
+  }
+  #ui .key { color: rgba(180, 170, 200, 0.7); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  drag to string a wire. it will sing.<br>
+  <span class="key">space</span> to clear. <span class="key">right-click</span> to pluck nearest.
+</div>
+<script>
+(() => {
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Web Audio
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+const wires = [];
+const MAX_WIRES = 24;
+const SEGMENTS = 48;
+
+// Pentatonic-ish scale frequencies based on wire length
+function lengthToFreq(len) {
+  const maxLen = Math.sqrt(W * W + H * H);
+  const ratio = 1 - Math.min(len / maxLen, 1);
+  // map to notes: C3 to C6
+  const semitones = Math.round(ratio * 36);
+  const pentatonic = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33, 36];
+  let closest = pentatonic[0];
+  for (const p of pentatonic) {
+    if (Math.abs(p - semitones) < Math.abs(closest - semitones)) closest = p;
+  }
+  return 130.81 * Math.pow(2, closest / 12);
+}
+
+class Wire {
+  constructor(x1, y1, x2, y2) {
+    this.x1 = x1; this.y1 = y1;
+    this.x2 = x2; this.y2 = y2;
+    this.len = Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+    this.freq = lengthToFreq(this.len);
+    this.points = [];
+    this.velocities = [];
+    this.hue = (this.freq - 130) / 3 % 360;
+    if (this.hue < 0) this.hue += 360;
+    this.energy = 0;
+    this.age = 0;
+    this.decay = 0.992;
+
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const t = i / SEGMENTS;
+      this.points.push({
+        x: x1 + (x2 - x1) * t,
+        y: y1 + (y2 - y1) * t,
+        restX: x1 + (x2 - x1) * t,
+        restY: y1 + (y2 - y1) * t
+      });
+      this.velocities.push({ x: 0, y: 0 });
+    }
+
+    this.pluck(0.8);
+  }
+
+  pluck(intensity = 1) {
+    ensureAudio();
+    const nx = -(this.y2 - this.y1) / this.len;
+    const ny = (this.x2 - this.x1) / this.len;
+    const amp = Math.min(this.len * 0.08, 40) * intensity;
+
+    for (let i = 1; i < SEGMENTS; i++) {
+      const t = i / SEGMENTS;
+      const env = Math.sin(Math.PI * t);
+      this.velocities[i].x += nx * amp * env * 0.3;
+      this.velocities[i].y += ny * amp * env * 0.3;
+    }
+    this.energy = intensity;
+    this.playSound(intensity);
+  }
+
+  playSound(intensity) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const dur = 2 + this.len / 400;
+
+    const osc1 = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const filter = audioCtx.createBiquadFilter();
+
+    osc1.type = 'triangle';
+    osc1.frequency.setValueAtTime(this.freq, now);
+    osc1.frequency.exponentialRampToValueAtTime(this.freq * 0.998, now + dur);
+
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(this.freq * 2.002, now);
+    osc2.frequency.exponentialRampToValueAtTime(this.freq * 1.999, now + dur);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(this.freq * 6, now);
+    filter.frequency.exponentialRampToValueAtTime(this.freq * 1.5, now + dur);
+    filter.Q.value = 1.5;
+
+    const vol = Math.min(intensity * 0.12, 0.15);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.setValueAtTime(vol * 0.8, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + dur);
+    osc2.stop(now + dur);
+  }
+
+  update() {
+    this.age++;
+    const tension = 0.4;
+    const damping = this.decay;
+
+    for (let i = 1; i < SEGMENTS; i++) {
+      const p = this.points[i];
+      const prev = this.points[i - 1];
+      const next = this.points[i + 1];
+
+      const fx = tension * (prev.x + next.x - 2 * p.x);
+      const fy = tension * (prev.y + next.y - 2 * p.y);
+
+      // spring back to rest position
+      const rx = (p.restX - p.x) * 0.002;
+      const ry = (p.restY - p.y) * 0.002;
+
+      this.velocities[i].x = (this.velocities[i].x + fx + rx) * damping;
+      this.velocities[i].y = (this.velocities[i].y + fy + ry) * damping;
+
+      p.x += this.velocities[i].x;
+      p.y += this.velocities[i].y;
+    }
+
+    // endpoints fixed
+    this.points[0].x = this.points[0].restX;
+    this.points[0].y = this.points[0].restY;
+    this.points[SEGMENTS].x = this.points[SEGMENTS].restX;
+    this.points[SEGMENTS].y = this.points[SEGMENTS].restY;
+
+    // track energy
+    let e = 0;
+    for (let i = 0; i < SEGMENTS; i++) {
+      e += this.velocities[i].x ** 2 + this.velocities[i].y ** 2;
+    }
+    this.energy = Math.sqrt(e / SEGMENTS);
+  }
+
+  draw(ctx) {
+    const alpha = Math.min(0.3 + this.energy * 8, 1);
+    const glow = this.energy * 600;
+
+    // glow layer
+    if (glow > 0.5) {
+      ctx.save();
+      ctx.shadowColor = `hsla(${this.hue}, 70%, 65%, ${Math.min(this.energy * 4, 0.6)})`;
+      ctx.shadowBlur = Math.min(glow, 30);
+      ctx.beginPath();
+      ctx.moveTo(this.points[0].x, this.points[0].y);
+      for (let i = 1; i <= SEGMENTS; i++) {
+        ctx.lineTo(this.points[i].x, this.points[i].y);
+      }
+      ctx.strokeStyle = `hsla(${this.hue}, 60%, 70%, ${alpha * 0.5})`;
+      ctx.lineWidth = 2 + this.energy * 20;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // main wire
+    ctx.beginPath();
+    ctx.moveTo(this.points[0].x, this.points[0].y);
+    for (let i = 1; i <= SEGMENTS; i++) {
+      ctx.lineTo(this.points[i].x, this.points[i].y);
+    }
+    ctx.strokeStyle = `hsla(${this.hue}, 55%, 75%, ${alpha})`;
+    ctx.lineWidth = 1.2 + this.energy * 6;
+    ctx.stroke();
+
+    // endpoints
+    const dotAlpha = 0.3 + this.energy * 2;
+    ctx.fillStyle = `hsla(${this.hue}, 40%, 80%, ${Math.min(dotAlpha, 0.8)})`;
+    ctx.beginPath();
+    ctx.arc(this.x1, this.y1, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(this.x2, this.y2, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // harmonic nodes (standing wave visualization)
+    if (this.energy > 0.02) {
+      const harmonics = Math.min(Math.floor(this.freq / 150) + 1, 5);
+      for (let h = 1; h <= harmonics; h++) {
+        for (let n = 1; n < h + 1; n++) {
+          const t = n / (h + 1);
+          const idx = Math.round(t * SEGMENTS);
+          if (idx > 0 && idx < SEGMENTS) {
+            const p = this.points[idx];
+            const disp = Math.sqrt(
+              (p.x - p.restX) ** 2 + (p.y - p.restY) ** 2
+            );
+            const r = 1.5 + disp * 0.3;
+            ctx.fillStyle = `hsla(${(this.hue + h * 40) % 360}, 60%, 80%, ${Math.min(this.energy * 3, 0.5)})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+  }
+}
+
+// Interference pattern overlay between nearby wires
+function drawInterference() {
+  if (wires.length < 2) return;
+
+  for (let a = 0; a < wires.length; a++) {
+    for (let b = a + 1; b < wires.length; b++) {
+      const wa = wires[a], wb = wires[b];
+      if (wa.energy < 0.01 || wb.energy < 0.01) continue;
+
+      const combinedEnergy = wa.energy * wb.energy;
+      if (combinedEnergy < 0.0001) continue;
+
+      const midHue = (wa.hue + wb.hue) / 2;
+      const alpha = Math.min(combinedEnergy * 40, 0.15);
+
+      // draw thin lines between corresponding segments
+      const step = 6;
+      for (let i = 0; i <= SEGMENTS; i += step) {
+        const pa = wa.points[i];
+        const pb = wb.points[Math.min(i, SEGMENTS)];
+        ctx.beginPath();
+        ctx.moveTo(pa.x, pa.y);
+        ctx.lineTo(pb.x, pb.y);
+        ctx.strokeStyle = `hsla(${midHue}, 40%, 60%, ${alpha})`;
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+// Drawing state
+let drawing = false;
+let startX, startY;
+let previewX, previewY;
+
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 2) {
+    // right-click: pluck nearest wire
+    e.preventDefault();
+    pluckNearest(e.clientX, e.clientY);
+    return;
+  }
+  if (e.button !== 0) return;
+  ensureAudio();
+  drawing = true;
+  startX = e.clientX;
+  startY = e.clientY;
+  previewX = startX;
+  previewY = startY;
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  if (!drawing) return;
+  previewX = e.clientX;
+  previewY = e.clientY;
+});
+
+canvas.addEventListener('mouseup', (e) => {
+  if (!drawing) return;
+  drawing = false;
+  const dx = e.clientX - startX;
+  const dy = e.clientY - startY;
+  const len = Math.sqrt(dx * dx + dy * dy);
+  if (len < 20) return;
+
+  if (wires.length >= MAX_WIRES) {
+    wires.shift();
+  }
+  wires.push(new Wire(startX, startY, e.clientX, e.clientY));
+  fadeUI();
+});
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  ensureAudio();
+  const t = e.touches[0];
+  drawing = true;
+  startX = t.clientX;
+  startY = t.clientY;
+  previewX = startX;
+  previewY = startY;
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (!drawing) return;
+  const t = e.touches[0];
+  previewX = t.clientX;
+  previewY = t.clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  if (!drawing) return;
+  drawing = false;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - startX;
+  const dy = t.clientY - startY;
+  const len = Math.sqrt(dx * dx + dy * dy);
+  if (len < 20) return;
+
+  if (wires.length >= MAX_WIRES) wires.shift();
+  wires.push(new Wire(startX, startY, t.clientX, t.clientY));
+  fadeUI();
+}, { passive: false });
+
+function pluckNearest(mx, my) {
+  let best = null, bestDist = Infinity;
+  for (const w of wires) {
+    for (const p of w.points) {
+      const d = (p.x - mx) ** 2 + (p.y - my) ** 2;
+      if (d < bestDist) { bestDist = d; best = w; }
+    }
+  }
+  if (best && bestDist < 10000) {
+    best.pluck(0.6);
+  }
+}
+
+let uiFaded = false;
+function fadeUI() {
+  if (!uiFaded) {
+    uiFaded = true;
+    document.getElementById('ui').style.opacity = '0';
+  }
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    wires.length = 0;
+  }
+});
+
+// Resonance: nearby wires with similar frequencies excite each other
+function resonance() {
+  for (let a = 0; a < wires.length; a++) {
+    for (let b = a + 1; b < wires.length; b++) {
+      const wa = wires[a], wb = wires[b];
+      const freqRatio = wa.freq / wb.freq;
+      // check for harmonic relationships (1:1, 1:2, 2:3, etc.)
+      const harmonics = [1, 2, 0.5, 1.5, 2/3];
+      let isHarmonic = false;
+      for (const h of harmonics) {
+        if (Math.abs(freqRatio - h) < 0.05) { isHarmonic = true; break; }
+      }
+      if (!isHarmonic) continue;
+
+      const transferRate = 0.001;
+      if (wa.energy > 0.02 && wb.energy < wa.energy * 0.5) {
+        for (let i = 1; i < SEGMENTS; i++) {
+          wb.velocities[i].x += wa.velocities[i % SEGMENTS].x * transferRate;
+          wb.velocities[i].y += wa.velocities[i % SEGMENTS].y * transferRate;
+        }
+      }
+      if (wb.energy > 0.02 && wa.energy < wb.energy * 0.5) {
+        for (let i = 1; i < SEGMENTS; i++) {
+          wa.velocities[i].x += wb.velocities[i % SEGMENTS].x * transferRate;
+          wa.velocities[i].y += wb.velocities[i % SEGMENTS].y * transferRate;
+        }
+      }
+    }
+  }
+}
+
+// Background: subtle grid
+function drawBackground() {
+  ctx.fillStyle = '#0c0b0f';
+  ctx.fillRect(0, 0, W, H);
+
+  // faint radial gradient in center
+  const grad = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.6);
+  grad.addColorStop(0, 'rgba(25, 20, 40, 0.4)');
+  grad.addColorStop(1, 'rgba(12, 11, 15, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawPreview() {
+  if (!drawing) return;
+  const dx = previewX - startX;
+  const dy = previewY - startY;
+  const len = Math.sqrt(dx * dx + dy * dy);
+  if (len < 20) return;
+
+  ctx.beginPath();
+  ctx.moveTo(startX, startY);
+  ctx.lineTo(previewX, previewY);
+  ctx.strokeStyle = 'rgba(180, 170, 200, 0.3)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // show note
+  const freq = lengthToFreq(len);
+  const note = freqToNote(freq);
+  const mx = (startX + previewX) / 2;
+  const my = (startY + previewY) / 2 - 12;
+  ctx.font = '11px "SF Mono", Consolas, monospace';
+  ctx.fillStyle = 'rgba(180, 170, 200, 0.5)';
+  ctx.textAlign = 'center';
+  ctx.fillText(note, mx, my);
+}
+
+function freqToNote(freq) {
+  const notes = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  const semitone = Math.round(12 * Math.log2(freq / 16.35));
+  const note = notes[((semitone % 12) + 12) % 12];
+  const octave = Math.floor(semitone / 12);
+  return note + octave;
+}
+
+function loop() {
+  drawBackground();
+  resonance();
+  for (const w of wires) w.update();
+  drawInterference();
+  for (const w of wires) w.draw(ctx);
+  drawPreview();
+  requestAnimationFrame(loop);
+}
+loop();
+})();
+</script>
+</body>
+</html>

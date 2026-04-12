@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Pull</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a12;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#ui {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 220, 0.6);
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  text-align: center;
+  transition: opacity 1.5s ease;
+}
+
+#ui.hidden { opacity: 0; }
+
+#mode-indicator {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  color: rgba(180, 190, 220, 0.5);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+#title-block {
+  position: fixed;
+  top: 16px;
+  left: 20px;
+  pointer-events: none;
+}
+
+#title-block h1 {
+  color: rgba(180, 190, 220, 0.35);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="title-block"><h1>Tidal Pull</h1></div>
+<div id="mode-indicator"></div>
+<div id="ui">Click to create gravity wells. Right-click to repel. Scroll to change strength.</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const ui = document.getElementById('ui');
+  const modeEl = document.getElementById('mode-indicator');
+
+  let W, H, dpr;
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const PARTICLE_COUNT = 600;
+  const MAX_WELLS = 8;
+  const CONNECTION_DIST = 90;
+  const WELL_LIFETIME = 12000;
+
+  let wellStrength = 150;
+
+  const particles = [];
+  const wells = [];
+  let mouseX = -1000, mouseY = -1000;
+  let mouseDown = false;
+  let rightDown = false;
+  let interacted = false;
+
+  class Particle {
+    constructor() {
+      this.reset();
+    }
+    reset() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.vx = (Math.random() - 0.5) * 0.4;
+      this.vy = (Math.random() - 0.5) * 0.4;
+      this.baseRadius = 1 + Math.random() * 1.5;
+      this.radius = this.baseRadius;
+      this.hue = 210 + Math.random() * 40;
+      this.saturation = 30 + Math.random() * 30;
+      this.lightness = 55 + Math.random() * 25;
+      this.alpha = 0.3 + Math.random() * 0.5;
+    }
+  }
+
+  class Well {
+    constructor(x, y, strength, repel) {
+      this.x = x;
+      this.y = y;
+      this.strength = strength;
+      this.repel = repel;
+      this.born = performance.now();
+      this.life = 1;
+      this.pulsePhase = Math.random() * Math.PI * 2;
+    }
+    get age() {
+      return performance.now() - this.born;
+    }
+    get alive() {
+      return this.age < WELL_LIFETIME;
+    }
+    get fade() {
+      const a = this.age;
+      if (a < 400) return a / 400;
+      if (a > WELL_LIFETIME - 2000) return (WELL_LIFETIME - a) / 2000;
+      return 1;
+    }
+  }
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    particles.push(new Particle());
+  }
+
+  function addWell(x, y, repel) {
+    if (wells.length >= MAX_WELLS) {
+      wells.shift();
+    }
+    wells.push(new Well(x, y, wellStrength, repel));
+  }
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 2) {
+      rightDown = true;
+      addWell(e.clientX, e.clientY, true);
+    } else {
+      mouseDown = true;
+      addWell(e.clientX, e.clientY, false);
+    }
+    if (!interacted) {
+      interacted = true;
+      ui.classList.add('hidden');
+    }
+  });
+
+  canvas.addEventListener('mouseup', (e) => {
+    if (e.button === 2) rightDown = false;
+    else mouseDown = false;
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    wellStrength = Math.max(30, Math.min(500, wellStrength + e.deltaY * 0.3));
+    modeEl.textContent = 'strength: ' + Math.round(wellStrength);
+    clearTimeout(modeEl._timer);
+    modeEl._timer = setTimeout(() => { modeEl.textContent = ''; }, 1500);
+  }, { passive: false });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    addWell(t.clientX, t.clientY, false);
+    if (!interacted) {
+      interacted = true;
+      ui.classList.add('hidden');
+    }
+  }, { passive: false });
+
+  let time = 0;
+
+  function frame(now) {
+    time = now * 0.001;
+    ctx.clearRect(0, 0, W, H);
+
+    // Remove dead wells
+    for (let i = wells.length - 1; i >= 0; i--) {
+      if (!wells[i].alive) wells.splice(i, 1);
+    }
+
+    // Update particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+
+      // Drift force (slow circular current)
+      const cx = W / 2, cy = H / 2;
+      const dx = p.x - cx, dy = p.y - cy;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      const driftStr = 0.003;
+      p.vx += (-dy / dist) * driftStr;
+      p.vy += (dx / dist) * driftStr;
+
+      // Well forces
+      for (let j = 0; j < wells.length; j++) {
+        const w = wells[j];
+        const wx = w.x - p.x;
+        const wy = w.y - p.y;
+        const wd = Math.sqrt(wx * wx + wy * wy) || 1;
+        const power = (w.strength * w.fade) / (wd * wd + 200);
+        const sign = w.repel ? -1 : 1;
+        p.vx += sign * (wx / wd) * power * 0.5;
+        p.vy += sign * (wy / wd) * power * 0.5;
+      }
+
+      // Subtle mouse attraction
+      const mx = mouseX - p.x;
+      const my = mouseY - p.y;
+      const md = Math.sqrt(mx * mx + my * my) || 1;
+      if (md < 200) {
+        const mp = 0.02 / (md * 0.05 + 1);
+        p.vx += (mx / md) * mp;
+        p.vy += (my / md) * mp;
+      }
+
+      // Damping
+      p.vx *= 0.985;
+      p.vy *= 0.985;
+
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Wrap
+      if (p.x < -20) p.x = W + 20;
+      if (p.x > W + 20) p.x = -20;
+      if (p.y < -20) p.y = H + 20;
+      if (p.y > H + 20) p.y = -20;
+
+      // Pulse radius near wells
+      let nearWell = 0;
+      for (let j = 0; j < wells.length; j++) {
+        const w = wells[j];
+        const wd = Math.hypot(w.x - p.x, w.y - p.y);
+        if (wd < 150) nearWell = Math.max(nearWell, (1 - wd / 150) * w.fade);
+      }
+      p.radius = p.baseRadius + nearWell * 2;
+    }
+
+    // Draw connections
+    ctx.lineWidth = 0.5;
+    for (let i = 0; i < particles.length; i++) {
+      const a = particles[i];
+      for (let j = i + 1; j < particles.length; j++) {
+        const b = particles[j];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const d = dx * dx + dy * dy;
+        if (d < CONNECTION_DIST * CONNECTION_DIST) {
+          const t = 1 - Math.sqrt(d) / CONNECTION_DIST;
+          const alpha = t * 0.2 * Math.min(a.alpha, b.alpha);
+          ctx.strokeStyle = `hsla(220, 40%, 65%, ${alpha})`;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Draw particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const glow = p.radius > p.baseRadius + 0.5;
+
+      if (glow) {
+        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.radius * 4);
+        grad.addColorStop(0, `hsla(${p.hue}, ${p.saturation}%, ${p.lightness}%, ${p.alpha * 0.4})`);
+        grad.addColorStop(1, 'transparent');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = `hsla(${p.hue}, ${p.saturation}%, ${p.lightness}%, ${p.alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draw wells
+    for (let j = 0; j < wells.length; j++) {
+      const w = wells[j];
+      const pulse = Math.sin(time * 3 + w.pulsePhase) * 0.3 + 0.7;
+      const r = (w.repel ? 30 : 20) * w.fade * pulse;
+      const hue = w.repel ? 0 : 220;
+      const sat = w.repel ? 60 : 50;
+      const lit = w.repel ? 55 : 65;
+
+      // Outer glow
+      const grad = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, r * 3);
+      grad.addColorStop(0, `hsla(${hue}, ${sat}%, ${lit}%, ${0.15 * w.fade})`);
+      grad.addColorStop(0.5, `hsla(${hue}, ${sat}%, ${lit}%, ${0.05 * w.fade})`);
+      grad.addColorStop(1, 'transparent');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, r * 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ring
+      ctx.strokeStyle = `hsla(${hue}, ${sat}%, ${lit}%, ${0.3 * w.fade * pulse})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Second expanding ring
+      const expandR = r * (1 + (w.age % 2000) / 2000 * 2);
+      const expandAlpha = 0.15 * w.fade * (1 - (w.age % 2000) / 2000);
+      ctx.strokeStyle = `hsla(${hue}, ${sat}%, ${lit}%, ${expandAlpha})`;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, expandR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

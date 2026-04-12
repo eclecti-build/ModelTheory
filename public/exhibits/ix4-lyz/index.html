@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What Remains</title>
+<style>
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background-color: #f5f0e8;
+  overflow: hidden;
+  cursor: crosshair;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+#surface {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+#strata {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+}
+#hint {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(80, 70, 60, 0.4);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  transition: opacity 2s;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+<canvas id="surface"></canvas>
+<canvas id="strata"></canvas>
+<div id="hint">move to erode / click to preserve</div>
+<script>
+const surface = document.getElementById('surface');
+const sCtx = surface.getContext('2d');
+const strata = document.getElementById('strata');
+const rCtx = strata.getContext('2d');
+const hint = document.getElementById('hint');
+
+const fragments = [
+  "the sound of a door closing softly",
+  "yellow kitchen light",
+  "we said we'd come back",
+  "rain on a tin roof",
+  "the last warm day",
+  "someone was singing",
+  "I forgot the name of the street",
+  "tall grass by the tracks",
+  "she waved from the window",
+  "burnt coffee",
+  "the map was wrong",
+  "three days of fog",
+  "a chair left outside",
+  "voices through the wall",
+  "the smell of wet stone",
+  "nobody answered",
+  "a clock that ran slow",
+  "the bridge is gone now",
+  "dust on the piano keys",
+  "the dog knew the way home",
+  "we took the long road",
+  "paint peeling in the sun",
+  "a letter never sent",
+  "cold water from the tap",
+  "the tree was already old",
+  "footprints in the frost",
+  "someone left flowers",
+  "the radio played all night",
+  "a window left open",
+  "they tore it down last spring",
+  "chalk marks on the wall",
+  "the boat leaked",
+  "a name carved in the bench",
+  "the field behind the school",
+  "smoke from a chimney",
+  "the stairs creaked",
+  "a jar of river stones",
+  "the ceiling had cracks",
+  "one red shoe",
+  "the fence was easy to climb",
+  "we never finished the game",
+  "salt air",
+  "the porch light stayed on",
+  "a rusted hinge",
+  "the path through the woods",
+  "someone swept the steps",
+  "the water was colder than expected",
+  "a bird on the wire",
+  "the corner store closed",
+  "we ate on the floor",
+  "the key didn't fit anymore",
+  "a scratch on the record",
+  "twilight lasted forever",
+  "the curtains were thin",
+  "gravel under tires"
+];
+
+let W, H;
+const CHAR_SIZE = 11;
+const LINE_HEIGHT = 15;
+let grid = [];
+let cols, rows;
+let mouse = { x: -1000, y: -1000, active: false };
+let fossils = [];
+let sediment = [];
+let strataHeight = 0;
+let eroded = 0;
+let totalChars = 0;
+let hintFaded = false;
+let lastMoveTime = 0;
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  surface.width = W;
+  surface.height = H;
+  strata.width = W;
+  strata.height = H;
+  strata.style.height = H + 'px';
+  buildGrid();
+}
+
+function buildGrid() {
+  grid = [];
+  cols = Math.floor(W / (CHAR_SIZE * 0.6));
+  rows = Math.floor((H * 0.85) / LINE_HEIGHT);
+  totalChars = 0;
+
+  let fragIndex = 0;
+  for (let r = 0; r < rows; r++) {
+    let row = [];
+    let col = 0;
+    while (col < cols) {
+      if (Math.random() < 0.15) {
+        row.push({ char: ' ', alive: true, opacity: 0, targetOpacity: 0.55 + Math.random() * 0.3, fadeIn: true });
+        col++;
+        continue;
+      }
+      const frag = fragments[fragIndex % fragments.length];
+      fragIndex++;
+      const gap = 2 + Math.floor(Math.random() * 3);
+      for (let c = 0; c < frag.length && col < cols; c++, col++) {
+        const baseOpacity = 0.35 + Math.random() * 0.4;
+        row.push({
+          char: frag[c],
+          alive: true,
+          opacity: 0,
+          targetOpacity: baseOpacity,
+          fadeIn: true,
+          hue: 25 + Math.random() * 20,
+          sat: 10 + Math.random() * 15,
+          light: 25 + Math.random() * 20,
+          drift: 0,
+          falling: false,
+          fallVx: 0,
+          fallVy: 0,
+          fallX: 0,
+          fallY: 0,
+          fallOpacity: 1,
+          erosionResist: Math.random()
+        });
+        totalChars++;
+      }
+      for (let s = 0; s < gap && col < cols; s++, col++) {
+        row.push({ char: ' ', alive: true, opacity: 0, targetOpacity: 0 });
+      }
+    }
+    grid.push(row);
+  }
+}
+
+function charX(c) { return 10 + c * CHAR_SIZE * 0.6; }
+function charY(r) { return 20 + r * LINE_HEIGHT; }
+
+resize();
+window.addEventListener('resize', () => {
+  fossils = [];
+  sediment = [];
+  strataHeight = 0;
+  eroded = 0;
+  resize();
+});
+
+let pointerDown = false;
+
+function onPointerMove(e) {
+  const rect = surface.getBoundingClientRect();
+  mouse.x = (e.clientX || (e.touches && e.touches[0].clientX)) - rect.left;
+  mouse.y = (e.clientY || (e.touches && e.touches[0].clientY)) - rect.top;
+  mouse.active = true;
+  lastMoveTime = performance.now();
+  if (!hintFaded) {
+    hint.style.opacity = '0';
+    hintFaded = true;
+  }
+}
+
+surface.addEventListener('mousemove', onPointerMove);
+surface.addEventListener('touchmove', (e) => { e.preventDefault(); onPointerMove(e); }, { passive: false });
+surface.addEventListener('mouseleave', () => { mouse.active = false; });
+
+surface.addEventListener('click', (e) => {
+  const rect = surface.getBoundingClientRect();
+  const fx = e.clientX - rect.left;
+  const fy = e.clientY - rect.top;
+  plantFossil(fx, fy);
+});
+
+surface.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 1) {
+    const rect = surface.getBoundingClientRect();
+    const fx = e.touches[0].clientX - rect.left;
+    const fy = e.touches[0].clientY - rect.top;
+    plantFossil(fx, fy);
+  }
+});
+
+const fossilGlyphs = ['\u2600', '\u2605', '\u2663', '\u2666', '\u2764', '\u263E', '\u2736', '\u273F', '\u2756', '\u2726', '\u25C8', '\u25CE'];
+
+function plantFossil(x, y) {
+  const glyph = fossilGlyphs[Math.floor(Math.random() * fossilGlyphs.length)];
+  fossils.push({
+    x: x,
+    y: y,
+    glyph: glyph,
+    opacity: 0,
+    targetOpacity: 0.85,
+    radius: 28 + Math.random() * 12,
+    age: 0,
+    hue: 15 + Math.random() * 30
+  });
+  const c = Math.round((x - 10) / (CHAR_SIZE * 0.6));
+  const r = Math.round((y - 20) / LINE_HEIGHT);
+  const protectRadius = 4;
+  for (let dr = -protectRadius; dr <= protectRadius; dr++) {
+    for (let dc = -protectRadius; dc <= protectRadius; dc++) {
+      const gr = r + dr;
+      const gc = c + dc;
+      if (gr >= 0 && gr < grid.length && gc >= 0 && gc < grid[gr].length) {
+        if (Math.sqrt(dr * dr + dc * dc) <= protectRadius) {
+          grid[gr][gc].erosionResist = 10;
+        }
+      }
+    }
+  }
+}
+
+const ERODE_RADIUS = 55;
+const ERODE_STRENGTH = 0.02;
+
+function erode() {
+  if (!mouse.active) return;
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      const cell = grid[r][c];
+      if (!cell.alive || cell.char === ' ') continue;
+      const cx = charX(c);
+      const cy = charY(r);
+      const dx = cx - mouse.x;
+      const dy = cy - mouse.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < ERODE_RADIUS) {
+        const force = (1 - dist / ERODE_RADIUS) * ERODE_STRENGTH;
+        const resist = cell.erosionResist || 0;
+        if (resist >= 5) continue;
+        cell.opacity -= force * (1 - resist * 0.5);
+        if (cell.opacity <= 0) {
+          cell.alive = false;
+          cell.opacity = 0;
+          eroded++;
+          sediment.push({
+            char: cell.char,
+            x: cx,
+            y: cy,
+            vx: (dx / dist) * (0.5 + Math.random()) + (Math.random() - 0.5) * 0.5,
+            vy: 1 + Math.random() * 2,
+            opacity: 0.6,
+            hue: cell.hue || 30,
+            sat: cell.sat || 15,
+            light: cell.light || 35,
+            settled: false,
+            rotation: (Math.random() - 0.5) * 0.3
+          });
+        }
+      }
+    }
+  }
+}
+
+function updateSediment() {
+  const settleY = H - 10 - strataHeight;
+  for (let i = sediment.length - 1; i >= 0; i--) {
+    const s = sediment[i];
+    if (s.settled) continue;
+    s.vy += 0.05;
+    s.vx *= 0.99;
+    s.x += s.vx;
+    s.y += s.vy;
+    s.opacity *= 0.998;
+
+    if (s.y >= settleY) {
+      s.y = settleY;
+      s.settled = true;
+      s.opacity = 0.3 + Math.random() * 0.2;
+      strataHeight += 0.03;
+    }
+  }
+}
+
+function drawSurface() {
+  sCtx.clearRect(0, 0, W, H);
+
+  if (mouse.active) {
+    const grad = sCtx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, ERODE_RADIUS);
+    grad.addColorStop(0, 'rgba(180, 160, 130, 0.06)');
+    grad.addColorStop(1, 'rgba(180, 160, 130, 0)');
+    sCtx.fillStyle = grad;
+    sCtx.fillRect(mouse.x - ERODE_RADIUS, mouse.y - ERODE_RADIUS, ERODE_RADIUS * 2, ERODE_RADIUS * 2);
+  }
+
+  sCtx.textBaseline = 'top';
+  sCtx.font = CHAR_SIZE + 'px Georgia, serif';
+
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      const cell = grid[r][c];
+      if (!cell.alive || cell.char === ' ') continue;
+
+      if (cell.fadeIn && cell.opacity < cell.targetOpacity) {
+        cell.opacity += 0.005;
+        if (cell.opacity >= cell.targetOpacity) {
+          cell.opacity = cell.targetOpacity;
+          cell.fadeIn = false;
+        }
+      }
+
+      const h = cell.hue || 30;
+      const s = cell.sat || 15;
+      const l = cell.light || 35;
+      sCtx.fillStyle = `hsla(${h}, ${s}%, ${l}%, ${cell.opacity})`;
+      sCtx.fillText(cell.char, charX(c), charY(r));
+    }
+  }
+
+  for (const f of fossils) {
+    f.age++;
+    if (f.opacity < f.targetOpacity) f.opacity += 0.02;
+    const pulse = 1 + Math.sin(f.age * 0.03) * 0.05;
+    sCtx.save();
+    sCtx.translate(f.x, f.y);
+    sCtx.scale(pulse, pulse);
+    sCtx.font = '18px Georgia, serif';
+    sCtx.textAlign = 'center';
+    sCtx.textBaseline = 'middle';
+    sCtx.fillStyle = `hsla(${f.hue}, 30%, 40%, ${f.opacity})`;
+    sCtx.fillText(f.glyph, 0, 0);
+
+    sCtx.beginPath();
+    sCtx.arc(0, 0, f.radius, 0, Math.PI * 2);
+    sCtx.strokeStyle = `hsla(${f.hue}, 20%, 50%, ${f.opacity * 0.15})`;
+    sCtx.lineWidth = 1;
+    sCtx.stroke();
+    sCtx.restore();
+  }
+
+  for (const s of sediment) {
+    const h = s.hue;
+    const sat = s.sat;
+    const l = s.light;
+    sCtx.fillStyle = `hsla(${h}, ${sat}%, ${l}%, ${s.opacity})`;
+    sCtx.save();
+    sCtx.translate(s.x, s.y);
+    sCtx.rotate(s.rotation || 0);
+    sCtx.font = (CHAR_SIZE - 2) + 'px Georgia, serif';
+    sCtx.textBaseline = 'top';
+    sCtx.textAlign = 'center';
+    sCtx.fillText(s.char, 0, 0);
+    sCtx.restore();
+  }
+
+  if (eroded > 0 && totalChars > 0) {
+    const pct = Math.floor((eroded / totalChars) * 100);
+    if (pct > 0) {
+      sCtx.fillStyle = `rgba(120, 110, 95, 0.15)`;
+      sCtx.font = '10px Georgia, serif';
+      sCtx.textAlign = 'right';
+      sCtx.textBaseline = 'top';
+      sCtx.fillText(pct + '% gone', W - 15, 12);
+    }
+  }
+}
+
+function drawStrata() {
+  rCtx.clearRect(0, 0, W, H);
+  if (strataHeight < 1) return;
+
+  const layers = Math.ceil(strataHeight / 3);
+  for (let i = 0; i < layers; i++) {
+    const y = H - i * 3;
+    const hue = 25 + (i * 7) % 30;
+    const alpha = 0.04 + (i / layers) * 0.03;
+    rCtx.fillStyle = `hsla(${hue}, 15%, 45%, ${alpha})`;
+    rCtx.fillRect(0, y, W, 3);
+  }
+}
+
+function loop() {
+  erode();
+  updateSediment();
+  drawSurface();
+  drawStrata();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>

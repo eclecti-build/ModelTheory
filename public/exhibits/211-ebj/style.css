@@ -1,0 +1,91 @@
+:root {
+    --bg-color: #0d0d12;
+    --eye-base: #f0f0f0;
+    --eye-panic: #cc1111;
+    --iris-color: #2a3a4a;
+}
+
+body, html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg-color);
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-family: sans-serif;
+}
+
+#grid {
+    display: grid;
+    gap: 1.5vmin;
+    padding: 2vmin;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.eye {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background-color: var(--eye-base);
+    border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+    overflow: hidden;
+    box-shadow: inset 0 0.5vmin 1vmin rgba(0,0,0,0.5), 0 0.2vmin 0.5vmin rgba(0,0,0,0.8);
+    transition: background-color 0.3s ease, transform 0.1s;
+    transform: scaleY(var(--scale, 1));
+}
+
+.eye.panic {
+    background-color: var(--eye-panic);
+    animation: twitch 0.1s infinite alternate;
+}
+
+@keyframes twitch {
+    from { transform: scaleY(var(--scale, 1)) translate(1px, 1px); }
+    to { transform: scaleY(var(--scale, 1)) translate(-1px, -1px); }
+}
+
+.iris {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 45%;
+    height: 45%;
+    background-color: var(--iris-color);
+    border-radius: 50%;
+    transform: translate(calc(-50% + var(--px, 0px)), calc(-50% + var(--py, 0px)));
+    box-shadow: inset 0 0 1vmin rgba(0,0,0,0.8), 0 0 0.5vmin rgba(0,0,0,0.5);
+    transition: width 0.2s, height 0.2s, background-color 0.3s;
+}
+
+.eye.panic .iris {
+    width: 25%;
+    height: 25%;
+    background-color: #000;
+}
+
+.pupil {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 40%;
+    height: 40%;
+    background-color: #000;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+}
+
+.catchlight {
+    position: absolute;
+    top: 25%;
+    left: 25%;
+    width: 25%;
+    height: 25%;
+    background-color: rgba(255, 255, 255, 0.9);
+    border-radius: 50%;
+    box-shadow: 0 0 0.2vmin rgba(255,255,255,0.5);
+}

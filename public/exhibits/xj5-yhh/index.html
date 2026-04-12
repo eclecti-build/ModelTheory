@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Constellation Weaver</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a12;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  cursor: crosshair;
+  user-select: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 190, 220, 0.5);
+  font-size: 13px;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+
+#mode-label {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  color: rgba(180, 190, 220, 0.35);
+  font-size: 12px;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">Click or touch to attract. Press Space to shift palette.</div>
+<div id="mode-label"></div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+  const modeLabel = document.getElementById('mode-label');
+
+  const palettes = [
+    { name: 'Aurora',   colors: ['#4fc3f7','#81d4fa','#b3e5fc','#e1f5fe','#7e57c2','#b388ff'] },
+    { name: 'Ember',    colors: ['#ff7043','#ff8a65','#ffab91','#ffd54f','#ff5722','#e64a19'] },
+    { name: 'Forest',   colors: ['#66bb6a','#81c784','#a5d6a7','#c8e6c9','#aed581','#7cb342'] },
+    { name: 'Twilight', colors: ['#ce93d8','#f48fb1','#ef9a9a','#ffab91','#9fa8da','#80cbc4'] },
+    { name: 'Ocean',    colors: ['#00897b','#26a69a','#4dd0e1','#80deea','#0097a7','#00bcd4'] },
+    { name: 'Neon',     colors: ['#e040fb','#7c4dff','#536dfe','#448aff','#18ffff','#69f0ae'] },
+  ];
+
+  let paletteIdx = 0;
+  let palette = palettes[paletteIdx];
+  let dpr = window.devicePixelRatio || 1;
+  let W, H;
+  const MAX_PARTICLES = 600;
+  const CONNECTION_DIST = 120;
+  const ATTRACTION_RADIUS = 200;
+  const ATTRACTION_STRENGTH = 0.04;
+  const particles = [];
+  let mouse = { x: -1000, y: -1000, down: false };
+  let time = 0;
+  let infoTimer = null;
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function randColor() {
+    return palette.colors[Math.floor(Math.random() * palette.colors.length)];
+  }
+
+  function hexToRgb(hex) {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return { r, g, b };
+  }
+
+  function createParticle(x, y, vxMul, vyMul) {
+    const color = randColor();
+    const rgb = hexToRgb(color);
+    const baseSize = 1.2 + Math.random() * 2.5;
+    return {
+      x: x !== undefined ? x : Math.random() * W,
+      y: y !== undefined ? y : Math.random() * H,
+      vx: (Math.random() - 0.5) * (vxMul || 0.5),
+      vy: (Math.random() - 0.5) * (vyMul || 0.5),
+      baseSize: baseSize,
+      size: baseSize,
+      color: color,
+      r: rgb.r, g: rgb.g, b: rgb.b,
+      alpha: 0.4 + Math.random() * 0.5,
+      pulseOffset: Math.random() * Math.PI * 2,
+      life: 1,
+      maxLife: 1,
+      decaying: false,
+    };
+  }
+
+  function init() {
+    resize();
+    const count = Math.min(MAX_PARTICLES * 0.5, Math.floor((W * H) / 4000));
+    for (let i = 0; i < count; i++) {
+      particles.push(createParticle());
+    }
+  }
+
+  function spawnBurst(x, y, count) {
+    for (let i = 0; i < count; i++) {
+      if (particles.length >= MAX_PARTICLES) {
+        particles[Math.floor(Math.random() * particles.length / 2)].decaying = true;
+      }
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.5 + Math.random() * 2;
+      const p = createParticle(x, y);
+      p.vx = Math.cos(angle) * speed;
+      p.vy = Math.sin(angle) * speed;
+      p.life = 1;
+      p.maxLife = 200 + Math.random() * 300;
+      p.decaying = true;
+      particles.push(p);
+    }
+  }
+
+  function update() {
+    time++;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+
+      const pulse = Math.sin(time * 0.02 + p.pulseOffset) * 0.3;
+      p.size = p.baseSize * (1 + pulse);
+
+      if (mouse.x > 0 && mouse.y > 0) {
+        const dx = mouse.x - p.x;
+        const dy = mouse.y - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < ATTRACTION_RADIUS && dist > 1) {
+          const force = ATTRACTION_STRENGTH * (1 - dist / ATTRACTION_RADIUS);
+          p.vx += (dx / dist) * force;
+          p.vy += (dy / dist) * force;
+        }
+      }
+
+      p.vx *= 0.995;
+      p.vy *= 0.995;
+      p.x += p.vx;
+      p.y += p.vy;
+
+      if (p.x < -50) p.x = W + 50;
+      if (p.x > W + 50) p.x = -50;
+      if (p.y < -50) p.y = H + 50;
+      if (p.y > H + 50) p.y = -50;
+
+      if (p.decaying) {
+        p.life -= 1 / p.maxLife;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = 'rgba(10, 10, 18, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    const connDist2 = CONNECTION_DIST * CONNECTION_DIST;
+
+    for (let i = 0; i < particles.length; i++) {
+      const a = particles[i];
+      for (let j = i + 1; j < particles.length; j++) {
+        const b = particles[j];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < connDist2) {
+          const dist = Math.sqrt(d2);
+          const alpha = (1 - dist / CONNECTION_DIST) * 0.25 * Math.min(a.life, b.life);
+          if (alpha < 0.01) continue;
+          ctx.strokeStyle = `rgba(${a.r}, ${a.g}, ${a.b}, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 0.5;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const a = p.alpha * p.life;
+      if (a < 0.01) continue;
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${p.r}, ${p.g}, ${p.b}, ${a.toFixed(3)})`;
+      ctx.fill();
+
+      if (p.size > 2) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${p.r}, ${p.g}, ${p.b}, ${(a * 0.12).toFixed(3)})`;
+        ctx.fill();
+      }
+    }
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function hideInfo() {
+    if (infoTimer) clearTimeout(infoTimer);
+    infoTimer = setTimeout(() => info.classList.add('hidden'), 4000);
+  }
+
+  function switchPalette() {
+    paletteIdx = (paletteIdx + 1) % palettes.length;
+    palette = palettes[paletteIdx];
+    modeLabel.textContent = palette.name;
+    modeLabel.style.opacity = '1';
+    setTimeout(() => modeLabel.style.opacity = '0', 1200);
+
+    for (const p of particles) {
+      if (Math.random() < 0.6) {
+        const c = randColor();
+        const rgb = hexToRgb(c);
+        p.color = c;
+        p.r = rgb.r;
+        p.g = rgb.g;
+        p.b = rgb.b;
+      }
+    }
+  }
+
+  function getPointerPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    if (e.touches && e.touches.length > 0) {
+      return { x: e.touches[0].clientX - rect.left, y: e.touches[0].clientY - rect.top };
+    }
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    const pos = getPointerPos(e);
+    mouse.x = pos.x;
+    mouse.y = pos.y;
+  });
+
+  canvas.addEventListener('mousedown', (e) => {
+    mouse.down = true;
+    const pos = getPointerPos(e);
+    mouse.x = pos.x;
+    mouse.y = pos.y;
+    spawnBurst(pos.x, pos.y, 8);
+    hideInfo();
+  });
+
+  canvas.addEventListener('mouseup', () => { mouse.down = false; });
+  canvas.addEventListener('mouseleave', () => { mouse.x = -1000; mouse.y = -1000; mouse.down = false; });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const pos = getPointerPos(e);
+    mouse.x = pos.x;
+    mouse.y = pos.y;
+    mouse.down = true;
+    spawnBurst(pos.x, pos.y, 8);
+    hideInfo();
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const pos = getPointerPos(e);
+    mouse.x = pos.x;
+    mouse.y = pos.y;
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => { mouse.x = -1000; mouse.y = -1000; mouse.down = false; });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      switchPalette();
+    }
+  });
+
+  window.addEventListener('resize', resize);
+
+  init();
+  hideInfo();
+  loop();
+})();
+</script>
+</body>
+</html>

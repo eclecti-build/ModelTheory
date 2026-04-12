@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Constellation Network</title>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #0f172a;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #ui {
+            position: absolute;
+            top: 24px;
+            left: 24px;
+            pointer-events: none;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(4px);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            max-width: 300px;
+        }
+        h1 {
+            margin: 0 0 8px 0;
+            font-size: 1.25rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+        }
+        p {
+            margin: 0 0 8px 0;
+            font-size: 0.9rem;
+            color: #94a3b8;
+            line-height: 1.4;
+        }
+        p:last-child {
+            margin-bottom: 0;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <h1>Constellation Network</h1>
+        <p>A dynamic web of connected particles.</p>
+        <p>Move your mouse to attract them. Click to scatter the swarm.</p>
+    </div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let particles = [];
+        // Adjust particle count based on screen size roughly
+        let numParticles = 150;
+        const maxDistance = 140;
+        let mouse = { x: -1000, y: -1000 };
+        let isClicking = false;
+
+        function initSize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            
+            // Fewer particles on small screens for performance and visuals
+            const area = width * height;
+            numParticles = Math.floor(area / 9000);
+            numParticles = Math.min(Math.max(numParticles, 50), 300);
+        }
+
+        window.addEventListener('resize', () => {
+            initSize();
+            createParticles();
+        });
+
+        class Particle {
+            constructor() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 1.5;
+                this.vy = (Math.random() - 0.5) * 1.5;
+                this.radius = Math.random() * 1.5 + 1;
+                // Range of blues and cyans
+                const hue = Math.floor(Math.random() * 40 + 190);
+                this.color = `hsl(${hue}, 80%, 70%)`;
+            }
+
+            update() {
+                // Bounce off walls smoothly
+                if (this.x < 0) { this.x = 0; this.vx *= -1; }
+                if (this.x > width) { this.x = width; this.vx *= -1; }
+                if (this.y < 0) { this.y = 0; this.vy *= -1; }
+                if (this.y > height) { this.y = height; this.vy *= -1; }
+
+                // Mouse interaction
+                const dx = mouse.x - this.x;
+                const dy = mouse.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < 250) {
+                    const force = (250 - dist) / 250;
+                    if (isClicking) {
+                        // Repel strongly
+                        this.vx -= (dx / dist) * force * 1.5;
+                        this.vy -= (dy / dist) * force * 1.5;
+                    } else {
+                        // Attract gently
+                        this.vx += (dx / dist) * force * 0.08;
+                        this.vy += (dy / dist) * force * 0.08;
+                    }
+                }
+
+                // Base friction
+                this.vx *= 0.98;
+                this.vy *= 0.98;
+
+                // Speed limits
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                if (speed < 0.2) {
+                    // Random gentle nudge if too slow
+                    this.vx += (Math.random() - 0.5) * 0.2;
+                    this.vy += (Math.random() - 0.5) * 0.2;
+                } else if (speed > 5) {
+                    this.vx *= 0.8;
+                    this.vy *= 0.8;
+                }
+
+                this.x += this.vx;
+                this.y += this.vy;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+        }
+
+        function createParticles() {
+            particles = [];
+            for (let i = 0; i < numParticles; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        // Input handling
+        function updateMouse(e) {
+            if (e.touches && e.touches.length > 0) {
+                mouse.x = e.touches[0].clientX;
+                mouse.y = e.touches[0].clientY;
+            } else {
+                mouse.x = e.clientX;
+                mouse.y = e.clientY;
+            }
+        }
+
+        window.addEventListener('mousemove', updateMouse);
+        window.addEventListener('mousedown', () => isClicking = true);
+        window.addEventListener('mouseup', () => isClicking = false);
+        window.addEventListener('mouseleave', () => {
+            mouse.x = -1000;
+            mouse.y = -1000;
+            isClicking = false;
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            // Prevent scrolling
+            if(e.cancelable) e.preventDefault();
+            updateMouse(e);
+        }, { passive: false });
+        
+        window.addEventListener('touchstart', (e) => {
+            isClicking = true;
+            updateMouse(e);
+        });
+        
+        window.addEventListener('touchend', () => {
+            isClicking = false;
+            mouse.x = -1000;
+            mouse.y = -1000;
+        });
+
+        function animate() {
+            // Clear with slight trail effect
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.4)';
+            ctx.fillRect(0, 0, width, height);
+
+            particles.forEach(p => p.update());
+
+            // Draw connections
+            ctx.lineWidth = 1;
+            for (let i = 0; i < particles.length; i++) {
+                for (let j = i + 1; j < particles.length; j++) {
+                    const p1 = particles[i];
+                    const p2 = particles[j];
+                    const dx = p1.x - p2.x;
+                    const dy = p1.y - p2.y;
+                    
+                    // Quick distance check before expensive sqrt
+                    if (Math.abs(dx) < maxDistance && Math.abs(dy) < maxDistance) {
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+
+                        if (dist < maxDistance) {
+                            const opacity = Math.pow(1 - (dist / maxDistance), 1.5);
+                            ctx.strokeStyle = `rgba(56, 189, 248, ${opacity * 0.4})`;
+                            ctx.beginPath();
+                            ctx.moveTo(p1.x, p1.y);
+                            ctx.lineTo(p2.x, p2.y);
+                            ctx.stroke();
+                        }
+                    }
+                }
+                particles[i].draw();
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        initSize();
+        createParticles();
+        animate();
+    </script>
+</body>
+</html>

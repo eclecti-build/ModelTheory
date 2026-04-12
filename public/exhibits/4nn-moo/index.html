@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Membrane</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #1a120b;
+  }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H, cols, rows, cellSize;
+let grid, nextGrid;
+let mouse = { x: -1, y: -1, down: false };
+let time = 0;
+let pacemaker = { col: 0, row: 0, timer: 0, interval: 280, active: true };
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  cellSize = Math.max(6, Math.min(12, Math.floor(Math.min(W, H) / 80)));
+  cols = Math.ceil(W / cellSize) + 2;
+  rows = Math.ceil(H / cellSize) + 2;
+  initGrid();
+}
+
+function initGrid() {
+  grid = [];
+  nextGrid = [];
+  for (let i = 0; i < cols * rows; i++) {
+    grid.push({
+      potential: 0,    // 0 = resting, 1 = fully activated
+      recovery: 0,     // refractory period counter (0-1)
+      phase: Math.random() * Math.PI * 2,
+      breathe: 0,
+    });
+    nextGrid.push({
+      potential: 0,
+      recovery: 0,
+      phase: 0,
+      breathe: 0,
+    });
+  }
+  pacemaker.col = Math.floor(cols * 0.15);
+  pacemaker.row = Math.floor(rows * 0.15);
+}
+
+function idx(c, r) {
+  return r * cols + c;
+}
+
+resize();
+window.addEventListener('resize', resize);
+
+function setMouse(x, y) {
+  mouse.x = x;
+  mouse.y = y;
+}
+
+canvas.addEventListener('mousemove', e => setMouse(e.clientX, e.clientY));
+canvas.addEventListener('mousedown', e => { mouse.down = true; setMouse(e.clientX, e.clientY); });
+canvas.addEventListener('mouseup', () => { mouse.down = false; });
+canvas.addEventListener('mouseleave', () => { mouse.x = -1; mouse.y = -1; mouse.down = false; });
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  mouse.down = true;
+  setMouse(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  setMouse(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+canvas.addEventListener('touchend', () => { mouse.down = false; mouse.x = -1; mouse.y = -1; });
+
+function stimulate(col, row, strength) {
+  if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+  const i = idx(col, row);
+  const cell = grid[i];
+  if (cell.recovery < 0.1 && cell.potential < 0.3) {
+    cell.potential = Math.min(1, cell.potential + strength);
+  }
+}
+
+function updateGrid() {
+  const threshold = 0.25;
+  const decayRate = 0.04;
+  const recoveryRate = 0.015;
+  const spreadStrength = 0.18;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = idx(c, r);
+      const cell = grid[i];
+      const next = nextGrid[i];
+
+      next.phase = cell.phase;
+
+      if (cell.recovery > 0) {
+        next.potential = cell.potential * 0.85;
+        next.recovery = cell.recovery - recoveryRate;
+        if (next.recovery < 0) next.recovery = 0;
+        next.breathe = cell.breathe * 0.9;
+      } else if (cell.potential > threshold) {
+        let neighborSignal = 0;
+        const dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+        for (const [dc, dr] of dirs) {
+          const nc = c + dc;
+          const nr = r + dr;
+          if (nc >= 0 && nc < cols && nr >= 0 && nr < rows) {
+            const ni = idx(nc, nr);
+            if (grid[ni].recovery < 0.05 && grid[ni].potential < threshold) {
+              nextGrid[ni].potential = Math.min(1, nextGrid[ni].potential + cell.potential * spreadStrength);
+            }
+          }
+        }
+        next.potential = cell.potential * 0.7;
+        if (cell.potential > 0.5) {
+          next.recovery = 1;
+          next.breathe = 1;
+        }
+      } else {
+        next.potential = cell.potential * (1 - decayRate);
+        next.breathe = cell.breathe * 0.95;
+        if (next.potential < 0.01) next.potential = 0;
+      }
+    }
+  }
+
+  // Swap
+  const tmp = grid;
+  grid = nextGrid;
+  nextGrid = tmp;
+}
+
+// Color palette: warm organic tones
+function cellColor(potential, recovery, breathe, phase, t) {
+  const p = Math.max(0, Math.min(1, potential));
+  const rec = Math.max(0, Math.min(1, recovery));
+  const b = Math.max(0, Math.min(1, breathe));
+
+  // Base: dark warm brown
+  let r = 26 + p * 210 + b * 20;
+  let g = 18 + p * 100 - rec * 30 + b * 10;
+  let bl = 11 + p * 30 + rec * 60;
+
+  // Subtle breathing oscillation at rest
+  const osc = Math.sin(t * 0.002 + phase) * 0.5 + 0.5;
+  if (p < 0.1 && rec < 0.1) {
+    r += osc * 8;
+    g += osc * 4;
+    bl += osc * 3;
+  }
+
+  // Recovery phase: shift toward cooler tint
+  if (rec > 0.3) {
+    r -= rec * 40;
+    g += rec * 15;
+    bl += rec * 50;
+  }
+
+  r = Math.max(0, Math.min(255, r));
+  g = Math.max(0, Math.min(255, g));
+  bl = Math.max(0, Math.min(255, bl));
+
+  return `rgb(${Math.floor(r)},${Math.floor(g)},${Math.floor(bl)})`;
+}
+
+function render(t) {
+  ctx.fillStyle = '#1a120b';
+  ctx.fillRect(0, 0, W, H);
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = idx(c, r);
+      const cell = grid[i];
+
+      const x = c * cellSize;
+      const y = r * cellSize;
+
+      // Cell displacement from activation
+      const dx = cell.potential * Math.sin(t * 0.01 + cell.phase) * 1.5;
+      const dy = cell.potential * Math.cos(t * 0.01 + cell.phase) * 1.5;
+
+      const color = cellColor(cell.potential, cell.recovery, cell.breathe, cell.phase, t);
+      ctx.fillStyle = color;
+
+      // Size varies with potential
+      const size = cellSize - 1 + cell.potential * 2 + cell.breathe;
+      const half = size / 2;
+
+      // Draw as slightly rounded rect for organic feel
+      const px = x + dx;
+      const py = y + dy;
+      const rad = 1 + cell.potential * 2;
+
+      ctx.beginPath();
+      ctx.moveTo(px + rad, py);
+      ctx.lineTo(px + size - rad, py);
+      ctx.quadraticCurveTo(px + size, py, px + size, py + rad);
+      ctx.lineTo(px + size, py + size - rad);
+      ctx.quadraticCurveTo(px + size, py + size, px + size - rad, py + size);
+      ctx.lineTo(px + rad, py + size);
+      ctx.quadraticCurveTo(px, py + size, px, py + size - rad);
+      ctx.lineTo(px, py + rad);
+      ctx.quadraticCurveTo(px, py, px + rad, py);
+      ctx.fill();
+
+      // Glow for highly active cells
+      if (cell.potential > 0.5) {
+        ctx.shadowColor = `rgba(255, 160, 60, ${cell.potential * 0.6})`;
+        ctx.shadowBlur = cell.potential * 12;
+        ctx.fillStyle = `rgba(255, 200, 120, ${cell.potential * 0.4})`;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = 'transparent';
+      }
+    }
+  }
+}
+
+function loop(t) {
+  time = t;
+
+  // Mouse/touch stimulation
+  if (mouse.x > 0 && mouse.y > 0) {
+    const mc = Math.floor(mouse.x / cellSize);
+    const mr = Math.floor(mouse.y / cellSize);
+    const radius = mouse.down ? 4 : 2;
+    const strength = mouse.down ? 0.9 : 0.4;
+    for (let dr = -radius; dr <= radius; dr++) {
+      for (let dc = -radius; dc <= radius; dc++) {
+        const dist = Math.sqrt(dc * dc + dr * dr);
+        if (dist <= radius) {
+          stimulate(mc + dc, mr + dr, strength * (1 - dist / (radius + 1)));
+        }
+      }
+    }
+  }
+
+  // Pacemaker: spontaneous periodic activation
+  pacemaker.timer++;
+  if (pacemaker.timer >= pacemaker.interval) {
+    pacemaker.timer = 0;
+    // Activate a cluster at the pacemaker site
+    for (let dr = -2; dr <= 2; dr++) {
+      for (let dc = -2; dc <= 2; dc++) {
+        stimulate(pacemaker.col + dc, pacemaker.row + dr, 0.8);
+      }
+    }
+    // Slowly drift the pacemaker
+    pacemaker.col += Math.round((Math.random() - 0.5) * 3);
+    pacemaker.row += Math.round((Math.random() - 0.5) * 3);
+    pacemaker.col = Math.max(2, Math.min(cols - 3, pacemaker.col));
+    pacemaker.row = Math.max(2, Math.min(rows - 3, pacemaker.row));
+
+    // Vary the interval slightly
+    pacemaker.interval = 220 + Math.floor(Math.random() * 120);
+  }
+
+  // Second pacemaker at a different location for richer patterns
+  const t2phase = Math.floor(t / 16.67);
+  if (t2phase % 350 < 1) {
+    const sc = Math.floor(cols * 0.7 + Math.sin(t * 0.0003) * cols * 0.15);
+    const sr = Math.floor(rows * 0.6 + Math.cos(t * 0.0004) * rows * 0.15);
+    for (let dr = -2; dr <= 2; dr++) {
+      for (let dc = -2; dc <= 2; dc++) {
+        stimulate(sc + dc, sr + dr, 0.7);
+      }
+    }
+  }
+
+  updateGrid();
+  render(t);
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

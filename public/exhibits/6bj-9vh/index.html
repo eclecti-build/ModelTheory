@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tide Pool</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0e1a;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(160, 190, 220, 0.5);
+  font-size: 13px;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 2s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move your cursor to disturb the water</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let mouse = { x: -9999, y: -9999, active: false };
+  let prevMouse = { x: -9999, y: -9999 };
+  let time = 0;
+  let hasInteracted = false;
+
+  const COLS = 80;
+  const ROWS = 60;
+  let cellW, cellH;
+  let grid = [];
+  let velocity = [];
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cellW = W / COLS;
+    cellH = H / ROWS;
+    initGrid();
+  }
+
+  function initGrid() {
+    grid = [];
+    velocity = [];
+    for (let i = 0; i <= ROWS; i++) {
+      grid[i] = [];
+      velocity[i] = [];
+      for (let j = 0; j <= COLS; j++) {
+        grid[i][j] = 0;
+        velocity[i][j] = 0;
+      }
+    }
+  }
+
+  function handleMove(x, y) {
+    if (!hasInteracted) {
+      hasInteracted = true;
+      info.style.opacity = '0';
+    }
+    prevMouse.x = mouse.x;
+    prevMouse.y = mouse.y;
+    mouse.x = x;
+    mouse.y = y;
+    mouse.active = true;
+  }
+
+  canvas.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    handleMove(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: false });
+  canvas.addEventListener('mouseleave', () => { mouse.active = false; });
+  canvas.addEventListener('touchend', () => { mouse.active = false; });
+  window.addEventListener('resize', resize);
+
+  // Creatures that live in the tide pool
+  const creatures = [];
+  const NUM_CREATURES = 40;
+
+  class Creature {
+    constructor() {
+      this.reset();
+      this.x = Math.random() * (W || 800);
+      this.y = Math.random() * (H || 600);
+    }
+
+    reset() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.vx = (Math.random() - 0.5) * 0.5;
+      this.vy = (Math.random() - 0.5) * 0.5;
+      this.size = 2 + Math.random() * 4;
+      this.tentacles = 3 + Math.floor(Math.random() * 4);
+      this.tentacleLen = this.size * (2 + Math.random() * 3);
+      this.phase = Math.random() * Math.PI * 2;
+      this.speed = 0.01 + Math.random() * 0.02;
+      this.hue = 180 + Math.random() * 60;
+      this.alpha = 0.3 + Math.random() * 0.4;
+      this.pulseRate = 0.02 + Math.random() * 0.03;
+      this.drift = Math.random() * Math.PI * 2;
+      this.driftSpeed = 0.002 + Math.random() * 0.005;
+    }
+
+    update(t) {
+      this.phase += this.speed;
+      this.drift += this.driftSpeed;
+
+      // Gentle drifting
+      this.vx += Math.cos(this.drift) * 0.003;
+      this.vy += Math.sin(this.drift) * 0.003;
+
+      // React to water disturbance
+      const gi = Math.floor(this.y / cellH);
+      const gj = Math.floor(this.x / cellW);
+      if (gi >= 0 && gi <= ROWS && gj >= 0 && gj <= COLS) {
+        const disturbance = grid[gi]?.[gj] || 0;
+        this.vx += disturbance * 0.02 * Math.cos(this.drift);
+        this.vy += disturbance * 0.02 * Math.sin(this.drift);
+      }
+
+      // Flee from cursor
+      if (mouse.active) {
+        const dx = this.x - mouse.x;
+        const dy = this.y - mouse.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 120) {
+          const force = (120 - dist) / 120 * 0.3;
+          this.vx += (dx / dist) * force;
+          this.vy += (dy / dist) * force;
+        }
+      }
+
+      // Damping
+      this.vx *= 0.98;
+      this.vy *= 0.98;
+
+      // Speed limit
+      const spd = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      if (spd > 2) {
+        this.vx = (this.vx / spd) * 2;
+        this.vy = (this.vy / spd) * 2;
+      }
+
+      this.x += this.vx;
+      this.y += this.vy;
+
+      // Wrap edges
+      if (this.x < -20) this.x = W + 20;
+      if (this.x > W + 20) this.x = -20;
+      if (this.y < -20) this.y = H + 20;
+      if (this.y > H + 20) this.y = -20;
+    }
+
+    draw(ctx, t) {
+      const pulse = Math.sin(t * this.pulseRate) * 0.3 + 0.7;
+      const sz = this.size * pulse;
+
+      ctx.save();
+      ctx.translate(this.x, this.y);
+
+      // Body glow
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, sz * 3);
+      grad.addColorStop(0, `hsla(${this.hue}, 70%, 70%, ${this.alpha * 0.3})`);
+      grad.addColorStop(1, `hsla(${this.hue}, 70%, 70%, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, sz * 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Body
+      ctx.fillStyle = `hsla(${this.hue}, 60%, 65%, ${this.alpha})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, sz, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner highlight
+      ctx.fillStyle = `hsla(${this.hue}, 80%, 85%, ${this.alpha * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(-sz * 0.2, -sz * 0.2, sz * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tentacles
+      ctx.strokeStyle = `hsla(${this.hue}, 50%, 60%, ${this.alpha * 0.5})`;
+      ctx.lineWidth = 0.8;
+      for (let i = 0; i < this.tentacles; i++) {
+        const angle = (Math.PI * 2 / this.tentacles) * i + this.phase;
+        const wave = Math.sin(t * 0.03 + i * 1.2) * 0.4;
+        ctx.beginPath();
+        ctx.moveTo(
+          Math.cos(angle) * sz,
+          Math.sin(angle) * sz
+        );
+        ctx.quadraticCurveTo(
+          Math.cos(angle + wave) * this.tentacleLen * 0.6,
+          Math.sin(angle + wave) * this.tentacleLen * 0.6,
+          Math.cos(angle + wave * 1.5) * this.tentacleLen,
+          Math.sin(angle + wave * 1.5) * this.tentacleLen
+        );
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  // Floating particles (plankton)
+  const particles = [];
+  const NUM_PARTICLES = 200;
+
+  class Particle {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.x = Math.random() * (W || 800);
+      this.y = Math.random() * (H || 600);
+      this.size = 0.5 + Math.random() * 1.5;
+      this.alpha = 0.1 + Math.random() * 0.3;
+      this.drift = Math.random() * Math.PI * 2;
+      this.driftSpeed = 0.001 + Math.random() * 0.003;
+      this.baseSpeed = 0.1 + Math.random() * 0.2;
+      this.hue = 170 + Math.random() * 50;
+      this.twinkle = Math.random() * Math.PI * 2;
+      this.twinkleSpeed = 0.02 + Math.random() * 0.04;
+    }
+
+    update(t) {
+      this.drift += this.driftSpeed;
+      this.twinkle += this.twinkleSpeed;
+
+      let moveX = Math.cos(this.drift) * this.baseSpeed;
+      let moveY = Math.sin(this.drift) * this.baseSpeed;
+
+      // Follow water disturbance
+      const gi = Math.floor(this.y / cellH);
+      const gj = Math.floor(this.x / cellW);
+      if (gi >= 0 && gi <= ROWS && gj >= 0 && gj <= COLS) {
+        const d = grid[gi]?.[gj] || 0;
+        moveX += d * 0.1;
+        moveY += d * 0.1;
+      }
+
+      this.x += moveX;
+      this.y += moveY;
+
+      if (this.x < 0) this.x = W;
+      if (this.x > W) this.x = 0;
+      if (this.y < 0) this.y = H;
+      if (this.y > H) this.y = 0;
+    }
+
+    draw(ctx, t) {
+      const a = this.alpha * (0.5 + 0.5 * Math.sin(this.twinkle));
+      ctx.fillStyle = `hsla(${this.hue}, 60%, 75%, ${a})`;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Caustic light pattern on the floor
+  function drawCaustics(t) {
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 8; i++) {
+      const cx = W * 0.5 + Math.cos(t * 0.0003 + i * 0.8) * W * 0.3;
+      const cy = H * 0.5 + Math.sin(t * 0.0004 + i * 1.1) * H * 0.3;
+      const r = 100 + Math.sin(t * 0.001 + i) * 50;
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      grad.addColorStop(0, `hsla(190, 60%, 40%, 0.03)`);
+      grad.addColorStop(0.5, `hsla(200, 50%, 30%, 0.015)`);
+      grad.addColorStop(1, `hsla(210, 40%, 20%, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // Water surface ripple simulation
+  function updateWater() {
+    const damping = 0.97;
+    const newGrid = [];
+
+    for (let i = 0; i <= ROWS; i++) {
+      newGrid[i] = [];
+      for (let j = 0; j <= COLS; j++) {
+        const up = grid[i - 1]?.[j] || 0;
+        const down = grid[i + 1]?.[j] || 0;
+        const left = grid[i]?.[j - 1] || 0;
+        const right = grid[i]?.[j + 1] || 0;
+
+        velocity[i][j] += (up + down + left + right) / 4 - grid[i][j];
+        velocity[i][j] *= damping;
+        newGrid[i][j] = grid[i][j] + velocity[i][j];
+      }
+    }
+
+    // Mouse disturbance
+    if (mouse.active) {
+      const gi = Math.floor(mouse.y / cellH);
+      const gj = Math.floor(mouse.x / cellW);
+      const radius = 3;
+      const dx = mouse.x - prevMouse.x;
+      const dy = mouse.y - prevMouse.y;
+      const force = Math.min(Math.sqrt(dx * dx + dy * dy) * 0.15, 5);
+
+      for (let di = -radius; di <= radius; di++) {
+        for (let dj = -radius; dj <= radius; dj++) {
+          const ni = gi + di;
+          const nj = gj + dj;
+          if (ni >= 0 && ni <= ROWS && nj >= 0 && nj <= COLS) {
+            const dist = Math.sqrt(di * di + dj * dj);
+            if (dist <= radius) {
+              newGrid[ni][nj] += force * (1 - dist / radius);
+            }
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i <= ROWS; i++) {
+      for (let j = 0; j <= COLS; j++) {
+        grid[i][j] = newGrid[i][j];
+      }
+    }
+  }
+
+  function drawWater(t) {
+    ctx.globalCompositeOperation = 'screen';
+
+    for (let i = 0; i < ROWS; i++) {
+      for (let j = 0; j < COLS; j++) {
+        const val = grid[i][j];
+        if (Math.abs(val) > 0.05) {
+          const intensity = Math.min(Math.abs(val) * 0.08, 0.25);
+          const hue = val > 0 ? 200 : 210;
+          const lightness = val > 0 ? 55 : 40;
+          ctx.fillStyle = `hsla(${hue}, 50%, ${lightness}%, ${intensity})`;
+          ctx.fillRect(j * cellW, i * cellH, cellW + 1, cellH + 1);
+        }
+      }
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // Ambient bubbles that rise slowly
+  const bubbles = [];
+  const NUM_BUBBLES = 15;
+
+  class Bubble {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.x = Math.random() * (W || 800);
+      this.y = (H || 600) + Math.random() * 100;
+      this.size = 1 + Math.random() * 3;
+      this.speed = 0.2 + Math.random() * 0.4;
+      this.wobble = Math.random() * Math.PI * 2;
+      this.wobbleSpeed = 0.02 + Math.random() * 0.03;
+      this.alpha = 0.1 + Math.random() * 0.2;
+    }
+
+    update() {
+      this.y -= this.speed;
+      this.wobble += this.wobbleSpeed;
+      this.x += Math.sin(this.wobble) * 0.3;
+
+      if (this.y < -10) {
+        this.reset();
+      }
+    }
+
+    draw(ctx) {
+      ctx.strokeStyle = `hsla(195, 60%, 70%, ${this.alpha})`;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Highlight
+      ctx.fillStyle = `hsla(195, 80%, 85%, ${this.alpha * 0.4})`;
+      ctx.beginPath();
+      ctx.arc(this.x - this.size * 0.3, this.y - this.size * 0.3, this.size * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function init() {
+    resize();
+    for (let i = 0; i < NUM_CREATURES; i++) creatures.push(new Creature());
+    for (let i = 0; i < NUM_PARTICLES; i++) particles.push(new Particle());
+    for (let i = 0; i < NUM_BUBBLES; i++) bubbles.push(new Bubble());
+    loop();
+  }
+
+  function loop() {
+    time++;
+    ctx.fillStyle = 'rgba(10, 14, 26, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    drawCaustics(time);
+    updateWater();
+    drawWater(time);
+
+    for (const p of particles) {
+      p.update(time);
+      p.draw(ctx, time);
+    }
+
+    for (const c of creatures) {
+      c.update(time);
+      c.draw(ctx, time);
+    }
+
+    for (const b of bubbles) {
+      b.update();
+      b.draw(ctx);
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

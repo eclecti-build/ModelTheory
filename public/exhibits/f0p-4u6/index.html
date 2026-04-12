@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Worlds and Boxes</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand__title">Worlds and Boxes</div>
+          <div class="brand__sub">Build a small graph. Watch modal logic light it up.</div>
+        </div>
+
+        <div class="topbar__actions" aria-label="Global actions">
+          <button id="btnSave" class="btn btn--ghost" type="button" title="Save to this browser">
+            Save
+          </button>
+          <button id="btnLoad" class="btn btn--ghost" type="button" title="Load from this browser">
+            Load
+          </button>
+          <button id="btnReset" class="btn btn--danger" type="button" title="Clear everything">
+            Reset
+          </button>
+        </div>
+      </header>
+
+      <main class="main">
+        <aside class="panel" aria-label="Controls">
+          <section class="card">
+            <h2 class="card__title">Formula</h2>
+            <label class="field">
+              <span class="field__label">Pick one</span>
+              <select id="formulaSelect" class="select"></select>
+            </label>
+            <div id="formulaPretty" class="formula" aria-live="polite"></div>
+            <div class="hint">
+              Worlds that satisfy the formula glow. Selected world gets a ring.
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 class="card__title">Tools</h2>
+            <div class="toolRow" role="radiogroup" aria-label="Canvas tool">
+              <button class="btn tool" type="button" data-tool="select" aria-pressed="true">Select</button>
+              <button class="btn tool" type="button" data-tool="add">Add</button>
+              <button class="btn tool" type="button" data-tool="connect">Connect</button>
+              <button class="btn tool" type="button" data-tool="delete">Delete</button>
+            </div>
+
+            <div class="hint">
+              Select: drag worlds. Connect: click a start world, then an end world.
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 class="card__title">Selected world</h2>
+            <div class="row">
+              <div class="pill">
+                <span class="pill__k">ID</span>
+                <span id="selectedId" class="pill__v">none</span>
+              </div>
+              <div class="pill">
+                <span class="pill__k">Satisfies</span>
+                <span id="selectedSat" class="pill__v">n/a</span>
+              </div>
+            </div>
+
+            <div class="props" aria-label="Atomic propositions">
+              <label class="check">
+                <input id="propP" type="checkbox" />
+                <span>p</span>
+              </label>
+              <label class="check">
+                <input id="propQ" type="checkbox" />
+                <span>q</span>
+              </label>
+              <label class="check">
+                <input id="propR" type="checkbox" />
+                <span>r</span>
+              </label>
+            </div>
+
+            <div class="hint">
+              Tip: a world can have zero outgoing edges. Then □φ is true there.
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 class="card__title">Stats</h2>
+            <div class="stats">
+              <div class="stats__item">
+                <div class="stats__k">Worlds</div>
+                <div id="statWorlds" class="stats__v">0</div>
+              </div>
+              <div class="stats__item">
+                <div class="stats__k">Edges</div>
+                <div id="statEdges" class="stats__v">0</div>
+              </div>
+              <div class="stats__item">
+                <div class="stats__k">Satisfying</div>
+                <div id="statSat" class="stats__v">0</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 class="card__title">About</h2>
+            <p class="para">
+              This is a tiny Kripke frame playground. Dots are worlds. Arrows are reachability.
+              Check p, q, r on the selected world. Then see which worlds satisfy a formula.
+            </p>
+            <p class="para">
+              Nothing leaves this page. Saving uses local storage in your browser.
+            </p>
+          </section>
+        </aside>
+
+        <section class="stage" aria-label="Canvas">
+          <canvas id="canvas" class="canvas"></canvas>
+          <div class="toast" id="toast" aria-live="polite"></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

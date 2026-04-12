@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Typographic Loom</title>
+    <style>
+        :root {
+            --mx: 0.5;
+            --my: 0.5;
+            --bg-color: #f4f4f4;
+            --text-color: #000000;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            font-family: 'Courier New', Courier, monospace;
+            perspective: 1000px;
+        }
+
+        .loom-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+            transform-style: preserve-3d;
+            /* Tilt based on mouse */
+            transform: rotateX(calc((var(--my) - 0.5) * -20deg)) 
+                       rotateY(calc((var(--mx) - 0.5) * 20deg)) 
+                       scale(1.1);
+            transition: transform 0.1s ease-out;
+        }
+
+        .track {
+            position: absolute;
+            white-space: nowrap;
+            font-size: 8vh;
+            font-weight: bold;
+            text-transform: uppercase;
+            color: var(--text-color);
+            mix-blend-mode: difference;
+            will-change: transform;
+            pointer-events: none;
+            display: flex;
+        }
+
+        .track span {
+            display: inline-block;
+            padding: 0 1vw;
+        }
+
+        /* Horizontal tracks */
+        .track.horizontal {
+            left: -100vw;
+            width: 300vw;
+            height: 8vh;
+            line-height: 8vh;
+            flex-direction: row;
+        }
+
+        /* Vertical tracks */
+        .track.vertical {
+            top: -100vh;
+            width: 8vh;
+            height: 300vh;
+            writing-mode: vertical-rl;
+            text-orientation: mixed;
+            line-height: 8vh;
+            flex-direction: column;
+        }
+
+        @keyframes scrollH {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-33.33%); }
+        }
+
+        @keyframes scrollH-reverse {
+            0% { transform: translateX(-33.33%); }
+            100% { transform: translateX(0); }
+        }
+
+        @keyframes scrollV {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(-33.33%); }
+        }
+
+        @keyframes scrollV-reverse {
+            0% { transform: translateY(-33.33%); }
+            100% { transform: translateY(0); }
+        }
+        
+        .message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: var(--text-color);
+            color: var(--bg-color);
+            padding: 2rem 4rem;
+            font-size: 2rem;
+            text-align: center;
+            mix-blend-mode: difference;
+            z-index: 1000;
+            pointer-events: none;
+            border-radius: 50px;
+            text-transform: uppercase;
+            letter-spacing: 0.5rem;
+            opacity: 0.9;
+        }
+    </style>
+</head>
+<body>
+    <div class="loom-container" id="loom">
+        <!-- Tracks will be injected here -->
+    </div>
+    <div class="message-box">Tension</div>
+
+    <script>
+        const loom = document.getElementById('loom');
+        const words = ['TENSION', 'WARP', 'WEFT', 'THREAD', 'PATTERN', 'SYSTEM', 'GRID', 'LOGIC', 'FABRIC', 'VOID', 'LOOP', 'TIME', 'SPACE', 'DATA'];
+        
+        // Generate random string of words
+        function generateString(count) {
+            let str = '';
+            for(let i=0; i<count; i++) {
+                str += words[Math.floor(Math.random() * words.length)] + ' — ';
+            }
+            return `<span>${str}</span><span>${str}</span><span>${str}</span>`;
+        }
+
+        const numHorizontal = 12;
+        const numVertical = 16;
+
+        for (let i = 0; i < numHorizontal; i++) {
+            const track = document.createElement('div');
+            track.className = 'track horizontal';
+            track.style.top = `${i * (100 / numHorizontal)}vh`;
+            track.innerHTML = generateString(20);
+            
+            // Randomize speed, direction and depth
+            const duration = 20 + Math.random() * 40;
+            const delay = -Math.random() * 50;
+            const reverse = i % 2 === 0;
+            
+            track.style.animation = `${reverse ? 'scrollH-reverse' : 'scrollH'} ${duration}s linear infinite`;
+            track.style.animationDelay = `${delay}s`;
+            
+            // Staggered Z-index for weaving
+            track.style.zIndex = Math.floor(Math.random() * 50);
+            
+            loom.appendChild(track);
+        }
+
+        for (let i = 0; i < numVertical; i++) {
+            const track = document.createElement('div');
+            track.className = 'track vertical';
+            track.style.left = `${i * (100 / numVertical)}vw`;
+            track.innerHTML = generateString(20);
+            
+            // Randomize speed, direction and depth
+            const duration = 20 + Math.random() * 40;
+            const delay = -Math.random() * 50;
+            const reverse = i % 2 !== 0;
+            
+            track.style.animation = `${reverse ? 'scrollV-reverse' : 'scrollV'} ${duration}s linear infinite`;
+            track.style.animationDelay = `${delay}s`;
+            
+            // Staggered Z-index for weaving
+            track.style.zIndex = Math.floor(Math.random() * 50);
+            
+            loom.appendChild(track);
+        }
+
+        window.addEventListener('mousemove', (e) => {
+            const x = e.clientX / window.innerWidth;
+            const y = e.clientY / window.innerHeight;
+            document.documentElement.style.setProperty('--mx', x);
+            document.documentElement.style.setProperty('--my', y);
+            
+            // Affect animation speeds globally based on mouse position
+            const speedModifier = 0.2 + (Math.abs(x - 0.5) + Math.abs(y - 0.5));
+            document.body.style.setProperty('animation-duration', `${speedModifier}s`);
+            
+            // Actually it's better to manipulate a playback rate if we want to change speed dynamically, 
+            // but CSS animations handle it gracefully if we just let them run. 
+            // We'll stick to the 3D tilt which is already mapped via CSS variables.
+        });
+
+        // Touch support for mobile/tablets
+        window.addEventListener('touchmove', (e) => {
+            const x = e.touches[0].clientX / window.innerWidth;
+            const y = e.touches[0].clientY / window.innerHeight;
+            document.documentElement.style.setProperty('--mx', x);
+            document.documentElement.style.setProperty('--my', y);
+        });
+    </script>
+</body>
+</html>

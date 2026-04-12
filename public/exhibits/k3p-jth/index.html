@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Apophenia</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  background: #0a0a0c;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: none;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#hint {
+  position: fixed;
+  bottom: 14px;
+  width: 100%;
+  text-align: center;
+  color: rgba(120, 120, 140, 0.35);
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  letter-spacing: 2px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 4s;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">move to look</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+let W, H;
+let mouseX = -1000, mouseY = -1000;
+let hasMoved = false;
+let audioStarted = false;
+let audioCtx, osc1, osc2, osc3, gainNode;
+
+const GLYPHS = '░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αβΓπΣσμτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■';
+const REVEAL_GLYPHS = 'abcdefghijklmnopqrstuvwxyz ';
+
+const PHRASES = [
+  "you are looking for something",
+  "patterns emerge from noise",
+  "meaning is constructed not found",
+  "the signal was always there",
+  "or was it",
+  "every arrangement suggests intention",
+  "pareidolia is a gift",
+  "the map is not the territory",
+  "this sentence found you",
+  "what you see depends on where you look",
+  "noise is just unrecognized structure",
+  "attention shapes reality",
+  "there is no hidden message",
+  "except this one",
+  "you brought the meaning with you",
+  "the lens changes what it observes",
+  "searching is itself the answer",
+  "all text is noise at the wrong scale",
+  "you cannot unsee a pattern",
+  "the cursor is a flashlight in a dark room",
+];
+
+let COLS, ROWS;
+const CHAR_W = 10;
+const CHAR_H = 16;
+let grid = [];
+let targetGrid = [];
+let revealGrid = [];
+let phraseMap = [];
+let currentPhraseIdx = 0;
+let phraseTimer = 0;
+let time = 0;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  COLS = Math.ceil(W / CHAR_W) + 1;
+  ROWS = Math.ceil(H / CHAR_H) + 1;
+  initGrids();
+}
+
+function initGrids() {
+  grid = [];
+  targetGrid = [];
+  revealGrid = [];
+  phraseMap = new Array(COLS * ROWS).fill(-1);
+
+  for (let i = 0; i < COLS * ROWS; i++) {
+    grid.push({
+      char: GLYPHS[Math.floor(Math.random() * GLYPHS.length)],
+      brightness: 0.08 + Math.random() * 0.07,
+      hue: 220 + Math.random() * 40,
+      phase: Math.random() * Math.PI * 2,
+      flipTimer: Math.random() * 200,
+    });
+    targetGrid.push(GLYPHS[Math.floor(Math.random() * GLYPHS.length)]);
+    revealGrid.push(REVEAL_GLYPHS[Math.floor(Math.random() * REVEAL_GLYPHS.length)]);
+  }
+
+  embedPhrase();
+}
+
+function embedPhrase() {
+  const phrase = PHRASES[currentPhraseIdx % PHRASES.length];
+  phraseMap.fill(-1);
+
+  const startRow = Math.floor(ROWS * 0.3 + Math.random() * ROWS * 0.4);
+  const startCol = Math.floor((COLS - phrase.length) / 2 + (Math.random() - 0.5) * COLS * 0.3);
+
+  for (let i = 0; i < phrase.length; i++) {
+    const col = startCol + i;
+    const row = startRow;
+    if (col >= 0 && col < COLS && row >= 0 && row < ROWS) {
+      const idx = row * COLS + col;
+      phraseMap[idx] = i;
+      revealGrid[idx] = phrase[i];
+    }
+  }
+
+  // embed a second line sometimes
+  if (currentPhraseIdx > 0) {
+    const phrase2 = PHRASES[(currentPhraseIdx + 7) % PHRASES.length];
+    const startRow2 = Math.floor(ROWS * 0.2 + Math.random() * ROWS * 0.6);
+    const startCol2 = Math.floor((COLS - phrase2.length) / 2 + (Math.random() - 0.5) * COLS * 0.4);
+    for (let i = 0; i < phrase2.length; i++) {
+      const col = startCol2 + i;
+      const row = startRow2;
+      if (col >= 0 && col < COLS && row >= 0 && row < ROWS) {
+        const idx = row * COLS + col;
+        if (phraseMap[idx] === -1) {
+          phraseMap[idx] = 100 + i;
+          revealGrid[idx] = phrase2[i];
+        }
+      }
+    }
+  }
+}
+
+function initAudio() {
+  if (audioStarted) return;
+  audioStarted = true;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = 0;
+    gainNode.connect(audioCtx.destination);
+
+    osc1 = audioCtx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.value = 80;
+    const g1 = audioCtx.createGain();
+    g1.gain.value = 0.06;
+    osc1.connect(g1).connect(gainNode);
+    osc1.start();
+
+    osc2 = audioCtx.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.value = 120;
+    const g2 = audioCtx.createGain();
+    g2.gain.value = 0.04;
+    osc2.connect(g2).connect(gainNode);
+    osc2.start();
+
+    osc3 = audioCtx.createOscillator();
+    osc3.type = 'triangle';
+    osc3.frequency.value = 200;
+    const g3 = audioCtx.createGain();
+    g3.gain.value = 0.02;
+    osc3.connect(g3).connect(gainNode);
+    osc3.start();
+
+    gainNode.gain.setTargetAtTime(1, audioCtx.currentTime, 2);
+  } catch (e) {}
+}
+
+function updateAudio() {
+  if (!audioCtx || !osc1) return;
+  const nx = mouseX / W;
+  const ny = mouseY / H;
+  const t = audioCtx.currentTime;
+
+  osc1.frequency.setTargetAtTime(60 + ny * 60, t, 0.3);
+  osc2.frequency.setTargetAtTime(100 + nx * 80 + ny * 40, t, 0.3);
+  osc3.frequency.setTargetAtTime(180 + nx * 120, t, 0.5);
+}
+
+function tick(timestamp) {
+  time = timestamp || 0;
+  phraseTimer++;
+
+  if (phraseTimer > 600) {
+    phraseTimer = 0;
+    currentPhraseIdx++;
+    embedPhrase();
+  }
+
+  // randomly flip some noise characters
+  for (let i = 0; i < COLS * ROWS; i++) {
+    const cell = grid[i];
+    cell.flipTimer--;
+    if (cell.flipTimer <= 0) {
+      cell.char = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+      cell.flipTimer = 30 + Math.random() * 300;
+      cell.hue = 220 + Math.random() * 40;
+    }
+  }
+
+  updateAudio();
+  render();
+  requestAnimationFrame(tick);
+}
+
+function render() {
+  ctx.fillStyle = '#0a0a0c';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textBaseline = 'top';
+  ctx.font = '13px "Courier New", monospace';
+
+  const lensRadius = 100;
+  const softEdge = 60;
+  const phraseTransition = Math.min(phraseTimer / 60, 1);
+  const phraseOut = phraseTimer > 540 ? (phraseTimer - 540) / 60 : 0;
+
+  for (let row = 0; row < ROWS; row++) {
+    for (let col = 0; col < COLS; col++) {
+      const idx = row * COLS + col;
+      const cell = grid[idx];
+      const px = col * CHAR_W;
+      const py = row * CHAR_H;
+
+      const dx = px - mouseX;
+      const dy = py - mouseY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      const inLens = dist < lensRadius + softEdge;
+      let revealFactor = 0;
+
+      if (inLens && hasMoved) {
+        if (dist < lensRadius) {
+          revealFactor = 1;
+        } else {
+          revealFactor = 1 - (dist - lensRadius) / softEdge;
+        }
+      }
+
+      const isPhrase = phraseMap[idx] >= 0;
+      let char, r, g, b, a;
+
+      if (revealFactor > 0.1 && isPhrase) {
+        char = revealGrid[idx];
+        const glow = revealFactor * phraseTransition * (1 - phraseOut);
+
+        if (char === ' ') {
+          continue;
+        }
+
+        r = 200 + glow * 55;
+        g = 180 + glow * 60;
+        b = 140 + glow * 80;
+        a = glow * 0.95;
+      } else if (revealFactor > 0.1) {
+        char = revealGrid[idx];
+        r = 60 + revealFactor * 40;
+        g = 55 + revealFactor * 35;
+        b = 80 + revealFactor * 50;
+        a = revealFactor * 0.4;
+      } else {
+        char = cell.char;
+        const pulse = Math.sin(time * 0.001 + cell.phase) * 0.02;
+        const base = cell.brightness + pulse;
+        r = 40;
+        g = 35;
+        b = 65;
+        a = base;
+
+        // occasional bright flicker
+        if (Math.random() < 0.0003) {
+          a = 0.5 + Math.random() * 0.3;
+          r = 120; g = 110; b = 160;
+        }
+      }
+
+      a = Math.max(0, Math.min(1, a));
+      r = Math.floor(Math.max(0, Math.min(255, r)));
+      g = Math.floor(Math.max(0, Math.min(255, g)));
+      b = Math.floor(Math.max(0, Math.min(255, b)));
+
+      ctx.fillStyle = `rgba(${r},${g},${b},${a})`;
+      ctx.fillText(char, px, py);
+    }
+  }
+
+  // lens cursor glow
+  if (hasMoved) {
+    const grad = ctx.createRadialGradient(mouseX, mouseY, 0, mouseX, mouseY, lensRadius + softEdge);
+    grad.addColorStop(0, 'rgba(180, 170, 200, 0.03)');
+    grad.addColorStop(0.5, 'rgba(140, 130, 170, 0.015)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(mouseX - lensRadius - softEdge, mouseY - lensRadius - softEdge,
+      (lensRadius + softEdge) * 2, (lensRadius + softEdge) * 2);
+
+    // thin ring
+    ctx.beginPath();
+    ctx.arc(mouseX, mouseY, lensRadius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(100, 95, 130, 0.08)';
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+  }
+}
+
+function onMove(x, y) {
+  mouseX = x;
+  mouseY = y;
+  if (!hasMoved) {
+    hasMoved = true;
+    hint.style.opacity = '0';
+    initAudio();
+  }
+}
+
+canvas.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  onMove(e.touches[0].clientX, e.touches[0].clientY);
+  initAudio();
+}, { passive: false });
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  onMove(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+canvas.addEventListener('touchend', () => {
+  mouseX = -1000;
+  mouseY = -1000;
+});
+canvas.addEventListener('mouseleave', () => {
+  mouseX = -1000;
+  mouseY = -1000;
+});
+
+window.addEventListener('resize', resize);
+resize();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

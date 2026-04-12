@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Subsidence</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { background: #1a1410; }
+  body {
+    width: 100%; min-height: 100vh;
+    background: #1a1410;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: hidden;
+    font-family: 'Courier New', Courier, monospace;
+  }
+  #surface {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    cursor: pointer;
+  }
+  #grid {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    user-select: none;
+  }
+  #grid pre {
+    line-height: 1.15;
+    letter-spacing: 0.5px;
+    font-size: calc(min(1.4vw, 1.2vh, 14px));
+    white-space: pre;
+  }
+  #info {
+    position: fixed;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(255,255,255,0.25);
+    font: 12px/1.4 system-ui, sans-serif;
+    pointer-events: none;
+    text-align: center;
+    transition: opacity 2s;
+  }
+  #depth-label {
+    position: fixed;
+    top: 12px;
+    right: 16px;
+    color: rgba(255,255,255,0.2);
+    font: 11px/1.4 'Courier New', monospace;
+    pointer-events: none;
+    text-align: right;
+  }
+</style>
+</head>
+<body>
+<div id="surface"></div>
+<div id="grid"><pre id="display"></pre></div>
+<div id="depth-label"></div>
+<div id="info">click to drill into the earth</div>
+
+<script>
+const COLS = 80;
+const ROWS = 55;
+const display = document.getElementById('display');
+const info = document.getElementById('info');
+const depthLabel = document.getElementById('depth-label');
+const surface = document.getElementById('surface');
+
+const EMPTY = 0, AIR = 1, SOIL = 2, CLAY = 3, ROCK = 4, HARD_ROCK = 5,
+      FOSSIL = 6, WATER = 7, LAVA = 8, CRYSTAL = 9, OIL = 10, ROOT = 11, VOID = 12;
+
+const materialChar = {
+  [EMPTY]:     ' ',
+  [AIR]:       ' ',
+  [SOIL]:      '░',
+  [CLAY]:      '▒',
+  [ROCK]:      '▓',
+  [HARD_ROCK]: '█',
+  [FOSSIL]:    '◈',
+  [WATER]:     '~',
+  [LAVA]:      '≈',
+  [CRYSTAL]:   '◆',
+  [OIL]:       '▪',
+  [ROOT]:      '│',
+  [VOID]:      '·',
+};
+
+const materialFg = {
+  [EMPTY]:     [30, 25, 20],
+  [AIR]:       [40, 35, 30],
+  [SOIL]:      [120, 85, 50],
+  [CLAY]:      [140, 100, 60],
+  [ROCK]:      [110, 105, 95],
+  [HARD_ROCK]: [80, 78, 72],
+  [FOSSIL]:    [200, 195, 170],
+  [WATER]:     [70, 130, 200],
+  [LAVA]:      [220, 80, 30],
+  [CRYSTAL]:   [140, 200, 220],
+  [OIL]:       [40, 35, 50],
+  [ROOT]:      [80, 110, 50],
+  [VOID]:      [60, 50, 40],
+};
+
+let grid = [];
+let stability = [];
+let wetness = [];
+let temperature = [];
+let age = 0;
+let totalDepthShift = 0;
+let drillCount = 0;
+
+function init() {
+  grid = [];
+  stability = [];
+  wetness = [];
+  temperature = [];
+
+  for (let y = 0; y < ROWS; y++) {
+    grid[y] = [];
+    stability[y] = [];
+    wetness[y] = [];
+    temperature[y] = [];
+    for (let x = 0; x < COLS; x++) {
+      temperature[y][x] = 0.2 + (y / ROWS) * 0.8;
+      wetness[y][x] = 0;
+      stability[y][x] = 1.0;
+
+      const depth = y / ROWS;
+      const noise1 = Math.sin(x * 0.15) * 0.1 + Math.sin(x * 0.07 + 1.3) * 0.05;
+      const noise2 = Math.cos(x * 0.22 + y * 0.1) * 0.08;
+      const adjustedDepth = depth + noise1 + noise2;
+
+      if (y < 3) {
+        grid[y][x] = AIR;
+      } else if (adjustedDepth < 0.15) {
+        grid[y][x] = AIR;
+      } else if (adjustedDepth < 0.28) {
+        grid[y][x] = SOIL;
+        if (Math.random() < 0.05 && y > 5) grid[y][x] = ROOT;
+      } else if (adjustedDepth < 0.4) {
+        grid[y][x] = CLAY;
+        if (Math.random() < 0.01) grid[y][x] = FOSSIL;
+      } else if (adjustedDepth < 0.65) {
+        grid[y][x] = ROCK;
+        if (Math.random() < 0.015) grid[y][x] = FOSSIL;
+        if (Math.random() < 0.005) grid[y][x] = CRYSTAL;
+      } else if (adjustedDepth < 0.85) {
+        grid[y][x] = HARD_ROCK;
+        if (Math.random() < 0.003) grid[y][x] = CRYSTAL;
+        if (Math.random() < 0.008) grid[y][x] = OIL;
+      } else {
+        grid[y][x] = HARD_ROCK;
+        if (Math.random() < 0.02) grid[y][x] = LAVA;
+      }
+
+      // Occasional air pockets
+      if (adjustedDepth > 0.3 && adjustedDepth < 0.7 && Math.random() < 0.008) {
+        grid[y][x] = AIR;
+        stability[y][x] = 0.3;
+      }
+    }
+  }
+
+  // Carve a few natural caverns
+  for (let c = 0; c < 3; c++) {
+    const cx = Math.floor(10 + Math.random() * (COLS - 20));
+    const cy = Math.floor(ROWS * 0.35 + Math.random() * ROWS * 0.35);
+    const rx = 2 + Math.floor(Math.random() * 4);
+    const ry = 1 + Math.floor(Math.random() * 2);
+    for (let dy = -ry; dy <= ry; dy++) {
+      for (let dx = -rx; dx <= rx; dx++) {
+        const ny = cy + dy;
+        const nx = cx + dx;
+        if (ny >= 0 && ny < ROWS && nx >= 0 && nx < COLS) {
+          if ((dx*dx)/(rx*rx) + (dy*dy)/(ry*ry) < 1) {
+            grid[ny][nx] = AIR;
+            stability[ny][nx] = 0.5;
+          }
+        }
+      }
+    }
+  }
+
+  // Add a water table
+  const waterY = Math.floor(ROWS * 0.45);
+  for (let x = 0; x < COLS; x++) {
+    const wy = waterY + Math.floor(Math.sin(x * 0.2) * 2);
+    if (wy >= 0 && wy < ROWS && grid[wy][x] === AIR) {
+      grid[wy][x] = WATER;
+      wetness[wy][x] = 1.0;
+    }
+  }
+}
+
+function isSolid(mat) {
+  return mat !== AIR && mat !== EMPTY && mat !== WATER && mat !== VOID;
+}
+
+function isLiquid(mat) {
+  return mat === WATER || mat === OIL || mat === LAVA;
+}
+
+function simulateStep() {
+  age++;
+
+  // Water flows down
+  for (let y = ROWS - 2; y >= 0; y--) {
+    for (let x = 0; x < COLS; x++) {
+      if (grid[y][x] === WATER) {
+        const below = y + 1;
+        if (below < ROWS && (grid[below][x] === AIR || grid[below][x] === VOID)) {
+          grid[below][x] = WATER;
+          grid[y][x] = AIR;
+          wetness[below][x] = 1.0;
+        } else {
+          // Try to flow sideways
+          const dir = Math.random() < 0.5 ? -1 : 1;
+          const nx = x + dir;
+          if (nx >= 0 && nx < COLS && (grid[y][nx] === AIR || grid[y][nx] === VOID)) {
+            grid[y][nx] = WATER;
+            grid[y][x] = AIR;
+            wetness[y][nx] = 1.0;
+          }
+        }
+      }
+    }
+  }
+
+  // Water seeps into soil, weakening it
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (grid[y][x] === WATER) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const ny = y + dy, nx = x + dx;
+            if (ny >= 0 && ny < ROWS && nx >= 0 && nx < COLS) {
+              if (grid[ny][nx] === SOIL || grid[ny][nx] === CLAY) {
+                wetness[ny][nx] = Math.min(1, wetness[ny][nx] + 0.01);
+                stability[ny][nx] = Math.max(0.1, stability[ny][nx] - 0.002);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Gravity: unsupported things fall
+  for (let y = ROWS - 2; y >= 0; y--) {
+    for (let x = 0; x < COLS; x++) {
+      if (!isSolid(grid[y][x])) continue;
+      if (grid[y][x] === LAVA) continue;
+
+      const below = y + 1;
+      if (below >= ROWS) continue;
+
+      // Check if there's support
+      let supported = false;
+      if (isSolid(grid[below][x])) {
+        supported = true;
+      } else {
+        // Check lateral support
+        const left = x > 0 && isSolid(grid[y][x-1]) && isSolid(grid[below < ROWS ? below : y][x-1]);
+        const right = x < COLS-1 && isSolid(grid[y][x+1]) && isSolid(grid[below < ROWS ? below : y][x+1]);
+        if (left || right) supported = true;
+      }
+
+      if (!supported || stability[y][x] < 0.3) {
+        if (grid[below][x] === AIR || grid[below][x] === VOID) {
+          const fallChance = 1 - stability[y][x];
+          if (Math.random() < fallChance * 0.3) {
+            grid[below][x] = grid[y][x];
+            stability[below][x] = stability[y][x];
+            wetness[below][x] = wetness[y][x];
+            grid[y][x] = AIR;
+            stability[y][x] = 1;
+            wetness[y][x] = 0;
+          }
+        } else if (grid[below][x] === WATER) {
+          // Displace water
+          if (Math.random() < 0.1) {
+            const tmp = grid[y][x];
+            grid[y][x] = WATER;
+            grid[below][x] = tmp;
+            stability[below][x] = stability[y][x] * 0.9;
+          }
+        }
+      }
+    }
+  }
+
+  // Natural subsidence: slow compression
+  if (age % 30 === 0) {
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        if (isSolid(grid[y][x])) {
+          const pressure = y / ROWS;
+          stability[y][x] = Math.max(0.1, stability[y][x] - pressure * 0.005);
+        }
+      }
+    }
+    totalDepthShift += 0.1;
+  }
+
+  // Lava slowly heats neighbors
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (grid[y][x] === LAVA) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const ny = y + dy, nx = x + dx;
+            if (ny >= 0 && ny < ROWS && nx >= 0 && nx < COLS) {
+              temperature[ny][nx] = Math.min(1, temperature[ny][nx] + 0.005);
+              if (temperature[ny][nx] > 0.9 && grid[ny][nx] === ROCK) {
+                if (Math.random() < 0.002) grid[ny][nx] = LAVA;
+              }
+              if (grid[ny][nx] === WATER && Math.random() < 0.05) {
+                grid[ny][nx] = AIR;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Crystals grow slowly
+  if (age % 60 === 0) {
+    for (let y = 1; y < ROWS - 1; y++) {
+      for (let x = 1; x < COLS - 1; x++) {
+        if (grid[y][x] === CRYSTAL) {
+          const dirs = [[0,1],[0,-1],[1,0],[-1,0]];
+          const d = dirs[Math.floor(Math.random() * 4)];
+          const ny = y + d[0], nx = x + d[1];
+          if (grid[ny][nx] === ROCK && Math.random() < 0.05) {
+            grid[ny][nx] = CRYSTAL;
+          }
+        }
+      }
+    }
+  }
+}
+
+function drill(gridX, gridY) {
+  drillCount++;
+  if (info.style.opacity !== '0') info.style.opacity = '0';
+
+  const radius = 2;
+  for (let dy = -radius; dy <= radius + 4; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const ny = gridY + dy;
+      const nx = gridX + dx;
+      if (ny < 0 || ny >= ROWS || nx < 0 || nx >= COLS) continue;
+
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist > radius + 1) continue;
+
+      if (dist < radius * 0.6) {
+        grid[ny][nx] = AIR;
+        stability[ny][nx] = 1;
+      } else {
+        stability[ny][nx] = Math.max(0.05, stability[ny][nx] - 0.4);
+        if (grid[ny][nx] === HARD_ROCK && Math.random() < 0.3) {
+          grid[ny][nx] = ROCK;
+        }
+        if (grid[ny][nx] === ROCK && Math.random() < 0.2) {
+          grid[ny][nx] = VOID;
+          stability[ny][nx] = 0.1;
+        }
+      }
+    }
+  }
+
+  // Fracture lines spreading down
+  let fy = gridY + radius + 1;
+  let fx = gridX;
+  for (let i = 0; i < 8; i++) {
+    if (fy >= ROWS || fx < 0 || fx >= COLS) break;
+    stability[fy][fx] = Math.max(0.05, stability[fy][fx] - 0.3);
+    if (isSolid(grid[fy][fx]) && Math.random() < 0.3) {
+      grid[fy][fx] = VOID;
+    }
+    fy++;
+    fx += Math.random() < 0.5 ? (Math.random() < 0.5 ? -1 : 1) : 0;
+  }
+}
+
+function colorMod(base, stability, wetness, temp) {
+  let r = base[0], g = base[1], b = base[2];
+
+  // Wet things are darker and bluer
+  r = r * (1 - wetness * 0.3);
+  g = g * (1 - wetness * 0.15);
+  b = b + wetness * 30;
+
+  // Unstable things are slightly redder
+  const instab = 1 - stability;
+  r = r + instab * 20;
+
+  // Hot things shift toward orange/red
+  if (temp > 0.5) {
+    const heat = (temp - 0.5) * 2;
+    r = r + heat * 60;
+    g = g - heat * 20;
+    b = b - heat * 30;
+  }
+
+  // Slight random flicker
+  const flicker = 0.95 + Math.random() * 0.1;
+  r *= flicker; g *= flicker; b *= flicker;
+
+  return `rgb(${Math.floor(Math.max(0,Math.min(255,r)))},${Math.floor(Math.max(0,Math.min(255,g)))},${Math.floor(Math.max(0,Math.min(255,b)))})`;
+}
+
+function render() {
+  let html = '';
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      const mat = grid[y][x];
+      const ch = materialChar[mat] || ' ';
+      const baseFg = materialFg[mat] || [100,100,100];
+      const s = stability[y] ? stability[y][x] : 1;
+      const w = wetness[y] ? wetness[y][x] : 0;
+      const t = temperature[y] ? temperature[y][x] : 0;
+      const color = colorMod(baseFg, s, w, t);
+      html += `<span style="color:${color}">${ch}</span>`;
+    }
+    html += '\n';
+  }
+  display.innerHTML = html;
+
+  const depth = (3 + totalDepthShift).toFixed(1);
+  depthLabel.textContent = `depth: ~${depth}m\ndrills: ${drillCount}\nage: ${(age * 0.5).toFixed(0)}yr`;
+}
+
+surface.addEventListener('click', (e) => {
+  const rect = display.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+
+  const relX = (e.clientX - rect.left) / rect.width;
+  const relY = (e.clientY - rect.top) / rect.height;
+
+  const gx = Math.floor(relX * COLS);
+  const gy = Math.floor(relY * ROWS);
+
+  if (gx >= 0 && gx < COLS && gy >= 0 && gy < ROWS) {
+    drill(gx, gy);
+  }
+});
+
+init();
+
+let lastFrame = 0;
+const SIM_INTERVAL = 80;
+
+function loop(now) {
+  if (now - lastFrame > SIM_INTERVAL) {
+    simulateStep();
+    render();
+    lastFrame = now;
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

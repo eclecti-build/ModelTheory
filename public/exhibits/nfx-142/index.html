@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Orbital Sequencer</title>
+  <style>
+    :root {
+      --bg: #090a0f;
+      --accent: #5ef1ff;
+      --dim: #1f3044;
+      --highlight: #ffffff;
+      --danger: #ff5e7e;
+    }
+    
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg);
+      color: var(--highlight);
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #canvas-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    canvas {
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    .overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      box-shadow: inset 0 0 100px rgba(0,0,0,0.8);
+      z-index: 10;
+    }
+
+    #ui-layer {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      z-index: 20;
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: rgba(9, 10, 15, 0.8);
+      padding: 15px;
+      border: 1px solid var(--dim);
+      border-radius: 8px;
+      backdrop-filter: blur(10px);
+    }
+
+    #controls {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    button {
+      background: transparent;
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 6px 12px;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: all 0.2s ease;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    button:hover {
+      background: var(--accent);
+      color: var(--bg);
+    }
+
+    button.active {
+      background: var(--accent);
+      color: var(--bg);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    .status {
+      font-size: 11px;
+      color: rgba(255,255,255,0.5);
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    #instructions {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 20;
+      pointer-events: none;
+      font-size: 11px;
+      color: rgba(255,255,255,0.4);
+      letter-spacing: 1px;
+      max-width: 300px;
+      line-height: 1.6;
+    }
+
+    .key {
+      color: var(--accent);
+    }
+
+    #start-screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(9, 10, 15, 0.9);
+      z-index: 100;
+      backdrop-filter: blur(5px);
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    #start-btn {
+      font-size: 18px;
+      padding: 15px 30px;
+    }
+
+    .hidden {
+      display: none !important;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  
+  <div id="canvas-container">
+    <canvas id="stage"></canvas>
+    <div class="overlay"></div>
+  </div>
+
+  <div id="instructions">
+    <div>ORBITAL SEQUENCER v1.0</div>
+    <div style="margin-top:10px;">Click rings to add or remove nodes.</div>
+    <div>Nodes generate tones upon scanner intersection.</div>
+    <div>Inner rings: higher pitch. Outer rings: lower pitch.</div>
+    <div>Drag to draw multiple nodes.</div>
+  </div>
+
+  <div id="ui-layer">
+    <div class="status">Speed <span id="speed-val">1.0</span>x | Nodes: <span id="node-count">0</span></div>
+    <div id="controls">
+      <button id="btn-clear">Clear</button>
+      <button id="btn-slower">Slower</button>
+      <button id="btn-faster">Faster</button>
+    </div>
+  </div>
+
+  <div id="start-screen">
+    <div style="text-align:center; max-width:400px; line-height:1.5;">
+      <h2 style="margin:0 0 10px 0; color:var(--accent); font-weight:normal; letter-spacing:4px;">ORBITAL AUDIO</h2>
+      <p style="font-size:13px; color:rgba(255,255,255,0.6);">This exhibit requires audio generation to function.</p>
+    </div>
+    <button id="start-btn">Initialize System</button>
+  </div>
+
+  <script>
+    // Audio Context Setup
+    let audioCtx = null;
+    let masterGain = null;
+    let convolver = null;
+    let delay = null;
+    let delayFeedback = null;
+
+    const PENTATONIC_SCALE = [
+      130.81, // C3
+      146.83, // D3
+      164.81, // E3
+      196.00, // G3
+      220.00, // A3
+      261.63, // C4
+      293.66, // D4
+      329.63, // E4
+      392.00, // G4
+      440.00, // A4
+      523.25, // C5
+      587.33, // D5
+      659.25, // E5
+      783.99, // G5
+      880.00, // A5
+      1046.50 // C6
+    ];
+
+    function initAudio() {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContext();
+      
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = 0.6;
+      masterGain.connect(audioCtx.destination);
+
+      // Create a simple reverb effect
+      convolver = audioCtx.createConvolver();
+      const length = audioCtx.sampleRate * 2.5;
+      const impulse = audioCtx.createBuffer(2, length, audioCtx.sampleRate);
+      for (let i = 0; i < 2; i++) {
+        const channel = impulse.getChannelData(i);
+        for (let j = 0; j < length; j++) {
+          channel[j] = (Math.random() * 2 - 1) * Math.pow(1 - j / length, 3);
+        }
+      }
+      convolver.buffer = impulse;
+
+      // Echo delay
+      delay = audioCtx.createDelay();
+      delay.delayTime.value = 0.4;
+      delayFeedback = audioCtx.createGain();
+      delayFeedback.gain.value = 0.3;
+
+      delay.connect(delayFeedback);
+      delayFeedback.connect(delay);
+      delay.connect(convolver);
+      convolver.connect(masterGain);
+
+      // We'll also connect instruments directly to master for dry signal + reverb mix
+    }
+
+    function playTone(freq, velocity = 1) {
+      if (!audioCtx) return;
+      
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      
+      // Envelope
+      gain.gain.setValueAtTime(0, audioCtx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.3 * velocity, audioCtx.currentTime + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 1.5);
+      
+      osc.connect(gain);
+      gain.connect(masterGain); // Dry
+      gain.connect(delay);      // Wet
+      
+      osc.start();
+      osc.stop(audioCtx.currentTime + 1.5);
+    }
+
+    // Visuals Setup
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+    
+    let width, height, cx, cy;
+    let maxRadius;
+    const NUM_RINGS = 16;
+    let rings = [];
+    let angle = 0;
+    let speed = 0.01;
+    let isDragging = false;
+    let currentDragRing = -1;
+    let dragAddMode = true; // true = adding nodes, false = removing
+
+    // Colors
+    const colBg = '#090a0f';
+    const colAccent = '#5ef1ff';
+    const colRing = '#1f3044';
+    const colActive = '#ffffff';
+
+    class Ring {
+      constructor(index, radius, frequency) {
+        this.index = index;
+        this.radius = radius;
+        this.frequency = frequency;
+        this.nodes = []; // angles in radians where nodes exist
+        this.flashTimes = {}; // track when nodes were hit for visual feedback
+      }
+
+      addNode(anglePos) {
+        // Snap to grid (16 segments)
+        const segment = Math.PI * 2 / 16;
+        const snapped = Math.round(anglePos / segment) * segment;
+        // Normalize
+        let norm = snapped % (Math.PI * 2);
+        if (norm < 0) norm += Math.PI * 2;
+        
+        // Check if exists
+        const exists = this.nodes.find(n => Math.abs(n - norm) < 0.01);
+        if (!exists) {
+          this.nodes.push(norm);
+          updateNodeCount();
+          return true;
+        }
+        return false;
+      }
+
+      removeNode(anglePos) {
+        const segment = Math.PI * 2 / 16;
+        const snapped = Math.round(anglePos / segment) * segment;
+        let norm = snapped % (Math.PI * 2);
+        if (norm < 0) norm += Math.PI * 2;
+
+        const initialLength = this.nodes.length;
+        this.nodes = this.nodes.filter(n => Math.abs(n - norm) > 0.01);
+        if (this.nodes.length < initialLength) {
+          updateNodeCount();
+          return true;
+        }
+        return false;
+      }
+
+      draw(ctx, currentAngle) {
+        // Draw base ring
+        ctx.beginPath();
+        ctx.arc(cx, cy, this.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = colRing;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Check hits and draw nodes
+        const scannerWidth = speed * 2; // threshold for hitting
+        
+        for (let i = 0; i < this.nodes.length; i++) {
+          const n = this.nodes[i];
+          
+          // Collision check
+          let dist = Math.abs(currentAngle - n);
+          if (dist > Math.PI) dist = Math.PI * 2 - dist;
+          
+          if (dist < scannerWidth && !this.flashTimes[n]) {
+            // Hit!
+            this.flashTimes[n] = Date.now();
+            playTone(this.frequency);
+          } else if (dist > scannerWidth * 2) {
+            // Reset flash
+            this.flashTimes[n] = 0;
+          }
+
+          // Node drawing
+          const nx = cx + Math.cos(n) * this.radius;
+          const ny = cy + Math.sin(n) * this.radius;
+          
+          let flash = 0;
+          if (this.flashTimes[n]) {
+            const age = Date.now() - this.flashTimes[n];
+            if (age < 500) {
+              flash = 1 - (age / 500);
+            }
+          }
+
+          ctx.beginPath();
+          ctx.arc(nx, ny, 4 + flash * 4, 0, Math.PI * 2);
+          ctx.fillStyle = flash > 0 ? colActive : colAccent;
+          
+          if (flash > 0) {
+            ctx.shadowColor = colAccent;
+            ctx.shadowBlur = 15;
+          } else {
+            ctx.shadowBlur = 0;
+          }
+          
+          ctx.fill();
+          ctx.shadowBlur = 0; // reset
+        }
+      }
+    }
+
+    function initRings() {
+      rings = [];
+      const ringSpacing = maxRadius / (NUM_RINGS + 1);
+      
+      // Inverse scale mapping so inner rings are higher notes
+      for (let i = 0; i < NUM_RINGS; i++) {
+        const r = maxRadius - (i * ringSpacing);
+        // Map 0-15 to the pentatonic scale
+        rings.push(new Ring(i, r, PENTATONIC_SCALE[i]));
+      }
+    }
+
+    function updateNodeCount() {
+      const count = rings.reduce((acc, r) => acc + r.nodes.length, 0);
+      document.getElementById('node-count').innerText = count;
+    }
+
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width;
+      canvas.height = height;
+      cx = width / 2;
+      cy = height / 2;
+      maxRadius = Math.min(width, height) * 0.45;
+      
+      // Adjust rings on resize
+      if (rings.length === 0) {
+        initRings();
+      } else {
+        const ringSpacing = maxRadius / (NUM_RINGS + 1);
+        for (let i = 0; i < NUM_RINGS; i++) {
+          rings[i].radius = maxRadius - (i * ringSpacing);
+        }
+      }
+    }
+
+    function getInteractionData(e) {
+      let clientX, clientY;
+      if (e.touches && e.touches.length > 0) {
+        clientX = e.touches[0].clientX;
+        clientY = e.touches[0].clientY;
+      } else {
+        clientX = e.clientX;
+        clientY = e.clientY;
+      }
+
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      
+      let anglePos = Math.atan2(dy, dx);
+      if (anglePos < 0) anglePos += Math.PI * 2;
+
+      // Find closest ring
+      let closestRing = null;
+      let minDist = Infinity;
+      
+      for (let r of rings) {
+        const d = Math.abs(dist - r.radius);
+        if (d < minDist && d < 20) { // snap tolerance
+          minDist = d;
+          closestRing = r;
+        }
+      }
+
+      return { closestRing, anglePos };
+    }
+
+    function handleInputStart(e) {
+      if (!audioCtx) return;
+      isDragging = true;
+      const { closestRing, anglePos } = getInteractionData(e);
+      
+      if (closestRing) {
+        currentDragRing = closestRing.index;
+        // Check if there's a node nearby to determine add/remove mode
+        const segment = Math.PI * 2 / 16;
+        const snapped = Math.round(anglePos / segment) * segment;
+        let norm = snapped % (Math.PI * 2);
+        if (norm < 0) norm += Math.PI * 2;
+        
+        const existingNode = closestRing.nodes.find(n => Math.abs(n - norm) < 0.01);
+        dragAddMode = !existingNode;
+        
+        if (dragAddMode) {
+          closestRing.addNode(anglePos);
+        } else {
+          closestRing.removeNode(anglePos);
+        }
+      }
+    }
+
+    function handleInputMove(e) {
+      if (!isDragging || currentDragRing === -1) return;
+      
+      const { anglePos } = getInteractionData(e);
+      const ring = rings[currentDragRing];
+      
+      if (dragAddMode) {
+        ring.addNode(anglePos);
+      } else {
+        ring.removeNode(anglePos);
+      }
+    }
+
+    function handleInputEnd() {
+      isDragging = false;
+      currentDragRing = -1;
+    }
+
+    canvas.addEventListener('mousedown', handleInputStart);
+    canvas.addEventListener('mousemove', handleInputMove);
+    window.addEventListener('mouseup', handleInputEnd);
+
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); handleInputStart(e); }, {passive: false});
+    canvas.addEventListener('touchmove', (e) => { e.preventDefault(); handleInputMove(e); }, {passive: false});
+    window.addEventListener('touchend', handleInputEnd);
+
+    window.addEventListener('resize', resize);
+
+    // Initial Setup
+    resize();
+
+    // Randomize initial state
+    rings[5].addNode(0);
+    rings[8].addNode(Math.PI);
+    rings[10].addNode(Math.PI / 2);
+    rings[10].addNode(Math.PI * 1.5);
+    updateNodeCount();
+
+    let lastTime = performance.now();
+
+    function animate(time) {
+      const dt = time - lastTime;
+      lastTime = time;
+
+      ctx.fillStyle = `rgba(9, 10, 15, 0.25)`; // fade effect
+      ctx.fillRect(0, 0, width, height);
+
+      // Draw Center
+      ctx.beginPath();
+      ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+      ctx.fillStyle = colAccent;
+      ctx.fill();
+
+      // Update angle
+      if (audioCtx) {
+        angle += speed;
+        if (angle > Math.PI * 2) angle -= Math.PI * 2;
+      }
+
+      // Draw Scanner Line
+      const sx = cx + Math.cos(angle) * (maxRadius + 20);
+      const sy = cy + Math.sin(angle) * (maxRadius + 20);
+      
+      const grad = ctx.createLinearGradient(cx, cy, sx, sy);
+      grad.addColorStop(0, `rgba(94, 241, 255, 0)`);
+      grad.addColorStop(1, `rgba(94, 241, 255, 0.4)`);
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(sx, sy);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Draw Rings
+      rings.forEach(r => r.draw(ctx, angle));
+
+      requestAnimationFrame(animate);
+    }
+
+    // UI Controls
+    document.getElementById('start-btn').addEventListener('click', () => {
+      initAudio();
+      document.getElementById('start-screen').classList.add('hidden');
+    });
+
+    document.getElementById('btn-clear').addEventListener('click', () => {
+      rings.forEach(r => r.nodes = []);
+      updateNodeCount();
+    });
+
+    document.getElementById('btn-slower').addEventListener('click', () => {
+      speed = Math.max(0.002, speed - 0.002);
+      document.getElementById('speed-val').innerText = (speed * 100).toFixed(1);
+    });
+
+    document.getElementById('btn-faster').addEventListener('click', () => {
+      speed = Math.min(0.05, speed + 0.002);
+      document.getElementById('speed-val').innerText = (speed * 100).toFixed(1);
+    });
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Orbital Chimes</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050508;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+            color: #889;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+        }
+        #info {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            pointer-events: none;
+        }
+        h1 {
+            margin: 0 0 5px 0;
+            font-size: 1.2rem;
+            font-weight: 500;
+            color: #bbc;
+            letter-spacing: 0.5px;
+        }
+        .instruction {
+            font-size: 0.9rem;
+            opacity: 0.7;
+            transition: opacity 1.5s ease-out;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <h1>Orbital Chimes</h1>
+        <div class="instruction">Click to place a new chime. Drag to move them.</div>
+    </div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height, cx, cy;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            cx = width / 2;
+            cy = height / 2;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        let audioCtx;
+        let masterGain;
+        let compressor;
+
+        function initAudio() {
+            if (audioCtx) return;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            masterGain = audioCtx.createGain();
+            masterGain.gain.value = 0.4;
+
+            compressor = audioCtx.createDynamicsCompressor();
+            compressor.threshold.value = -24;
+            compressor.knee.value = 30;
+            compressor.ratio.value = 12;
+            compressor.attack.value = 0.003;
+            compressor.release.value = 0.25;
+
+            // Simple echo setup
+            const delay = audioCtx.createDelay();
+            delay.delayTime.value = 0.3;
+            const feedback = audioCtx.createGain();
+            feedback.gain.value = 0.4;
+            
+            delay.connect(feedback);
+            feedback.connect(delay);
+
+            masterGain.connect(delay);
+            masterGain.connect(compressor);
+            delay.connect(compressor);
+            compressor.connect(audioCtx.destination);
+        }
+
+        const scale = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25, 783.99, 880.00, 1046.50];
+
+        function playNote(distance, velocity) {
+            if (!audioCtx) return;
+            
+            const maxDist = Math.min(width, height) / 2;
+            const normalizedDist = 1 - Math.min(distance / maxDist, 1);
+            const index = Math.floor(normalizedDist * (scale.length - 1));
+            const freq = scale[index] || scale[0];
+
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            
+            const vol = Math.max(0.05, Math.min(velocity, 1));
+            
+            gain.gain.setValueAtTime(0, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(vol * 0.5, audioCtx.currentTime + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 2.5);
+            
+            osc.connect(gain);
+            gain.connect(masterGain);
+            
+            osc.start();
+            osc.stop(audioCtx.currentTime + 2.5);
+        }
+
+        const chimes = [];
+        let isDragging = false;
+        let draggedChime = null;
+
+        class Chime {
+            constructor(r, angle) {
+                this.r = r;
+                this.angle = angle;
+                this.speed = 120 / Math.pow(this.r, 1.1); 
+                this.hue = Math.floor((this.r * 2) % 360);
+                this.ringOpacity = 0;
+            }
+
+            update(dt) {
+                const prevAngle = this.angle;
+                this.angle -= this.speed * dt;
+                
+                const scanLine = -Math.PI / 2;
+                let a1 = prevAngle - scanLine;
+                let a2 = this.angle - scanLine;
+                a1 = (a1 % (Math.PI*2) + Math.PI*2) % (Math.PI*2);
+                a2 = (a2 % (Math.PI*2) + Math.PI*2) % (Math.PI*2);
+                
+                if (a1 < Math.PI && a2 > Math.PI) {
+                    this.ringOpacity = 1.0;
+                    playNote(this.r, this.speed * 40);
+                }
+                
+                this.ringOpacity = Math.max(0, this.ringOpacity - dt * 1.5);
+            }
+
+            draw(ctx) {
+                const x = cx + this.r * Math.cos(this.angle);
+                const y = cy + this.r * Math.sin(this.angle);
+
+                ctx.beginPath();
+                ctx.arc(cx, cy, this.r, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                if (this.ringOpacity > 0) {
+                    ctx.beginPath();
+                    ctx.arc(x, y, 12 + (1 - this.ringOpacity) * 25, 0, Math.PI * 2);
+                    ctx.strokeStyle = `hsla(${this.hue}, 70%, 65%, ${this.ringOpacity})`;
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+
+                ctx.beginPath();
+                ctx.arc(x, y, 5, 0, Math.PI * 2);
+                ctx.fillStyle = `hsl(${this.hue}, 70%, 65%)`;
+                ctx.fill();
+            }
+        }
+
+        chimes.push(new Chime(120, 0));
+        chimes.push(new Chime(180, Math.PI / 3));
+        chimes.push(new Chime(260, Math.PI));
+
+        let lastTime = performance.now();
+        function animate(currentTime) {
+            const dt = Math.min((currentTime - lastTime) / 1000, 0.1);
+            lastTime = currentTime;
+
+            ctx.clearRect(0, 0, width, height);
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+            ctx.fillStyle = '#223';
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(cx, 0);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            for (let i = 0; i < chimes.length; i++) {
+                if (chimes[i] !== draggedChime) {
+                    chimes[i].update(dt);
+                }
+                chimes[i].draw(ctx);
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        requestAnimationFrame(animate);
+
+        function handleInteractStart(x, y) {
+            initAudio();
+            document.querySelector('.instruction').style.opacity = '0';
+            
+            for (let i = chimes.length - 1; i >= 0; i--) {
+                const c = chimes[i];
+                const px = cx + c.r * Math.cos(c.angle);
+                const py = cy + c.r * Math.sin(c.angle);
+                if (Math.sqrt((x - px)**2 + (y - py)**2) < 25) {
+                    draggedChime = c;
+                    isDragging = true;
+                    return;
+                }
+            }
+
+            const dx = x - cx;
+            const dy = y - cy;
+            const r = Math.sqrt(dx*dx + dy*dy);
+            if (r > 30) {
+                chimes.push(new Chime(r, Math.atan2(dy, dx)));
+            }
+        }
+
+        function handleInteractMove(x, y) {
+            if (!isDragging || !draggedChime) return;
+            const dx = x - cx;
+            const dy = y - cy;
+            draggedChime.r = Math.max(40, Math.sqrt(dx*dx + dy*dy));
+            draggedChime.angle = Math.atan2(dy, dx);
+            draggedChime.speed = 120 / Math.pow(draggedChime.r, 1.1);
+            draggedChime.hue = Math.floor((draggedChime.r * 2) % 360);
+        }
+
+        canvas.addEventListener('mousedown', e => handleInteractStart(e.clientX, e.clientY));
+        canvas.addEventListener('mousemove', e => handleInteractMove(e.clientX, e.clientY));
+        window.addEventListener('mouseup', () => { isDragging = false; draggedChime = null; });
+
+        canvas.addEventListener('touchstart', e => {
+            handleInteractStart(e.touches[0].clientX, e.touches[0].clientY);
+        });
+        canvas.addEventListener('touchmove', e => {
+            e.preventDefault();
+            handleInteractMove(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: false });
+        window.addEventListener('touchend', () => { isDragging = false; draggedChime = null; });
+    </script>
+</body>
+</html>

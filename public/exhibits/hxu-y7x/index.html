@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ascii Sequencer</title>
+    <style>
+        :root {
+            --bg: #050505;
+            --fg: #444;
+            --active: #00ffcc;
+            --playhead: #ff0055;
+            --text-active: #fff;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg);
+            color: var(--fg);
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            user-select: none;
+        }
+        
+        #overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(5,5,5,0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            cursor: pointer;
+            font-size: 1.2rem;
+            color: var(--active);
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            transition: opacity 0.5s ease;
+        }
+
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(16, 1fr);
+            gap: 4px;
+            padding: 20px;
+            background: #111;
+            border: 1px solid #333;
+            box-shadow: 0 0 40px rgba(0, 255, 204, 0.05);
+        }
+
+        .cell {
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 14px;
+            transition: all 0.1s;
+        }
+
+        .cell:hover {
+            color: var(--active);
+            text-shadow: 0 0 5px var(--active);
+        }
+
+        .cell.active {
+            color: var(--text-active);
+            text-shadow: 0 0 8px var(--active);
+        }
+
+        .cell.playing {
+            color: var(--bg);
+            background-color: var(--playhead);
+            box-shadow: 0 0 15px var(--playhead);
+            transform: scale(1.1);
+        }
+
+        .controls {
+            margin-top: 30px;
+            display: flex;
+            gap: 20px;
+            font-size: 12px;
+            color: #888;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+        
+        .btn {
+            cursor: pointer;
+            padding: 5px 10px;
+            border: 1px solid #444;
+            transition: 0.2s;
+        }
+        
+        .btn:hover {
+            border-color: var(--active);
+            color: var(--active);
+        }
+
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            font-size: 10px;
+            color: #555;
+            max-width: 300px;
+            line-height: 1.5;
+        }
+
+    </style>
+</head>
+<body>
+    <div id="overlay">Click to initialize audio</div>
+    
+    <div class="grid-container" id="grid"></div>
+    
+    <div class="controls">
+        <div class="btn" id="btn-clear">Clear</div>
+        <div class="btn" id="btn-random">Randomize</div>
+        <div class="btn" id="btn-tempo">Tempo: 120</div>
+    </div>
+    
+    <div id="info">
+        A generative ASCII sequencer. Click cells to toggle notes. The grid runs from left to right. Lower rows correspond to lower frequencies on a pentatonic scale. Delay and reverb are applied globally.
+    </div>
+
+    <script>
+        const COLS = 16;
+        const ROWS = 16;
+        const gridEl = document.getElementById('grid');
+        const overlay = document.getElementById('overlay');
+        const btnClear = document.getElementById('btn-clear');
+        const btnRandom = document.getElementById('btn-random');
+        const btnTempo = document.getElementById('btn-tempo');
+        
+        let audioCtx;
+        let mainGain;
+        let delay;
+        let isPlaying = false;
+        
+        let tempo = 120; // BPM
+        let currentStep = 0;
+        let nextNoteTime = 0;
+        let lookahead = 25.0; // ms
+        let scheduleAheadTime = 0.1; // s
+        let timerID;
+        
+        const chars = ['.', '+', '*', 'X', '#', '@', 'O', '8', '=', ':'];
+        const activeChar = '█';
+        
+        // Pentatonic scale frequencies starting from a low root
+        const baseFreq = 65.41; // C2
+        const intervals = [0, 2, 4, 7, 9]; // Major pentatonic
+        const scale = [];
+        for (let octave = 0; octave < 4; octave++) {
+            for (let i = 0; i < intervals.length; i++) {
+                scale.push(baseFreq * Math.pow(2, octave + intervals[i] / 12));
+            }
+        }
+        // Take top 16 notes and reverse so higher frequency is at the top
+        const frequencies = scale.slice(0, ROWS).reverse();
+        
+        const grid = [];
+        
+        // Initialize DOM grid
+        for (let r = 0; r < ROWS; r++) {
+            const row = [];
+            for (let c = 0; c < COLS; c++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.innerText = chars[0];
+                cell.dataset.r = r;
+                cell.dataset.c = c;
+                
+                cell.addEventListener('mousedown', () => toggleCell(r, c));
+                cell.addEventListener('mouseenter', (e) => {
+                    if (e.buttons === 1) toggleCell(r, c, true);
+                });
+                
+                gridEl.appendChild(cell);
+                row.push({ active: false, el: cell, baseChar: chars[Math.floor(Math.random()*3)] });
+                cell.innerText = row[c].baseChar;
+            }
+            grid.push(row);
+        }
+        
+        function toggleCell(r, c, forceActive) {
+            const cell = grid[r][c];
+            if (forceActive !== undefined) {
+                cell.active = forceActive;
+            } else {
+                cell.active = !cell.active;
+            }
+            
+            if (cell.active) {
+                cell.el.classList.add('active');
+                cell.el.innerText = activeChar;
+            } else {
+                cell.el.classList.remove('active');
+                cell.el.innerText = cell.baseChar;
+            }
+        }
+        
+        function initAudio() {
+            if (audioCtx) return;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            mainGain = audioCtx.createGain();
+            mainGain.gain.value = 0.6;
+            
+            // Delay effect
+            delay = audioCtx.createDelay();
+            delay.delayTime.value = 0.333; // ~1/8th note at 90bpm, acts as ambient echo
+            const feedback = audioCtx.createGain();
+            feedback.gain.value = 0.4;
+            const filter = audioCtx.createBiquadFilter();
+            filter.frequency.value = 2000;
+            
+            delay.connect(feedback);
+            feedback.connect(filter);
+            filter.connect(delay);
+            
+            delay.connect(mainGain);
+            mainGain.connect(audioCtx.destination);
+            mainGain.connect(delay);
+            
+            overlay.style.opacity = '0';
+            setTimeout(() => {
+                overlay.style.display = 'none';
+                isPlaying = true;
+                nextNoteTime = audioCtx.currentTime + 0.1;
+                scheduler();
+            }, 500);
+        }
+        
+        overlay.addEventListener('click', initAudio);
+        
+        function playTone(freq, time, type='sine') {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, time);
+            
+            // Envelope
+            gain.gain.setValueAtTime(0, time);
+            gain.gain.linearRampToValueAtTime(0.3, time + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, time + 0.5);
+            
+            osc.connect(gain);
+            gain.connect(mainGain);
+            
+            osc.start(time);
+            osc.stop(time + 0.6);
+        }
+        
+        function nextNote() {
+            const secondsPerBeat = 60.0 / tempo;
+            // 16th notes
+            nextNoteTime += 0.25 * secondsPerBeat;
+            currentStep++;
+            if (currentStep >= COLS) {
+                currentStep = 0;
+            }
+        }
+        
+        function scheduleNote(stepNumber, time) {
+            // Visual queue (using setTimeout, imperfect but syncs roughly)
+            requestAnimationFrame(() => {
+                // Remove playing class from all
+                for (let r = 0; r < ROWS; r++) {
+                    const prevStep = stepNumber === 0 ? COLS - 1 : stepNumber - 1;
+                    grid[r][prevStep].el.classList.remove('playing');
+                }
+                
+                let chords = 0;
+                for (let r = 0; r < ROWS; r++) {
+                    const cell = grid[r][stepNumber];
+                    if (cell.active) {
+                        cell.el.classList.add('playing');
+                        // Introduce slight randomness to sound based on visual position
+                        const freq = frequencies[r] * (1 + (Math.random()*0.01 - 0.005));
+                        const types = ['sine', 'triangle', 'square'];
+                        const type = r > 10 ? 'sine' : (r < 5 ? 'triangle' : 'square');
+                        
+                        // Limit concurrent voices to prevent harsh clipping
+                        if (chords < 4) {
+                            playTone(freq, time, type);
+                            chords++;
+                        }
+                    } else {
+                        // Just a subtle visual playhead for inactive cells
+                        cell.el.style.backgroundColor = 'rgba(255, 0, 85, 0.1)';
+                        setTimeout(() => {
+                            cell.el.style.backgroundColor = '';
+                        }, 100);
+                    }
+                }
+            });
+        }
+        
+        function scheduler() {
+            while (nextNoteTime < audioCtx.currentTime + scheduleAheadTime) {
+                scheduleNote(currentStep, nextNoteTime);
+                nextNote();
+            }
+            timerID = setTimeout(scheduler, lookahead);
+        }
+        
+        btnClear.addEventListener('click', () => {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    toggleCell(r, c, false);
+                }
+            }
+        });
+        
+        btnRandom.addEventListener('click', () => {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    toggleCell(r, c, Math.random() > 0.85);
+                }
+            }
+        });
+        
+        btnTempo.addEventListener('click', () => {
+            tempo = tempo >= 160 ? 80 : tempo + 20;
+            btnTempo.innerText = `Tempo: ${tempo}`;
+        });
+        
+        // Initial random pattern
+        for (let r = 0; r < ROWS; r++) {
+            for (let c = 0; c < COLS; c++) {
+                if (Math.random() > 0.9) toggleCell(r, c, true);
+            }
+        }
+    </script>
+</body>
+</html>

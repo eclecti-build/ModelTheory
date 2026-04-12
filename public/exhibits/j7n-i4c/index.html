@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #0e1018;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+    color: #c8ccd8;
+  }
+  #terrain {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: auto;
+  }
+  #ui {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    z-index: 10;
+    background: rgba(10,10,20,0.75);
+    padding: 6px 18px;
+    border-radius: 5px;
+    font-size: 11px;
+    user-select: none;
+    letter-spacing: 0.04em;
+  }
+  #ui span { opacity: 0.55; }
+  #ui strong { opacity: 0.85; }
+  #intro {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    pointer-events: none;
+    z-index: 10;
+    transition: opacity 4s ease;
+  }
+  #intro h1 {
+    font-size: clamp(20px, 5vw, 56px);
+    font-weight: 300;
+    letter-spacing: 0.35em;
+    margin: 0;
+    color: rgba(190, 200, 220, 0.75);
+    text-transform: uppercase;
+  }
+  #intro p {
+    font-size: clamp(9px, 1.4vw, 13px);
+    margin-top: 10px;
+    opacity: 0.4;
+    font-weight: 300;
+  }
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<div id="intro">
+  <h1>Erosion</h1>
+  <p>water shapes the land. click to shake it.</p>
+</div>
+<div id="ui">
+  <span>drops <strong id="s-drops">0</strong></span>
+  <span>age <strong id="s-age">0</strong></span>
+</div>
+<script>
+(function() {
+  const SIM_W = 400;
+  const SIM_H = 300;
+  const N = SIM_W * SIM_H;
+
+  const canvas = document.getElementById('terrain');
+  canvas.width = SIM_W;
+  canvas.height = SIM_H;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(SIM_W, SIM_H);
+  const introEl = document.getElementById('intro');
+
+  const height = new Float32Array(N);
+  const water = new Float32Array(N);
+  let totalDrops = 0;
+  let age = 0;
+  let introShown = true;
+
+  // ---- Noise ----
+  const P = new Uint8Array(512);
+  (function initPerm() {
+    const base = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) base[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const t = base[i]; base[i] = base[j]; base[j] = t;
+    }
+    for (let i = 0; i < 512; i++) P[i] = base[i & 255];
+  })();
+
+  function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+  function lerp(a, b, t) { return a + t * (b - a); }
+  function grad(h, x, y) {
+    const v = h & 3;
+    return ((v & 1) ? -x : x) + ((v & 2) ? -y : y);
+  }
+
+  function perlin(x, y) {
+    const X = Math.floor(x) & 255, Y = Math.floor(y) & 255;
+    x -= Math.floor(x); y -= Math.floor(y);
+    const u = fade(x), v = fade(y);
+    const A = P[X] + Y, B = P[X + 1] + Y;
+    return lerp(
+      lerp(grad(P[A], x, y), grad(P[B], x - 1, y), u),
+      lerp(grad(P[A + 1], x, y - 1), grad(P[B + 1], x - 1, y - 1), u),
+      v
+    );
+  }
+
+  function fbm(x, y, oct) {
+    let v = 0, a = 1, f = 1, m = 0;
+    for (let i = 0; i < oct; i++) {
+      v += perlin(x * f, y * f) * a;
+      m += a; a *= 0.5; f *= 2.05;
+    }
+    return v / m;
+  }
+
+  function ridged(x, y, oct) {
+    let v = 0, a = 1, f = 1, m = 0;
+    for (let i = 0; i < oct; i++) {
+      let n = 1 - Math.abs(perlin(x * f, y * f));
+      n *= n;
+      v += n * a; m += a; a *= 0.45; f *= 2.15;
+    }
+    return v / m;
+  }
+
+  function generateTerrain() {
+    const ox = Math.random() * 1000;
+    const oy = Math.random() * 1000;
+    for (let y = 0; y < SIM_H; y++) {
+      for (let x = 0; x < SIM_W; x++) {
+        const i = y * SIM_W + x;
+        const nx = x * 0.008 + ox;
+        const ny = y * 0.008 + oy;
+
+        let h = fbm(nx, ny, 6) * 0.55 + 0.45;
+        h += ridged(nx * 1.5 + 200, ny * 1.5 + 200, 4) * 0.25;
+        h += perlin(nx * 4, ny * 4) * 0.04;
+
+        // Gentle bowl to create drainage
+        const cx = (x / SIM_W - 0.5) * 2;
+        const cy = (y / SIM_H - 0.4) * 2;
+        h *= Math.max(0.15, 1.0 - cx * cx * 0.2 - cy * cy * 0.12);
+
+        h = Math.max(0, Math.min(1, h));
+        height[i] = h;
+        water[i] = 0;
+      }
+    }
+  }
+
+  // ---- Hydraulic erosion (droplet model) ----
+  const DROPS_PER_FRAME = 300;
+  const MAX_STEPS = 80;
+  const INERTIA = 0.3;
+  const GRAVITY = 6;
+  const EVAP = 0.02;
+  const ERODE = 0.04;
+  const DEPOSIT = 0.12;
+  const MIN_SLOPE = 0.008;
+
+  function idx(x, y) {
+    return (x >= 0 && x < SIM_W && y >= 0 && y < SIM_H) ? y * SIM_W + x : -1;
+  }
+
+  function simulateDrop() {
+    let px = Math.random() * (SIM_W - 2) + 1;
+    let py = Math.random() * (SIM_H - 2) + 1;
+    let dx = 0, dy = 0;
+    let speed = 0, w = 1, sed = 0;
+
+    for (let s = 0; s < MAX_STEPS; s++) {
+      const ix = Math.floor(px), iy = Math.floor(py);
+      const ci = idx(ix, iy);
+      if (ci < 0) break;
+
+      const h00 = height[ci];
+      const ri = idx(ix + 1, iy);
+      const di = idx(ix, iy + 1);
+      const hR = ri >= 0 ? height[ri] : h00;
+      const hD = di >= 0 ? height[di] : h00;
+      let gx = h00 - hR;
+      let gy = h00 - hD;
+
+      dx = dx * INERTIA + gx * (1 - INERTIA);
+      dy = dy * INERTIA + gy * (1 - INERTIA);
+      const len = Math.sqrt(dx * dx + dy * dy);
+      if (len > 1e-5) { dx /= len; dy /= len; }
+      else { dx = Math.random() * 2 - 1; dy = Math.random() * 2 - 1; }
+
+      const nx = px + dx;
+      const ny = py + dy;
+      const nix = Math.floor(nx), niy = Math.floor(ny);
+      const ni = idx(nix, niy);
+      if (ni < 0) break;
+
+      const dh = height[ci] - height[ni];
+      const cap = Math.max(dh, MIN_SLOPE) * speed * w * GRAVITY;
+
+      if (sed > cap) {
+        const dep = (sed - cap) * DEPOSIT;
+        height[ci] += dep;
+        sed -= dep;
+      } else {
+        const er = Math.min((cap - sed) * ERODE, height[ci] * 0.05);
+        height[ci] -= er;
+        sed += er;
+      }
+
+      water[ci] += 0.05;
+
+      speed = Math.sqrt(Math.max(0, speed * speed + dh * GRAVITY));
+      w *= (1 - EVAP);
+      if (w < 0.005) break;
+
+      px = nx;
+      py = ny;
+    }
+    totalDrops++;
+  }
+
+  // ---- Rendering ----
+  const palette = [
+    // [maxH, r, g, b]
+    [0.18, 18, 30, 68],     // deep water
+    [0.24, 38, 62, 105],    // shallow water
+    [0.27, 140, 135, 95],   // shore/sand
+    [0.38, 55, 95, 45],     // low grass
+    [0.50, 40, 78, 35],     // forest
+    [0.62, 75, 70, 55],     // upland
+    [0.74, 115, 105, 90],   // rock
+    [1.01, 195, 195, 205],  // snow
+  ];
+
+  function colorAt(h, w) {
+    let r, g, b;
+    for (let k = 0; k < palette.length; k++) {
+      if (h <= palette[k][0]) {
+        if (k === 0) {
+          r = palette[0][1]; g = palette[0][2]; b = palette[0][3];
+        } else {
+          const lo = palette[k - 1], hi = palette[k];
+          const t = (h - lo[0]) / (hi[0] - lo[0]);
+          r = lo[1] + (hi[1] - lo[1]) * t;
+          g = lo[2] + (hi[2] - lo[2]) * t;
+          b = lo[3] + (hi[3] - lo[3]) * t;
+        }
+        break;
+      }
+    }
+
+    if (w > 0.1) {
+      const wt = Math.min(w * 2.5, 0.7);
+      r = r * (1 - wt) + 30 * wt;
+      g = g * (1 - wt) + 55 * wt;
+      b = b * (1 - wt) + 130 * wt;
+    }
+
+    return [r | 0, g | 0, b | 0];
+  }
+
+  function render() {
+    const d = img.data;
+    for (let y = 0; y < SIM_H; y++) {
+      for (let x = 0; x < SIM_W; x++) {
+        const i = y * SIM_W + x;
+        const h = height[i];
+        const w = water[i];
+
+        let shade = 1.0;
+        if (x > 0 && x < SIM_W - 1 && y > 0 && y < SIM_H - 1) {
+          const dhdx = height[i + 1] - height[i - 1];
+          const dhdy = height[i + SIM_W] - height[i - SIM_W];
+          // Light from upper-left
+          shade = 0.55 + 0.45 * Math.min(1.4, Math.max(0, (-dhdx + dhdy) * 10 + 0.6));
+        }
+
+        const [r, g, b] = colorAt(h, w);
+        const pi = i * 4;
+        d[pi]     = Math.min(255, Math.max(0, r * shade));
+        d[pi + 1] = Math.min(255, Math.max(0, g * shade));
+        d[pi + 2] = Math.min(255, Math.max(0, b * shade));
+        d[pi + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  // Water evaporation
+  function evaporate() {
+    for (let i = 0; i < N; i++) {
+      water[i] *= 0.9;
+    }
+  }
+
+  // Click = earthquake
+  canvas.addEventListener('click', function(e) {
+    const rect = canvas.getBoundingClientRect();
+    const mx = Math.floor((e.clientX - rect.left) / rect.width * SIM_W);
+    const my = Math.floor((e.clientY - rect.top) / rect.height * SIM_H);
+    const radius = 30 + Math.random() * 40;
+    const mag = 0.06 + Math.random() * 0.07;
+
+    for (let y = 0; y < SIM_H; y++) {
+      for (let x = 0; x < SIM_W; x++) {
+        const ddx = x - mx, ddy = y - my;
+        const d = Math.sqrt(ddx * ddx + ddy * ddy);
+        if (d < radius) {
+          const f = 1 - d / radius;
+          height[y * SIM_W + x] += (Math.random() - 0.35) * mag * f * f;
+          height[y * SIM_W + x] = Math.max(0.02, Math.min(1, height[y * SIM_W + x]));
+        }
+      }
+    }
+
+    if (introShown) {
+      introEl.style.opacity = '0';
+      introShown = false;
+    }
+  });
+
+  // ---- Main loop ----
+  let frame = 0;
+  function tick() {
+    for (let i = 0; i < DROPS_PER_FRAME; i++) simulateDrop();
+
+    if (frame % 2 === 0) evaporate();
+    render();
+    age++;
+    frame++;
+
+    if (frame % 8 === 0) {
+      document.getElementById('s-drops').textContent = (totalDrops / 1000).toFixed(0) + 'k';
+      document.getElementById('s-age').textContent = age;
+    }
+
+    if (introShown && age > 100) {
+      introEl.style.opacity = '0';
+      introShown = false;
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  generateTerrain();
+  tick();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Relation Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="titleBlock">
+          <div class="kicker">Relation Lab</div>
+          <h1>Build a relation. Watch it behave.</h1>
+          <p class="sub">
+            Toggle pairs in the grid. The picture updates live. Properties update too.
+          </p>
+        </div>
+
+        <div class="controls">
+          <div class="row">
+            <label class="label" for="size">Size</label>
+            <input id="size" type="range" min="2" max="10" value="5" />
+            <div class="pill" id="sizeValue" aria-live="polite">5</div>
+          </div>
+
+          <div class="row">
+            <label class="label" for="preset">Preset</label>
+            <select id="preset">
+              <option value="custom">Custom</option>
+              <option value="empty">Empty</option>
+              <option value="complete">Complete</option>
+              <option value="equivalence">Equivalence-ish (blocks)</option>
+              <option value="totalOrder">Total order</option>
+              <option value="cycle">Cycle</option>
+              <option value="randomSparse">Random sparse</option>
+              <option value="randomDense">Random dense</option>
+            </select>
+          </div>
+
+          <div class="row buttons">
+            <button id="clear" type="button">Clear</button>
+            <button id="invert" type="button">Invert</button>
+            <button id="shuffle" type="button">Shuffle labels</button>
+          </div>
+
+          <details class="row" id="shareWrap">
+            <summary>Copy and paste state</summary>
+            <div class="share">
+              <textarea id="stateBox" spellcheck="false"></textarea>
+              <div class="shareButtons">
+                <button id="copyState" type="button">Copy</button>
+                <button id="loadState" type="button">Load</button>
+              </div>
+              <div class="hint" id="shareHint" aria-live="polite"></div>
+            </div>
+          </details>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel">
+          <div class="panelHead">
+            <h2>Graph</h2>
+            <div class="meta" id="edgeCount">0 edges</div>
+          </div>
+          <div class="canvasWrap" role="img" aria-label="Graph view of the relation">
+            <canvas id="graph"></canvas>
+          </div>
+          <div class="legend">
+            <div class="dot"></div>
+            <div>Elements are on a circle. Arrows show the relation.</div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panelHead">
+            <h2>Matrix</h2>
+            <div class="meta">Click to toggle. Rows are sources, columns are targets.</div>
+          </div>
+          <div class="matrixWrap" id="matrixWrap">
+            <div class="matrix" id="matrix" role="grid" aria-label="Relation matrix"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panelHead">
+            <h2>Properties</h2>
+            <div class="meta">Computed from the current edges.</div>
+          </div>
+          <div class="props" id="props"></div>
+          <div class="mini">
+            <h3>Quick read</h3>
+            <p id="summary" class="summary"></p>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="footLeft">
+          Tip: Try “Total order”, then toggle one pair and see what breaks.
+        </div>
+        <div class="footRight">
+          Works offline. Saves to local storage.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

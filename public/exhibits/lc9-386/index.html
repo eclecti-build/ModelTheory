@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back and Forth</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="title">
+          <h1>Back and Forth</h1>
+          <p class="subtitle">
+            Two graphs. One hidden relabeling. Build a matching one pair at a time.
+          </p>
+        </div>
+
+        <div class="controls">
+          <button id="newPuzzle" class="btn primary" type="button">New puzzle</button>
+          <button id="reset" class="btn" type="button">Reset</button>
+          <button id="undo" class="btn" type="button" disabled>Undo</button>
+
+          <div class="controlGroup">
+            <label for="size" class="label">Size</label>
+            <input id="size" type="range" min="6" max="14" step="1" value="10" />
+            <output id="sizeOut" class="out" for="size">10</output>
+          </div>
+
+          <div class="controlGroup">
+            <label for="density" class="label">Density</label>
+            <input id="density" type="range" min="0.15" max="0.65" step="0.05" value="0.35" />
+            <output id="densityOut" class="out" for="density">0.35</output>
+          </div>
+        </div>
+      </header>
+
+      <main class="grid" aria-label="Game board">
+        <section class="panel" aria-label="Left graph">
+          <div class="panelHead">
+            <h2>Left</h2>
+            <div class="panelHint" id="leftHint">Pick a node.</div>
+          </div>
+          <div class="canvasShell">
+            <svg
+              id="svgL"
+              class="graph"
+              viewBox="0 0 100 100"
+              role="img"
+              aria-label="Left graph drawing"
+            ></svg>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Right graph">
+          <div class="panelHead">
+            <h2>Right</h2>
+            <div class="panelHint" id="rightHint">Then match it.</div>
+          </div>
+          <div class="canvasShell">
+            <svg
+              id="svgR"
+              class="graph"
+              viewBox="0 0 100 100"
+              role="img"
+              aria-label="Right graph drawing"
+            ></svg>
+          </div>
+        </section>
+
+        <aside class="side" aria-label="Status and mapping">
+          <section class="card">
+            <h2>Status</h2>
+            <div id="status" class="status" role="status" aria-live="polite"></div>
+            <div class="mini">
+              <div class="miniRow">
+                <span class="k">Step</span>
+                <span class="v" id="step">Pick left</span>
+              </div>
+              <div class="miniRow">
+                <span class="k">Mapped</span>
+                <span class="v"><span id="mapped">0</span>/<span id="total">10</span></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2>Mapping</h2>
+            <p class="small">
+              Your pair must preserve edges among the chosen nodes. If it does not, it gets rejected.
+            </p>
+            <ol id="pairs" class="pairs"></ol>
+          </section>
+
+          <section class="card">
+            <h2>Inspector</h2>
+            <div class="inspector">
+              <div class="insRow">
+                <span class="k">Left selected</span>
+                <span class="v mono" id="insLeft">none</span>
+              </div>
+              <div class="insRow">
+                <span class="k">Left degree</span>
+                <span class="v mono" id="insLeftDeg">-</span>
+              </div>
+              <div class="insRow">
+                <span class="k">Right hover</span>
+                <span class="v mono" id="insRight">none</span>
+              </div>
+              <div class="insRow">
+                <span class="k">Right degree</span>
+                <span class="v mono" id="insRightDeg">-</span>
+              </div>
+              <div class="insRow">
+                <span class="k">Compatible rights</span>
+                <span class="v mono" id="insCompat">-</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <details>
+              <summary>How to play</summary>
+              <div class="small">
+                <p>Click a node on the left. Then click a node on the right.</p>
+                <p>
+                  The pair must agree on edges to every node you already mapped. That is the whole rule.
+                </p>
+                <p>Tip: match degrees first. Use undo when you get stuck.</p>
+              </div>
+            </details>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="foot">
+        <div class="small">
+          This is a tiny back-and-forth puzzle. It lives fully in this page.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

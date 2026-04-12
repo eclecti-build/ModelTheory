@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" role="application" aria-label="Back-and-forth game on two graphs">
+      <header class="top">
+        <div class="titleBlock">
+          <h1>Back-and-Forth</h1>
+          <p class="subtitle">
+            Two tiny graphs. You pick a node, the other side must answer. If the picked pairs stop matching edges, Spoiler wins.
+          </p>
+        </div>
+
+        <section class="controls" aria-label="Controls">
+          <div class="row">
+            <label class="field">
+              <span class="label">Rounds</span>
+              <input id="rounds" type="range" min="1" max="6" step="1" value="3" />
+              <span id="roundsVal" class="value" aria-live="polite">3</span>
+            </label>
+
+            <label class="field">
+              <span class="label">Nodes</span>
+              <input id="nodes" type="range" min="3" max="8" step="1" value="6" />
+              <span id="nodesVal" class="value" aria-live="polite">6</span>
+            </label>
+
+            <label class="field">
+              <span class="label">Edge chance</span>
+              <input id="p" type="range" min="0" max="1" step="0.05" value="0.35" />
+              <span id="pVal" class="value" aria-live="polite">0.35</span>
+            </label>
+          </div>
+
+          <div class="row buttons">
+            <button id="newRandom" type="button">New random</button>
+            <button id="preset" type="button">Preset: cycle vs triangles</button>
+            <button id="swap" type="button">Swap sides</button>
+            <button id="resetGame" type="button">Clear picks</button>
+          </div>
+
+          <div class="row toggles">
+            <label class="toggle">
+              <input id="autoDup" type="checkbox" checked />
+              <span>Auto Duplicator</span>
+            </label>
+            <button id="solve" type="button" class="ghost">Solve from start</button>
+          </div>
+        </section>
+      </header>
+
+      <section class="stage" aria-label="Canvas stage">
+        <canvas id="canvas" aria-label="Two graphs canvas"></canvas>
+
+        <aside class="side">
+          <div class="card">
+            <h2>Status</h2>
+            <div id="status" class="status" aria-live="polite"></div>
+            <div class="mini">
+              <div class="miniRow">
+                <span class="miniKey">Turn</span>
+                <span id="turn" class="miniVal">Spoiler</span>
+              </div>
+              <div class="miniRow">
+                <span class="miniKey">Round</span>
+                <span id="round" class="miniVal">1</span>
+              </div>
+              <div class="miniRow">
+                <span class="miniKey">Remaining</span>
+                <span id="remaining" class="miniVal">3</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Pairs</h2>
+            <ol id="pairs" class="pairs" aria-label="Selected pairs list"></ol>
+            <div class="hint">
+              Tip: drag nodes to untangle edges. Click a node to play.
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Rules</h2>
+            <p class="rules">
+              Each round, Spoiler picks a node on either side. Duplicator answers on the other side.
+              After k rounds, Duplicator wins if the chosen pairs still match adjacency and equality.
+            </p>
+            <p class="rules">
+              This is a finite, toy version. It is meant to be played, not worshipped.
+            </p>
+          </div>
+        </aside>
+      </section>
+
+      <footer class="foot">
+        <div class="footLeft">
+          Click in the left or right graph. No popups. No navigation.
+        </div>
+        <div class="footRight">
+          <span class="pill">Left: A</span>
+          <span class="pill">Right: B</span>
+        </div>
+      </footer>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

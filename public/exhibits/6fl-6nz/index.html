@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Substrate</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: #0b0b0e;
+  font-family: 'Courier New', monospace;
+  cursor: crosshair;
+}
+canvas { display: block; width: 100%; height: 100%; }
+#hint {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+  color: rgba(180, 180, 200, 0.5); font-size: 12px; letter-spacing: 0.08em;
+  pointer-events: none; transition: opacity 2s;
+  text-align: center;
+}
+#hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hint">click to seed. hold to sustain. listen.</div>
+
+<script>
+// Gray-Scott reaction-diffusion on GPU, sonified through Web Audio.
+// Two chemicals (U, V) stored in a ping-pong framebuffer pair.
+// V concentration near touch points drives oscillator frequencies.
+
+const canvas = document.getElementById('gl');
+const hint = document.getElementById('hint');
+const gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false });
+if (!gl) document.body.innerHTML = '<p style="color:#888;padding:2em">WebGL not available.</p>';
+
+let W, H, simW, simH;
+const SIM_SCALE = 0.5; // simulate at half res for perf
+let pointers = [];
+let audioCtx = null;
+let oscPool = [];
+let gainNode = null;
+let hintTimer;
+
+// --- WebGL helpers ---
+function createShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+function createProgram(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(p));
+    return null;
+  }
+  return p;
+}
+
+function createFBO(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { tex, fb };
+}
+
+// --- Shaders ---
+const quadVS = `
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+// Gray-Scott step: dU/dt = Du*laplacian(U) - U*V^2 + f*(1-U)
+//                  dV/dt = Dv*laplacian(V) + U*V^2 - (f+k)*V
+const simFS = `
+precision highp float;
+varying vec2 v_uv;
+uniform sampler2D u_state;
+uniform vec2 u_texel;
+uniform float u_feed;
+uniform float u_kill;
+uniform float u_dt;
+uniform vec3 u_pointers[5];
+uniform float u_time;
+
+void main() {
+  vec4 c = texture2D(u_state, v_uv);
+  float U = c.r;
+  float V = c.g;
+
+  // 5-point Laplacian
+  vec4 l = texture2D(u_state, v_uv + vec2(-u_texel.x, 0.0));
+  vec4 r = texture2D(u_state, v_uv + vec2( u_texel.x, 0.0));
+  vec4 t = texture2D(u_state, v_uv + vec2(0.0,  u_texel.y));
+  vec4 b = texture2D(u_state, v_uv + vec2(0.0, -u_texel.y));
+  float lapU = (l.r + r.r + t.r + b.r - 4.0 * U);
+  float lapV = (l.g + r.g + t.g + b.g - 4.0 * V);
+
+  float Du = 0.21;
+  float Dv = 0.105;
+  float f = u_feed;
+  float k = u_kill;
+
+  float uvv = U * V * V;
+  float newU = U + (Du * lapU - uvv + f * (1.0 - U)) * u_dt;
+  float newV = V + (Dv * lapV + uvv - (f + k) * V) * u_dt;
+
+  // Seed V near active pointers
+  for (int i = 0; i < 5; i++) {
+    if (u_pointers[i].z > 0.0) {
+      float d = distance(v_uv, u_pointers[i].xy);
+      float radius = 0.015 + 0.005 * sin(u_time * 3.0 + float(i));
+      if (d < radius) {
+        newV = mix(newV, 1.0, smoothstep(radius, 0.0, d) * 0.7);
+      }
+    }
+  }
+
+  gl_FragColor = vec4(clamp(newU, 0.0, 1.0), clamp(newV, 0.0, 1.0), c.b, 1.0);
+}`;
+
+// Render: map (U, V) to color
+const renderFS = `
+precision highp float;
+varying vec2 v_uv;
+uniform sampler2D u_state;
+uniform float u_time;
+
+vec3 palette(float t) {
+  // warm organic tones: deep indigo to coral to pale gold
+  vec3 a = vec3(0.04, 0.03, 0.08);
+  vec3 b = vec3(0.7, 0.2, 0.15);
+  vec3 c = vec3(0.95, 0.75, 0.4);
+  vec3 d = vec3(1.0, 0.95, 0.85);
+  if (t < 0.33) return mix(a, b, t / 0.33);
+  if (t < 0.66) return mix(b, c, (t - 0.33) / 0.33);
+  return mix(c, d, (t - 0.66) / 0.34);
+}
+
+void main() {
+  vec4 s = texture2D(u_state, v_uv);
+  float V = s.g;
+  float U = s.r;
+
+  float intensity = V * 2.5;
+  intensity = clamp(intensity, 0.0, 1.0);
+
+  // subtle pulsing
+  float pulse = 1.0 + 0.03 * sin(u_time * 0.7 + v_uv.x * 4.0 + v_uv.y * 3.0);
+  intensity *= pulse;
+
+  vec3 col = palette(intensity);
+
+  // vignette
+  vec2 vig = v_uv * (1.0 - v_uv);
+  float vigFactor = vig.x * vig.y * 15.0;
+  vigFactor = clamp(pow(vigFactor, 0.25), 0.0, 1.0);
+  col *= mix(0.6, 1.0, vigFactor);
+
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+// --- Init shaders ---
+const vs = createShader(gl.VERTEX_SHADER, quadVS);
+const simShader = createShader(gl.FRAGMENT_SHADER, simFS);
+const renderShader = createShader(gl.FRAGMENT_SHADER, renderFS);
+const simProg = createProgram(vs, simShader);
+const renderProg = createProgram(vs, renderShader);
+
+// Fullscreen quad
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+
+// Locations
+const simLocs = {
+  pos: gl.getAttribLocation(simProg, 'a_pos'),
+  state: gl.getUniformLocation(simProg, 'u_state'),
+  texel: gl.getUniformLocation(simProg, 'u_texel'),
+  feed: gl.getUniformLocation(simProg, 'u_feed'),
+  kill: gl.getUniformLocation(simProg, 'u_kill'),
+  dt: gl.getUniformLocation(simProg, 'u_dt'),
+  pointers: [],
+  time: gl.getUniformLocation(simProg, 'u_time'),
+};
+for (let i = 0; i < 5; i++) simLocs.pointers.push(gl.getUniformLocation(simProg, `u_pointers[${i}]`));
+
+const renderLocs = {
+  pos: gl.getAttribLocation(renderProg, 'a_pos'),
+  state: gl.getUniformLocation(renderProg, 'u_state'),
+  time: gl.getUniformLocation(renderProg, 'u_time'),
+};
+
+let fbo0, fbo1;
+let startTime = performance.now();
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W;
+  canvas.height = H;
+  simW = Math.floor(W * SIM_SCALE);
+  simH = Math.floor(H * SIM_SCALE);
+
+  // Create initial state: U=1 everywhere, V=0 with a few random seeds
+  const pixels = new Uint8Array(simW * simH * 4);
+  for (let i = 0; i < simW * simH; i++) {
+    pixels[i * 4] = 255;     // U = 1.0
+    pixels[i * 4 + 1] = 0;   // V = 0.0
+    pixels[i * 4 + 2] = 0;
+    pixels[i * 4 + 3] = 255;
+  }
+
+  // Seed some initial V blobs
+  const numSeeds = 5 + Math.floor(Math.random() * 4);
+  for (let s = 0; s < numSeeds; s++) {
+    const sx = Math.floor(Math.random() * simW);
+    const sy = Math.floor(Math.random() * simH);
+    const r = 3 + Math.floor(Math.random() * 5);
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dy * dy > r * r) continue;
+        const px = sx + dx;
+        const py = sy + dy;
+        if (px < 0 || px >= simW || py < 0 || py >= simH) continue;
+        const idx = (py * simW + px) * 4;
+        pixels[idx + 1] = 200 + Math.floor(Math.random() * 55);
+      }
+    }
+  }
+
+  if (fbo0) { gl.deleteTexture(fbo0.tex); gl.deleteFramebuffer(fbo0.fb); }
+  if (fbo1) { gl.deleteTexture(fbo1.tex); gl.deleteFramebuffer(fbo1.fb); }
+
+  fbo0 = createFBO(simW, simH);
+  fbo1 = createFBO(simW, simH);
+
+  gl.bindTexture(gl.TEXTURE_2D, fbo0.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, simW, simH, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  gl.bindTexture(gl.TEXTURE_2D, fbo1.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, simW, simH, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+// --- Pointer tracking ---
+function addPointer(x, y) {
+  const nx = x / W;
+  const ny = 1.0 - y / H;
+  if (pointers.length < 5) {
+    pointers.push({ x: nx, y: ny, active: true, id: Date.now() });
+  } else {
+    pointers[0].x = nx;
+    pointers[0].y = ny;
+    pointers[0].active = true;
+  }
+}
+
+function updatePointer(x, y) {
+  const nx = x / W;
+  const ny = 1.0 - y / H;
+  if (pointers.length > 0) {
+    pointers[pointers.length - 1].x = nx;
+    pointers[pointers.length - 1].y = ny;
+  }
+}
+
+function releasePointers() {
+  for (const p of pointers) p.active = false;
+  pointers = pointers.filter(p => p.active);
+}
+
+canvas.addEventListener('mousedown', e => {
+  initAudio();
+  addPointer(e.clientX, e.clientY);
+  hideHint();
+});
+canvas.addEventListener('mousemove', e => {
+  if (e.buttons > 0) updatePointer(e.clientX, e.clientY);
+});
+canvas.addEventListener('mouseup', releasePointers);
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  initAudio();
+  for (const t of e.changedTouches) addPointer(t.clientX, t.clientY);
+  hideHint();
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) updatePointer(t.clientX, t.clientY);
+}, { passive: false });
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  releasePointers();
+}, { passive: false });
+
+function hideHint() {
+  if (!hintTimer) {
+    hintTimer = setTimeout(() => hint.classList.add('hidden'), 300);
+  }
+}
+
+// --- Audio ---
+function initAudio() {
+  if (audioCtx) return;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = 0;
+    gainNode.connect(audioCtx.destination);
+
+    // Pool of oscillators with different waveforms for texture
+    const waves = ['sine', 'triangle', 'sine', 'triangle'];
+    for (let i = 0; i < 4; i++) {
+      const osc = audioCtx.createOscillator();
+      osc.type = waves[i];
+      osc.frequency.value = 0;
+      const g = audioCtx.createGain();
+      g.gain.value = 0;
+      osc.connect(g);
+      g.connect(gainNode);
+      osc.start();
+      oscPool.push({ osc, gain: g });
+    }
+  } catch (e) {
+    audioCtx = null;
+  }
+}
+
+function updateAudio(avgV, numActive) {
+  if (!audioCtx || !gainNode) return;
+  const now = audioCtx.currentTime;
+
+  // Master volume based on activity
+  const targetVol = numActive > 0 ? 0.08 : Math.max(0, avgV * 0.03);
+  gainNode.gain.linearRampToValueAtTime(targetVol, now + 0.1);
+
+  // Map average V to frequency spread
+  const baseFreq = 80 + avgV * 600;
+  for (let i = 0; i < oscPool.length; i++) {
+    const harmonic = 1 + i * 0.5;
+    const detune = Math.sin(now * (0.3 + i * 0.1)) * 5;
+    const freq = baseFreq * harmonic + detune;
+    oscPool[i].osc.frequency.linearRampToValueAtTime(freq, now + 0.15);
+    const vol = numActive > 0 ? (0.15 / (i + 1)) : (avgV * 0.04 / (i + 1));
+    oscPool[i].gain.gain.linearRampToValueAtTime(vol, now + 0.15);
+  }
+}
+
+// --- Simulation parameters ---
+// Coral growth pattern: f=0.0545, k=0.062
+// Mitosis pattern: f=0.0367, k=0.0649
+// Worms: f=0.058, k=0.065
+// We'll slowly drift between parameter regimes
+let feed = 0.055;
+let kill = 0.062;
+let paramTime = 0;
+
+function driftParams(t) {
+  paramTime += 0.0003;
+  const phase = paramTime;
+  // Wander through interesting parameter space
+  feed = 0.035 + 0.025 * (0.5 + 0.5 * Math.sin(phase * 0.7));
+  kill = 0.058 + 0.008 * (0.5 + 0.5 * Math.cos(phase * 0.5 + 1.0));
+}
+
+// --- Main loop ---
+let frame = 0;
+
+function loop() {
+  const now = (performance.now() - startTime) / 1000;
+  driftParams(now);
+
+  // Run multiple sim steps per frame for speed
+  const stepsPerFrame = 8;
+  for (let s = 0; s < stepsPerFrame; s++) {
+    gl.useProgram(simProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(simLocs.pos);
+    gl.vertexAttribPointer(simLocs.pos, 2, gl.FLOAT, false, 0, 0);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, fbo0.tex);
+    gl.uniform1i(simLocs.state, 0);
+    gl.uniform2f(simLocs.texel, 1.0 / simW, 1.0 / simH);
+    gl.uniform1f(simLocs.feed, feed);
+    gl.uniform1f(simLocs.kill, kill);
+    gl.uniform1f(simLocs.dt, 1.0);
+    gl.uniform1f(simLocs.time, now);
+
+    for (let i = 0; i < 5; i++) {
+      if (i < pointers.length && pointers[i].active) {
+        gl.uniform3f(simLocs.pointers[i], pointers[i].x, pointers[i].y, 1.0);
+      } else {
+        gl.uniform3f(simLocs.pointers[i], 0, 0, 0);
+      }
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo1.fb);
+    gl.viewport(0, 0, simW, simH);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    [fbo0, fbo1] = [fbo1, fbo0];
+  }
+
+  // Render to screen
+  gl.useProgram(renderProg);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.enableVertexAttribArray(renderLocs.pos);
+  gl.vertexAttribPointer(renderLocs.pos, 2, gl.FLOAT, false, 0, 0);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, fbo0.tex);
+  gl.uniform1i(renderLocs.state, 0);
+  gl.uniform1f(renderLocs.time, now);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  // Sample V concentration for audio
+  if (frame % 4 === 0) {
+    const sampleSize = 32;
+    const px = new Uint8Array(sampleSize * sampleSize * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo0.fb);
+    const ox = Math.floor((simW - sampleSize) / 2);
+    const oy = Math.floor((simH - sampleSize) / 2);
+    gl.readPixels(ox, oy, sampleSize, sampleSize, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    let sumV = 0;
+    for (let i = 0; i < sampleSize * sampleSize; i++) {
+      sumV += px[i * 4 + 1] / 255;
+    }
+    const avgV = sumV / (sampleSize * sampleSize);
+    updateAudio(avgV, pointers.length);
+  }
+
+  frame++;
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>

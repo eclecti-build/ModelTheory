@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="head">
+        <div class="h1">Back and Forth</div>
+        <div class="sub">
+          A pebble game between two tiny graphs. You are Spoiler. The computer is Duplicator.
+          Try to force a mismatch within the chosen number of rounds.
+        </div>
+      </header>
+
+      <section class="controls" aria-label="controls">
+        <div class="ctrl">
+          <div class="label">Rounds</div>
+          <input id="rounds" type="range" min="1" max="6" value="4" />
+          <div class="mono" id="roundsLabel">4</div>
+        </div>
+
+        <div class="ctrl">
+          <div class="label">Size A</div>
+          <input id="sizeA" type="range" min="4" max="10" value="8" />
+          <div class="mono" id="sizeALabel">8</div>
+        </div>
+
+        <div class="ctrl">
+          <div class="label">Size B</div>
+          <input id="sizeB" type="range" min="4" max="10" value="8" />
+          <div class="mono" id="sizeBLabel">8</div>
+        </div>
+
+        <div class="btnRow">
+          <button id="newA">New A</button>
+          <button id="newB">New B</button>
+          <button id="clone">Clone A to B, then nudge</button>
+          <button id="preset">Preset</button>
+          <button id="reset">Reset game</button>
+        </div>
+      </section>
+
+      <main class="main" aria-label="game">
+        <section class="board" aria-label="graph A">
+          <div class="boardTop">
+            <div class="boardTitle">Graph A</div>
+            <div class="boardHint" id="hintA">Click a node to play your move in A.</div>
+          </div>
+          <canvas id="canvasA" class="canvas" aria-label="Graph A canvas"></canvas>
+        </section>
+
+        <section class="mid" aria-label="status">
+          <div class="status">
+            <div class="statusTitle">Round</div>
+            <div class="statusBig mono" id="roundNow">1 / 4</div>
+            <div class="statusText" id="statusText">Pick a node in A or B.</div>
+          </div>
+
+          <div class="status">
+            <div class="statusTitle">Pebbles</div>
+            <div class="pairs mono" id="pairs">(none yet)</div>
+          </div>
+
+          <div class="status">
+            <div class="statusTitle">Rule check</div>
+            <div class="small" id="ruleText">
+              After each pair is placed, Duplicator must preserve adjacency and equality among pebbled nodes.
+              If the pattern breaks, Spoiler wins on the spot.
+            </div>
+          </div>
+        </section>
+
+        <section class="board" aria-label="graph B">
+          <div class="boardTop">
+            <div class="boardTitle">Graph B</div>
+            <div class="boardHint" id="hintB">Click a node to play your move in B.</div>
+          </div>
+          <canvas id="canvasB" class="canvas" aria-label="Graph B canvas"></canvas>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="small">
+          Tip: presets are designed to look similar at a glance. The difference is often local and small.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

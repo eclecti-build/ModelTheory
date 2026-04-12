@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./script.js"></script>
+  </head>
+  <body>
+    <main class="app" aria-label="Back-and-Forth">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Back-and-Forth</div>
+          <div class="subtitle">
+            You pick a node in one graph. The other side answers. Try to prove the graphs are different in a few moves.
+          </div>
+        </div>
+
+        <section class="controls" aria-label="Game controls">
+          <label class="field">
+            <span class="field__label">Pair</span>
+            <select id="pair" class="field__input">
+              <option value="degrees2">Same degrees, hidden triangle</option>
+              <option value="endpoints">Endpoints give it away</option>
+              <option value="random">Random vs random</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Moves</span>
+            <input id="moves" class="field__input" type="range" min="1" max="6" value="4" />
+          </label>
+
+          <button id="newGame" class="btn" type="button">New game</button>
+          <button id="reset" class="btn btn--ghost" type="button">Reset pebbles</button>
+        </section>
+      </header>
+
+      <section class="status" aria-label="Status">
+        <div class="status__left">
+          <div class="pill" id="movesLeft" aria-label="Moves left"></div>
+          <div class="pill pill--dim" id="degreeInfo" aria-label="Degree info"></div>
+        </div>
+        <div class="status__right" id="msg" aria-live="polite"></div>
+      </section>
+
+      <section class="stage" aria-label="Graphs">
+        <svg id="wires" class="wires" aria-hidden="true"></svg>
+
+        <section class="pane" aria-label="Left graph">
+          <div class="pane__head">
+            <div class="pane__title">Left</div>
+            <div class="pane__hint">Click a node to make a move.</div>
+          </div>
+          <svg id="left" class="graph" role="img" aria-label="Left graph"></svg>
+        </section>
+
+        <section class="pane" aria-label="Right graph">
+          <div class="pane__head">
+            <div class="pane__title">Right</div>
+            <div class="pane__hint">The answer appears here.</div>
+          </div>
+          <svg id="right" class="graph" role="img" aria-label="Right graph"></svg>
+        </section>
+      </section>
+
+      <section class="footer">
+        <details class="help">
+          <summary>What is the rule?</summary>
+          <p>
+            A pebble on the left must match a pebble on the right. Adjacency must agree for every pebbled pair.
+            If the other side cannot answer, you win. If it answers for all moves, it wins.
+          </p>
+          <p>
+            This is a small, finite version of a back-and-forth game. It is a way to test what a limited observer can notice.
+          </p>
+        </details>
+      </section>
+    </main>
+  </body>
+</html>
+

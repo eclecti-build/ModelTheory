@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Watershed</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #1a1a1e;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  #hint {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(180, 200, 210, 0.5);
+    font-size: 12px;
+    letter-spacing: 0.5px;
+    pointer-events: none;
+    transition: opacity 2s;
+    z-index: 10;
+  }
+  #stats {
+    position: fixed;
+    top: 12px;
+    right: 16px;
+    color: rgba(140, 170, 190, 0.4);
+    font-size: 10px;
+    line-height: 1.6;
+    text-align: right;
+    pointer-events: none;
+    z-index: 10;
+    white-space: pre;
+  }
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<div id="hint">click and drag to bring rain</div>
+<div id="stats"></div>
+<script>
+const canvas = document.getElementById('terrain');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+const statsEl = document.getElementById('stats');
+
+const GRID = 160;
+canvas.width = GRID;
+canvas.height = GRID;
+const imageData = ctx.createImageData(GRID, GRID);
+const pixels = imageData.data;
+
+const terrain = new Float32Array(GRID * GRID);
+const water = new Float32Array(GRID * GRID);
+const sediment = new Float32Array(GRID * GRID);
+const flux = new Float32Array(GRID * GRID * 4);
+
+let mouseDown = false;
+let mouseX = -1, mouseY = -1;
+let totalErosion = 0;
+let startTime = Date.now();
+let hintHidden = false;
+
+function idx(x, y) { return y * GRID + x; }
+
+function generateTerrain() {
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      let h = 0;
+      const fx = x / GRID;
+      const fy = y / GRID;
+
+      h += 0.30 * Math.sin(fx * 2.5 + 1.2) * Math.cos(fy * 2.2 + 0.8);
+      h += 0.20 * Math.sin(fx * 5.0 + 3.1) * Math.sin(fy * 4.4 + 2.1);
+      h += 0.15 * Math.cos(fx * 7.5 - 1.0) * Math.cos(fy * 6.9 + 0.5);
+      h += 0.10 * Math.sin(fx * 12.5 + fy * 9.4);
+      h += 0.08 * Math.cos(fx * 15.7 - fy * 12.5 + 1.7);
+      h += 0.05 * Math.sin(fx * 25 + 0.3) * Math.cos(fy * 20 - 1.1);
+
+      const cx = fx - 0.5;
+      const cy = fy - 0.5;
+      h += 0.25 * Math.max(0, 1 - 3 * (cx * cx + cy * cy));
+      h += 0.12 * Math.exp(-50 * (cy - 0.1 * Math.sin(fx * 6.3)) ** 2);
+
+      // Second ridge
+      h += 0.08 * Math.exp(-40 * (cx + 0.15 - 0.08 * Math.cos(fy * 8)) ** 2);
+
+      terrain[idx(x, y)] = h * 0.5 + 0.3;
+    }
+  }
+  for (let i = 0; i < GRID * GRID; i++) {
+    terrain[i] += (Math.random() - 0.5) * 0.008;
+  }
+}
+
+function screenToGrid(sx, sy) {
+  const rect = canvas.getBoundingClientRect();
+  return [
+    Math.floor((sx - rect.left) / rect.width * GRID),
+    Math.floor((sy - rect.top) / rect.height * GRID)
+  ];
+}
+
+function addRain(gx, gy, radius, amount) {
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const nx = gx + dx;
+      const ny = gy + dy;
+      if (nx < 1 || nx >= GRID - 1 || ny < 1 || ny >= GRID - 1) continue;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > radius * radius) continue;
+      const falloff = 1 - Math.sqrt(d2) / radius;
+      water[idx(nx, ny)] += amount * falloff * falloff;
+    }
+  }
+}
+
+const Kc = 0.012;
+const Ks = 0.025;
+const Kd = 0.018;
+const Ke = 0.04;
+const GRAV = 2.5;
+const dt = 0.18;
+
+function simulateStep() {
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const i = idx(x, y);
+      const totalH = terrain[i] + water[i];
+      const fi = i * 4;
+
+      if (x > 0) {
+        const dh = totalH - (terrain[idx(x-1,y)] + water[idx(x-1,y)]);
+        flux[fi] = Math.max(0, flux[fi] + dt * GRAV * dh);
+      } else flux[fi] = 0;
+
+      if (x < GRID - 1) {
+        const dh = totalH - (terrain[idx(x+1,y)] + water[idx(x+1,y)]);
+        flux[fi+1] = Math.max(0, flux[fi+1] + dt * GRAV * dh);
+      } else flux[fi+1] = 0;
+
+      if (y > 0) {
+        const dh = totalH - (terrain[idx(x,y-1)] + water[idx(x,y-1)]);
+        flux[fi+2] = Math.max(0, flux[fi+2] + dt * GRAV * dh);
+      } else flux[fi+2] = 0;
+
+      if (y < GRID - 1) {
+        const dh = totalH - (terrain[idx(x,y+1)] + water[idx(x,y+1)]);
+        flux[fi+3] = Math.max(0, flux[fi+3] + dt * GRAV * dh);
+      } else flux[fi+3] = 0;
+
+      const totalOut = flux[fi] + flux[fi+1] + flux[fi+2] + flux[fi+3];
+      if (totalOut > 0 && totalOut * dt > water[i]) {
+        const scale = water[i] / (totalOut * dt);
+        flux[fi] *= scale;
+        flux[fi+1] *= scale;
+        flux[fi+2] *= scale;
+        flux[fi+3] *= scale;
+      }
+    }
+  }
+
+  const nw = new Float32Array(GRID * GRID);
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const i = idx(x, y);
+      const fi = i * 4;
+      let dw = -(flux[fi] + flux[fi+1] + flux[fi+2] + flux[fi+3]) * dt;
+      if (x > 0) dw += flux[idx(x-1,y)*4+1] * dt;
+      if (x < GRID-1) dw += flux[idx(x+1,y)*4] * dt;
+      if (y > 0) dw += flux[idx(x,y-1)*4+3] * dt;
+      if (y < GRID-1) dw += flux[idx(x,y+1)*4+2] * dt;
+      nw[i] = Math.max(0, water[i] + dw);
+    }
+  }
+
+  for (let y = 1; y < GRID - 1; y++) {
+    for (let x = 1; x < GRID - 1; x++) {
+      const i = idx(x, y);
+      if (nw[i] < 0.0001) continue;
+
+      const fi = i * 4;
+      const vx = flux[fi+1] - flux[fi];
+      const vy = flux[fi+3] - flux[fi+2];
+      const speed = Math.sqrt(vx * vx + vy * vy);
+
+      const dhx = terrain[idx(x+1,y)] - terrain[idx(x-1,y)];
+      const dhy = terrain[idx(x,y+1)] - terrain[idx(x,y-1)];
+      const slope = Math.sqrt(dhx * dhx + dhy * dhy) * 0.5;
+
+      const capacity = Kc * Math.max(slope, 0.01) * speed * nw[i];
+
+      if (sediment[i] < capacity) {
+        const erode = Ks * (capacity - sediment[i]) * dt;
+        const actual = Math.min(erode, terrain[i] * 0.1);
+        terrain[i] -= actual;
+        sediment[i] += actual;
+        totalErosion += actual;
+      } else {
+        const deposit = Kd * (sediment[i] - capacity) * dt;
+        terrain[i] += deposit;
+        sediment[i] -= deposit;
+      }
+    }
+  }
+
+  const ns = new Float32Array(GRID * GRID);
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const i = idx(x, y);
+      if (water[i] < 0.0001) { ns[i] += sediment[i]; continue; }
+      const fi = i * 4;
+      const totalOut = flux[fi] + flux[fi+1] + flux[fi+2] + flux[fi+3];
+      if (totalOut < 0.0001) { ns[i] += sediment[i]; continue; }
+      const ratio = sediment[i] / (totalOut + 0.0001);
+      const kept = sediment[i];
+      let sent = 0;
+      if (x > 0) { const s = ratio * flux[fi]; ns[idx(x-1,y)] += s; sent += s; }
+      if (x < GRID-1) { const s = ratio * flux[fi+1]; ns[idx(x+1,y)] += s; sent += s; }
+      if (y > 0) { const s = ratio * flux[fi+2]; ns[idx(x,y-1)] += s; sent += s; }
+      if (y < GRID-1) { const s = ratio * flux[fi+3]; ns[idx(x,y+1)] += s; sent += s; }
+      ns[i] += Math.max(0, kept - sent);
+    }
+  }
+
+  for (let i = 0; i < GRID * GRID; i++) {
+    nw[i] *= (1 - Ke * dt);
+    if (nw[i] < 0.00001) {
+      terrain[i] += ns[i] * 0.5;
+      ns[i] *= 0.5;
+    }
+  }
+  water.set(nw);
+  sediment.set(ns);
+}
+
+// Precomputed color ramps for terrain
+const RAMP_SIZE = 256;
+const rampR = new Uint8Array(RAMP_SIZE);
+const rampG = new Uint8Array(RAMP_SIZE);
+const rampB = new Uint8Array(RAMP_SIZE);
+
+function buildRamp() {
+  for (let i = 0; i < RAMP_SIZE; i++) {
+    const t = i / (RAMP_SIZE - 1);
+    let r, g, b;
+    if (t < 0.2) {
+      const u = t / 0.2;
+      r = 35 + u * 30; g = 40 + u * 36; b = 50 + u * 32;
+    } else if (t < 0.4) {
+      const u = (t - 0.2) / 0.2;
+      r = 65 + u * 40; g = 76 + u * 20; b = 62 + u * 10;
+    } else if (t < 0.6) {
+      const u = (t - 0.4) / 0.2;
+      r = 105 + u * 50; g = 96 + u * 40; b = 72 + u * 25;
+    } else if (t < 0.8) {
+      const u = (t - 0.6) / 0.2;
+      r = 155 + u * 50; g = 136 + u * 55; b = 97 + u * 60;
+    } else {
+      const u = (t - 0.8) / 0.2;
+      r = 205 + u * 40; g = 191 + u * 50; b = 157 + u * 70;
+    }
+    rampR[i] = Math.min(255, Math.round(r));
+    rampG[i] = Math.min(255, Math.round(g));
+    rampB[i] = Math.min(255, Math.round(b));
+  }
+}
+buildRamp();
+
+function render() {
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const i = idx(x, y);
+      const h = terrain[i];
+      const w = water[i];
+      const s = sediment[i];
+
+      const hi = Math.max(0, Math.min(RAMP_SIZE - 1, Math.round(
+        Math.max(0, Math.min(1, h)) * (RAMP_SIZE - 1)
+      )));
+      let r = rampR[hi];
+      let g = rampG[hi];
+      let b = rampB[hi];
+
+      // Hillshade
+      if (x > 0 && y > 0 && x < GRID - 1 && y < GRID - 1) {
+        const dhx = terrain[idx(x+1,y)] - terrain[idx(x-1,y)];
+        const dhy = terrain[idx(x,y+1)] - terrain[idx(x,y-1)];
+        const shade = (dhx + dhy) * 2.1;
+        if (shade > 0) {
+          const f = Math.min(shade, 0.3);
+          r = r * (1 - f) | 0;
+          g = g * (1 - f) | 0;
+          b = b * (1 - f) | 0;
+        } else {
+          const f = Math.min(-shade * 0.5, 0.12);
+          r = Math.min(255, r + (255 - r) * f) | 0;
+          g = Math.min(255, g + (255 - g) * f) | 0;
+          b = Math.min(255, b + (255 - b) * f) | 0;
+        }
+      }
+
+      // Contour lines
+      const mod = h % 0.05;
+      const cdist = Math.min(mod, 0.05 - mod);
+      if (cdist < 0.003) {
+        const f = 0.25;
+        r = Math.min(255, r + (255 - r) * f) | 0;
+        g = Math.min(255, g + (255 - g) * f) | 0;
+        b = Math.min(255, b + (255 - b) * f) | 0;
+      }
+
+      // Water overlay
+      if (w > 0.001) {
+        const wt = Math.min(1, w * 8) * 0.7;
+        const wd = Math.min(1, w * 3);
+        r = (r * (1 - wt) + (40 + 30 * (1 - wd)) * wt) | 0;
+        g = (g * (1 - wt) + (80 + 60 * (1 - wd)) * wt) | 0;
+        b = (b * (1 - wt) + (140 + 80 * wd) * wt) | 0;
+      }
+
+      // Sediment tint
+      if (s > 0.001) {
+        const st = Math.min(1, s * 15) * 0.3;
+        r = (r * (1 - st) + 120 * st) | 0;
+        g = (g * (1 - st) + 85 * st) | 0;
+        b = (b * (1 - st) + 50 * st) | 0;
+      }
+
+      const pi = (y * GRID + x) * 4;
+      pixels[pi] = r;
+      pixels[pi + 1] = g;
+      pixels[pi + 2] = b;
+      pixels[pi + 3] = 255;
+    }
+  }
+
+  // Rain cursor glow
+  if (mouseDown && mouseX >= 0) {
+    const [gx, gy] = screenToGrid(mouseX, mouseY);
+    const rad = 8;
+    for (let dy = -rad; dy <= rad; dy++) {
+      for (let dx = -rad; dx <= rad; dx++) {
+        const px = gx + dx;
+        const py = gy + dy;
+        if (px < 0 || px >= GRID || py < 0 || py >= GRID) continue;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > rad) continue;
+        const alpha = (1 - d / rad) * 0.15;
+        const pi = (py * GRID + px) * 4;
+        pixels[pi] = Math.min(255, pixels[pi] + 60 * alpha) | 0;
+        pixels[pi+1] = Math.min(255, pixels[pi+1] + 100 * alpha) | 0;
+        pixels[pi+2] = Math.min(255, pixels[pi+2] + 180 * alpha) | 0;
+      }
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+}
+
+function updateStats() {
+  const elapsed = ((Date.now() - startTime) / 1000) | 0;
+  let totalWater = 0;
+  let maxH = -Infinity, minH = Infinity;
+  for (let i = 0; i < GRID * GRID; i++) {
+    totalWater += water[i];
+    if (terrain[i] > maxH) maxH = terrain[i];
+    if (terrain[i] < minH) minH = terrain[i];
+  }
+  statsEl.textContent =
+    `elapsed: ${elapsed}s\n` +
+    `water: ${totalWater.toFixed(2)}\n` +
+    `erosion: ${totalErosion.toFixed(4)}\n` +
+    `relief: ${(maxH - minH).toFixed(3)}`;
+}
+
+canvas.addEventListener('mousedown', e => {
+  mouseDown = true;
+  mouseX = e.clientX; mouseY = e.clientY;
+  if (!hintHidden) { hintHidden = true; hint.style.opacity = '0'; }
+});
+canvas.addEventListener('mousemove', e => { mouseX = e.clientX; mouseY = e.clientY; });
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  mouseDown = true;
+  mouseX = e.touches[0].clientX; mouseY = e.touches[0].clientY;
+  if (!hintHidden) { hintHidden = true; hint.style.opacity = '0'; }
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  mouseX = e.touches[0].clientX; mouseY = e.touches[0].clientY;
+}, { passive: false });
+canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+function ambientRain() {
+  for (let i = 0; i < 2; i++) {
+    const rx = 1 + Math.floor(Math.random() * (GRID - 2));
+    const ry = 1 + Math.floor(Math.random() * (GRID - 2));
+    water[idx(rx, ry)] += 0.002;
+  }
+}
+
+generateTerrain();
+
+let frameCount = 0;
+function loop() {
+  if (mouseDown && mouseX >= 0) {
+    const [gx, gy] = screenToGrid(mouseX, mouseY);
+    addRain(gx, gy, 7, 0.018);
+  }
+
+  if (frameCount % 3 === 0) ambientRain();
+
+  for (let i = 0; i < 3; i++) simulateStep();
+
+  render();
+
+  if (frameCount % 30 === 0) updateStats();
+  frameCount++;
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Binary Ecology</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            font-family: sans-serif;
+            perspective: 800px;
+        }
+        
+        #container {
+            transform: rotateX(45deg) rotateZ(0deg);
+            transform-style: preserve-3d;
+            transition: transform 0.1s ease-out;
+        }
+        
+        #grid {
+            display: grid;
+            gap: 4px;
+            /* Columns set by JS */
+            padding: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(10, 10, 20, 0.5);
+            box-shadow: 0 0 40px rgba(0, 255, 255, 0.1);
+        }
+        
+        input[type="checkbox"] {
+            margin: 0;
+            width: 14px;
+            height: 14px;
+            cursor: crosshair;
+            appearance: none;
+            background: #222;
+            border: 1px solid #444;
+            border-radius: 2px;
+            transition: background 0.1s, transform 0.1s, border-color 0.1s;
+        }
+        
+        input[type="checkbox"]:checked {
+            background: #00ffcc;
+            border-color: #00ffcc;
+            transform: translateZ(10px);
+            box-shadow: 0 0 10px #00ffcc;
+        }
+        
+        input[type="checkbox"]:hover {
+            background: #fff;
+            transform: translateZ(5px);
+        }
+        
+        #info {
+            position: absolute;
+            bottom: 30px;
+            color: rgba(255, 255, 255, 0.5);
+            pointer-events: none;
+            font-size: 14px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="grid"></div>
+    </div>
+    <div id="info">Drag to disturb</div>
+    <script>
+        const cols = 40;
+        const rows = 40;
+        const gridEl = document.getElementById('grid');
+        const containerEl = document.getElementById('container');
+        gridEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+        
+        const checkboxes = [];
+        let buffer1 = new Float32Array(cols * rows);
+        let buffer2 = new Float32Array(cols * rows);
+        let u = buffer1;
+        let v = buffer2;
+        
+        let isDragging = false;
+        
+        document.body.addEventListener('mousedown', () => isDragging = true);
+        document.body.addEventListener('mouseup', () => isDragging = false);
+        document.body.addEventListener('mouseleave', () => isDragging = false);
+        
+        // Parallax effect
+        document.body.addEventListener('mousemove', (e) => {
+            const rx = (e.clientY / window.innerHeight - 0.5) * 20 + 45;
+            const rz = (e.clientX / window.innerWidth - 0.5) * 20;
+            containerEl.style.transform = `rotateX(${rx}deg) rotateZ(${rz}deg)`;
+        });
+        
+        for (let i = 0; i < rows; i++) {
+            for (let j = 0; j < cols; j++) {
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                
+                const addEnergy = () => {
+                    if (i > 0 && i < rows - 1 && j > 0 && j < cols - 1) {
+                        u[i * cols + j] = 4.0;
+                    }
+                };
+                
+                cb.addEventListener('mouseover', (e) => {
+                    if (isDragging) addEnergy();
+                });
+                
+                cb.addEventListener('mousedown', addEnergy);
+                cb.addEventListener('click', (e) => e.preventDefault());
+                
+                gridEl.appendChild(cb);
+                checkboxes.push(cb);
+            }
+        }
+        
+        const damping = 0.95;
+        
+        // Random drops
+        setInterval(() => {
+            if (Math.random() > 0.4) {
+                const rx = Math.floor(Math.random() * (cols - 2)) + 1;
+                const ry = Math.floor(Math.random() * (rows - 2)) + 1;
+                u[ry * cols + rx] = 2.0;
+            }
+        }, 300);
+        
+        let lastTime = 0;
+        function animate(time) {
+            requestAnimationFrame(animate);
+            
+            // Limit simulation step to 30fps to avoid visual flickering and DOM layout thrashing
+            if (time - lastTime < 33) return;
+            lastTime = time;
+            
+            // Wave simulation
+            for (let i = 1; i < rows - 1; i++) {
+                for (let j = 1; j < cols - 1; j++) {
+                    const idx = i * cols + j;
+                    v[idx] = (
+                        u[idx - 1] + 
+                        u[idx + 1] + 
+                        u[(i - 1) * cols + j] + 
+                        u[(i + 1) * cols + j]
+                    ) / 2 - v[idx];
+                    v[idx] *= damping;
+                }
+            }
+            
+            // Update DOM
+            for (let i = 0; i < checkboxes.length; i++) {
+                const val = Math.abs(v[i]);
+                const shouldBeChecked = val > 0.15;
+                if (checkboxes[i].checked !== shouldBeChecked) {
+                    checkboxes[i].checked = shouldBeChecked;
+                }
+            }
+            
+            // Swap buffers
+            let temp = u;
+            u = v;
+            v = temp;
+        }
+        
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>

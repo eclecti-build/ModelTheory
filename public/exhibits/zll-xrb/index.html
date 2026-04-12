@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Entropy Text</title>
+    <style>
+        body {
+            background-color: #f4f4f0;
+            color: #1a1a1a;
+            font-family: Georgia, serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            user-select: none;
+        }
+        #content {
+            max-width: 600px;
+            padding: 40px;
+            font-size: 1.4rem;
+            line-height: 1.6;
+            z-index: 10;
+        }
+        h1 {
+            font-size: 2.8rem;
+            font-weight: normal;
+            margin-bottom: 20px;
+            margin-top: 0;
+        }
+        .falling-letter {
+            position: absolute;
+            display: inline-block;
+            pointer-events: none;
+            will-change: transform;
+            left: 0;
+            top: 0;
+        }
+        #physics-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 20;
+        }
+    </style>
+</head>
+<body>
+    <div id="content">
+        <h1>Digital Decay</h1>
+        <p>We build digital monuments hoping they outlast us. We carve our thoughts into silicon instead of stone.</p>
+        <p>But this space is volatile. The screen is a temporary arrangement of light. Nothing here is permanent. Even these words are losing their grip.</p>
+        <p>They will soon be a pile of shapes at the bottom of your screen.</p>
+        <p>Read fast.</p>
+    </div>
+
+    <div id="physics-container"></div>
+
+    <script>
+        const content = document.getElementById('content');
+        const physicsContainer = document.getElementById('physics-container');
+        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, null, false);
+        const textNodes = [];
+        let node;
+        while(node = walker.nextNode()) {
+            textNodes.push(node);
+        }
+
+        textNodes.forEach(textNode => {
+            const parent = textNode.parentNode;
+            const text = textNode.nodeValue;
+            const fragment = document.createDocumentFragment();
+            for (let i = 0; i < text.length; i++) {
+                if (text[i].trim() === '') {
+                    fragment.appendChild(document.createTextNode(text[i]));
+                } else {
+                    const span = document.createElement('span');
+                    span.className = 'static-letter';
+                    span.textContent = text[i];
+                    fragment.appendChild(span);
+                }
+            }
+            parent.replaceChild(fragment, textNode);
+        });
+
+        let staticLetters = Array.from(document.querySelectorAll('.static-letter'));
+        let fallingLetters = [];
+        let floor = [];
+        const floorCellWidth = 15;
+
+        function resize() {
+            floor = new Array(Math.ceil(window.innerWidth / floorCellWidth)).fill(0);
+            fallingLetters.forEach(p => {
+                p.settled = false;
+            });
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function dropLetter(span, pushX = 0, pushY = 0) {
+            const rect = span.getBoundingClientRect();
+            
+            span.style.visibility = 'hidden';
+            
+            const clone = document.createElement('span');
+            clone.textContent = span.textContent;
+            clone.className = 'falling-letter';
+            
+            const computed = window.getComputedStyle(span);
+            clone.style.font = computed.font;
+            clone.style.color = computed.color;
+            
+            physicsContainer.appendChild(clone);
+            
+            let initialVx = (Math.random() - 0.5) * 2;
+            let initialVy = (Math.random() - 0.5) * 2;
+            
+            if (pushX !== 0 || pushY !== 0) {
+                const dist = Math.hypot(pushX, pushY);
+                if (dist > 0.1) {
+                    initialVx += (pushX / dist) * 8;
+                    initialVy += (pushY / dist) * 8 - 4;
+                }
+            }
+            
+            if (Math.random() < 0.2) initialVy -= 2;
+            
+            fallingLetters.push({
+                el: clone,
+                x: rect.left,
+                y: rect.top,
+                vx: initialVx,
+                vy: initialVy,
+                ang: 0,
+                vang: (Math.random() - 0.5) * 0.15,
+                settled: false
+            });
+        }
+
+        function dropRandomLetter() {
+            if (staticLetters.length === 0) return;
+            const idx = Math.floor(Math.random() * staticLetters.length);
+            const span = staticLetters.splice(idx, 1)[0];
+            dropLetter(span);
+        }
+
+        setTimeout(() => {
+            setInterval(() => {
+                if (Math.random() < 0.3) dropRandomLetter();
+            }, 50);
+        }, 3000);
+
+        document.addEventListener('mousemove', (e) => {
+            for (let i = staticLetters.length - 1; i >= 0; i--) {
+                const span = staticLetters[i];
+                const rect = span.getBoundingClientRect();
+                const cx = rect.left + rect.width / 2;
+                const cy = rect.top + rect.height / 2;
+                const dx = cx - e.clientX;
+                const dy = cy - e.clientY;
+                if (Math.hypot(dx, dy) < 50) {
+                    staticLetters.splice(i, 1);
+                    dropLetter(span, dx, dy);
+                }
+            }
+            
+            for (let p of fallingLetters) {
+                const dx = p.x + 10 - e.clientX;
+                const dy = p.y + 10 - e.clientY;
+                const dist = Math.hypot(dx, dy);
+                if (dist < 60) {
+                    p.vx += (dx / dist) * 3;
+                    p.vy += (dy / dist) * 3 - 2;
+                    p.vang += (Math.random() - 0.5) * 0.3;
+                    if (p.settled) {
+                        p.settled = false;
+                        let floorIdx = Math.floor(p.x / floorCellWidth);
+                        if (floorIdx >= 0 && floorIdx < floor.length && floor[floorIdx] > 0) {
+                            floor[floorIdx]--;
+                        }
+                    }
+                }
+            }
+        });
+
+        let lastTime = performance.now();
+        function loop(time) {
+            const dt = Math.min((time - lastTime) / 16, 2);
+            lastTime = time;
+            
+            for (let i = 0; i < fallingLetters.length; i++) {
+                let p = fallingLetters[i];
+                if (p.settled) continue;
+                
+                p.vy += 0.4 * dt;
+                p.vx *= Math.pow(0.99, dt);
+                p.vy *= Math.pow(0.99, dt);
+                
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.ang += p.vang * dt;
+                p.vang *= Math.pow(0.98, dt);
+                
+                if (p.x < 5) { p.x = 5; p.vx *= -0.5; }
+                if (p.x > window.innerWidth - 20) { p.x = window.innerWidth - 20; p.vx *= -0.5; }
+                
+                let floorIdx = Math.floor(p.x / floorCellWidth);
+                if (floorIdx < 0) floorIdx = 0;
+                if (floorIdx >= floor.length) floorIdx = floor.length - 1;
+                
+                const floorY = window.innerHeight - (floor[floorIdx] * 12) - 25;
+                
+                if (p.y > floorY) {
+                    p.y = floorY;
+                    p.vy *= -0.4;
+                    p.vx *= 0.6;
+                    
+                    if (Math.abs(p.vy) < 1.5 && Math.abs(p.vx) < 1) {
+                        p.settled = true;
+                        p.vy = 0;
+                        p.vx = 0;
+                        p.vang = 0;
+                        floor[floorIdx]++;
+                    }
+                }
+                
+                p.el.style.transform = `translate(${p.x}px, ${p.y}px) rotate(${p.ang}rad)`;
+            }
+            
+            requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop);
+    </script>
+</body>
+</html>

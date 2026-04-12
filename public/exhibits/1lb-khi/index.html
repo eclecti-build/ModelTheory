@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kripke Sketchpad</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="title">
+          <div class="h1">Kripke Sketchpad</div>
+          <div class="sub">
+            Click to select. Drag to move. Double-click empty space to add a world. Shift-click two worlds to toggle an arrow.
+          </div>
+        </div>
+        <div class="status" id="status"></div>
+      </header>
+
+      <main class="layout">
+        <section class="pane left" aria-label="Worlds">
+          <canvas id="worldCanvas"></canvas>
+          <div class="legend" aria-hidden="true">
+            <span class="dot t"></span> true
+            <span class="dot f"></span> false
+            <span class="dot s"></span> selected
+          </div>
+        </section>
+
+        <aside class="pane right" aria-label="Formula and valuation">
+          <div class="card">
+            <div class="label">Formula</div>
+            <input
+              id="formula"
+              class="input"
+              autocomplete="off"
+              spellcheck="false"
+              value="[] (p -> <> q)"
+              aria-label="Modal formula"
+            />
+            <div class="hint">
+              Atoms: <code>p</code> <code>q</code> <code>r</code>. Operators: <code>!</code> <code>&</code> <code>|</code>
+              <code>-></code> <code><-></code> <code>[]</code> <code><></code>.
+            </div>
+            <pre class="out" id="formulaOut"></pre>
+          </div>
+
+          <div class="card">
+            <div class="row">
+              <div>
+                <div class="label">Selected world</div>
+                <div class="worldName" id="worldName">W0</div>
+              </div>
+              <button class="btn" id="resetBtn" type="button">Reset</button>
+            </div>
+            <div class="label">Valuation</div>
+            <div class="checks" id="checks"></div>
+            <div class="hint">
+              Tip: a world can be true or false for the same formula depending on your arrows and checkboxes.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="label">Notes</div>
+            <div class="hint">
+              This is a tiny model checker for modal logic K. It is not trying to be clever. It just evaluates the parse tree you type.
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

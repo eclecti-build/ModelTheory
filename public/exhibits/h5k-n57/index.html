@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pocket Universe</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #070a10;
+        --panel: rgba(255, 255, 255, 0.06);
+        --panel2: rgba(255, 255, 255, 0.09);
+        --text: rgba(255, 255, 255, 0.92);
+        --muted: rgba(255, 255, 255, 0.68);
+        --faint: rgba(255, 255, 255, 0.5);
+        --accent: #8bf3ff;
+        --accent2: #d5ff8b;
+        --danger: #ff6b9a;
+        --shadow: 0 18px 55px rgba(0, 0, 0, 0.55);
+      }
+
+      html,
+      body {
+        height: 100%;
+        background: radial-gradient(1200px 900px at 20% 20%, rgba(139, 243, 255, 0.08), transparent 50%),
+          radial-gradient(900px 700px at 70% 30%, rgba(213, 255, 139, 0.07), transparent 55%),
+          radial-gradient(900px 900px at 50% 90%, rgba(255, 107, 154, 0.07), transparent 55%),
+          var(--bg);
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji",
+          "Segoe UI Emoji";
+        color: var(--text);
+        overflow: hidden;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      .wrap {
+        height: 100%;
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        gap: 12px;
+        padding: clamp(12px, 2.2vw, 20px);
+      }
+
+      header {
+        display: grid;
+        gap: 8px;
+        align-items: start;
+      }
+
+      .topline {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 14px;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+
+      h1 {
+        font-size: clamp(18px, 2.2vw, 24px);
+        line-height: 1.15;
+        margin: 0;
+        letter-spacing: 0.2px;
+      }
+
+      .sub {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+
+      .kbd {
+        display: inline-block;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: rgba(255, 255, 255, 0.86);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      main {
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 1.2fr 0.8fr;
+        gap: 12px;
+      }
+
+      .panel {
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.04));
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 16px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        min-height: 0;
+      }
+
+      .canvasWrap {
+        position: relative;
+        height: 100%;
+      }
+
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(1200px 900px at 10% 0%, rgba(255, 255, 255, 0.05), transparent 55%),
+          radial-gradient(900px 900px at 90% 100%, rgba(255, 255, 255, 0.04), transparent 55%);
+      }
+
+      .hint {
+        position: absolute;
+        inset: auto 10px 10px 10px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 10px;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: rgba(0, 0, 0, 0.35);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        backdrop-filter: blur(8px);
+      }
+
+      .hint .left {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        color: rgba(255, 255, 255, 0.78);
+        font-size: 12px;
+      }
+
+      .btns {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+
+      button {
+        cursor: pointer;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.08);
+        color: rgba(255, 255, 255, 0.9);
+        padding: 8px 10px;
+        font-size: 12px;
+        letter-spacing: 0.2px;
+      }
+      button:hover {
+        background: rgba(255, 255, 255, 0.12);
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+
+      .side {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        min-height: 0;
+      }
+
+      .sideHeader {
+        padding: 14px 14px 10px 14px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.03);
+      }
+
+      .sideHeader strong {
+        font-size: 13px;
+        letter-spacing: 0.2px;
+      }
+
+      .list {
+        padding: 12px 14px 14px 14px;
+        overflow: auto;
+      }
+
+      .pill {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px 10px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        margin: 0 0 10px 0;
+      }
+
+      .dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 0 2px rgba(139, 243, 255, 0.18);
+      }
+
+      .dot.warn {
+        background: var(--accent2);
+        box-shadow: 0 0 0 2px rgba(213, 255, 139, 0.16);
+      }
+
+      .dot.bad {
+        background: var(--danger);
+        box-shadow: 0 0 0 2px rgba(255, 107, 154, 0.16);
+      }
+
+      .pill .t {
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.85);
+      }
+      .pill .s {
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.65);
+      }
+
+      .sentence {
+        display: grid;
+        gap: 6px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.045);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        margin-bottom: 10px;
+      }
+      .sentence .text {
+        font-size: 13px;
+        line-height: 1.35;
+        color: rgba(255, 255, 255, 0.9);
+      }
+      .sentence .meta {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+        color: rgba(255, 255, 255, 0.62);
+        font-size: 12px;
+      }
+
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 14px;
+        justify-content: space-between;
+        color: rgba(255, 255, 255, 0.6);
+        font-size: 12px;
+        padding: 0 2px;
+      }
+
+      a {
+        color: rgba(139, 243, 255, 0.92);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+
+      @media (max-width: 900px) {
+        main {
+          grid-template-columns: 1fr;
+          grid-template-rows: 1fr auto;
+        }
+        .side {
+          grid-template-rows: auto auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="topline">
+          <h1>Pocket Universe</h1>
+          <div class="sub">
+            Click to add points. Drag to move. Shift click two points to toggle a link.
+            <span class="kbd">R</span> to randomize.
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section class="panel">
+          <div class="canvasWrap">
+            <canvas id="c" aria-label="A small universe editor" role="img"></canvas>
+            <div class="hint">
+              <div class="left" id="hintLeft">Build a tiny structure. Watch its sentences change.</div>
+              <div class="btns">
+                <button id="clearBtn" type="button">Clear</button>
+                <button id="randBtn" type="button">Random</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="panel side">
+          <div class="sideHeader">
+            <strong>Sentences</strong>
+            <div class="sub" style="margin-top: 6px">Not logic, just a vibe check on your links.</div>
+          </div>
+          <div class="list" id="sentences"></div>
+        </aside>
+      </main>
+
+      <footer>
+        <div>
+          Tip: Smaller universes feel sharper.
+          <span class="kbd">Shift</span> plus click is link mode.
+        </div>
+        <div>
+          No data leaves this frame. Everything runs locally.
+        </div>
+      </footer>
+    </div>
+
+    <script>
+      const canvas = document.getElementById("c");
+      const ctx = canvas.getContext("2d");
+      const sentencesEl = document.getElementById("sentences");
+      const clearBtn = document.getElementById("clearBtn");
+      const randBtn = document.getElementById("randBtn");
+
+      const DPR = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+      const state = {
+        nodes: [],
+        edges: new Set(), // key "i|j" with i<j
+        dragging: null,
+        dragOffset: { x: 0, y: 0 },
+        linkFrom: null,
+        linkHover: null,
+        lastPointer: { x: 0, y: 0 },
+      };
+
+      function resize() {
+        const r = canvas.getBoundingClientRect();
+        canvas.width = Math.floor(r.width * DPR);
+        canvas.height = Math.floor(r.height * DPR);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        draw();
+      }
+
+      function rand(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function keyEdge(i, j) {
+        const a = Math.min(i, j);
+        const b = Math.max(i, j);
+        return `${a}|${b}`;
+      }
+
+      function hasEdge(i, j) {
+        return state.edges.has(keyEdge(i, j));
+      }
+
+      function toggleEdge(i, j) {
+        const k = keyEdge(i, j);
+        if (state.edges.has(k)) state.edges.delete(k);
+        else state.edges.add(k);
+      }
+
+      function addNode(x, y) {
+        const r = canvas.getBoundingClientRect();
+        const m = 20;
+        const nx = Math.max(m, Math.min(r.width - m, x));
+        const ny = Math.max(m, Math.min(r.height - m, y));
+        state.nodes.push({
+          x: nx,
+          y: ny,
+          hue: rand(160, 210),
+          id: cryptoSafeId(),
+        });
+      }
+
+      function cryptoSafeId() {
+        try {
+          const a = new Uint32Array(2);
+          crypto.getRandomValues(a);
+          return `${a[0].toString(16)}${a[1].toString(16)}`;
+        } catch {
+          return Math.random().toString(16).slice(2);
+        }
+      }
+
+      function nodeAt(x, y) {
+        let best = null;
+        let bestD = Infinity;
+        for (let i = 0; i < state.nodes.length; i++) {
+          const n = state.nodes[i];
+          const d = Math.hypot(n.x - x, n.y - y);
+          if (d < 16 && d < bestD) {
+            best = i;
+            bestD = d;
+          }
+        }
+        return best;
+      }
+
+      function draw() {
+        const r = canvas.getBoundingClientRect();
+        ctx.clearRect(0, 0, r.width, r.height);
+
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = 0; i < state.nodes.length; i++) {
+          for (let j = i + 1; j < state.nodes.length; j++) {
+            if (!hasEdge(i, j)) continue;
+            const a = state.nodes[i];
+            const b = state.nodes[j];
+            const midx = (a.x + b.x) / 2;
+            const midy = (a.y + b.y) / 2;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const len = Math.max(1, Math.hypot(dx, dy));
+            const nx = (-dy / len) * 18;
+            const ny = (dx / len) * 18;
+            const bend = 0.7;
+
+            const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+            grad.addColorStop(0, `hsla(${a.hue}, 95%, 65%, 0.55)`);
+            grad.addColorStop(1, `hsla(${b.hue}, 95%, 65%, 0.55)`);
+
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.quadraticCurveTo(midx + nx * bend, midy + ny * bend, b.x, b.y);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        if (state.linkFrom != null) {
+          const i = state.linkFrom;
+          const a = state.nodes[i];
+          const x = state.lastPointer.x;
+          const y = state.lastPointer.y;
+          ctx.strokeStyle = "rgba(139,243,255,0.55)";
+          ctx.lineWidth = 1.7;
+          ctx.setLineDash([5, 6]);
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        for (let i = 0; i < state.nodes.length; i++) {
+          const n = state.nodes[i];
+          const isHot = i === state.dragging || i === state.linkFrom || i === state.linkHover;
+          const glow = isHot ? 0.22 : 0.12;
+
+          ctx.save();
+          ctx.shadowColor = `hsla(${n.hue}, 95%, 65%, ${glow})`;
+          ctx.shadowBlur = isHot ? 18 : 10;
+          ctx.fillStyle = `hsla(${n.hue}, 95%, 65%, 0.95)`;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          ctx.fillStyle = "rgba(0,0,0,0.55)";
+          ctx.beginPath();
+          ctx.arc(n.x - 1.5, n.y + 1.5, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        updateSentences();
+      }
+
+      function edgesList() {
+        const out = [];
+        for (const k of state.edges) {
+          const [a, b] = k.split("|").map(Number);
+          out.push([a, b]);
+        }
+        return out;
+      }
+
+      function graphProps() {
+        const n = state.nodes.length;
+        const deg = new Array(n).fill(0);
+        for (const [a, b] of edgesList()) {
+          deg[a]++;
+          deg[b]++;
+        }
+        const isolated = deg.filter((d) => d === 0).length;
+        const maxDeg = deg.reduce((m, d) => Math.max(m, d), 0);
+        const edgeCount = state.edges.size;
+        const density = n <= 1 ? 0 : (2 * edgeCount) / (n * (n - 1));
+
+        const comps = connectedComponents(n);
+        const compSizes = comps.map((c) => c.length).sort((a, b) => b - a);
+
+        const tri = countTriangles(n);
+        const bip = isBipartite(n);
+        const cycle = hasCycle(n);
+
+        return { n, edgeCount, density, isolated, maxDeg, compSizes, tri, bip, cycle };
+      }
+
+      function connectedComponents(n) {
+        const adj = adjacency(n);
+        const seen = new Array(n).fill(false);
+        const comps = [];
+        for (let i = 0; i < n; i++) {
+          if (seen[i]) continue;
+          const q = [i];
+          seen[i] = true;
+          const comp = [];
+          while (q.length) {
+            const v = q.pop();
+            comp.push(v);
+            for (const u of adj[v]) {
+              if (!seen[u]) {
+                seen[u] = true;
+                q.push(u);
+              }
+            }
+          }
+          comps.push(comp);
+        }
+        return comps;
+      }
+
+      function adjacency(n) {
+        const adj = Array.from({ length: n }, () => []);
+        for (const [a, b] of edgesList()) {
+          adj[a].push(b);
+          adj[b].push(a);
+        }
+        return adj;
+      }
+
+      function countTriangles(n) {
+        if (n > 40) return 0;
+        const adj = adjacency(n).map((xs) => new Set(xs));
+        let t = 0;
+        for (let i = 0; i < n; i++) {
+          for (let j = i + 1; j < n; j++) {
+            if (!adj[i].has(j)) continue;
+            for (let k = j + 1; k < n; k++) {
+              if (adj[i].has(k) && adj[j].has(k)) t++;
+            }
+          }
+        }
+        return t;
+      }
+
+      function isBipartite(n) {
+        const adj = adjacency(n);
+        const color = new Array(n).fill(0);
+        for (let i = 0; i < n; i++) {
+          if (color[i] !== 0) continue;
+          color[i] = 1;
+          const q = [i];
+          while (q.length) {
+            const v = q.shift();
+            for (const u of adj[v]) {
+              if (color[u] === 0) {
+                color[u] = -color[v];
+                q.push(u);
+              } else if (color[u] === color[v]) {
+                return false;
+              }
+            }
+          }
+        }
+        return true;
+      }
+
+      function hasCycle(n) {
+        const adj = adjacency(n);
+        const seen = new Array(n).fill(false);
+        function dfs(v, p) {
+          seen[v] = true;
+          for (const u of adj[v]) {
+            if (!seen[u]) {
+              if (dfs(u, v)) return true;
+            } else if (u !== p) {
+              return true;
+            }
+          }
+          return false;
+        }
+        for (let i = 0; i < n; i++) {
+          if (!seen[i] && dfs(i, -1)) return true;
+        }
+        return false;
+      }
+
+      function sentenceCard({ ok, text, score, note }) {
+        const dotClass = ok === true ? "dot" : ok === false ? "dot bad" : "dot warn";
+        const scoreText = typeof score === "number" ? `${Math.round(score * 100)}%` : "";
+        return `
+          <div class="sentence">
+            <div class="text">${escapeHtml(text)}</div>
+            <div class="meta">
+              <span class="pill" style="margin:0; padding:6px 9px">
+                <span class="${dotClass}"></span>
+                <span class="t">${ok === true ? "true" : ok === false ? "false" : "mixed"}</span>
+              </span>
+              <span>${escapeHtml(note || scoreText)}</span>
+            </div>
+          </div>
+        `;
+      }
+
+      function updateSentences() {
+        const p = graphProps();
+        const n = p.n;
+        const cards = [];
+
+        cards.push(
+          sentenceCard({
+            ok: n > 0 ? true : null,
+            text: `There are ${n} element${n === 1 ? "" : "s"}.`,
+            note: `${p.edgeCount} link${p.edgeCount === 1 ? "" : "s"}, density ${Math.round(p.density * 100)}%`,
+          }),
+        );
+
+        cards.push(
+          sentenceCard({
+            ok: p.isolated === 0 ? true : p.isolated === n ? false : null,
+            text: "Every element touches at least one other element.",
+            score: n === 0 ? 0 : (n - p.isolated) / n,
+          }),
+        );
+
+        cards.push(
+          sentenceCard({
+            ok: p.compSizes.length === 1 ? true : false,
+            text: "Everything is connected in one piece.",
+            note: p.compSizes.length === 1 ? "one component" : `${p.compSizes.length} components`,
+          }),
+        );
+
+        cards.push(
+          sentenceCard({
+            ok: p.tri === 0 ? true : false,
+            text: "There are no triangles.",
+            note: p.tri === 0 ? "none found" : `${p.tri} triangle${p.tri === 1 ? "" : "s"}`,
+          }),
+        );
+
+        cards.push(
+          sentenceCard({
+            ok: p.bip ? true : false,
+            text: "This universe can be split into two groups with no links inside a group.",
+            note: p.bip ? "bipartite" : "not bipartite",
+          }),
+        );
+
+        cards.push(
+          sentenceCard({
+            ok: p.cycle ? true : false,
+            text: "A loop exists if you follow links long enough.",
+            note: p.cycle ? "cycle detected" : "tree-like",
+          }),
+        );
+
+        cards.push(
+          sentenceCard({
+            ok: p.maxDeg <= 2 ? true : p.maxDeg >= 5 ? false : null,
+            text: "No element is a loud hub.",
+            note: `max degree ${p.maxDeg}`,
+          }),
+        );
+
+        sentencesEl.innerHTML = cards.join("");
+      }
+
+      function escapeHtml(s) {
+        return String(s)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;")
+          .replaceAll("'", "&#039;");
+      }
+
+      function pointerPos(ev) {
+        const r = canvas.getBoundingClientRect();
+        const x = (ev.clientX ?? ev.touches?.[0]?.clientX ?? 0) - r.left;
+        const y = (ev.clientY ?? ev.touches?.[0]?.clientY ?? 0) - r.top;
+        return { x, y };
+      }
+
+      function onDown(ev) {
+        ev.preventDefault();
+        const { x, y } = pointerPos(ev);
+        state.lastPointer = { x, y };
+        const hit = nodeAt(x, y);
+
+        const shift = !!ev.shiftKey;
+        if (shift) {
+          if (hit == null) return;
+          state.linkFrom = hit;
+          state.linkHover = hit;
+          draw();
+          return;
+        }
+
+        if (hit == null) {
+          addNode(x, y);
+          draw();
+          return;
+        }
+
+        state.dragging = hit;
+        const n = state.nodes[hit];
+        state.dragOffset.x = n.x - x;
+        state.dragOffset.y = n.y - y;
+        draw();
+      }
+
+      function onMove(ev) {
+        const { x, y } = pointerPos(ev);
+        state.lastPointer = { x, y };
+
+        if (state.dragging != null) {
+          const i = state.dragging;
+          const n = state.nodes[i];
+          n.x = x + state.dragOffset.x;
+          n.y = y + state.dragOffset.y;
+          draw();
+          return;
+        }
+
+        if (state.linkFrom != null) {
+          state.linkHover = nodeAt(x, y);
+          draw();
+          return;
+        }
+      }
+
+      function onUp(ev) {
+        const { x, y } = pointerPos(ev);
+        state.lastPointer = { x, y };
+
+        if (state.dragging != null) {
+          state.dragging = null;
+          draw();
+          return;
+        }
+
+        if (state.linkFrom != null) {
+          const a = state.linkFrom;
+          const b = nodeAt(x, y);
+          if (b != null && b !== a) toggleEdge(a, b);
+          state.linkFrom = null;
+          state.linkHover = null;
+          draw();
+          return;
+        }
+      }
+
+      function clearAll() {
+        state.nodes = [];
+        state.edges = new Set();
+        state.dragging = null;
+        state.linkFrom = null;
+        state.linkHover = null;
+        draw();
+      }
+
+      function randomize() {
+        const r = canvas.getBoundingClientRect();
+        const count = Math.floor(rand(5, 10));
+        state.nodes = [];
+        state.edges = new Set();
+        for (let i = 0; i < count; i++) {
+          addNode(rand(30, r.width - 30), rand(30, r.height - 30));
+        }
+        for (let i = 0; i < count; i++) {
+          for (let j = i + 1; j < count; j++) {
+            if (Math.random() < 0.22) toggleEdge(i, j);
+          }
+        }
+        draw();
+      }
+
+      function onKey(ev) {
+        if (ev.key.toLowerCase() === "r") randomize();
+      }
+
+      canvas.addEventListener("pointerdown", onDown, { passive: false });
+      window.addEventListener("pointermove", onMove, { passive: true });
+      window.addEventListener("pointerup", onUp, { passive: true });
+      window.addEventListener("resize", resize, { passive: true });
+      window.addEventListener("keydown", onKey);
+      clearBtn.addEventListener("click", clearAll);
+      randBtn.addEventListener("click", randomize);
+
+      resize();
+      randomize();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clause Rain</title>
+    <style>
+      :root {
+        --bg: #070b14;
+        --fg: #e8eeff;
+        --muted: rgba(232, 238, 255, 0.7);
+        --glass: rgba(10, 14, 30, 0.55);
+        --border: rgba(232, 238, 255, 0.12);
+        --accent: #a7ffcf;
+        --accent2: #b9a8ff;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, "Noto Sans",
+          "Liberation Sans", sans-serif;
+        overflow: hidden;
+      }
+
+      .wrap {
+        position: relative;
+        width: 100%;
+        height: 100%;
+      }
+
+      canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .hud {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+      }
+
+      .top {
+        padding: 14px 14px 0 14px;
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        align-items: flex-start;
+      }
+
+      .card {
+        pointer-events: auto;
+        background: var(--glass);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        padding: 12px 12px;
+        max-width: min(560px, calc(100vw - 28px));
+      }
+
+      .title {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+      }
+      .title h1 {
+        margin: 0;
+        font-size: 14px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        opacity: 0.95;
+      }
+      .title .hint {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .controls {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+
+      button {
+        pointer-events: auto;
+        appearance: none;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--fg);
+        border-radius: 999px;
+        padding: 8px 10px;
+        font-size: 13px;
+        cursor: pointer;
+        transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
+      }
+      button:hover {
+        transform: translateY(-1px);
+        border-color: rgba(232, 238, 255, 0.2);
+        background: rgba(255, 255, 255, 0.1);
+      }
+      button:active {
+        transform: translateY(0px);
+      }
+
+      .bottom {
+        padding: 0 14px 14px 14px;
+        display: grid;
+        gap: 10px;
+      }
+
+      .clause {
+        pointer-events: none;
+        background: linear-gradient(90deg, rgba(167, 255, 207, 0.12), rgba(185, 168, 255, 0.12));
+        border: 1px solid rgba(232, 238, 255, 0.16);
+        border-radius: 14px;
+        padding: 10px 12px;
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        align-items: baseline;
+      }
+
+      .clause .text {
+        font-size: 14px;
+        line-height: 1.2;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .clause .meta {
+        font-size: 12px;
+        color: rgba(232, 238, 255, 0.7);
+        flex: 0 0 auto;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <canvas id="c" aria-hidden="true"></canvas>
+
+      <div class="hud">
+        <div class="top">
+          <div class="card">
+            <div class="title">
+              <h1>Clause Rain</h1>
+              <div class="hint">Move to stir. Click to shift the weather.</div>
+            </div>
+            <div class="controls">
+              <button id="regen" type="button">New storm</button>
+              <button id="calm" type="button">Calm</button>
+              <button id="wild" type="button">Wild</button>
+            </div>
+            <div class="sr-only" id="a11y">
+              This is a visual piece. Buttons change the motion of falling symbols.
+            </div>
+          </div>
+        </div>
+
+        <div></div>
+
+        <div class="bottom">
+          <div class="clause" id="clause">
+            <div class="text" id="clauseText">∃x (P(x) ∧ ¬Q(x))</div>
+            <div class="meta" id="clauseMeta">0 collisions</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (() => {
+        const canvas = document.getElementById("c");
+        const ctx = canvas.getContext("2d", { alpha: false });
+
+        const clauseText = document.getElementById("clauseText");
+        const clauseMeta = document.getElementById("clauseMeta");
+        const regenBtn = document.getElementById("regen");
+        const calmBtn = document.getElementById("calm");
+        const wildBtn = document.getElementById("wild");
+
+        const DPR = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+
+        const GLYPHS = ["∀", "∃", "¬", "∧", "∨", "→", "↔", "=", "≠", "⊧", "⊥", "⊤", "⊂", "⊃"];
+        const PRED = ["P", "Q", "R", "S", "T"];
+        const VARS = ["x", "y", "z"];
+
+        let w = 0;
+        let h = 0;
+        let t = 0;
+
+        const pointer = { x: 0, y: 0, dx: 0, dy: 0, down: false };
+        let mood = "calm";
+        let collisions = 0;
+        let paletteFlip = 0;
+
+        const state = {
+          bgA: "#070b14",
+          bgB: "#081122",
+          ink: "rgba(232,238,255,0.92)",
+          glowA: "rgba(167,255,207,0.30)",
+          glowB: "rgba(185,168,255,0.30)",
+        };
+
+        function resize() {
+          w = Math.max(1, Math.floor(canvas.clientWidth));
+          h = Math.max(1, Math.floor(canvas.clientHeight));
+          canvas.width = Math.floor(w * DPR);
+          canvas.height = Math.floor(h * DPR);
+          ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        }
+
+        function rand(a, b) {
+          return a + Math.random() * (b - a);
+        }
+        function clamp(v, a, b) {
+          return Math.max(a, Math.min(b, v));
+        }
+        function pick(arr) {
+          return arr[(Math.random() * arr.length) | 0];
+        }
+
+        function makeClause() {
+          const q = pick(["∀", "∃"]);
+          const v1 = pick(VARS);
+          const v2 = pick(VARS);
+          const p1 = pick(PRED);
+          const p2 = pick(PRED);
+          const a = `${p1}(${v1})`;
+          const b = `${p2}(${v2})`;
+          const rel = pick(["=", "≠", "→", "↔", "∧", "∨"]);
+          const neg = Math.random() < 0.33 ? "¬" : "";
+          const mid =
+            rel === "=" || rel === "≠"
+              ? `${v1} ${rel} ${v2}`
+              : `(${a} ${rel} ${neg}${b})`;
+          const inner = Math.random() < 0.5 ? mid : `(${neg}${a} ∧ ${mid})`;
+          return `${q}${v1} (${inner})`;
+        }
+
+        function hexToRgb(hex) {
+          const s = hex.replace("#", "");
+          const n = parseInt(s, 16);
+          const r = (n >> 16) & 255;
+          const g = (n >> 8) & 255;
+          const b = n & 255;
+          return { r, g, b };
+        }
+
+        function lerp(a, b, x) {
+          return a + (b - a) * x;
+        }
+
+        function mixColor(c1, c2, x) {
+          const A = hexToRgb(c1);
+          const B = hexToRgb(c2);
+          const r = Math.round(lerp(A.r, B.r, x));
+          const g = Math.round(lerp(A.g, B.g, x));
+          const b = Math.round(lerp(A.b, B.b, x));
+          return `rgb(${r},${g},${b})`;
+        }
+
+        function bg() {
+          const x = 0.5 + 0.5 * Math.sin(t * 0.00025 + paletteFlip);
+          return mixColor(state.bgA, state.bgB, x);
+        }
+
+        function spawnDrop() {
+          const r = rand(6, 16);
+          const s = rand(12, 22);
+          const g = pick(GLYPHS);
+          const x = rand(-w * 0.1, w * 1.1);
+          const y = rand(-h * 0.2, -20);
+          const vx = rand(-0.18, 0.18);
+          const vy = rand(0.5, 1.8);
+          const spin = rand(-0.02, 0.02);
+          return { x, y, vx, vy, r, s, g, a: rand(0, Math.PI * 2), spin, life: rand(0.5, 1) };
+        }
+
+        let drops = [];
+        function resetStorm() {
+          collisions = 0;
+          clauseText.textContent = makeClause();
+          const count = Math.floor(clamp((w * h) / 18000, 26, 120));
+          drops = new Array(count).fill(0).map(() => spawnDrop());
+        }
+
+        function setMood(next) {
+          mood = next;
+        }
+
+        function step(dt) {
+          const push = mood === "wild" ? 1.6 : mood === "calm" ? 0.75 : 1.0;
+          const grav = mood === "wild" ? 1.2 : mood === "calm" ? 0.85 : 1.0;
+
+          for (let i = 0; i < drops.length; i++) {
+            const d = drops[i];
+            d.a += d.spin * dt;
+
+            const px = pointer.x;
+            const py = pointer.y;
+            const dx = d.x - px;
+            const dy = d.y - py;
+            const dist2 = dx * dx + dy * dy;
+            const r = 120;
+            if (dist2 < r * r) {
+              const dist = Math.max(1, Math.sqrt(dist2));
+              const f = (1 - dist / r) * 0.012 * push;
+              d.vx += (dx / dist) * f * dt;
+              d.vy += (dy / dist) * f * dt * 0.2;
+            }
+
+            d.vy += 0.00055 * dt * grav;
+            d.vx *= 0.998;
+            d.vy *= 0.999;
+
+            d.x += d.vx * dt;
+            d.y += d.vy * dt;
+
+            if (d.y > h + 30) {
+              drops[i] = spawnDrop();
+              drops[i].y = rand(-60, -20);
+            }
+            if (d.x < -w * 0.2) d.x = w * 1.2;
+            if (d.x > w * 1.2) d.x = -w * 0.2;
+          }
+
+          for (let i = 0; i < drops.length; i++) {
+            const a = drops[i];
+            for (let j = i + 1; j < drops.length; j++) {
+              const b = drops[j];
+              const dx = a.x - b.x;
+              const dy = a.y - b.y;
+              const rr = a.r + b.r;
+              if (dx * dx + dy * dy < rr * rr * 0.25) {
+                collisions++;
+                if (collisions % 6 === 0) clauseText.textContent = makeClause();
+                const tmp = a.vx;
+                a.vx = b.vx;
+                b.vx = tmp;
+                a.vy *= 0.98;
+                b.vy *= 0.98;
+              }
+            }
+          }
+          clauseMeta.textContent = `${collisions} collisions`;
+        }
+
+        function draw() {
+          ctx.fillStyle = bg();
+          ctx.fillRect(0, 0, w, h);
+
+          const grad = ctx.createRadialGradient(pointer.x, pointer.y, 10, pointer.x, pointer.y, 240);
+          grad.addColorStop(0, state.glowA);
+          grad.addColorStop(0.55, state.glowB);
+          grad.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, w, h);
+
+          ctx.textBaseline = "middle";
+          ctx.textAlign = "center";
+          for (const d of drops) {
+            const a = 0.55 + 0.45 * d.life;
+            ctx.save();
+            ctx.translate(d.x, d.y);
+            ctx.rotate(d.a);
+            ctx.font = `${d.s}px ui-serif, Georgia, "Times New Roman", serif`;
+            ctx.fillStyle = `rgba(232,238,255,${0.55 * a})`;
+            ctx.shadowColor = "rgba(0,0,0,0.35)";
+            ctx.shadowBlur = 10;
+            ctx.fillText(d.g, 0, 0);
+            ctx.restore();
+          }
+        }
+
+        let last = performance.now();
+        function frame(now) {
+          const dt = Math.min(50, now - last);
+          last = now;
+          t = now;
+          step(dt);
+          draw();
+          requestAnimationFrame(frame);
+        }
+
+        function onPointerMove(e) {
+          const rect = canvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          pointer.dx = x - pointer.x;
+          pointer.dy = y - pointer.y;
+          pointer.x = x;
+          pointer.y = y;
+        }
+
+        function cyclePalette() {
+          paletteFlip += Math.PI * 0.5;
+          const swap = state.glowA;
+          state.glowA = state.glowB;
+          state.glowB = swap;
+        }
+
+        let keybuf = "";
+        function onKey(e) {
+          const k = (e.key || "").toUpperCase();
+          if (k.length === 1 && k >= "A" && k <= "Z") {
+            keybuf = (keybuf + k).slice(-8);
+            if (keybuf.endsWith("MODEL")) {
+              cyclePalette();
+              keybuf = "";
+            }
+          }
+        }
+
+        canvas.addEventListener("pointermove", onPointerMove);
+        canvas.addEventListener("pointerdown", () => {
+          pointer.down = true;
+          cyclePalette();
+          setMood(mood === "wild" ? "calm" : "wild");
+        });
+        canvas.addEventListener("pointerup", () => (pointer.down = false));
+        window.addEventListener("keydown", onKey);
+
+        regenBtn.addEventListener("click", resetStorm);
+        calmBtn.addEventListener("click", () => setMood("calm"));
+        wildBtn.addEventListener("click", () => setMood("wild"));
+
+        window.addEventListener("resize", () => {
+          resize();
+          resetStorm();
+        });
+
+        resize();
+        pointer.x = w * 0.5;
+        pointer.y = h * 0.55;
+        resetStorm();
+        requestAnimationFrame(frame);
+      })();
+    </script>
+  </body>
+</html>

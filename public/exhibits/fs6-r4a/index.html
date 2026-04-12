@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Organ</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #0a0a0f;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+  #display {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  #hint {
+    position: fixed;
+    bottom: 20px;
+    left: 0; right: 0;
+    text-align: center;
+    color: rgba(180, 180, 200, 0.45);
+    font-size: 13px;
+    letter-spacing: 0.5px;
+    pointer-events: none;
+    transition: opacity 3s;
+  }
+  #start-overlay {
+    position: fixed;
+    inset: 0;
+    background: #0a0a0f;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    cursor: pointer;
+    z-index: 10;
+    transition: opacity 0.8s;
+  }
+  #start-overlay h1 {
+    color: rgba(180, 180, 200, 0.7);
+    font-size: 22px;
+    font-weight: 300;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+  #start-overlay p {
+    color: rgba(140, 140, 160, 0.4);
+    font-size: 12px;
+    letter-spacing: 1px;
+  }
+</style>
+</head>
+<body>
+<div id="start-overlay">
+  <h1>Tidal Organ</h1>
+  <p>click anywhere to begin (uses sound)</p>
+</div>
+<canvas id="display"></canvas>
+<div id="hint">touch the surface</div>
+<script>
+(() => {
+const displayCanvas = document.getElementById('display');
+const displayCtx = displayCanvas.getContext('2d');
+const overlay = document.getElementById('start-overlay');
+const hintEl = document.getElementById('hint');
+
+// Simulation runs on a small grid, rendered to a small offscreen canvas, then stretched
+const SIM_SCALE = 4;
+let simW, simH;
+let offscreen, offCtx;
+
+let u, uPrev, uVel;
+let audioCtx, masterGain;
+let voices = [];
+let started = false;
+let frame = 0;
+let mouseActive = false;
+let mxNorm = 0.5, myNorm = 0.5;
+let pmxNorm = 0.5, pmyNorm = 0.5;
+
+const DAMPING = 0.9955;
+const C2 = 0.14;
+const NUM_VOICES = 5;
+const BASE_NOTES = [55, 65.41, 82.41, 98, 130.81]; // A1 C2 E2 G2 C3 pentatonic
+
+function resize() {
+  displayCanvas.width = window.innerWidth;
+  displayCanvas.height = window.innerHeight;
+  displayCtx.imageSmoothingEnabled = false;
+
+  const newSimW = Math.ceil(window.innerWidth / SIM_SCALE);
+  const newSimH = Math.ceil(window.innerHeight / SIM_SCALE);
+
+  if (newSimW !== simW || newSimH !== simH) {
+    simW = newSimW;
+    simH = newSimH;
+    offscreen = document.createElement('canvas');
+    offscreen.width = simW;
+    offscreen.height = simH;
+    offCtx = offscreen.getContext('2d');
+
+    const total = simW * simH;
+    u = new Float32Array(total);
+    uPrev = new Float32Array(total);
+    uVel = new Float32Array(total);
+  }
+}
+
+function I(x, y) { return y * simW + x; }
+
+function stepWave() {
+  for (let y = 1; y < simH - 1; y++) {
+    for (let x = 1; x < simW - 1; x++) {
+      const i = I(x, y);
+      const lap = u[i - 1] + u[i + 1] + u[i - simW] + u[i + simW] - 4 * u[i];
+      uVel[i] = (uVel[i] + C2 * lap) * DAMPING;
+    }
+  }
+  for (let i = 0, len = u.length; i < len; i++) {
+    uPrev[i] = u[i];
+    u[i] += uVel[i];
+  }
+}
+
+function breathe() {
+  const t = frame * 0.004;
+  for (let k = 0; k < 3; k++) {
+    const ph = k * 2.094;
+    const ox = 0.5 + 0.28 * Math.sin(t * 0.6 + ph);
+    const oy = 0.5 + 0.28 * Math.cos(t * 0.45 + ph * 1.3);
+    const cx = Math.floor(ox * simW);
+    const cy = Math.floor(oy * simH);
+    const amp = Math.sin(t * (1.2 + k * 0.4)) * 0.12;
+    const r = 5;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 1 || nx >= simW - 1 || ny < 1 || ny >= simH - 1) continue;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > r) continue;
+        u[I(nx, ny)] += amp * (1 - d / r);
+      }
+    }
+  }
+}
+
+function disturb(normX, normY, strength) {
+  const cx = Math.floor(normX * simW);
+  const cy = Math.floor(normY * simH);
+  const r = 6;
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 1 || nx >= simW - 1 || ny < 1 || ny >= simH - 1) continue;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > r) continue;
+      const falloff = (1 - d / r);
+      u[I(nx, ny)] += strength * falloff * falloff;
+    }
+  }
+}
+
+function initAudio() {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.1;
+
+  const comp = audioCtx.createDynamicsCompressor();
+  comp.threshold.value = -20;
+  comp.ratio.value = 6;
+
+  // Simple reverb via convolver
+  const revLen = audioCtx.sampleRate * 2;
+  const revBuf = audioCtx.createBuffer(2, revLen, audioCtx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = revBuf.getChannelData(ch);
+    for (let i = 0; i < revLen; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (revLen * 0.25));
+    }
+  }
+  const reverb = audioCtx.createConvolver();
+  reverb.buffer = revBuf;
+  const revGain = audioCtx.createGain();
+  revGain.gain.value = 0.35;
+
+  masterGain.connect(comp);
+  comp.connect(audioCtx.destination);
+  comp.connect(reverb);
+  reverb.connect(revGain);
+  revGain.connect(audioCtx.destination);
+
+  for (let i = 0; i < NUM_VOICES; i++) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = i < 3 ? 'sine' : 'triangle';
+    osc.frequency.value = BASE_NOTES[i];
+    gain.gain.value = 0;
+    osc.connect(gain);
+    gain.connect(masterGain);
+    osc.start();
+    voices.push({ osc, gain, base: BASE_NOTES[i] });
+  }
+}
+
+function updateAudio() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const bandW = Math.floor(simW / NUM_VOICES);
+
+  for (let v = 0; v < NUM_VOICES; v++) {
+    let energy = 0;
+    const x0 = v * bandW;
+    const x1 = Math.min(x0 + bandW, simW);
+    let samples = 0;
+
+    for (let y = 1; y < simH - 1; y += 3) {
+      for (let x = x0; x < x1; x += 2) {
+        energy += Math.abs(u[I(x, y)]);
+        samples++;
+      }
+    }
+    if (samples > 0) energy /= samples;
+
+    const voice = voices[v];
+    const freqShift = energy * 180;
+    voice.osc.frequency.setTargetAtTime(voice.base + freqShift, now, 0.12);
+    voice.gain.gain.setTargetAtTime(Math.min(0.12, energy * 2.5), now, 0.08);
+  }
+}
+
+function render() {
+  const imgData = offCtx.createImageData(simW, simH);
+  const px = imgData.data;
+
+  for (let y = 0; y < simH; y++) {
+    for (let x = 0; x < simW; x++) {
+      const i = I(x, y);
+      const val = u[i];
+      const vel = uVel[i];
+      const absV = Math.abs(val);
+      const sign = val >= 0 ? 1 : -1;
+      const absVel = Math.abs(vel);
+
+      let r, g, b;
+
+      if (sign >= 0) {
+        r = 10 + absV * 60;
+        g = 10 + absV * 350;
+        b = 40 + absV * 450;
+      } else {
+        r = 10 + absV * 450;
+        g = 10 + absV * 50;
+        b = 40 + absV * 280;
+      }
+
+      // White shimmer from velocity
+      const shimmer = absVel * 600;
+      r += shimmer;
+      g += shimmer;
+      b += shimmer * 0.85;
+
+      const pi = (y * simW + x) * 4;
+      px[pi]     = Math.min(255, r) | 0;
+      px[pi + 1] = Math.min(255, g) | 0;
+      px[pi + 2] = Math.min(255, b) | 0;
+      px[pi + 3] = 255;
+    }
+  }
+
+  offCtx.putImageData(imgData, 0, 0);
+
+  displayCtx.drawImage(offscreen, 0, 0, displayCanvas.width, displayCanvas.height);
+
+  // Faint source rings on the display canvas
+  const t = frame * 0.004;
+  displayCtx.globalAlpha = 0.12;
+  displayCtx.strokeStyle = '#fff';
+  displayCtx.lineWidth = 1;
+  for (let k = 0; k < 3; k++) {
+    const ph = k * 2.094;
+    const sx = (0.5 + 0.28 * Math.sin(t * 0.6 + ph)) * displayCanvas.width;
+    const sy = (0.5 + 0.28 * Math.cos(t * 0.45 + ph * 1.3)) * displayCanvas.height;
+    const pr = 6 + 3 * Math.sin(t * 2.5 + k);
+    displayCtx.beginPath();
+    displayCtx.arc(sx, sy, pr, 0, Math.PI * 2);
+    displayCtx.stroke();
+  }
+  displayCtx.globalAlpha = 1;
+}
+
+// --- Input ---
+function normPos(clientX, clientY) {
+  return [clientX / window.innerWidth, clientY / window.innerHeight];
+}
+
+function onPointerMove(nx, ny) {
+  const dx = nx - pmxNorm;
+  const dy = ny - pmyNorm;
+  const speed = Math.sqrt(dx * dx + dy * dy);
+  disturb(nx, ny, 0.25 + Math.min(speed * 8, 1.8));
+  pmxNorm = nx;
+  pmyNorm = ny;
+}
+
+displayCanvas.addEventListener('mousedown', (e) => {
+  mouseActive = true;
+  const [nx, ny] = normPos(e.clientX, e.clientY);
+  mxNorm = pmxNorm = nx;
+  myNorm = pmyNorm = ny;
+  fadeHint();
+});
+displayCanvas.addEventListener('mouseup', () => { mouseActive = false; });
+displayCanvas.addEventListener('mousemove', (e) => {
+  const [nx, ny] = normPos(e.clientX, e.clientY);
+  mxNorm = nx; myNorm = ny;
+  if (mouseActive) onPointerMove(nx, ny);
+});
+displayCanvas.addEventListener('touchstart', (e) => {
+  e.preventDefault(); mouseActive = true;
+  const [nx, ny] = normPos(e.touches[0].clientX, e.touches[0].clientY);
+  mxNorm = pmxNorm = nx; myNorm = pmyNorm = ny;
+  fadeHint();
+}, { passive: false });
+displayCanvas.addEventListener('touchend', (e) => { e.preventDefault(); mouseActive = false; }, { passive: false });
+displayCanvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const [nx, ny] = normPos(e.touches[0].clientX, e.touches[0].clientY);
+  mxNorm = nx; myNorm = ny;
+  if (mouseActive) onPointerMove(nx, ny);
+}, { passive: false });
+
+let hintFaded = false;
+function fadeHint() {
+  if (!hintFaded) { hintEl.style.opacity = '0'; hintFaded = true; }
+}
+
+// --- Start gate (required for Web Audio) ---
+overlay.addEventListener('click', () => {
+  overlay.style.opacity = '0';
+  setTimeout(() => overlay.style.display = 'none', 800);
+  initAudio();
+  started = true;
+  setTimeout(fadeHint, 7000);
+});
+
+window.addEventListener('resize', resize);
+resize();
+
+function loop() {
+  if (started) {
+    breathe();
+    stepWave();
+    frame++;
+    if (frame % 4 === 0) updateAudio();
+  }
+  render();
+  requestAnimationFrame(loop);
+}
+loop();
+})();
+</script>
+</body>
+</html>

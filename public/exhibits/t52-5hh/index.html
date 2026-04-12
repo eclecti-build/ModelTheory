@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <div class="title">Back and Forth</div>
+        <div class="sub">A small game about telling two structures apart.</div>
+      </div>
+
+      <div class="controls" role="group" aria-label="Game controls">
+        <label class="field">
+          <span class="lab">Pair</span>
+          <select id="pair">
+            <option value="cycle_path">Cycle vs path</option>
+            <option value="claw_triangle">Claw vs triangle</option>
+            <option value="two_triangles_triangle_path">Two triangles vs triangle plus path</option>
+            <option value="random">Random vs random</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span class="lab">Size</span>
+          <input id="n" type="range" min="5" max="11" step="1" value="7" />
+        </label>
+
+        <label class="field">
+          <span class="lab">Rounds</span>
+          <input id="r" type="range" min="1" max="7" step="1" value="4" />
+        </label>
+
+        <button id="new" type="button">New game</button>
+        <button id="undo" type="button">Undo</button>
+      </div>
+    </header>
+
+    <main class="stage" aria-label="Play area">
+      <section class="pane">
+        <div class="paneTop">
+          <div class="paneTitle">Left structure</div>
+          <div class="paneHint">Click a node to play a move.</div>
+        </div>
+        <svg id="left" class="graph" viewBox="0 0 1000 700" role="img" aria-label="Left graph"></svg>
+      </section>
+
+      <section class="center">
+        <div class="card">
+          <div class="cardTitle">How to play</div>
+          <p class="cardText">
+            You are Spoiler. Each round, pick a node on either side. Duplicator answers on the other
+            side. If the picked nodes stop matching as a partial isomorphism (equalities and
+            adjacencies), you win.
+          </p>
+          <p class="cardText">
+            If Duplicator survives all rounds, you lose. This bot is greedy, not perfect.
+          </p>
+        </div>
+
+        <div class="card" id="statusCard" aria-live="polite">
+          <div class="cardTitle">Status</div>
+          <div id="status" class="status">New game ready.</div>
+          <div class="meta">
+            <div><span class="k">Round</span> <span id="round">0</span>/<span id="roundMax">4</span></div>
+            <div><span class="k">Condition</span> <span id="cond">partial isomorphism</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="cardTitle">Pebbles</div>
+          <div id="pairs" class="pairs" aria-label="Pebble pairs list"></div>
+          <div class="small">
+            Tip: picking the same node again forces Duplicator to match it.
+          </div>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="paneTop">
+          <div class="paneTitle">Right structure</div>
+          <div class="paneHint">Try the other side too.</div>
+        </div>
+        <svg id="right" class="graph" viewBox="0 0 1000 700" role="img" aria-label="Right graph"></svg>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="footText">
+        This runs in a sandbox. No popups, no navigation, no network needed.
+      </div>
+    </footer>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

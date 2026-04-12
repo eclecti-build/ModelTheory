@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #1a1a1a;
+    overflow: hidden;
+    cursor: crosshair;
+    font-family: 'Courier New', Courier, monospace;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #depth-indicator {
+    position: fixed;
+    bottom: 16px;
+    right: 20px;
+    color: rgba(255,255,255,0.2);
+    font-size: 11px;
+    font-family: 'Courier New', monospace;
+    pointer-events: none;
+    user-select: none;
+    transition: color 0.5s;
+  }
+  #hint {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: rgba(255,255,255,0.15);
+    font-size: 13px;
+    font-family: 'Courier New', monospace;
+    pointer-events: none;
+    user-select: none;
+    transition: opacity 2s;
+    letter-spacing: 0.5px;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="depth-indicator"></div>
+<div id="hint">move to erode</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const depthEl = document.getElementById('depth-indicator');
+const hintEl = document.getElementById('hint');
+
+const CELL_SIZE = 14;
+const LAYERS = 6;
+const BRUSH_RADIUS = 4;
+
+const layerColors = [
+  { fg: '#8a8a7a', bg: null },
+  { fg: '#a07858', bg: null },
+  { fg: '#7a9a8a', bg: null },
+  { fg: '#9a7a9a', bg: null },
+  { fg: '#6a7a9a', bg: null },
+  { fg: '#1a1a1a', bg: null },
+];
+
+const layerTexts = [
+  // Layer 0: surface - dense, formal, distant
+  [
+    "The committee finds that all records are in order.",
+    "Pursuant to regulation 47b, the matter is closed.",
+    "No further action is required at this time.",
+    "All systems are functioning within normal parameters.",
+    "The quarterly report has been filed accordingly.",
+    "Please refer to the attached documentation.",
+    "This message is for the intended recipient only.",
+    "Your request has been processed successfully.",
+    "Standard operating procedures were followed.",
+    "The inspection revealed no significant findings.",
+    "All personnel have been accounted for.",
+    "The deadline has been extended by fourteen days.",
+    "Performance metrics are within acceptable range.",
+    "The inventory has been reconciled as of today.",
+    "No irregularities were detected during review.",
+  ],
+  // Layer 1: institutional, cracks showing
+  [
+    "We regret to inform you that your application",
+    "has been declined without further explanation.",
+    "The window for appeals closed yesterday.",
+    "Someone must have misplaced the original.",
+    "The signature on file does not match.",
+    "There is no record of your previous visit.",
+    "We cannot verify your claim at this time.",
+    "The error was noted but not corrected.",
+    "Your file was transferred to another office.",
+    "The waiting period begins again from today.",
+    "A correction was issued but never distributed.",
+    "The form you submitted is no longer valid.",
+  ],
+  // Layer 2: personal, overheard
+  [
+    "I kept the letter but never opened it.",
+    "The house looked smaller every time I drove past.",
+    "She said she would call but the phone stayed quiet.",
+    "I found the photo in a book I hadn't touched in years.",
+    "The garden grew wild after they left.",
+    "I recognized the handwriting immediately.",
+    "The chair by the window is still turned to face out.",
+    "Someone left the porch light on.",
+    "The dog still walks to the door at five.",
+    "I almost said something but the moment passed.",
+    "The coffee cup is still on the shelf where he left it.",
+  ],
+  // Layer 3: fragmented, memory dissolving
+  [
+    "her voice in the",
+    "something about tuesday",
+    "the color of the",
+    "I think it was",
+    "or maybe that was",
+    "before the",
+    "after we stopped",
+    "the sound of",
+    "I can't remember if",
+    "was it you who",
+    "the last time I",
+    "somewhere between",
+    "almost like",
+    "it felt like",
+    "but then",
+    "no that's not",
+  ],
+  // Layer 4: single words, drifting
+  [
+    "warm", "gone", "still", "once", "here",
+    "soft", "lost", "home", "wait", "soon",
+    "then", "held", "stay", "dust", "fade",
+    "hush", "rain", "door", "left", "hand",
+    "moth", "salt", "blue", "worn", "kept",
+    "fell", "moss", "bone", "silk", "dusk",
+  ],
+  // Layer 5: nothing (the void)
+  [""],
+];
+
+let cols, rows, grid;
+let mouseX = -1000, mouseY = -1000;
+let totalEroded = 0;
+let totalCells = 0;
+let hintDismissed = false;
+let lastMoveTime = 0;
+
+function buildGrid() {
+  cols = Math.ceil(canvas.width / CELL_SIZE);
+  rows = Math.ceil(canvas.height / CELL_SIZE);
+  totalCells = cols * rows;
+  totalEroded = 0;
+  grid = new Array(cols * rows);
+
+  for (let i = 0; i < grid.length; i++) {
+    const layers = [];
+    for (let l = 0; l < LAYERS; l++) {
+      const texts = layerTexts[l];
+      const txt = texts[Math.floor(Math.random() * texts.length)];
+      const charIndex = Math.floor(Math.random() * Math.max(1, txt.length));
+      layers.push(txt.charAt(charIndex) || ' ');
+    }
+    grid[i] = { layers, currentLayer: 0 };
+  }
+}
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  buildGrid();
+  drawFull();
+}
+
+function drawFull() {
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.font = `${CELL_SIZE - 2}px 'Courier New', monospace`;
+  ctx.textBaseline = 'top';
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const cell = grid[y * cols + x];
+      if (!cell) continue;
+      const layer = cell.currentLayer;
+      if (layer >= LAYERS) continue;
+      const ch = cell.layers[layer];
+      if (ch === ' ' || ch === '') continue;
+
+      const color = layerColors[layer].fg;
+      const wobble = Math.sin((x + y) * 0.3 + layer * 1.7) * 0.3;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.6 + wobble * 0.4;
+      ctx.fillText(ch, x * CELL_SIZE + 1, y * CELL_SIZE + 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function erodeAt(px, py) {
+  const cx = Math.floor(px / CELL_SIZE);
+  const cy = Math.floor(py / CELL_SIZE);
+  let changed = false;
+
+  for (let dy = -BRUSH_RADIUS; dy <= BRUSH_RADIUS; dy++) {
+    for (let dx = -BRUSH_RADIUS; dx <= BRUSH_RADIUS; dx++) {
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > BRUSH_RADIUS) continue;
+
+      const prob = 1 - (dist / BRUSH_RADIUS);
+      if (Math.random() > prob * 0.6) continue;
+
+      const gx = cx + dx;
+      const gy = cy + dy;
+      if (gx < 0 || gx >= cols || gy < 0 || gy >= rows) continue;
+
+      const idx = gy * cols + gx;
+      const cell = grid[idx];
+      if (!cell || cell.currentLayer >= LAYERS - 1) continue;
+
+      cell.currentLayer++;
+      totalEroded++;
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
+function redrawRegion(px, py) {
+  const cx = Math.floor(px / CELL_SIZE);
+  const cy = Math.floor(py / CELL_SIZE);
+  const pad = BRUSH_RADIUS + 1;
+
+  const x0 = Math.max(0, cx - pad);
+  const y0 = Math.max(0, cy - pad);
+  const x1 = Math.min(cols - 1, cx + pad);
+  const y1 = Math.min(rows - 1, cy + pad);
+
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(x0 * CELL_SIZE, y0 * CELL_SIZE, (x1 - x0 + 1) * CELL_SIZE, (y1 - y0 + 1) * CELL_SIZE);
+
+  ctx.font = `${CELL_SIZE - 2}px 'Courier New', monospace`;
+  ctx.textBaseline = 'top';
+
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const cell = grid[y * cols + x];
+      if (!cell) continue;
+      const layer = cell.currentLayer;
+      if (layer >= LAYERS) continue;
+      const ch = cell.layers[layer];
+      if (ch === ' ' || ch === '') continue;
+
+      const color = layerColors[layer].fg;
+      const wobble = Math.sin((x + y) * 0.3 + layer * 1.7) * 0.3;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.6 + wobble * 0.4;
+      ctx.fillText(ch, x * CELL_SIZE + 1, y * CELL_SIZE + 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function updateDepthIndicator() {
+  const percent = Math.min(100, (totalEroded / (totalCells * (LAYERS - 1))) * 100);
+  const layerNames = ['surface', 'institutional', 'personal', 'fragmentary', 'residual', 'void'];
+
+  let dominantLayer = 0;
+  const layerCounts = new Array(LAYERS).fill(0);
+  for (let i = 0; i < grid.length; i++) {
+    layerCounts[grid[i].currentLayer]++;
+  }
+  let maxCount = 0;
+  for (let l = 0; l < LAYERS; l++) {
+    if (layerCounts[l] > maxCount) {
+      maxCount = layerCounts[l];
+      dominantLayer = l;
+    }
+  }
+
+  depthEl.textContent = `depth: ${percent.toFixed(1)}% / ${layerNames[dominantLayer]}`;
+  depthEl.style.color = layerColors[dominantLayer].fg;
+}
+
+function onMove(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+
+  let clientX, clientY;
+  if (e.touches) {
+    clientX = e.touches[0].clientX;
+    clientY = e.touches[0].clientY;
+  } else {
+    clientX = e.clientX;
+    clientY = e.clientY;
+  }
+
+  mouseX = (clientX - rect.left) * scaleX;
+  mouseY = (clientY - rect.top) * scaleY;
+
+  if (!hintDismissed) {
+    hintDismissed = true;
+    hintEl.style.opacity = '0';
+  }
+
+  if (erodeAt(mouseX, mouseY)) {
+    redrawRegion(mouseX, mouseY);
+    updateDepthIndicator();
+  }
+
+  lastMoveTime = Date.now();
+}
+
+canvas.addEventListener('mousemove', onMove);
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  onMove(e);
+}, { passive: false });
+
+window.addEventListener('resize', resize);
+resize();
+
+// Slow ambient erosion at the edges (entropy)
+let ambientFrame = 0;
+function ambientErosion() {
+  ambientFrame++;
+  if (ambientFrame % 8 !== 0) {
+    requestAnimationFrame(ambientErosion);
+    return;
+  }
+
+  const edgeCells = [];
+  for (let i = 0; i < grid.length; i++) {
+    const x = i % cols;
+    const y = Math.floor(i / cols);
+    if (x < 2 || x >= cols - 2 || y < 2 || y >= rows - 2) {
+      if (grid[i].currentLayer < LAYERS - 1) {
+        edgeCells.push(i);
+      }
+    }
+  }
+
+  if (edgeCells.length > 0 && Math.random() < 0.3) {
+    const idx = edgeCells[Math.floor(Math.random() * edgeCells.length)];
+    const cell = grid[idx];
+    cell.currentLayer++;
+    totalEroded++;
+
+    const x = idx % cols;
+    const y = Math.floor(idx / cols);
+
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+
+    const layer = cell.currentLayer;
+    if (layer < LAYERS) {
+      const ch = cell.layers[layer];
+      if (ch !== ' ' && ch !== '') {
+        ctx.font = `${CELL_SIZE - 2}px 'Courier New', monospace`;
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = layerColors[layer].fg;
+        ctx.globalAlpha = 0.6;
+        ctx.fillText(ch, x * CELL_SIZE + 1, y * CELL_SIZE + 1);
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  requestAnimationFrame(ambientErosion);
+}
+ambientErosion();
+</script>
+</body>
+</html>

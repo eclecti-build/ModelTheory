@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kripke Quilt</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="bar">
+        <div class="brand">
+          <div class="title">Kripke Quilt</div>
+          <div class="subtitle">Build a tiny model. Type a formula. See where it holds.</div>
+        </div>
+
+        <div class="panel">
+          <label class="field">
+            <span class="label">Formula</span>
+            <input
+              id="formula"
+              class="input"
+              inputmode="text"
+              autocomplete="off"
+              spellcheck="false"
+              value="[](p -> q) & <>r"
+              aria-describedby="grammar"
+            />
+          </label>
+
+          <div class="row">
+            <button class="chip" type="button" data-preset="[](p -> q) & <>r">necessity and possibility</button>
+            <button class="chip" type="button" data-preset="[]p -> p">T axiom</button>
+            <button class="chip" type="button" data-preset="[]p -> [][]p">4 axiom</button>
+            <button class="chip" type="button" data-preset="<>(p & q) -> (<>p & <>q)">splits</button>
+          </div>
+
+          <div class="row actions">
+            <button id="relRing" class="btn" type="button">Ring edges</button>
+            <button id="relRandom" class="btn" type="button">Random edges</button>
+            <button id="relClear" class="btn" type="button">Clear edges</button>
+            <button id="valRandom" class="btn" type="button">Shuffle truth</button>
+          </div>
+
+          <div id="status" class="status" role="status" aria-live="polite"></div>
+
+          <div id="grammar" class="help">
+            Grammar: atoms <code>p</code> <code>q</code> <code>r</code>, constants <code>T</code> <code>F</code>, negation
+            <code>!</code>, and <code>&</code>, or <code>|</code>, implication <code>-></code>, box <code>[]</code>, diamond
+            <code>&lt;&gt;</code>, parentheses.
+          </div>
+        </div>
+      </header>
+
+      <section class="stage" aria-label="model">
+        <div class="model" id="model">
+          <canvas id="edges" class="edges" aria-hidden="true"></canvas>
+          <div id="grid" class="grid" aria-label="worlds"></div>
+        </div>
+
+        <aside class="side">
+          <div class="sideCard">
+            <div class="sideTitle">How to edit</div>
+            <ul class="sideList">
+              <li>Click a world, then click another world to toggle an arrow.</li>
+              <li>Click <code>p</code>, <code>q</code>, <code>r</code> inside a world to flip truth there.</li>
+              <li>If nothing is highlighted, your formula did not parse.</li>
+            </ul>
+          </div>
+          <div class="sideCard">
+            <div class="sideTitle">What you are seeing</div>
+            <div class="sideText">
+              Each tile is a world. The arrows are the accessibility relation. A tile lights up when the current formula is true
+              in that world under standard Kripke semantics.
+            </div>
+          </div>
+        </aside>
+      </section>
+    </main>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

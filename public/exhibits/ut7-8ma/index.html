@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sigil Pad</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Sigil Pad</div>
+          <div class="sub">Type a short line. It becomes a drawing.</div>
+        </div>
+        <div class="actions">
+          <button id="random" type="button">Random</button>
+          <button id="save" type="button">Save</button>
+          <button id="clearHistory" type="button">Clear</button>
+          <label class="toggle" title="Optional sound on clicks">
+            <input id="sound" type="checkbox" />
+            Sound
+          </label>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel">
+          <label class="label" for="text">Your line</label>
+          <textarea
+            id="text"
+            rows="6"
+            spellcheck="false"
+            placeholder="example: hold a small storm, then let it go"
+          ></textarea>
+          <div class="row">
+            <div class="chip" id="stats">0 strokes</div>
+            <div class="chip" id="seed">seed 0</div>
+          </div>
+
+          <div class="help">
+            Use punctuation if you want more knots. Spaces lift the pen. Your saved lines stay in this browser.
+          </div>
+
+          <div class="label" style="margin-top: 16px">Saved</div>
+          <div id="history" class="history" aria-live="polite"></div>
+        </section>
+
+        <section class="stage" aria-label="Sigil preview">
+          <div class="frame">
+            <svg id="svg" viewBox="0 0 1000 700" role="img" aria-label="Generated sigil">
+              <defs>
+                <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#9ad0ff" stop-opacity="0.95" />
+                  <stop offset="0.45" stop-color="#c6a6ff" stop-opacity="0.85" />
+                  <stop offset="1" stop-color="#8cffc1" stop-opacity="0.80" />
+                </linearGradient>
+                <filter id="soft">
+                  <feGaussianBlur stdDeviation="0.6" result="b" />
+                  <feMerge>
+                    <feMergeNode in="b" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <rect x="0" y="0" width="1000" height="700" fill="#070812" />
+              <g id="draw" filter="url(#soft)"></g>
+              <g id="marks"></g>
+            </svg>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Satisfaction Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Satisfaction Lab">
+      <header class="top">
+        <div class="brand">
+          <div class="name">Satisfaction Lab</div>
+          <div class="tag">Build a tiny world. Ask a question. See where it is true.</div>
+        </div>
+        <div class="topActions">
+          <button id="random" type="button" title="Make a random small world">Random</button>
+          <button id="reset" type="button" title="Start fresh">New</button>
+        </div>
+      </header>
+
+      <section class="content">
+        <aside class="panel" aria-label="Controls">
+          <div class="block">
+            <div class="blockTitle">Build</div>
+            <div class="help">
+              Click empty space to add a node. Drag a node to move it. Click a node to select it.
+              Shift-click another node to toggle an edge.
+            </div>
+            <div class="row">
+              <button id="delNode" type="button" title="Delete selected node">Delete node</button>
+              <button id="clearEdges" type="button" title="Remove all edges">Clear edges</button>
+              <button id="clearAll" type="button" title="Remove all nodes">Clear all</button>
+            </div>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Predicates</div>
+            <div class="help">With a node selected, toggle its tags.</div>
+            <div class="row wrap">
+              <button class="pred" data-pred="Hot" type="button" title="Toggle Hot (key 1)">
+                <span class="swatch hot"></span>Hot
+              </button>
+              <button class="pred" data-pred="Cold" type="button" title="Toggle Cold (key 2)">
+                <span class="swatch cold"></span>Cold
+              </button>
+              <button class="pred" data-pred="Loud" type="button" title="Toggle Loud (key 3)">
+                <span class="swatch loud"></span>Loud
+              </button>
+            </div>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Formula</div>
+            <div class="help">
+              Free variable is <span class="mono">x</span>. Use
+              <span class="mono">exists y.</span> and <span class="mono">forall y.</span>, plus
+              <span class="mono">and</span>, <span class="mono">or</span>, <span class="mono">not</span>.
+              You can also use <span class="mono">-></span> for implication.
+              Predicates: <span class="mono">E(x,y)</span>, <span class="mono">Hot(x)</span>,
+              <span class="mono">Cold(x)</span>, <span class="mono">Loud(x)</span>.
+            </div>
+            <textarea
+              id="formula"
+              spellcheck="false"
+              rows="5"
+              aria-label="Formula input"
+            >exists y. (E(x,y) and Hot(y))</textarea>
+            <div class="row">
+              <button id="check" type="button">Check</button>
+              <button id="examples" type="button" title="Cycle examples">Example</button>
+            </div>
+            <div id="status" class="status" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="block small">
+            <div class="blockTitle">Legend</div>
+            <div class="legend">
+              <div class="li"><span class="dot ok"></span> satisfies formula</div>
+              <div class="li"><span class="dot sel"></span> selected</div>
+              <div class="li"><span class="dot edge"></span> edge</div>
+            </div>
+          </div>
+        </aside>
+
+        <div class="stage" aria-label="World">
+          <canvas id="c" class="canvas" aria-label="Graph canvas"></canvas>
+        </div>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

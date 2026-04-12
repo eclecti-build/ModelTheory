@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What You Were Trying to Remember</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  background: #111;
+  color: #ddd;
+  width: 100%; height: 100%;
+  overflow: hidden;
+  font-family: 'Courier New', Courier, monospace;
+  cursor: crosshair;
+}
+#field {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+}
+.fragment {
+  position: absolute;
+  white-space: pre;
+  line-height: 1.5;
+  font-size: 15px;
+  letter-spacing: 0.5px;
+  user-select: none;
+  transition: opacity 0.3s;
+}
+.fragment .ch {
+  display: inline-block;
+  transition: color 0.4s, opacity 0.5s;
+}
+.fragment .ch.gone {
+  color: #333;
+  opacity: 0.15;
+}
+.fragment .ch.static {
+  animation: flicker 0.08s infinite;
+}
+@keyframes flicker {
+  0% { opacity: 0.05; }
+  50% { opacity: 0.25; }
+  100% { opacity: 0.05; }
+}
+#veil {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: #111;
+  opacity: 0;
+  transition: opacity 8s;
+  pointer-events: none;
+  z-index: 10;
+}
+#whisper {
+  position: fixed;
+  bottom: 20px;
+  width: 100%;
+  text-align: center;
+  color: rgba(255,255,255,0.08);
+  font-size: 12px;
+  z-index: 11;
+  pointer-events: none;
+}
+canvas#noise {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+  opacity: 0.04;
+  z-index: 5;
+  mix-blend-mode: screen;
+}
+</style>
+</head>
+<body>
+<div id="field"></div>
+<canvas id="noise"></canvas>
+<div id="veil"></div>
+<div id="whisper"></div>
+
+<script>
+const fragments = [
+  "The kitchen table had a burn mark\nfrom the summer she forgot\nthe kettle was on.",
+  "His voice on the phone.\nI can almost hear it.\nAlmost.",
+  "We drove somewhere south.\nThe car smelled like oranges.\nOr maybe that was a different trip.",
+  "There was a word she used to say\nwhen she was happy.\nI keep reaching for it.",
+  "The stairs in that house\ncreaked on the third step.\nOr was it the fifth.",
+  "A song was playing.\nSomething about rain.\nI used to know every word.",
+  "Tuesday afternoons.\nWe had a routine.\nI can't remember what it was.",
+  "That photo on the fridge.\nTwo people laughing.\nI don't know who took it.",
+  "The light came through the window\nat a certain angle in March.\nIt made the dust look like snow.",
+  "She wrote me a letter once.\nI kept it in a book.\nI don't remember which book.",
+  "There was a dog.\nBrown, I think.\nIt had a name I loved.",
+  "We argued about something small.\nI won, or maybe I lost.\nIt mattered so much that day.",
+  "A blue door.\nOr green.\nIt was definitely on that street.",
+  "The taste of that thing\nshe made for my birthday.\nSomething with cinnamon."
+];
+
+const field = document.getElementById('field');
+const noiseCanvas = document.getElementById('noise');
+const nCtx = noiseCanvas.getContext('2d');
+const veil = document.getElementById('veil');
+const whisper = document.getElementById('whisper');
+
+let placed = [];
+let mouseX = -1000, mouseY = -1000;
+let totalChars = 0;
+let erodedChars = 0;
+let started = false;
+let elapsed = 0;
+let lastTime = 0;
+
+const RESTORE_RADIUS = 120;
+const ERODE_INTERVAL_START = 800;
+const ERODE_INTERVAL_END = 80;
+const TOTAL_DURATION = 180000;
+
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function placeFragments() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const margin = 40;
+  const selected = shuffleArray(fragments).slice(0, Math.min(9, fragments.length));
+  
+  const cells = [];
+  const gridCols = 3;
+  const gridRows = 3;
+  const cellW = (vw - margin * 2) / gridCols;
+  const cellH = (vh - margin * 2) / gridRows;
+  
+  for (let r = 0; r < gridRows; r++) {
+    for (let c = 0; c < gridCols; c++) {
+      cells.push({
+        x: margin + c * cellW + Math.random() * cellW * 0.3,
+        y: margin + r * cellH + Math.random() * cellH * 0.2
+      });
+    }
+  }
+
+  const shuffledCells = shuffleArray(cells);
+
+  selected.forEach((text, idx) => {
+    const el = document.createElement('div');
+    el.className = 'fragment';
+    
+    const chars = [];
+    for (let i = 0; i < text.length; i++) {
+      const span = document.createElement('span');
+      span.className = 'ch';
+      span.textContent = text[i] === '\n' ? '\n' : text[i];
+      if (text[i] === '\n') {
+        el.appendChild(document.createElement('br'));
+        chars.push(null);
+      } else {
+        el.appendChild(span);
+        chars.push(span);
+        totalChars++;
+      }
+    }
+
+    const pos = shuffledCells[idx % shuffledCells.length];
+    el.style.left = pos.x + 'px';
+    el.style.top = pos.y + 'px';
+    el.style.opacity = 0;
+
+    field.appendChild(el);
+    placed.push({ el, chars: chars.filter(c => c !== null), eroded: new Set() });
+
+    setTimeout(() => {
+      el.style.opacity = 1;
+    }, 500 + idx * 400);
+  });
+}
+
+function getErodeCandidates() {
+  const candidates = [];
+  placed.forEach((frag, fi) => {
+    frag.chars.forEach((span, ci) => {
+      if (!frag.eroded.has(ci)) {
+        candidates.push({ fi, ci, span });
+      }
+    });
+  });
+  return candidates;
+}
+
+function erodeOne() {
+  const candidates = getErodeCandidates();
+  if (candidates.length === 0) return;
+
+  // prefer chars far from mouse
+  candidates.sort((a, b) => {
+    const ra = distToMouse(a.span);
+    const rb = distToMouse(b.span);
+    return rb - ra;
+  });
+
+  const pick = candidates[Math.floor(Math.random() * Math.min(candidates.length, Math.max(3, candidates.length / 3)))];
+  
+  const { fi, ci, span } = pick;
+  placed[fi].eroded.add(ci);
+  erodedChars++;
+
+  const glitchChars = '!@#$%^&*()_+-=[]{}|;:,.<>?/~`0123456789';
+  const original = span.textContent;
+  
+  // brief glitch before disappearing
+  let steps = 3;
+  const glitchInterval = setInterval(() => {
+    if (steps <= 0) {
+      clearInterval(glitchInterval);
+      span.textContent = original;
+      span.classList.add('gone');
+      return;
+    }
+    span.textContent = glitchChars[Math.floor(Math.random() * glitchChars.length)];
+    span.style.color = `hsl(${Math.random() * 360}, 60%, 40%)`;
+    steps--;
+  }, 40);
+}
+
+function restoreNearMouse() {
+  placed.forEach((frag) => {
+    frag.chars.forEach((span, ci) => {
+      if (frag.eroded.has(ci)) {
+        const d = distToMouse(span);
+        if (d < RESTORE_RADIUS) {
+          // temporarily reveal
+          span.classList.remove('gone');
+          span.style.color = '';
+          // but mark a timeout to re-erode if mouse leaves
+          span._restored = true;
+          clearTimeout(span._reErode);
+          span._reErode = setTimeout(() => {
+            if (frag.eroded.has(ci)) {
+              span.classList.add('gone');
+              span._restored = false;
+            }
+          }, 1500);
+        }
+      }
+    });
+  });
+}
+
+function distToMouse(el) {
+  const r = el.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  return Math.hypot(cx - mouseX, cy - mouseY);
+}
+
+function drawNoise() {
+  noiseCanvas.width = window.innerWidth / 3;
+  noiseCanvas.height = window.innerHeight / 3;
+  const img = nCtx.createImageData(noiseCanvas.width, noiseCanvas.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = Math.random() * 255;
+    d[i] = d[i + 1] = d[i + 2] = v;
+    d[i + 3] = 255;
+  }
+  nCtx.putImageData(img, 0, 0);
+}
+
+let noiseFrame = 0;
+function noiseLoop() {
+  noiseFrame++;
+  if (noiseFrame % 3 === 0) drawNoise();
+  requestAnimationFrame(noiseLoop);
+}
+
+let erodeTimer = null;
+function scheduleErode() {
+  const progress = Math.min(elapsed / TOTAL_DURATION, 1);
+  const interval = ERODE_INTERVAL_START + (ERODE_INTERVAL_END - ERODE_INTERVAL_START) * progress * progress;
+  
+  erodeTimer = setTimeout(() => {
+    erodeOne();
+    restoreNearMouse();
+    
+    const erodeRatio = erodedChars / totalChars;
+    
+    if (erodeRatio > 0.6) {
+      noiseCanvas.style.opacity = 0.04 + (erodeRatio - 0.6) * 0.3;
+    }
+    
+    if (erodeRatio > 0.85) {
+      veil.style.opacity = (erodeRatio - 0.85) / 0.15;
+    }
+    
+    if (erodeRatio > 0.95) {
+      whisper.textContent = "it's gone.";
+      whisper.style.color = 'rgba(255,255,255,0.15)';
+    }
+    
+    if (erodedChars < totalChars) {
+      scheduleErode();
+    }
+  }, interval);
+}
+
+function mainLoop(t) {
+  if (!started) { lastTime = t; started = true; }
+  elapsed += t - lastTime;
+  lastTime = t;
+  requestAnimationFrame(mainLoop);
+}
+
+document.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  restoreNearMouse();
+});
+
+document.addEventListener('touchmove', (e) => {
+  if (e.touches.length > 0) {
+    mouseX = e.touches[0].clientX;
+    mouseY = e.touches[0].clientY;
+    restoreNearMouse();
+  }
+});
+
+placeFragments();
+drawNoise();
+noiseLoop();
+requestAnimationFrame(mainLoop);
+
+setTimeout(() => {
+  scheduleErode();
+}, 3000);
+
+window.addEventListener('resize', () => {
+  drawNoise();
+});
+</script>
+</body>
+</html>

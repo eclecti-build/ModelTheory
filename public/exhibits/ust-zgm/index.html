@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a12;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move your cursor to shape the flow</div>
+<script>
+(function () {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H, dpr;
+  let mouse = { x: -9999, y: -9999, active: false };
+  let hasInteracted = false;
+  let time = 0;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Noise functions (simplex-like)
+  const PERM = new Uint8Array(512);
+  const GRAD = [[1,1],[-1,1],[1,-1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]];
+  (function initPerm() {
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) PERM[i] = p[i & 255];
+  })();
+
+  function noise2d(x, y) {
+    const X = Math.floor(x) & 255;
+    const Y = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+
+    const g00 = GRAD[PERM[X + PERM[Y]] & 7];
+    const g10 = GRAD[PERM[X + 1 + PERM[Y]] & 7];
+    const g01 = GRAD[PERM[X + PERM[Y + 1]] & 7];
+    const g11 = GRAD[PERM[X + 1 + PERM[Y + 1]] & 7];
+
+    const d00 = g00[0] * xf + g00[1] * yf;
+    const d10 = g10[0] * (xf - 1) + g10[1] * yf;
+    const d01 = g01[0] * xf + g01[1] * (yf - 1);
+    const d11 = g11[0] * (xf - 1) + g11[1] * (yf - 1);
+
+    const xa = d00 + u * (d10 - d00);
+    const xb = d01 + u * (d11 - d01);
+    return xa + v * (xb - xa);
+  }
+
+  // Color palette: shifting hues from deep blue through teal and soft pink
+  function particleColor(seed, t) {
+    const hue = (220 + seed * 160 + t * 8) % 360;
+    const sat = 55 + seed * 25;
+    const lit = 50 + seed * 20;
+    return `hsla(${hue}, ${sat}%, ${lit}%, `;
+  }
+
+  // Particles
+  const COUNT = 800;
+  const particles = [];
+
+  function spawnParticle(i) {
+    const seed = Math.random();
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: 0,
+      vy: 0,
+      seed: seed,
+      size: 1.2 + seed * 2.5,
+      life: 0,
+      maxLife: 300 + Math.random() * 500,
+      colorFn: particleColor(seed, 0),
+    };
+  }
+
+  for (let i = 0; i < COUNT; i++) {
+    particles.push(spawnParticle(i));
+  }
+
+  // Interaction
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+    mouse.active = true;
+    if (!hasInteracted) {
+      hasInteracted = true;
+      info.classList.add('hidden');
+    }
+  }
+
+  function onPointerLeave() {
+    mouse.active = false;
+  }
+
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerleave', onPointerLeave);
+
+  // Touch
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    if (e.touches.length > 0) {
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = e.touches[0].clientX - rect.left;
+      mouse.y = e.touches[0].clientY - rect.top;
+      mouse.active = true;
+      if (!hasInteracted) {
+        hasInteracted = true;
+        info.classList.add('hidden');
+      }
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', function() {
+    mouse.active = false;
+  });
+
+  // Main loop
+  const NOISE_SCALE = 0.0025;
+  const TIME_SCALE = 0.0004;
+  const FORCE = 1.8;
+  const FRICTION = 0.96;
+  const MOUSE_RADIUS = 180;
+  const MOUSE_FORCE = 0.15;
+
+  function update() {
+    time++;
+    const t = time * TIME_SCALE;
+
+    for (let i = 0; i < COUNT; i++) {
+      const p = particles[i];
+      p.life++;
+
+      if (p.life > p.maxLife || p.x < -50 || p.x > W + 50 || p.y < -50 || p.y > H + 50) {
+        const np = spawnParticle(i);
+        particles[i] = np;
+        continue;
+      }
+
+      // Flow field from noise
+      const nx = p.x * NOISE_SCALE;
+      const ny = p.y * NOISE_SCALE;
+      const angle = noise2d(nx + t, ny + t * 0.7) * Math.PI * 2;
+
+      p.vx += Math.cos(angle) * FORCE * 0.1;
+      p.vy += Math.sin(angle) * FORCE * 0.1;
+
+      // Second octave for complexity
+      const angle2 = noise2d(nx * 2.3 + t * 1.3, ny * 2.3 - t * 0.5) * Math.PI * 2;
+      p.vx += Math.cos(angle2) * FORCE * 0.04;
+      p.vy += Math.sin(angle2) * FORCE * 0.04;
+
+      // Mouse influence
+      if (mouse.active) {
+        const dx = mouse.x - p.x;
+        const dy = mouse.y - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < MOUSE_RADIUS && dist > 1) {
+          const strength = (1 - dist / MOUSE_RADIUS) * MOUSE_FORCE;
+          // Swirl around cursor
+          p.vx += (-dy / dist) * strength * 3;
+          p.vy += (dx / dist) * strength * 3;
+          // Slight attraction
+          p.vx += (dx / dist) * strength * 0.5;
+          p.vy += (dy / dist) * strength * 0.5;
+        }
+      }
+
+      p.vx *= FRICTION;
+      p.vy *= FRICTION;
+      p.x += p.vx;
+      p.y += p.vy;
+
+      p.colorFn = particleColor(p.seed, time * 0.005);
+    }
+  }
+
+  function draw() {
+    // Fade trail
+    ctx.fillStyle = 'rgba(10, 10, 18, 0.08)';
+    ctx.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < COUNT; i++) {
+      const p = particles[i];
+      const fadeIn = Math.min(p.life / 40, 1);
+      const fadeOut = Math.max(1 - (p.life - p.maxLife + 60) / 60, 0);
+      const alpha = fadeIn * fadeOut * 0.7;
+
+      if (alpha <= 0) continue;
+
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const stretch = Math.min(speed * 1.5, 6);
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+
+      if (speed > 0.3) {
+        ctx.rotate(Math.atan2(p.vy, p.vx));
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size + stretch, p.size * 0.6, 0, 0, Math.PI * 2);
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+      }
+
+      ctx.fillStyle = p.colorFn + alpha + ')';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Subtle glow layer for brighter particles near mouse
+    if (mouse.active) {
+      for (let i = 0; i < COUNT; i++) {
+        const p = particles[i];
+        const dx = mouse.x - p.x;
+        const dy = mouse.y - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < MOUSE_RADIUS * 0.6) {
+          const glow = (1 - dist / (MOUSE_RADIUS * 0.6)) * 0.15;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * 3, 0, Math.PI * 2);
+          ctx.fillStyle = p.colorFn + glow + ')';
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // Clear canvas initially
+  ctx.fillStyle = '#0a0a12';
+  ctx.fillRect(0, 0, W, H);
+
+  // Hide hint after 6 seconds regardless
+  setTimeout(function() {
+    info.classList.add('hidden');
+  }, 6000);
+
+  loop();
+})();
+</script>
+</body>
+</html>

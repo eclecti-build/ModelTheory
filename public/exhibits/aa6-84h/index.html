@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Model Checker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Tiny Model Checker</div>
+          <div class="subtitle">
+            Build a finite structure with one relation, then see which sentences are true.
+          </div>
+        </div>
+        <div class="topActions">
+          <button class="btn" id="btnRandom" type="button">Random</button>
+          <button class="btn" id="btnClear" type="button">Clear</button>
+          <button class="btn" id="btnCycle" type="button">Cycle</button>
+          <button class="btn" id="btnOrder" type="button">Order</button>
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="panel graphPanel" aria-label="Graph editor">
+          <div class="panelHeader">
+            <div class="panelTitle">Graph</div>
+            <div class="panelHint" id="graphHint">
+              Click a node, then click another node to toggle an arrow.
+            </div>
+          </div>
+
+          <div class="graphWrap">
+            <canvas id="graph" aria-label="Relation graph" role="img"></canvas>
+            <div class="graphLegend" aria-hidden="true">
+              <div class="chip"><span class="dot dotA"></span> selected</div>
+              <div class="chip"><span class="dot dotB"></span> witness</div>
+              <div class="chip"><span class="dot dotC"></span> counterexample</div>
+            </div>
+          </div>
+
+          <div class="controls">
+            <div class="control">
+              <label class="label" for="nRange">Universe size</label>
+              <div class="row">
+                <input id="nRange" type="range" min="2" max="9" step="1" />
+                <div class="pill" id="nValue">?</div>
+              </div>
+            </div>
+            <div class="control">
+              <div class="label">Quick edge toggles</div>
+              <div class="row wrap">
+                <button class="btn btnSmall" id="btnComplete" type="button">Complete</button>
+                <button class="btn btnSmall" id="btnNoLoops" type="button">No loops</button>
+                <button class="btn btnSmall" id="btnLoops" type="button">Loops</button>
+                <button class="btn btnSmall" id="btnSym" type="button">Make symmetric</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel matrixPanel" aria-label="Relation matrix editor">
+          <div class="panelHeader">
+            <div class="panelTitle">Matrix</div>
+            <div class="panelHint">
+              Rows are “from”, columns are “to”. Click cells to toggle R(x,y).
+            </div>
+          </div>
+          <div class="matrixWrap" id="matrixWrap">
+            <div class="matrix" id="matrix" role="grid" aria-label="Relation matrix"></div>
+          </div>
+        </section>
+
+        <section class="panel resultsPanel" aria-label="Sentence results">
+          <div class="panelHeader">
+            <div class="panelTitle">Sentences</div>
+            <div class="panelHint">
+              Hover a sentence to highlight a witness or counterexample in the graph.
+            </div>
+          </div>
+
+          <div class="results" id="results" aria-live="polite"></div>
+
+          <details class="about">
+            <summary>What is this doing?</summary>
+            <div class="aboutBody">
+              <p>
+                The universe is a small set of elements. The only symbol is a binary relation
+                R. You edit the truth table of R, and the app checks a handful of first-order
+                sentences by brute force.
+              </p>
+              <p>
+                Nothing here is deep. It is just a way to get a feel for how a sentence can be
+                true in one structure and false in another.
+              </p>
+              <p class="muted">
+                Tip: “Order” makes a simple partial order. “Cycle” makes a directed cycle.
+              </p>
+            </div>
+          </details>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="muted">
+          Stored locally in your browser. No network needed after the first load.
+        </div>
+        <div class="muted">
+          Keyboard: Esc clears selection, Space toggles loop on selected node.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

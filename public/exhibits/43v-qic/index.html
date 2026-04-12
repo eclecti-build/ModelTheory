@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Structures Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="title">Tiny Structures Lab</div>
+          <div class="subtitle">Click to build a small structure. Watch sentences flip between true and false.</div>
+        </div>
+        <div class="top-actions">
+          <button id="btnReset" class="btn" type="button">Reset</button>
+          <button id="btnExample" class="btn btn-secondary" type="button">Example</button>
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="panel panel-left" aria-label="Controls">
+          <div class="card">
+            <div class="card-title">Domain</div>
+            <div class="row">
+              <label class="label" for="size">Size</label>
+              <input id="size" type="range" min="1" max="9" step="1" value="5" />
+              <div class="pill"><span id="sizeVal">5</span></div>
+            </div>
+            <div class="row">
+              <button id="btnClearP" class="btn btn-secondary" type="button">Clear P</button>
+              <button id="btnClearR" class="btn btn-secondary" type="button">Clear R</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Edit mode</div>
+            <div class="segmented" role="tablist" aria-label="Edit mode">
+              <button class="seg" id="modePredicate" type="button" aria-pressed="true">Toggle P</button>
+              <button class="seg" id="modeEdge" type="button" aria-pressed="false">Toggle R</button>
+              <button class="seg" id="modeA" type="button" aria-pressed="false">Set a</button>
+              <button class="seg" id="modeB" type="button" aria-pressed="false">Set b</button>
+            </div>
+            <div class="hint" id="modeHint">
+              Click a point to toggle membership in P.
+            </div>
+            <div class="micro">
+              <div><span class="chip chip-p">P</span> is a unary predicate (a property).</div>
+              <div><span class="chip chip-r">R</span> is a directed relation (arrows).</div>
+              <div><span class="chip chip-a">a</span> and <span class="chip chip-b">b</span> are named elements.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Sentences</div>
+            <div class="sentences" id="sentences"></div>
+            <div class="footnote">
+              These are first-order sentences about P, R, a, and b. They update live as you edit.
+            </div>
+          </div>
+        </section>
+
+        <section class="panel panel-right" aria-label="Structure view">
+          <div class="stage">
+            <div class="stage-head">
+              <div class="stage-title">Structure</div>
+              <div class="stage-meta">
+                <span class="mini"><span class="mini-dot dot-p"></span>P count: <span id="pCount">0</span></span>
+                <span class="mini"><span class="mini-dot dot-r"></span>R edges: <span id="rCount">0</span></span>
+              </div>
+            </div>
+            <div class="canvas-wrap" id="canvasWrap">
+              <svg id="svg" class="canvas" role="img" aria-label="Finite structure visualization"></svg>
+              <div class="statusline" id="statusline" aria-live="polite"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

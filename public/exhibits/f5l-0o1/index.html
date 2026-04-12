@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pocket Observatory</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Pocket Observatory</div>
+          <div class="subtitle">Drag to bend the sky. Tap to pin a point.</div>
+        </div>
+
+        <div class="controls" aria-label="Controls">
+          <label class="ctl">
+            <span class="ctlLabel">Density</span>
+            <input id="density" type="range" min="0" max="100" value="55" />
+          </label>
+
+          <label class="ctl">
+            <span class="ctlLabel">Drift</span>
+            <input id="drift" type="range" min="0" max="100" value="40" />
+          </label>
+
+          <button class="btn" id="shuffle" type="button">New sky</button>
+          <button class="btn" id="clear" type="button">Clear pins</button>
+
+          <label class="toggle ctl">
+            <span class="ctlLabel">Trails</span>
+            <input id="trails" type="checkbox" checked />
+          </label>
+        </div>
+      </header>
+
+      <main class="stage" aria-label="Interactive sky canvas">
+        <canvas id="sky" aria-label="Sky" role="img"></canvas>
+        <div class="hud" aria-hidden="true">
+          <div class="hint" id="hint">
+            Drag to pull. Tap to pin. Press H for help.
+          </div>
+        </div>
+
+        <div class="help" id="help" hidden>
+          <div class="helpCard" role="dialog" aria-modal="true" aria-label="Help">
+            <div class="helpTitle">How it works</div>
+            <ul class="helpList">
+              <li><b>Drag</b> anywhere to create a pull, stars curve toward you.</li>
+              <li><b>Tap</b> to place a pin, nearby stars connect into a small shape.</li>
+              <li><b>New sky</b> resets the star field, pins stay unless cleared.</li>
+              <li><b>Trails</b> keeps faint motion lines. Turn it off for crisp dots.</li>
+            </ul>
+            <div class="helpActions">
+              <button class="btn primary" id="closeHelp" type="button">Close</button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer class="bottom">
+        <div class="status" id="status" aria-live="polite"></div>
+        <div class="fineprint">Nothing leaves this frame. Settings save locally.</div>
+      </footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

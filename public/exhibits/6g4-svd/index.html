@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Relation Wind</title>
+    <meta
+      name="description"
+      content="Drag points, tune the relation, and watch a few simple sentences flip true or false."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Relation Wind">
+      <canvas id="c" aria-label="Structure canvas"></canvas>
+
+      <section class="panel" aria-label="Controls and readout">
+        <header class="panel__header">
+          <div class="panel__title">Relation Wind</div>
+          <button id="togglePanel" class="btn btn--ghost" type="button" aria-expanded="true">
+            Hide
+          </button>
+        </header>
+
+        <div id="panelBody" class="panel__body">
+          <p class="hint">
+            Click to add a point. Drag to move. Shift-click adds without selecting.
+          </p>
+
+          <div class="row">
+            <button id="randomize" class="btn" type="button">Random</button>
+            <button id="add10" class="btn" type="button">Add 10</button>
+            <button id="clear" class="btn btn--danger" type="button">Clear</button>
+          </div>
+
+          <div class="field">
+            <div class="field__label">
+              <span>Radius</span>
+              <span class="field__value" id="radiusValue"></span>
+            </div>
+            <input id="radius" type="range" min="20" max="240" step="1" value="110" />
+          </div>
+
+          <div class="field">
+            <div class="field__label">
+              <span>Wind</span>
+              <span class="field__value" id="windValue"></span>
+            </div>
+            <input id="wind" type="range" min="0" max="360" step="1" value="35" />
+          </div>
+
+          <div class="row row--wrap">
+            <label class="chip">
+              <input id="directed" type="checkbox" checked />
+              <span>Directed</span>
+            </label>
+            <label class="chip">
+              <input id="showEdges" type="checkbox" checked />
+              <span>Edges</span>
+            </label>
+            <label class="chip">
+              <input id="drift" type="checkbox" />
+              <span>Drift</span>
+            </label>
+          </div>
+
+          <div class="stats" aria-label="Structure stats">
+            <div class="stat">
+              <div class="stat__k">Points</div>
+              <div class="stat__v" id="nValue">0</div>
+            </div>
+            <div class="stat">
+              <div class="stat__k">Edges</div>
+              <div class="stat__v" id="mValue">0</div>
+            </div>
+          </div>
+
+          <h2 class="subhead">A few sentences</h2>
+          <div id="sentences" class="sentences" role="list"></div>
+
+          <div class="keys">
+            <div class="keys__title">Keys</div>
+            <div class="keys__grid">
+              <div><kbd>R</kbd> random</div>
+              <div><kbd>C</kbd> clear</div>
+              <div><kbd>E</kbd> edges</div>
+              <div><kbd>D</kbd> directed</div>
+              <div><kbd>Space</kbd> pause</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="toast" class="toast" aria-live="polite"></div>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

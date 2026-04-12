@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trying to Remember</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #0a0a0f;
+    font-family: 'Caveat', cursive, sans-serif;
+    cursor: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+  #hint {
+    position: fixed;
+    bottom: 24px;
+    left: 0; right: 0;
+    text-align: center;
+    color: rgba(180,170,160,0.35);
+    font-size: 13px;
+    font-family: sans-serif;
+    letter-spacing: 0.4px;
+    pointer-events: none;
+    transition: opacity 3s;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">move to remember</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+const noiseCanvas = document.createElement('canvas');
+const noiseCtx = noiseCanvas.getContext('2d');
+const NOISE_SCALE = 4;
+
+let W, H, nW, nH;
+let mouse = { x: -9999, y: -9999, active: false };
+let lastMoveTime = 0;
+let clarityLevel = 0;
+let frameCount = 0;
+
+const FRAGMENTS = [
+  "the kitchen light was on",
+  "I think it was Tuesday",
+  "she said something about the rain",
+  "we walked until the road ended",
+  "the dog was still young then",
+  "I can almost hear the song",
+  "his hands were always warm",
+  "the window was open that night",
+  "we never went back",
+  "it smelled like cut grass",
+  "the letter said",
+  "three knocks on the door",
+  "the color of the sky that morning",
+  "a voice from the other room",
+  "I was holding something",
+  "the stairs creaked on the third step",
+  "someone was laughing",
+  "the water was cold",
+  "there were birds",
+  "I woke up and it was gone",
+  "the last time I saw the house",
+  "the phone rang twice",
+  "I think she was wearing blue",
+  "it was the year everything changed",
+  "we sat on the floor",
+  "nobody said goodbye",
+  "the sound of the train",
+  "the bread was still warm",
+  "the clock had stopped",
+  "I remember the shape of the leaves",
+  "there was a photograph",
+  "the first snow",
+  "it was quieter than I expected",
+  "I could see the ocean from there",
+  "we counted the stars",
+  "a name I keep forgetting",
+  "the taste of something sweet",
+  "the door was already open",
+  "I was halfway through a sentence",
+  "the room was already empty",
+  "I left the book open",
+  "the porch light flickered",
+  "we didn't say anything for a while",
+  "the curtains moved",
+  "someone had been there",
+  "the road looked different at night",
+  "I keep confusing the years",
+  "the garden was overgrown",
+  "there was music from somewhere",
+];
+
+class Drift {
+  constructor(scatter) {
+    this.text = FRAGMENTS[Math.floor(Math.random() * FRAGMENTS.length)];
+    this.fontSize = 18 + Math.random() * 18;
+    this.x = Math.random() * W;
+    this.y = scatter ? Math.random() * H : -40 - Math.random() * 200;
+    this.vx = (Math.random() - 0.5) * 0.12;
+    this.vy = 0.15 + Math.random() * 0.25;
+    this.rotation = (Math.random() - 0.5) * 0.06;
+    this.age = 0;
+    this.maxAge = 700 + Math.random() * 500;
+    this.ghostAlpha = 0.025 + Math.random() * 0.025;
+    if (scatter) this.age = Math.random() * this.maxAge * 0.6;
+  }
+
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    this.age++;
+    if (this.age > this.maxAge || this.y > H + 60) {
+      return false;
+    }
+    return true;
+  }
+
+  draw(ctx, mx, my, clar) {
+    const dx = this.x - mx;
+    const dy = this.y - my;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const R = 130;
+
+    const fadeIn = Math.min(1, this.age / 80);
+    const fadeOut = Math.min(1, (this.maxAge - this.age) / 100);
+    const life = fadeIn * fadeOut;
+
+    let alpha, r, g, b;
+
+    if (dist < R && clar > 0.05) {
+      const prox = 1 - dist / R;
+      const reveal = prox * prox * clar;
+      alpha = this.ghostAlpha + reveal * 0.78;
+      r = 210 + reveal * 45;
+      g = 195 + reveal * 40;
+      b = 165 + reveal * 20;
+    } else {
+      alpha = this.ghostAlpha;
+      r = 90; g = 85; b = 80;
+    }
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rotation);
+    ctx.font = `${this.fontSize}px 'Caveat', cursive, sans-serif`;
+    ctx.fillStyle = `rgba(${r|0},${g|0},${b|0},${alpha * life})`;
+    ctx.fillText(this.text, 0, 0);
+    ctx.restore();
+  }
+}
+
+let drifts = [];
+
+function spawnDrifts(scatter) {
+  const count = Math.max(20, Math.floor((W * H) / 30000));
+  for (let i = drifts.length; i < count; i++) {
+    drifts.push(new Drift(scatter));
+  }
+}
+
+function renderNoise() {
+  const img = noiseCtx.createImageData(nW, nH);
+  const d = img.data;
+  const mx = mouse.x / NOISE_SCALE;
+  const my = mouse.y / NOISE_SCALE;
+  const R = 150 / NOISE_SCALE;
+  const active = mouse.active && clarityLevel > 0.02;
+
+  for (let i = 0; i < d.length; i += 4) {
+    const idx = i >> 2;
+    const px = idx % nW;
+    const py = (idx / nW) | 0;
+
+    let clarity = 0;
+    if (active) {
+      const ddx = px - mx;
+      const ddy = py - my;
+      const dist = Math.sqrt(ddx * ddx + ddy * ddy);
+      if (dist < R) {
+        clarity = 1 - dist / R;
+        clarity *= clarity * clarityLevel;
+      }
+    }
+
+    const n = Math.random();
+    const grain = n * (1 - clarity * 0.88);
+
+    d[i]     = 10 + grain * (14 - clarity * 11) + clarity * 10;
+    d[i + 1] = 10 + grain * (13 - clarity * 10) + clarity * 7;
+    d[i + 2] = 15 + grain * (16 - clarity * 13) + clarity * 4;
+    d[i + 3] = 255;
+  }
+
+  noiseCtx.putImageData(img, 0, 0);
+}
+
+function drawGlow() {
+  if (!mouse.active || clarityLevel < 0.05) return;
+  const grad = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, 180);
+  grad.addColorStop(0, `rgba(45, 38, 28, ${clarityLevel * 0.14})`);
+  grad.addColorStop(0.4, `rgba(30, 26, 20, ${clarityLevel * 0.07})`);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawCursor() {
+  if (!mouse.active || clarityLevel < 0.1) return;
+
+  const a = clarityLevel * 0.08;
+  ctx.strokeStyle = `rgba(170, 155, 130, ${a})`;
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.arc(mouse.x, mouse.y, 130, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const inner = clarityLevel * 0.15;
+  ctx.strokeStyle = `rgba(200, 185, 155, ${inner})`;
+  ctx.lineWidth = 0.3;
+  ctx.beginPath();
+  ctx.arc(mouse.x, mouse.y, 3, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  nW = Math.ceil(W / NOISE_SCALE);
+  nH = Math.ceil(H / NOISE_SCALE);
+  noiseCanvas.width = nW;
+  noiseCanvas.height = nH;
+  ctx.imageSmoothingEnabled = false;
+  drifts = [];
+  spawnDrifts(true);
+}
+
+function loop() {
+  const now = performance.now();
+  frameCount++;
+
+  if (mouse.active && now - lastMoveTime < 2500) {
+    clarityLevel = Math.min(1, clarityLevel + 0.025);
+  } else {
+    clarityLevel = Math.max(0, clarityLevel - 0.006);
+    if (clarityLevel < 0.005) mouse.active = false;
+  }
+
+  renderNoise();
+  ctx.drawImage(noiseCanvas, 0, 0, W, H);
+  drawGlow();
+
+  for (let i = drifts.length - 1; i >= 0; i--) {
+    if (!drifts[i].update()) {
+      drifts.splice(i, 1);
+    }
+  }
+  spawnDrifts(false);
+
+  for (const d of drifts) {
+    d.draw(ctx, mouse.x, mouse.y, clarityLevel);
+  }
+
+  drawCursor();
+
+  if (now > 7000 && hint.style.opacity !== '0') {
+    hint.style.opacity = '0';
+  }
+
+  requestAnimationFrame(loop);
+}
+
+function onMove(x, y) {
+  mouse.x = x;
+  mouse.y = y;
+  mouse.active = true;
+  lastMoveTime = performance.now();
+}
+
+canvas.addEventListener('mousemove', e => onMove(e.clientX, e.clientY));
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  onMove(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  onMove(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+canvas.addEventListener('touchend', () => {
+  lastMoveTime = performance.now() - 2000;
+});
+canvas.addEventListener('mouseleave', () => {
+  lastMoveTime = performance.now() - 2000;
+});
+
+window.addEventListener('resize', resize);
+resize();
+loop();
+</script>
+</body>
+</html>

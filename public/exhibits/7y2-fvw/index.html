@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tape Loop Desk</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Tape Loop Desk">
+      <div class="topbar">
+        <div class="title">
+          <div class="title__name">Tape Loop Desk</div>
+          <div class="title__hint">Drag A and B, then cut. Move your pointer to change speed.</div>
+        </div>
+
+        <div class="actions">
+          <button class="btn" id="audioBtn" type="button">Enable sound</button>
+          <button class="btn btn--ghost" id="cutBtn" type="button">Cut</button>
+          <button class="btn btn--ghost" id="undoBtn" type="button">Undo</button>
+          <button class="btn btn--ghost" id="binBtn" type="button">Bin</button>
+          <button class="btn btn--ghost" id="newBtn" type="button">New tape</button>
+        </div>
+      </div>
+
+      <div class="stage" id="stage">
+        <svg
+          id="svg"
+          class="svg"
+          viewBox="0 0 1000 650"
+          role="img"
+          aria-label="A loop of text moves like tape. Two markers set splice points."
+        >
+          <defs>
+            <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="3" result="b" />
+              <feColorMatrix
+                in="b"
+                type="matrix"
+                values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 12 -3"
+                result="c"
+              />
+              <feMerge>
+                <feMergeNode in="c" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          <rect x="0" y="0" width="1000" height="650" class="bg" />
+
+          <g id="desk">
+            <path id="track" class="track" />
+            <path id="tapeFill" class="tapeFill" />
+            <path id="headLine" class="headLine" />
+            <circle id="headDot" class="headDot" r="5" />
+          </g>
+
+          <g id="tokens" filter="url(#glow)"></g>
+
+          <g id="markers">
+            <g id="markerA" class="marker" tabindex="0" role="button" aria-label="Marker A">
+              <circle class="marker__dot" r="10" />
+              <text class="marker__label" y="-16">A</text>
+            </g>
+            <g id="markerB" class="marker" tabindex="0" role="button" aria-label="Marker B">
+              <circle class="marker__dot" r="10" />
+              <text class="marker__label" y="-16">B</text>
+            </g>
+          </g>
+        </svg>
+
+        <aside class="panel" id="panel" aria-hidden="true">
+          <div class="panel__head">
+            <div class="panel__title">Bin</div>
+            <button class="btn btn--ghost" id="closePanel" type="button">Close</button>
+          </div>
+          <div class="panel__body" id="binList"></div>
+        </aside>
+      </div>
+
+      <div class="footer" aria-live="polite">
+        <div class="readout">
+          <span class="readout__k">Speed</span>
+          <span class="readout__v" id="speedOut">1.0x</span>
+        </div>
+        <div class="readout">
+          <span class="readout__k">Loop</span>
+          <span class="readout__v" id="loopOut">full</span>
+        </div>
+        <div class="readout">
+          <span class="readout__k">Sound</span>
+          <span class="readout__v" id="soundOut">off</span>
+        </div>
+      </div>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

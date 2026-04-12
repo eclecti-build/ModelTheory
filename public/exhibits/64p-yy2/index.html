@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Finite Worlds</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" role="application" aria-label="Finite Worlds">
+      <header class="top">
+        <div class="brand">
+          <div class="mark" aria-hidden="true"></div>
+          <div class="brandText">
+            <div class="title">Finite Worlds</div>
+            <div class="subtitle">Build a tiny structure. Test a sentence.</div>
+          </div>
+        </div>
+        <div class="status" id="status" aria-live="polite"></div>
+      </header>
+
+      <main class="main">
+        <section class="canvasPanel">
+          <div class="canvasWrap">
+            <canvas id="world" aria-label="World canvas"></canvas>
+          </div>
+          <div class="legend" aria-label="Legend">
+            <div class="legendItem">
+              <span class="chip p" aria-hidden="true">P</span>
+              <span>Left click toggles P</span>
+            </div>
+            <div class="legendItem">
+              <span class="chip q" aria-hidden="true">Q</span>
+              <span>Right click toggles Q</span>
+            </div>
+            <div class="legendItem">
+              <span class="chip r" aria-hidden="true">R</span>
+              <span>Shift click sets edge source, then Shift click a target to toggle R(source, target)</span>
+            </div>
+            <div class="legendItem">
+              <span class="chip drag" aria-hidden="true">↔</span>
+              <span>Drag nodes to rearrange</span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="side">
+          <section class="card">
+            <h2>World</h2>
+            <div class="row">
+              <label for="size">Size</label>
+              <input id="size" type="range" min="2" max="10" value="6" />
+              <div class="mono" id="sizeVal">6</div>
+            </div>
+            <div class="grid2">
+              <button id="randomize">Randomize</button>
+              <button id="clear">Clear</button>
+              <button id="clearEdges">Clear edges</button>
+              <button id="clearMarks">Clear P and Q</button>
+              <button id="setEdgeSource">Set edge source</button>
+              <button id="clearEdgeSource" class="ghost">Clear edge source</button>
+            </div>
+            <div class="note" id="worldNote">
+              Tip: Start small. Size 3 to 6 is easiest to read.
+            </div>
+          </section>
+
+          <section class="card">
+            <h2>Sentence</h2>
+            <div class="row">
+              <label for="preset">Examples</label>
+              <select id="preset" aria-label="Example formulas"></select>
+            </div>
+            <label class="srOnly" for="formula">Formula</label>
+            <textarea
+              id="formula"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              rows="4"
+              placeholder="Example: forall x. exists y. R(x,y) & P(y)"
+            ></textarea>
+            <div class="actions">
+              <button id="check" class="primary">Check</button>
+              <button id="format" class="ghost">Format</button>
+            </div>
+            <details class="help">
+              <summary>Syntax</summary>
+              <div class="helpBody">
+                <div class="mono">
+                  Quantifiers: forall x.  exists y.<br />
+                  Connectives: ~  &amp;  |  -&gt;  &lt;-&gt;<br />
+                  Predicates: P(x)  Q(x)  R(x,y)<br />
+                  Equality: x = y<br />
+                  Parentheses: ( ... )
+                </div>
+              </div>
+            </details>
+          </section>
+
+          <section class="card">
+            <h2>Result</h2>
+            <div class="resultLine">
+              <div id="truthBadge" class="badge neutral">Not checked</div>
+              <div class="mono" id="runtime"></div>
+            </div>
+            <pre id="explain" class="explain" aria-label="Explanation"></pre>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="foot">
+        <div>
+          This is a toy evaluator. It checks by brute force over a finite domain.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

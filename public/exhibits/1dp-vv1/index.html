@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Worlds</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="top__inner">
+        <div>
+          <h1>Tiny Worlds</h1>
+          <p class="sub">
+            Build a small structure. Then ask it a question in first-order logic.
+          </p>
+        </div>
+        <div class="badge" aria-hidden="true">
+          <div class="badge__line">domain</div>
+          <div class="badge__big" id="domainBadge">4</div>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout" role="main">
+      <section class="panel">
+        <h2>World</h2>
+
+        <div class="row">
+          <label class="label" for="domainSize">Domain size</label>
+          <div class="row__grow">
+            <input id="domainSize" type="range" min="1" max="7" step="1" value="4" />
+            <div class="hint">
+              Elements are named <span class="mono">0..n-1</span>.
+            </div>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="card">
+            <div class="card__head">
+              <h3>Unary predicates</h3>
+              <div class="pill mono" title="Available predicate symbols">P, Q</div>
+            </div>
+            <div class="pred">
+              <div class="pred__title">
+                <span class="mono">P(x)</span>
+              </div>
+              <div class="pred__items" id="predP"></div>
+            </div>
+            <div class="pred">
+              <div class="pred__title">
+                <span class="mono">Q(x)</span>
+              </div>
+              <div class="pred__items" id="predQ"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card__head">
+              <h3>Picture</h3>
+              <div class="pill mono" title="Relation shown in the diagram">R</div>
+            </div>
+            <canvas id="viz" class="viz" aria-label="Graph view of relation R"></canvas>
+            <div class="hint">
+              Nodes in <span class="dot dot--p"></span> are in <span class="mono">P</span>.
+              Nodes in <span class="dot dot--q"></span> are in <span class="mono">Q</span>.
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h3>Binary relation</h3>
+            <div class="pill mono" title="Available relation symbol">R(x, y)</div>
+          </div>
+          <div class="hint">
+            Click cells to toggle <span class="mono">R(i, j)</span>.
+          </div>
+          <div class="matrixWrap" id="matrixWrap"></div>
+        </div>
+
+        <div class="actions">
+          <button class="btn" id="randomizeWorld" type="button">Randomize</button>
+          <button class="btn btn--ghost" id="clearWorld" type="button">Clear</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Question</h2>
+
+        <div class="card">
+          <div class="card__head">
+            <h3>Formula</h3>
+            <div class="pill mono">variables: x, y, z</div>
+          </div>
+          <textarea
+            id="formula"
+            class="formula"
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="off"
+            rows="7"
+          >forall x. (P(x) -> exists y. R(x, y) and Q(y))</textarea>
+          <div class="hint">
+            Connectives: <span class="mono">not</span>, <span class="mono">and</span>, <span class="mono">or</span>, <span class="mono">-></span>, <span class="mono"><-></span>.
+            Quantifiers: <span class="mono">forall</span>, <span class="mono">exists</span>. Also supports <span class="mono">∀ ∃ ¬ ∧ ∨ → ↔</span>.
+          </div>
+        </div>
+
+        <div class="actions actions--tight">
+          <button class="btn btn--primary" id="evaluate" type="button">Evaluate</button>
+          <button class="btn btn--ghost" id="format" type="button">Format</button>
+        </div>
+
+        <div class="result" id="result" role="status" aria-live="polite">
+          <div class="result__line">
+            <span class="result__dot" id="resultDot" aria-hidden="true"></span>
+            <span class="result__text" id="resultText">Ready.</span>
+          </div>
+          <pre class="result__detail mono" id="resultDetail"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h3>Examples</h3>
+            <div class="pill mono">click to use</div>
+          </div>
+          <div class="examples" id="examples"></div>
+        </div>
+
+        <footer class="foot">
+          <div class="foot__title">Notes</div>
+          <ul class="foot__list">
+            <li>
+              The signature is fixed: unary <span class="mono">P, Q</span> and binary <span class="mono">R</span>.
+            </li>
+            <li>
+              Only variables are allowed as terms (no function symbols, no constants).
+            </li>
+            <li>
+              Equality is supported: <span class="mono">x = y</span> and <span class="mono">x != y</span>.
+            </li>
+          </ul>
+        </footer>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

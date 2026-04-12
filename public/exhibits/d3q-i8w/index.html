@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Back and Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="Back-and-forth game in two structures">
+      <header class="top">
+        <div>
+          <div class="title">Back and Forth</div>
+          <div class="sub">
+            You are Spoiler. Click a node in either structure. Duplicator answers. Try to break the match.
+          </div>
+        </div>
+        <div class="badge" id="badge" aria-live="polite"></div>
+      </header>
+
+      <section class="controls" aria-label="Game controls">
+        <label class="ctl">
+          <span>Rounds</span>
+          <input id="rounds" type="range" min="1" max="8" step="1" value="4" />
+          <output id="roundsOut">4</output>
+        </label>
+        <label class="ctl">
+          <span>Size</span>
+          <input id="size" type="range" min="4" max="12" step="1" value="7" />
+          <output id="sizeOut">7</output>
+        </label>
+        <label class="ctl">
+          <span>Difficulty</span>
+          <select id="difficulty">
+            <option value="easy">easy</option>
+            <option value="medium" selected>medium</option>
+            <option value="hard">hard</option>
+          </select>
+        </label>
+        <button id="new" type="button">New structures</button>
+        <button id="restart" type="button">Restart match</button>
+      </section>
+
+      <section class="board" aria-label="Two structures and game log">
+        <section class="panel" aria-label="Structure A">
+          <h2>Structure A</h2>
+          <svg id="svgA" role="img" aria-label="Graph for structure A"></svg>
+        </section>
+
+        <section class="center" aria-label="Match status">
+          <div class="card">
+            <div class="kicker">Match</div>
+            <div id="promptLine" class="promptLine"></div>
+            <div id="verdict" class="verdict" aria-live="polite"></div>
+          </div>
+          <div class="card">
+            <div class="kicker">Mapping</div>
+            <ol id="history" class="history"></ol>
+            <div class="note">
+              Duplicator is trying to keep a partial isomorphism. Colors and edges must line up inside the chosen pairs.
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Structure B">
+          <h2>Structure B</h2>
+          <svg id="svgB" role="img" aria-label="Graph for structure B"></svg>
+        </section>
+      </section>
+
+      <footer class="foot">
+        Tip: You can click in A or in B each round. If Duplicator survives all rounds, you did not find a difference.
+      </footer>
+    </main>
+    <script src="./main.js"></script>
+  </body>
+</html>

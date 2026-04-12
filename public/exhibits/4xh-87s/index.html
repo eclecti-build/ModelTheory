@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Countermodel Factory</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <div class="brand">
+          <h1>Countermodel Factory</h1>
+          <p>
+            Pick axioms about a tiny directed graph. Pick a claim. I will try to break the claim by brute force.
+            Small worlds only.
+          </p>
+        </div>
+        <div class="meta" aria-label="run controls">
+          <label class="field">
+            <span>Max size</span>
+            <input id="maxN" type="range" min="1" max="5" value="4" />
+          </label>
+          <button id="run" class="btn" type="button">Search</button>
+          <button id="stop" class="btn ghost" type="button" disabled>Stop</button>
+        </div>
+      </header>
+
+      <section class="grid">
+        <section class="panel">
+          <h2>Axioms</h2>
+          <p class="muted">Axioms must hold. The factory only ships worlds that pass inspection.</p>
+          <div id="axioms" class="checks" role="group" aria-label="axioms"></div>
+
+          <div class="divider"></div>
+
+          <h2>Claim</h2>
+          <p class="muted">We search for a world that satisfies the axioms but makes the claim false.</p>
+          <label class="field">
+            <span>Choose a claim</span>
+            <select id="claim"></select>
+          </label>
+          <details class="details">
+            <summary>Show the claim in symbols</summary>
+            <pre id="claimPretty" class="pretty"></pre>
+          </details>
+        </section>
+
+        <section class="panel stage">
+          <div class="stageTop">
+            <h2>Output</h2>
+            <div id="progress" class="progress" aria-live="polite"></div>
+          </div>
+
+          <div class="vizWrap">
+            <svg id="viz" viewBox="0 0 1000 650" role="img" aria-label="graph visualization">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" class="arrowHead" />
+                </marker>
+                <filter id="glow">
+                  <feGaussianBlur stdDeviation="3.4" result="b" />
+                  <feMerge>
+                    <feMergeNode in="b" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <rect x="0" y="0" width="1000" height="650" class="vizBg" />
+              <g id="edges"></g>
+              <g id="nodes"></g>
+              <g id="labels"></g>
+            </svg>
+          </div>
+
+          <div class="explain">
+            <div class="pillRow">
+              <div class="pill" id="facts"></div>
+              <div class="pill warn" id="breaks"></div>
+            </div>
+            <div class="twoCol">
+              <div>
+                <h3>Adjacency</h3>
+                <div id="matrix" class="matrix" aria-label="adjacency matrix"></div>
+              </div>
+              <div>
+                <h3>Notes</h3>
+                <div id="notes" class="notes"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

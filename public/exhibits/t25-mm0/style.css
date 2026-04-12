@@ -1,0 +1,431 @@
+:root {
+  color-scheme: dark;
+  --bg: #070713;
+  --panel: rgba(14, 16, 38, 0.7);
+  --panel2: rgba(10, 11, 24, 0.88);
+  --stroke: rgba(240, 242, 255, 0.14);
+  --fg: rgba(245, 246, 255, 0.94);
+  --muted: rgba(245, 246, 255, 0.72);
+  --shadow: rgba(0, 0, 0, 0.35);
+
+  --p: #5fffd2;
+  --q: #ff64c8;
+  --r: rgba(200, 210, 255, 0.75);
+  --bad: #ff5a7a;
+  --good: #72ff9a;
+  --warn: #ffd36a;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.95em;
+}
+
+.wrap {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(900px 700px at 18% 10%, rgba(130, 110, 255, 0.18), transparent 58%),
+    radial-gradient(900px 700px at 82% 70%, rgba(108, 255, 207, 0.12), transparent 60%),
+    radial-gradient(900px 700px at 65% 20%, rgba(255, 120, 210, 0.11), transparent 62%),
+    var(--bg);
+}
+
+.top {
+  padding: 16px 16px 10px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.name {
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.92;
+}
+
+.sub {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.35;
+  max-width: 64ch;
+}
+
+.topRight {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.grid {
+  flex: 1;
+  padding: 0 16px 16px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1.25fr 1fr;
+}
+
+@media (max-width: 920px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  border: 1px solid var(--stroke);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 14px 44px var(--shadow);
+  overflow: hidden;
+  backdrop-filter: blur(10px);
+  min-height: 320px;
+}
+
+.cardHead {
+  padding: 12px 12px 10px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cardTitle {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.92;
+  padding-top: 2px;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.tool {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fg);
+  padding: 6px 9px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.tool[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.stage {
+  position: relative;
+  height: min(62vh, 640px);
+  min-height: 340px;
+  background: rgba(3, 4, 14, 0.35);
+}
+
+.svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.edges path {
+  stroke: var(--r);
+  stroke-width: 2.2;
+  fill: none;
+  marker-end: url(#arrow);
+  opacity: 0.9;
+}
+
+#arrow path {
+  fill: var(--r);
+}
+
+.edges path.dim {
+  opacity: 0.25;
+}
+
+.edges path.hot {
+  stroke: rgba(255, 211, 106, 0.95);
+  opacity: 1;
+  filter: url(#soft);
+}
+
+.nodes .node {
+  cursor: pointer;
+}
+
+.nodes circle {
+  fill: rgba(240, 242, 255, 0.08);
+  stroke: rgba(240, 242, 255, 0.28);
+  stroke-width: 2;
+}
+
+.nodes circle.p {
+  fill: rgba(95, 255, 210, 0.16);
+  stroke: rgba(95, 255, 210, 0.62);
+}
+
+.nodes circle.q {
+  stroke: rgba(255, 100, 200, 0.68);
+  stroke-width: 3.2;
+}
+
+.nodes circle.p.q {
+  stroke: rgba(255, 100, 200, 0.68);
+  stroke-width: 3.2;
+}
+
+.nodes circle.sel {
+  filter: url(#soft);
+  stroke: rgba(255, 211, 106, 0.95);
+}
+
+.labels text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 14px;
+  fill: rgba(245, 246, 255, 0.92);
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 4px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.labels text.badge {
+  font-size: 12px;
+  fill: rgba(255, 211, 106, 0.95);
+  stroke: rgba(0, 0, 0, 0.62);
+  stroke-width: 5px;
+}
+
+.status {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(10, 11, 24, 0.7);
+  color: var(--muted);
+  font-size: 12px;
+  max-width: min(64ch, calc(100% - 20px));
+}
+
+.legend {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid rgba(240, 242, 255, 0.3);
+  background: rgba(240, 242, 255, 0.08);
+}
+
+.dot.p {
+  background: rgba(95, 255, 210, 0.16);
+  border-color: rgba(95, 255, 210, 0.62);
+}
+
+.legendText {
+  line-height: 1.35;
+}
+
+.pad {
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.lbl {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.chip {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(245, 246, 255, 0.92);
+  padding: 6px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.ta {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--fg);
+  padding: 10px 12px;
+  outline: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fg);
+  padding: 8px 11px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+
+.btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn.primary {
+  background: rgba(114, 255, 154, 0.14);
+  border-color: rgba(114, 255, 154, 0.25);
+}
+
+.mini {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.out {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(10, 11, 24, 0.55);
+  padding: 10px 12px;
+  min-height: 54px;
+  line-height: 1.45;
+  color: var(--fg);
+}
+
+.out .ok {
+  color: var(--good);
+}
+
+.out .bad {
+  color: var(--bad);
+}
+
+.out .warn {
+  color: var(--warn);
+}
+
+.out .mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+.examples {
+  display: grid;
+  gap: 8px;
+}
+
+.exTitle {
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ex {
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(245, 246, 255, 0.92);
+  padding: 9px 10px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.ex:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.help {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.6);
+  padding: 18px;
+}
+
+.helpCard {
+  width: min(720px, 100%);
+  background: var(--panel2);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  padding: 14px 14px 12px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+}
+
+.helpTitle {
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.92;
+  margin-bottom: 8px;
+}
+
+.help p,
+.help li {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.help ul {
+  margin: 8px 0 10px;
+  padding-left: 18px;
+}
+
+.muted {
+  color: var(--muted);
+}

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Relation Garden</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="shell" aria-label="Relation Garden">
+      <header class="top">
+        <div class="brand">
+          <div class="mark" aria-hidden="true"></div>
+          <div class="words">
+            <div class="title">Relation Garden</div>
+            <div class="subtitle">
+              Click squares to add edges. Watch properties change.
+            </div>
+          </div>
+        </div>
+
+        <div class="controls" role="group" aria-label="Controls">
+          <div class="control">
+            <label for="size">Size</label>
+            <input id="size" type="range" min="2" max="10" value="6" />
+            <output id="sizeOut" for="size">6</output>
+          </div>
+
+          <div class="control">
+            <label for="density">Random</label>
+            <input id="density" type="range" min="0" max="100" value="30" />
+            <output id="densityOut" for="density">30%</output>
+          </div>
+
+          <div class="buttons">
+            <button id="randomize" type="button">Randomize</button>
+            <button id="clear" type="button" class="quiet">Clear</button>
+            <button id="mirror" type="button" class="quiet" title="Make it symmetric">
+              Mirror
+            </button>
+            <button id="closure" type="button" class="quiet" title="Add implied edges">
+              Transitive add
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <section class="grid">
+        <section class="panel" aria-label="Graph view">
+          <div class="panelHead">
+            <div class="panelTitle">Graph</div>
+            <div class="hint">
+              Drag nodes. Shift click on a node, then click another node.
+            </div>
+          </div>
+          <div class="canvasWrap">
+            <canvas id="graph" aria-label="Relation graph"></canvas>
+            <div id="toast" class="toast" aria-live="polite" aria-atomic="true"></div>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Matrix view">
+          <div class="panelHead">
+            <div class="panelTitle">Matrix</div>
+            <div class="hint">Row relates to column.</div>
+          </div>
+          <div id="matrix" class="matrix" role="grid" aria-label="Adjacency matrix"></div>
+        </section>
+
+        <section class="panel wide" aria-label="Properties">
+          <div class="panelHead">
+            <div class="panelTitle">Properties</div>
+            <div class="hint">These are checked on the current relation.</div>
+          </div>
+          <div class="props">
+            <div class="prop" id="p_reflexive"><span class="dot"></span>Reflexive</div>
+            <div class="prop" id="p_irreflexive"><span class="dot"></span>Irreflexive</div>
+            <div class="prop" id="p_symmetric"><span class="dot"></span>Symmetric</div>
+            <div class="prop" id="p_antisymmetric"><span class="dot"></span>Antisymmetric</div>
+            <div class="prop" id="p_transitive"><span class="dot"></span>Transitive</div>
+            <div class="prop" id="p_total"><span class="dot"></span>Total (on distinct pairs)</div>
+            <div class="prop" id="p_equivalence"><span class="dot"></span>Equivalence relation</div>
+            <div class="prop" id="p_partialorder"><span class="dot"></span>Partial order</div>
+          </div>
+
+          <div class="facts">
+            <div class="fact">
+              <div class="factLabel">Edge count</div>
+              <div class="factValue" id="edgeCount">0</div>
+            </div>
+            <div class="fact">
+              <div class="factLabel">Strong groups</div>
+              <div class="factValue" id="sccCount">0</div>
+            </div>
+            <div class="fact">
+              <div class="factLabel">Note</div>
+              <div class="factValue" id="note">
+                Try to make a partial order, then try to break it with one click.
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <footer class="foot">
+        <div class="small">
+          Everything runs locally. Your edits are saved in this tab.
+        </div>
+        <div class="small">
+          Tip: Use the matrix for precision. Use the graph for intuition.
+        </div>
+      </footer>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

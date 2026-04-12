@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #0a0a12;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255,255,255,0.35);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 2s ease;
+}
+#info.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move your mouse or touch to disturb the field</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Flow field
+  const COLS = 80;
+  const ROWS = 60;
+  let field = new Float32Array(COLS * ROWS);
+  let time = 0;
+
+  // Simplex-like noise (value noise with smoothing)
+  const PERM = new Uint8Array(512);
+  const GRAD = new Float32Array(512);
+  (function initNoise() {
+    for (let i = 0; i < 256; i++) {
+      PERM[i] = i;
+    }
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = PERM[i]; PERM[i] = PERM[j]; PERM[j] = tmp;
+    }
+    for (let i = 0; i < 256; i++) {
+      PERM[i + 256] = PERM[i];
+      GRAD[i] = (Math.random() - 0.5) * 2;
+      GRAD[i + 256] = GRAD[i];
+    }
+  })();
+
+  function noise2d(x, y) {
+    const ix = Math.floor(x) & 255;
+    const iy = Math.floor(y) & 255;
+    const fx = x - Math.floor(x);
+    const fy = y - Math.floor(y);
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = PERM[ix + PERM[iy]];
+    const b = PERM[ix + 1 + PERM[iy]];
+    const c = PERM[ix + PERM[iy + 1]];
+    const d = PERM[ix + 1 + PERM[iy + 1]];
+    const va = GRAD[a];
+    const vb = GRAD[b];
+    const vc = GRAD[c];
+    const vd = GRAD[d];
+    return va + ux * (vb - va) + uy * (vc - va) + ux * uy * (va - vb - vc + vd);
+  }
+
+  function fbm(x, y, octaves) {
+    let val = 0, amp = 1, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+      val += noise2d(x * freq, y * freq) * amp;
+      max += amp;
+      amp *= 0.5;
+      freq *= 2;
+    }
+    return val / max;
+  }
+
+  function updateField() {
+    const scale = 0.04;
+    const t = time * 0.3;
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        const n = fbm(col * scale + t, row * scale + t * 0.7, 4);
+        field[row * COLS + col] = n * Math.PI * 4;
+      }
+    }
+  }
+
+  function getFieldAngle(x, y) {
+    const col = Math.min(Math.max(Math.floor((x / W) * COLS), 0), COLS - 1);
+    const row = Math.min(Math.max(Math.floor((y / H) * ROWS), 0), ROWS - 1);
+    return field[row * COLS + col];
+  }
+
+  // Particles
+  const NUM_PARTICLES = 4000;
+  const particles = [];
+
+  function hslStr(h, s, l, a) {
+    return 'hsla(' + (h | 0) + ',' + s + '%,' + l + '%,' + a + ')';
+  }
+
+  class Particle {
+    constructor() {
+      this.reset(true);
+    }
+    reset(initial) {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.vx = 0;
+      this.vy = 0;
+      this.life = Math.random() * 300 + 200;
+      this.maxLife = this.life;
+      this.hue = 200 + Math.random() * 40;
+      this.prevX = this.x;
+      this.prevY = this.y;
+      if (initial) this.life = Math.random() * this.maxLife;
+    }
+    update() {
+      this.prevX = this.x;
+      this.prevY = this.y;
+      const angle = getFieldAngle(this.x, this.y);
+      const fx = Math.cos(angle) * 0.3;
+      const fy = Math.sin(angle) * 0.3;
+
+      // Mouse influence
+      if (mouseActive) {
+        const dx = this.x - mouseX;
+        const dy = this.y - mouseY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const radius = 180;
+        if (dist < radius && dist > 1) {
+          const force = (1 - dist / radius) * 4;
+          this.vx += (dx / dist) * force;
+          this.vy += (dy / dist) * force;
+          this.hue = 320 + Math.random() * 40;
+        }
+      }
+
+      this.vx += fx;
+      this.vy += fy;
+      this.vx *= 0.96;
+      this.vy *= 0.96;
+      this.x += this.vx;
+      this.y += this.vy;
+      this.life--;
+
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      if (speed > 2) {
+        this.hue = 280 + speed * 10;
+      } else {
+        this.hue += (210 - this.hue) * 0.02;
+      }
+
+      if (this.life <= 0 || this.x < -20 || this.x > W + 20 || this.y < -20 || this.y > H + 20) {
+        this.reset(false);
+      }
+    }
+    draw() {
+      const ageFrac = this.life / this.maxLife;
+      const alpha = Math.sin(ageFrac * Math.PI) * 0.6;
+      if (alpha < 0.01) return;
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      const lightness = 50 + speed * 5;
+      ctx.strokeStyle = hslStr(this.hue % 360, 70, Math.min(lightness, 80), alpha);
+      ctx.lineWidth = 0.8 + speed * 0.15;
+      ctx.beginPath();
+      ctx.moveTo(this.prevX, this.prevY);
+      ctx.lineTo(this.x, this.y);
+      ctx.stroke();
+    }
+  }
+
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    particles.push(new Particle());
+  }
+
+  // Mouse / touch
+  let mouseX = W / 2, mouseY = H / 2;
+  let mouseActive = false;
+  let hideTimer = null;
+
+  function onPointerMove(x, y) {
+    mouseX = x;
+    mouseY = y;
+    mouseActive = true;
+    if (!hideTimer) {
+      hideTimer = setTimeout(() => { info.classList.add('hidden'); }, 500);
+    }
+  }
+
+  canvas.addEventListener('mousemove', e => onPointerMove(e.clientX, e.clientY));
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    onPointerMove(t.clientX, t.clientY);
+  }, { passive: false });
+  canvas.addEventListener('mouseleave', () => { mouseActive = false; });
+  canvas.addEventListener('touchend', () => { mouseActive = false; });
+
+  // Render loop
+  const fadeColor = 'rgba(10, 10, 18, 0.06)';
+
+  function frame() {
+    time += 0.005;
+    updateField();
+
+    ctx.fillStyle = fadeColor;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.lineCap = 'round';
+    for (let i = 0; i < NUM_PARTICLES; i++) {
+      particles[i].update();
+      particles[i].draw();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  // First frame: fill background fully
+  ctx.fillStyle = '#0a0a12';
+  ctx.fillRect(0, 0, W, H);
+  frame();
+})();
+</script>
+</body>
+</html>

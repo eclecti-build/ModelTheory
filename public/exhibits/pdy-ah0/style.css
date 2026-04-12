@@ -1,0 +1,93 @@
+:root {
+    --bg-color: #050508;
+    --accent: rgba(255, 230, 150, 0.8);
+    --line: rgba(100, 150, 255, 0.15);
+}
+
+body, html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--bg-color);
+    font-family: monospace;
+    color: rgba(255, 255, 255, 0.4);
+    perspective: 1200px;
+    touch-action: none; /* Prevent scroll on mobile */
+}
+
+#ui {
+    position: absolute;
+    bottom: 30px;
+    left: 30px;
+    z-index: 100;
+    pointer-events: none;
+}
+
+h1 {
+    font-size: 1.2rem;
+    margin: 0 0 5px 0;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+p {
+    font-size: 0.8rem;
+    margin: 0;
+}
+
+.scene {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    transform-style: preserve-3d;
+}
+
+.world {
+    position: relative;
+    transform-style: preserve-3d;
+    transition: transform 0.1s ease-out;
+}
+
+/* The nodes in the structure */
+.node {
+    position: absolute;
+    transform-style: preserve-3d;
+    border: 1px solid var(--line);
+    background: radial-gradient(circle at center, rgba(10, 20, 50, 0.1) 0%, transparent 70%);
+    box-sizing: border-box;
+    transition: opacity 1s, border-color 0.5s;
+}
+
+.node::before, .node::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 100%;
+    height: 100%;
+    border: 1px solid var(--line);
+    transform-style: preserve-3d;
+    box-sizing: border-box;
+    transform: translate(-50%, -50%);
+}
+
+.node::before {
+    transform: translate(-50%, -50%) rotateX(90deg);
+}
+
+.node::after {
+    transform: translate(-50%, -50%) rotateY(90deg);
+}
+
+.node.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 20px var(--accent);
+}
+
+.node.active::before, .node.active::after {
+    border-color: var(--accent);
+}

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Two Boards</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" role="application" aria-label="Two Boards">
+      <header class="bar">
+        <div class="brand">
+          <h1>Two Boards</h1>
+          <p class="sub">
+            Pick a dot on either side. The other side must answer with a dot. Keep the picks consistent.
+          </p>
+        </div>
+        <div class="tools">
+          <div class="tool">
+            <label for="rounds">Rounds</label>
+            <input id="rounds" type="range" min="2" max="10" value="6" />
+            <output id="roundsOut">6</output>
+          </div>
+          <div class="tool toolWide" role="group" aria-label="Responder">
+            <label class="radio">
+              <input type="radio" name="responder" value="auto" checked />
+              Auto answers
+            </label>
+            <label class="radio">
+              <input type="radio" name="responder" value="manual" />
+              I answer
+            </label>
+          </div>
+          <div class="btns">
+            <button id="newSame" type="button">New, maybe same</button>
+            <button id="newDiff" type="button">New, probably not</button>
+            <button id="undo" type="button" disabled>Undo</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="boards" aria-label="Boards">
+        <div class="board">
+          <div class="cap">
+            <h2>Left</h2>
+            <div class="meta">
+              <span class="pill" id="leftMeta">Ready</span>
+            </div>
+          </div>
+          <svg id="leftSvg" class="svg" viewBox="0 0 1000 700" role="img" aria-label="Left graph"></svg>
+        </div>
+
+        <div class="mid" aria-hidden="true">
+          <div class="midLine"></div>
+          <div class="midLine"></div>
+        </div>
+
+        <div class="board">
+          <div class="cap">
+            <h2>Right</h2>
+            <div class="meta">
+              <span class="pill" id="rightMeta">Ready</span>
+            </div>
+          </div>
+          <svg id="rightSvg" class="svg" viewBox="0 0 1000 700" role="img" aria-label="Right graph"></svg>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Status panel">
+        <div class="status">
+          <div class="row">
+            <div class="k">
+              <span class="label">Turn</span>
+              <span class="value" id="turn">0</span>
+              <span class="muted">of</span>
+              <span class="value" id="turnMax">6</span>
+            </div>
+            <div class="k">
+              <span class="label">Next pick</span>
+              <span class="value" id="nextPick">Any side</span>
+            </div>
+            <div class="k">
+              <span class="label">Result</span>
+              <span class="value" id="result">Playing</span>
+            </div>
+          </div>
+          <p class="help" id="help">
+            Click any dot to make a pick. The reply must preserve dot color and the edge pattern among picked dots.
+          </p>
+        </div>
+
+        <div class="history">
+          <div class="histHead">
+            <h3>Pairs</h3>
+            <button id="reset" type="button">Reset game</button>
+          </div>
+          <ol id="pairs" class="pairs" aria-label="Chosen pairs"></ol>
+          <details class="why">
+            <summary>What is being checked?</summary>
+            <div class="whyBody">
+              <p>
+                Each time you pick, a pair is added. A pair is valid when all chosen pairs agree on two facts.
+              </p>
+              <ul>
+                <li>Color matches.</li>
+                <li>Edges among chosen dots match.</li>
+              </ul>
+              <p class="muted">
+                If you survive all rounds, the responder wins.
+              </p>
+            </div>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Small Models</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Small Models</div>
+          <div class="subtitle">A tiny first-order logic sandbox. Finite domain. Editable relations.</div>
+        </div>
+        <div class="topActions">
+          <button id="shuffleBtn" class="btn">Shuffle model</button>
+          <button id="resetBtn" class="btn btnGhost">Reset</button>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="card">
+          <div class="cardHead">
+            <div>
+              <div class="cardTitle">Formula</div>
+              <div class="cardHint">Try a preset, then tweak it.</div>
+            </div>
+            <div class="row">
+              <label class="label">
+                <span>Domain</span>
+                <input id="nInput" class="input" type="number" min="2" max="9" step="1" value="5" />
+              </label>
+              <label class="label">
+                <span>Preset</span>
+                <select id="presetSelect" class="select"></select>
+              </label>
+            </div>
+          </div>
+
+          <div class="formulaBox">
+            <textarea id="formulaInput" spellcheck="false"></textarea>
+            <div class="status">
+              <div id="statusPill" class="pill">Parsing…</div>
+              <div id="statusDetail" class="statusDetail"></div>
+            </div>
+          </div>
+
+          <details class="syntax">
+            <summary>Syntax</summary>
+            <div class="syntaxGrid">
+              <div class="mono">
+                <div><b>Quantifiers</b></div>
+                <div>forall x. φ</div>
+                <div>exists y. φ</div>
+                <div class="spacer"></div>
+                <div><b>Connectives</b></div>
+                <div>not φ</div>
+                <div>φ and ψ</div>
+                <div>φ or ψ</div>
+                <div>φ -&gt; ψ</div>
+              </div>
+              <div class="mono">
+                <div><b>Atoms</b></div>
+                <div>R(x,y)</div>
+                <div>P(x)</div>
+                <div>Q(x)</div>
+                <div>x = y</div>
+                <div>x != y</div>
+              </div>
+              <div class="mono">
+                <div><b>Notes</b></div>
+                <div>Variables are single letters.</div>
+                <div>Use parentheses as needed.</div>
+                <div>Predicates are P, Q, R.</div>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <section class="card">
+          <div class="cardHead">
+            <div>
+              <div class="cardTitle">Structure</div>
+              <div class="cardHint">Click to toggle edges and marks.</div>
+            </div>
+            <div class="legend">
+              <span class="chip"><span class="dot p"></span>P</span>
+              <span class="chip"><span class="dot q"></span>Q</span>
+              <span class="chip"><span class="dot r"></span>R edges</span>
+            </div>
+          </div>
+
+          <div class="vizWrap">
+            <canvas id="viz" width="900" height="560"></canvas>
+          </div>
+
+          <div class="tabs">
+            <button id="tabGraph" class="tab tabOn">Graph</button>
+            <button id="tabMatrix" class="tab">Matrix</button>
+            <button id="tabMarks" class="tab">Marks</button>
+          </div>
+
+          <div id="panelGraph" class="panel panelOn">
+            <div class="small">Tip: click a node, then click another to toggle an R edge.</div>
+          </div>
+
+          <div id="panelMatrix" class="panel">
+            <div id="matrixWrap" class="matrixWrap"></div>
+          </div>
+
+          <div id="panelMarks" class="panel">
+            <div id="marksWrap" class="marksWrap"></div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="small">
+          Everything runs locally in this page. No network needed. If a formula is false, you will see a small counterexample hint.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

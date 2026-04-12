@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Model Builder</title>
+    <meta
+      name="description"
+      content="Build a small finite structure. Toggle a relation and a predicate, then watch a few formulas flip between true and false."
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Tiny Model Builder">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Tiny Model Builder</div>
+          <div class="subtitle">
+            A finite structure with a unary predicate <span class="mono">P</span> and a binary relation
+            <span class="mono">R</span>.
+          </div>
+        </div>
+        <div class="controls" role="group" aria-label="Structure controls">
+          <label class="field" for="size">
+            <span class="label">Size</span>
+            <input id="size" type="range" min="2" max="9" value="5" />
+            <span id="sizeValue" class="pill mono" aria-live="polite">5</span>
+          </label>
+
+          <div class="btnRow">
+            <button id="randomize" class="btn" type="button">Randomize</button>
+            <button id="clear" class="btn btnGhost" type="button">Clear</button>
+          </div>
+
+          <details class="actions">
+            <summary class="btn btnGhost">Quick moves</summary>
+            <div class="menu" role="group" aria-label="Quick moves">
+              <button id="makeSymmetric" class="menuBtn" type="button">Make R symmetric</button>
+              <button id="makeReflexive" class="menuBtn" type="button">Make R reflexive</button>
+              <button id="toggleAllP" class="menuBtn" type="button">Toggle all P</button>
+              <button id="shuffleLabels" class="menuBtn" type="button">Shuffle labels</button>
+            </div>
+          </details>
+        </div>
+      </header>
+
+      <section class="grid">
+        <section class="panel viz" aria-label="Visualization">
+          <div class="panelHead">
+            <div class="panelTitle">Picture</div>
+            <div class="panelHint">Click a node to toggle P. Use the matrix to toggle R.</div>
+          </div>
+
+          <div class="canvasWrap" id="canvasWrap">
+            <canvas id="canvas" aria-label="Relation graph"></canvas>
+            <div id="canvasFallback" class="fallback" hidden>
+              Your browser does not support canvas.
+            </div>
+          </div>
+
+          <div class="legend" aria-label="Legend">
+            <div class="key"><span class="dot p"></span><span><span class="mono">P(x)</span> holds</span></div>
+            <div class="key"><span class="dot r"></span><span><span class="mono">R(x,y)</span> holds</span></div>
+          </div>
+        </section>
+
+        <section class="panel matrix" aria-label="Relation matrix">
+          <div class="panelHead">
+            <div class="panelTitle">Matrix</div>
+            <div class="panelHint"><span class="mono">R(i,j)</span> is row i, column j.</div>
+          </div>
+
+          <div id="matrixWrap" class="matrixWrap" role="application" aria-label="Relation matrix editor"></div>
+        </section>
+
+        <section class="panel facts" aria-label="Formulas">
+          <div class="panelHead">
+            <div class="panelTitle">Formulas</div>
+            <div class="panelHint">These are checked in the current structure.</div>
+          </div>
+
+          <div id="facts" class="factsList" role="list"></div>
+
+          <div class="note">
+            No parser here. Just a few built-in formulas and a small model. It is enough to poke at.
+          </div>
+        </section>
+      </section>
+
+      <footer class="foot">
+        <div class="footLeft">
+          Tip: try size 7, randomize, then make R symmetric. Watch which statements stop caring about direction.
+        </div>
+        <div class="footRight mono" aria-label="Seed">
+          seed <span id="seedView">0</span>
+        </div>
+      </footer>
+    </main>
+
+    <script defer src="./app.js"></script>
+  </body>
+</html>

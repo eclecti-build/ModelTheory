@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Murmuration</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #0a0a12;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100%; height: 100%;
+    position: fixed; top: 0; left: 0;
+  }
+  #info {
+    position: fixed;
+    bottom: 16px; left: 16px;
+    color: rgba(255,255,255,0.35);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+    z-index: 10;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click or tap to scatter</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  let W, H, dpr;
+  const BOID_COUNT = 280;
+  const TRAIL_LENGTH = 12;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // HSL to CSS string
+  function hsl(h, s, l, a) {
+    return `hsla(${h},${s}%,${l}%,${a})`;
+  }
+
+  // Palette: slowly shifting base hue
+  let baseHue = Math.random() * 360;
+
+  class Boid {
+    constructor() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 1.2 + Math.random() * 1.0;
+      this.vx = Math.cos(angle) * speed;
+      this.vy = Math.sin(angle) * speed;
+      this.hueOffset = (Math.random() - 0.5) * 50;
+      this.trail = [];
+    }
+
+    update(boids, mouseRepel) {
+      // Boid flocking rules
+      let sepX = 0, sepY = 0;
+      let aliX = 0, aliY = 0, aliCount = 0;
+      let cohX = 0, cohY = 0, cohCount = 0;
+
+      const sepDist = 24;
+      const neighborDist = 70;
+
+      for (let i = 0; i < boids.length; i++) {
+        const other = boids[i];
+        if (other === this) continue;
+        const dx = other.x - this.x;
+        const dy = other.y - this.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+
+        if (d < sepDist && d > 0) {
+          sepX -= dx / d;
+          sepY -= dy / d;
+        }
+        if (d < neighborDist) {
+          aliX += other.vx;
+          aliY += other.vy;
+          aliCount++;
+          cohX += other.x;
+          cohY += other.y;
+          cohCount++;
+        }
+      }
+
+      // Separation
+      this.vx += sepX * 0.08;
+      this.vy += sepY * 0.08;
+
+      // Alignment
+      if (aliCount > 0) {
+        aliX /= aliCount;
+        aliY /= aliCount;
+        this.vx += (aliX - this.vx) * 0.04;
+        this.vy += (aliY - this.vy) * 0.04;
+      }
+
+      // Cohesion
+      if (cohCount > 0) {
+        cohX /= cohCount;
+        cohY /= cohCount;
+        this.vx += (cohX - this.x) * 0.002;
+        this.vy += (cohY - this.y) * 0.002;
+      }
+
+      // Mouse repulsion
+      if (mouseRepel) {
+        const dx = this.x - mouseRepel.x;
+        const dy = this.y - mouseRepel.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d < 150 && d > 0) {
+          const force = (150 - d) / 150;
+          this.vx += (dx / d) * force * 3;
+          this.vy += (dy / d) * force * 3;
+        }
+      }
+
+      // Soft boundary steering
+      const margin = 60;
+      if (this.x < margin) this.vx += (margin - this.x) * 0.005;
+      if (this.x > W - margin) this.vx -= (this.x - (W - margin)) * 0.005;
+      if (this.y < margin) this.vy += (margin - this.y) * 0.005;
+      if (this.y > H - margin) this.vy -= (this.y - (H - margin)) * 0.005;
+
+      // Speed limits
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      const maxSpeed = 3.0;
+      const minSpeed = 1.0;
+      if (speed > maxSpeed) {
+        this.vx = (this.vx / speed) * maxSpeed;
+        this.vy = (this.vy / speed) * maxSpeed;
+      } else if (speed < minSpeed) {
+        this.vx = (this.vx / speed) * minSpeed;
+        this.vy = (this.vy / speed) * minSpeed;
+      }
+
+      this.x += this.vx;
+      this.y += this.vy;
+
+      // Wrap (hard boundary fallback)
+      if (this.x < -10) this.x = W + 10;
+      if (this.x > W + 10) this.x = -10;
+      if (this.y < -10) this.y = H + 10;
+      if (this.y > H + 10) this.y = -10;
+
+      // Trail
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > TRAIL_LENGTH) this.trail.shift();
+    }
+
+    draw(ctx, time) {
+      const h = (baseHue + this.hueOffset + Math.sin(time * 0.0003 + this.hueOffset) * 20) % 360;
+      const trail = this.trail;
+      if (trail.length < 2) return;
+
+      ctx.beginPath();
+      ctx.moveTo(trail[0].x, trail[0].y);
+      for (let i = 1; i < trail.length; i++) {
+        ctx.lineTo(trail[i].x, trail[i].y);
+      }
+      ctx.strokeStyle = hsl(h, 70, 65, 0.5);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Head dot
+      const head = trail[trail.length - 1];
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = hsl(h, 80, 78, 0.85);
+      ctx.fill();
+    }
+  }
+
+  // Create spatial grid for faster neighbor lookups
+  const CELL_SIZE = 80;
+  let gridCols, gridRows, grid;
+
+  function initGrid() {
+    gridCols = Math.ceil(W / CELL_SIZE) + 1;
+    gridRows = Math.ceil(H / CELL_SIZE) + 1;
+    grid = new Array(gridCols * gridRows);
+  }
+
+  function clearGrid() {
+    for (let i = 0; i < grid.length; i++) grid[i] = null;
+  }
+
+  function addToGrid(boid) {
+    const col = Math.floor(boid.x / CELL_SIZE);
+    const row = Math.floor(boid.y / CELL_SIZE);
+    if (col < 0 || col >= gridCols || row < 0 || row >= gridRows) return;
+    const idx = row * gridCols + col;
+    boid._next = grid[idx];
+    grid[idx] = boid;
+  }
+
+  function getNeighbors(boid, radius) {
+    const results = [];
+    const col = Math.floor(boid.x / CELL_SIZE);
+    const row = Math.floor(boid.y / CELL_SIZE);
+    const cr = Math.ceil(radius / CELL_SIZE);
+    for (let dr = -cr; dr <= cr; dr++) {
+      for (let dc = -cr; dc <= cr; dc++) {
+        const c = col + dc;
+        const r = row + dr;
+        if (c < 0 || c >= gridCols || r < 0 || r >= gridRows) continue;
+        let b = grid[r * gridCols + c];
+        while (b) {
+          if (b !== boid) results.push(b);
+          b = b._next;
+        }
+      }
+    }
+    return results;
+  }
+
+  // Initialize boids
+  const boids = [];
+  for (let i = 0; i < BOID_COUNT; i++) {
+    boids.push(new Boid());
+  }
+
+  // Mouse interaction
+  let mouseRepel = null;
+  let mouseTimer = null;
+
+  function onPointer(e) {
+    const x = e.clientX || (e.touches && e.touches[0] ? e.touches[0].clientX : null);
+    const y = e.clientY || (e.touches && e.touches[0] ? e.touches[0].clientY : null);
+    if (x == null) return;
+    mouseRepel = { x, y };
+    clearTimeout(mouseTimer);
+    mouseTimer = setTimeout(() => { mouseRepel = null; }, 600);
+  }
+  canvas.addEventListener('click', onPointer);
+  canvas.addEventListener('touchstart', onPointer, { passive: true });
+
+  // Optimized update using spatial grid
+  function updateBoidOptimized(boid) {
+    const neighbors = getNeighbors(boid, 70);
+    let sepX = 0, sepY = 0;
+    let aliX = 0, aliY = 0, aliCount = 0;
+    let cohX = 0, cohY = 0, cohCount = 0;
+    const sepDist = 24;
+    const neighborDist = 70;
+
+    for (let i = 0; i < neighbors.length; i++) {
+      const other = neighbors[i];
+      const dx = other.x - boid.x;
+      const dy = other.y - boid.y;
+      const d2 = dx * dx + dy * dy;
+
+      if (d2 < sepDist * sepDist && d2 > 0) {
+        const d = Math.sqrt(d2);
+        sepX -= dx / d;
+        sepY -= dy / d;
+      }
+      if (d2 < neighborDist * neighborDist) {
+        aliX += other.vx;
+        aliY += other.vy;
+        aliCount++;
+        cohX += other.x;
+        cohY += other.y;
+        cohCount++;
+      }
+    }
+
+    boid.vx += sepX * 0.08;
+    boid.vy += sepY * 0.08;
+    if (aliCount > 0) {
+      boid.vx += ((aliX / aliCount) - boid.vx) * 0.04;
+      boid.vy += ((aliY / aliCount) - boid.vy) * 0.04;
+    }
+    if (cohCount > 0) {
+      boid.vx += ((cohX / cohCount) - boid.x) * 0.002;
+      boid.vy += ((cohY / cohCount) - boid.y) * 0.002;
+    }
+
+    if (mouseRepel) {
+      const dx = boid.x - mouseRepel.x;
+      const dy = boid.y - mouseRepel.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < 150 && d > 0) {
+        const force = (150 - d) / 150;
+        boid.vx += (dx / d) * force * 3;
+        boid.vy += (dy / d) * force * 3;
+      }
+    }
+
+    const margin = 60;
+    if (boid.x < margin) boid.vx += (margin - boid.x) * 0.005;
+    if (boid.x > W - margin) boid.vx -= (boid.x - (W - margin)) * 0.005;
+    if (boid.y < margin) boid.vy += (margin - boid.y) * 0.005;
+    if (boid.y > H - margin) boid.vy -= (boid.y - (H - margin)) * 0.005;
+
+    const speed = Math.sqrt(boid.vx * boid.vx + boid.vy * boid.vy);
+    if (speed > 3.0) { boid.vx = (boid.vx / speed) * 3.0; boid.vy = (boid.vy / speed) * 3.0; }
+    else if (speed < 1.0 && speed > 0) { boid.vx = (boid.vx / speed) * 1.0; boid.vy = (boid.vy / speed) * 1.0; }
+
+    boid.x += boid.vx;
+    boid.y += boid.vy;
+
+    if (boid.x < -10) boid.x = W + 10;
+    if (boid.x > W + 10) boid.x = -10;
+    if (boid.y < -10) boid.y = H + 10;
+    if (boid.y > H + 10) boid.y = -10;
+
+    boid.trail.push({ x: boid.x, y: boid.y });
+    if (boid.trail.length > TRAIL_LENGTH) boid.trail.shift();
+  }
+
+  initGrid();
+
+  // Animation loop
+  let time = 0;
+
+  function frame(ts) {
+    time = ts || 0;
+    baseHue = (baseHue + 0.02) % 360;
+
+    // Fade effect for trails
+    ctx.fillStyle = 'rgba(10, 10, 18, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Rebuild spatial grid
+    initGrid();
+    clearGrid();
+    for (let i = 0; i < boids.length; i++) addToGrid(boids[i]);
+
+    // Update using spatial grid
+    for (let i = 0; i < boids.length; i++) {
+      updateBoidOptimized(boids[i]);
+    }
+
+    // Draw
+    for (let i = 0; i < boids.length; i++) {
+      boids[i].draw(ctx, time);
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

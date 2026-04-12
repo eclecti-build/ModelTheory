@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Model Checker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Tiny Model Checker</div>
+          <div class="subtitle">Click nodes to toggle a directed relation. Watch sentences flip between true and false.</div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btnRandom" type="button">Random</button>
+          <button class="btn" id="btnClear" type="button">Clear</button>
+          <button class="btn btnPrimary" id="btnCycle" type="button">Make a cycle</button>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="card canvasCard" aria-label="Structure view">
+          <div class="canvasHeader">
+            <div class="canvasTitle">
+              <div class="kicker">Structure</div>
+              <div class="line">
+                Universe size:
+                <output id="outN" class="mono" for="rangeN">5</output>
+              </div>
+            </div>
+            <div class="canvasControls">
+              <label class="rangeLabel" for="rangeN">
+                <input id="rangeN" type="range" min="2" max="8" value="5" />
+              </label>
+              <div class="chipRow">
+                <button class="chip" id="btnSym" type="button" title="Make R symmetric">Symmetric</button>
+                <button class="chip" id="btnNoLoops" type="button" title="Remove all loops">No loops</button>
+                <button class="chip" id="btnTournament" type="button" title="Make a tournament (no ties)">Tournament</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="canvasWrap">
+            <canvas id="canvas" aria-label="Graph canvas"></canvas>
+            <div class="hint" id="hint">
+              <div class="hintTitle">How to edit R</div>
+              <ul>
+                <li>Click a node, then click a second node to toggle <span class="mono">R(x,y)</span>.</li>
+                <li>Click the same node twice to toggle <span class="mono">R(x,x)</span>.</li>
+                <li>Use the buttons to generate patterns.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="footerBar">
+            <div class="stat">
+              <span class="statLabel">Edges</span>
+              <span class="statValue mono" id="statEdges">0</span>
+            </div>
+            <div class="stat">
+              <span class="statLabel">Loops</span>
+              <span class="statValue mono" id="statLoops">0</span>
+            </div>
+            <div class="stat">
+              <span class="statLabel">Selected</span>
+              <span class="statValue mono" id="statSel">none</span>
+            </div>
+            <div class="spacer"></div>
+            <button class="btn btnGhost" id="btnHelp" type="button">Toggle help</button>
+          </div>
+        </section>
+
+        <section class="card side" aria-label="Sentence checks">
+          <div class="sideHeader">
+            <div class="kicker">Sentences</div>
+            <div class="sideIntro">
+              These are first-order sentences over one binary relation <span class="mono">R</span>. They are checked by brute force over the current finite universe.
+            </div>
+          </div>
+
+          <div class="checks" id="checks" role="list"></div>
+
+          <div class="sideFooter">
+            <div class="kicker">Notes</div>
+            <div class="note">
+              The universe is just <span class="mono">{0,...,n-1}</span>. Symbols mean what you think they mean.
+              This is not a proof assistant. It is a toy.
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

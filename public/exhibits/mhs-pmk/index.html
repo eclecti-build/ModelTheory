@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EF Game: Graphs</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="brand">
+          <div class="title">EF game on two graphs</div>
+          <div class="subtitle">
+            You are the spoiler. Try to break partial isomorphism in a few rounds.
+          </div>
+        </div>
+        <div class="controls" aria-label="Game controls">
+          <label class="field">
+            <span class="label">Nodes</span>
+            <input id="nodes" type="number" min="4" max="10" step="1" value="7" />
+          </label>
+          <label class="field">
+            <span class="label">Edge chance</span>
+            <input id="p" type="range" min="0" max="1" step="0.01" value="0.35" />
+            <span id="pVal" class="mono" aria-hidden="true">0.35</span>
+          </label>
+          <label class="field">
+            <span class="label">Rounds</span>
+            <input id="rounds" type="number" min="1" max="6" step="1" value="4" />
+          </label>
+          <label class="field seed">
+            <span class="label">Seed</span>
+            <input
+              id="seed"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              spellcheck="false"
+              value="20260412"
+            />
+          </label>
+          <div class="buttons">
+            <button id="new" type="button">New graphs</button>
+            <button id="reset" type="button" class="ghost">Reset round</button>
+            <button id="undo" type="button" class="ghost">Undo</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="board" aria-label="Graphs">
+          <div class="panel" data-side="A">
+            <div class="panelTop">
+              <div class="panelTitle">Left graph</div>
+              <div class="panelHint">Click a node to play a round.</div>
+            </div>
+            <svg id="svgA" class="graph" role="img" aria-label="Left graph"></svg>
+          </div>
+
+          <div class="panel" data-side="B">
+            <div class="panelTop">
+              <div class="panelTitle">Right graph</div>
+              <div class="panelHint">You can click here too.</div>
+            </div>
+            <svg id="svgB" class="graph" role="img" aria-label="Right graph"></svg>
+          </div>
+        </section>
+
+        <aside class="side">
+          <section class="card">
+            <div class="cardTitle">What to do</div>
+            <div class="cardBody">
+              <p>
+                Each round you pick one node in either graph. The computer picks a node in the
+                other graph.
+              </p>
+              <p>
+                The picks build a mapping. If the mapping ever disagrees with edges, you win. If
+                the computer survives all rounds, it wins.
+              </p>
+              <div class="miniNote">
+                Tip: clicking an already chosen node forces the same response.
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="cardTitle">Status</div>
+            <div class="cardBody">
+              <div class="statusRow">
+                <div class="statusKey">Round</div>
+                <div id="roundLabel" class="statusVal mono">0 / 4</div>
+              </div>
+              <div class="statusRow">
+                <div class="statusKey">Result</div>
+                <div id="resultLabel" class="statusVal">Playing</div>
+              </div>
+              <div class="statusRow">
+                <div class="statusKey">Mapping</div>
+                <div id="mapLabel" class="statusVal mono">(empty)</div>
+              </div>
+              <div class="statusRow">
+                <div class="statusKey">Last move</div>
+                <div id="lastLabel" class="statusVal mono">-</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="cardTitle">Legend</div>
+            <div class="cardBody legend">
+              <div class="legendRow">
+                <span class="swatch sw-last"></span>
+                <span>your pick</span>
+              </div>
+              <div class="legendRow">
+                <span class="swatch sw-ai"></span>
+                <span>computer reply</span>
+              </div>
+              <div class="legendRow">
+                <span class="swatch sw-mapped"></span>
+                <span>already mapped</span>
+              </div>
+            </div>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="foot">
+        Built for a sandboxed iframe. No network needed. Fonts may fall back.
+      </footer>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

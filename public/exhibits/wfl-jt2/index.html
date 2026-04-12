@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Models</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="top">
+        <div class="h1">Tiny Models</div>
+        <div class="p">
+          Pick a domain size and some properties of a binary relation R. Then ask it to find a model.
+          You can also edit R by clicking the matrix.
+        </div>
+      </header>
+
+      <section class="grid" aria-label="Tiny model explorer">
+        <aside class="panel">
+          <div class="section">
+            <div class="label">domain size</div>
+            <div class="row">
+              <input id="n" type="range" min="1" max="6" step="1" value="4" />
+              <div class="pill"><span id="nVal">4</span></div>
+            </div>
+            <div class="hint">Size 6 can be slow for weak constraints.</div>
+          </div>
+
+          <div class="section">
+            <div class="label">properties</div>
+            <div class="checks" role="group" aria-label="Relation properties">
+              <label class="check"><input type="checkbox" id="reflexive" /> reflexive (for all x, Rxx)</label>
+              <label class="check"><input type="checkbox" id="irreflexive" /> irreflexive (for all x, not Rxx)</label>
+              <label class="check"><input type="checkbox" id="symmetric" /> symmetric (Rxy implies Ryx)</label>
+              <label class="check"><input type="checkbox" id="antisymmetric" /> antisymmetric</label>
+              <label class="check"><input type="checkbox" id="transitive" /> transitive</label>
+              <label class="check"><input type="checkbox" id="total" /> total (for x not y, Rxy or Ryx)</label>
+              <label class="check"><input type="checkbox" id="serial" checked /> serial (for all x, exists y with Rxy)</label>
+              <label class="check"><input type="checkbox" id="functional" /> functional (each row has exactly one 1)</label>
+            </div>
+            <div id="contradiction" class="warn" hidden>These settings conflict. Try unchecking something.</div>
+          </div>
+
+          <div class="section">
+            <div class="label">actions</div>
+            <div class="buttons">
+              <button id="find">Find model</button>
+              <button id="random" class="ghost">Random</button>
+              <button id="clear" class="ghost">Clear</button>
+            </div>
+            <div class="subrow">
+              <label class="smallcheck"><input type="checkbox" id="keepDiag" /> allow diagonal edits</label>
+              <label class="smallcheck"><input type="checkbox" id="showLabels" checked /> show labels</label>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="label">status</div>
+            <div id="status" class="status">Ready.</div>
+            <div id="explain" class="explain" aria-label="Explanation"></div>
+          </div>
+        </aside>
+
+        <section class="stage">
+          <div class="stageTop">
+            <div class="label">graph view</div>
+            <div class="tiny">drag to spin, scroll to scale</div>
+          </div>
+          <canvas id="graph" aria-label="Graph visualization"></canvas>
+
+          <div class="stageTop stageTop2">
+            <div class="label">matrix</div>
+            <div class="tiny">click cells to toggle edges</div>
+          </div>
+          <div id="matrix" class="matrix" aria-label="Adjacency matrix"></div>
+        </section>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

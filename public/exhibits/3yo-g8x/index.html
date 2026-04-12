@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400;1,600&family=Special+Elite&display=swap" rel="stylesheet">
+<style>
+html {
+  background: #f4f1eb;
+}
+body {
+  margin: 0;
+  padding: 0;
+  background: #f4f1eb;
+  min-height: 100vh;
+  transition: background-color 4s ease;
+  overflow-x: hidden;
+}
+
+#page {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 12vh 24px 20vh;
+  position: relative;
+}
+
+.line {
+  font-family: 'EB Garamond', 'Georgia', serif;
+  font-size: clamp(1.1rem, 2.5vw, 1.45rem);
+  line-height: 1.75;
+  color: #2a2520;
+  margin-bottom: 0.4em;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 1.2s ease, transform 1.2s ease;
+  cursor: pointer;
+  position: relative;
+  user-select: none;
+}
+
+.line.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.line.struck {
+  text-decoration: line-through;
+  color: #a89585;
+  transition: color 2s ease, text-decoration-color 2s ease;
+}
+
+.line.correction {
+  font-family: 'Special Elite', 'Courier New', monospace;
+  font-size: clamp(0.95rem, 2.2vw, 1.2rem);
+  color: #8b3a3a;
+  margin-left: 2em;
+  padding-left: 0.5em;
+  border-left: 2px solid #c4a07a;
+}
+
+.line.whisper {
+  font-style: italic;
+  color: #7a7368;
+  font-size: clamp(0.9rem, 2vw, 1.1rem);
+}
+
+.line.bold-thought {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.line.fading {
+  opacity: 0.3 !important;
+  transition: opacity 6s ease;
+}
+
+.line .insertion {
+  color: #3a5a8b;
+  text-decoration: underline;
+  text-decoration-style: wavy;
+  text-underline-offset: 3px;
+}
+
+.line:hover {
+  background: rgba(180, 160, 130, 0.08);
+}
+
+.cursor-blink {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  background: #2a2520;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  animation: blink 1s step-end infinite;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+#margin-note {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  font-family: 'Special Elite', monospace;
+  font-size: 0.75rem;
+  color: #b0a595;
+  opacity: 0;
+  transition: opacity 2s ease;
+  pointer-events: none;
+  max-width: 200px;
+  text-align: right;
+}
+
+#margin-note.visible {
+  opacity: 1;
+}
+</style>
+</head>
+<body>
+<div id="page"></div>
+<div id="margin-note"></div>
+
+<script>
+const page = document.getElementById('page');
+const marginNote = document.getElementById('margin-note');
+
+const seeds = [
+  { text: "I remember the house clearly.", type: "normal" },
+  { text: "It had a red door.", type: "normal" },
+  { text: "No. The door was green.", type: "correction" },
+  { text: "There was a garden in the back with something growing that I could never name.", type: "normal" },
+  { text: "The truth is I'm not sure there was a garden at all.", type: "whisper" },
+  { text: "Someone lived there before us.", type: "normal" },
+  { text: "We found their things in the walls.", type: "normal" },
+  { text: "Letters. A child's drawing. A key that fit nothing.", type: "bold-thought" },
+  { text: "Actually it was a photograph, not a drawing.", type: "correction" },
+  { text: "Of who?", type: "whisper" },
+  { text: "The woman at the post office said nobody had lived there for eleven years.", type: "normal" },
+  { text: "But the milk in the fridge was fresh.", type: "normal" },
+  { text: "That detail might be invented. I do that sometimes.", type: "whisper" },
+  { text: "The stairs creaked in a pattern like a sentence trying to say something.", type: "normal" },
+  { text: "Every night the same three creaks. Then silence. Then one more.", type: "bold-thought" },
+  { text: "I started sleeping in the car.", type: "normal" },
+  { text: "That's a lie. I never slept in the car. I just wanted to.", type: "correction" },
+  { text: "The walls changed color depending on who was looking.", type: "normal" },
+  { text: "Not literally. But close enough.", type: "whisper" },
+  { text: "We left after the second winter.", type: "normal" },
+  { text: "Or maybe we never left.", type: "whisper" },
+  { text: "I drove past it last year. The red door was still there.", type: "normal" },
+  { text: "Green. I said it was green.", type: "correction" },
+  { text: "Maybe it was both.", type: "whisper" },
+  { text: "Memory is not a camera. It's a painter with bad eyesight and strong opinions.", type: "bold-thought" },
+  { text: "The key. I keep thinking about the key.", type: "normal" },
+  { text: "It was warm when I found it, like someone had just been holding it.", type: "normal" },
+  { text: "None of this is exactly true. All of it happened.", type: "bold-thought" },
+];
+
+const clickResponses = [
+  { text: "Wait. Did I say that right?", type: "whisper" },
+  { text: "No, start over.", type: "correction" },
+  { text: "Actually, yes. That part is true.", type: "whisper" },
+  { text: "I keep changing this part. I don't know why.", type: "correction" },
+  { text: "Someone else remembers it differently.", type: "whisper" },
+  { text: "Let me try again.", type: "correction" },
+  { text: "This is the version I'm going with.", type: "bold-thought" },
+  { text: "But what if that's not how it went?", type: "whisper" },
+  { text: "Delete that. Keep going.", type: "correction" },
+  { text: "The more I write it down the less certain I become.", type: "whisper" },
+];
+
+const marginNotes = [
+  "draft 7",
+  "check this later",
+  "is this real?",
+  "who told me this?",
+  "unreliable",
+  "keep",
+  "sounds wrong",
+  "too neat",
+  "revision needed",
+  "the truth, probably",
+  "or not",
+  "ask someone",
+];
+
+const bgColors = [
+  '#f4f1eb', '#f0ebe3', '#ede6db', '#f2ede4',
+  '#ebe5dc', '#f5f0e8', '#e8e2d8', '#f1ece5',
+  '#eee8df', '#e9e4dc', '#f3ede3', '#ece7de',
+];
+
+let lineIndex = 0;
+let lines = [];
+let autoTimer = null;
+let noteTimer = null;
+
+function createLine(seed, insertAfterEl) {
+  const el = document.createElement('div');
+  el.className = 'line ' + (seed.type !== 'normal' ? seed.type : '');
+  el.textContent = seed.text;
+
+  el.addEventListener('click', () => handleClick(el));
+
+  if (insertAfterEl && insertAfterEl.nextSibling) {
+    page.insertBefore(el, insertAfterEl.nextSibling);
+  } else {
+    page.appendChild(el);
+  }
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      el.classList.add('visible');
+    });
+  });
+
+  lines.push({ el, seed });
+  return el;
+}
+
+function handleClick(el) {
+  const roll = Math.random();
+
+  if (roll < 0.3) {
+    el.classList.add('struck');
+    const response = pickRandom(clickResponses);
+    setTimeout(() => createLine(response, el), 600);
+  } else if (roll < 0.55) {
+    el.classList.add('fading');
+    showMarginNote(pickRandom(marginNotes));
+  } else if (roll < 0.8) {
+    const response = pickRandom(clickResponses);
+    setTimeout(() => createLine(response, el), 400);
+  } else {
+    const words = el.textContent.split(' ');
+    if (words.length > 3) {
+      const idx = 1 + Math.floor(Math.random() * (words.length - 2));
+      const replacements = ['perhaps', 'never', 'always', 'once', 'almost', 'barely', 'certainly', 'supposedly'];
+      words[idx] = `<span class="insertion">${pickRandom(replacements)}</span>`;
+      el.innerHTML = words.join(' ');
+    }
+  }
+
+  shiftBackground();
+}
+
+function showMarginNote(text) {
+  marginNote.textContent = text;
+  marginNote.classList.add('visible');
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => marginNote.classList.remove('visible'), 4000);
+}
+
+function shiftBackground() {
+  document.body.style.backgroundColor = pickRandom(bgColors);
+}
+
+function pickRandom(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function addNextLine() {
+  if (lineIndex < seeds.length) {
+    createLine(seeds[lineIndex]);
+    lineIndex++;
+
+    if (lineIndex % 5 === 0) {
+      showMarginNote(pickRandom(marginNotes));
+    }
+
+    const delay = 2200 + Math.random() * 3000;
+    autoTimer = setTimeout(addNextLine, delay);
+  } else {
+    // After all seeds are placed, occasionally strike or fade old lines
+    autoTimer = setTimeout(autoRevise, 6000 + Math.random() * 8000);
+  }
+}
+
+function autoRevise() {
+  const visibleLines = lines.filter(l => !l.el.classList.contains('struck') && !l.el.classList.contains('fading'));
+  if (visibleLines.length > 5) {
+    const target = visibleLines[Math.floor(Math.random() * visibleLines.length)];
+    const roll = Math.random();
+    if (roll < 0.4) {
+      target.el.classList.add('struck');
+      showMarginNote(pickRandom(marginNotes));
+    } else if (roll < 0.7) {
+      target.el.classList.add('fading');
+    } else {
+      const response = pickRandom(clickResponses);
+      createLine(response, target.el);
+    }
+    shiftBackground();
+  }
+  autoTimer = setTimeout(autoRevise, 8000 + Math.random() * 12000);
+}
+
+setTimeout(() => addNextLine(), 1500);
+</script>
+</body>
+</html>

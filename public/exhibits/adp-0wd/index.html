@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lattice Drift</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  font-family: 'Inter', system-ui, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+  position: fixed; top: 0; left: 0;
+}
+#info {
+  position: fixed;
+  bottom: 20px; left: 20px;
+  color: rgba(180, 190, 220, 0.5);
+  font-size: 12px;
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  z-index: 10;
+  line-height: 1.6;
+}
+#title-overlay {
+  position: fixed;
+  top: 20px; left: 20px;
+  color: rgba(180, 190, 220, 0.35);
+  font-size: 13px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  pointer-events: none;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="title-overlay">Lattice Drift</div>
+<div id="info">move pointer to shape the field<br>click to pulse</div>
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W, H, dpr;
+  let mouse = { x: -9999, y: -9999, down: false, pulse: 0 };
+  let time = 0;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Node system: a grid of points that drift and connect
+  const COLS = 28;
+  const ROWS = 18;
+  const nodes = [];
+
+  function initNodes() {
+    nodes.length = 0;
+    const spacingX = W / (COLS - 1);
+    const spacingY = H / (ROWS - 1);
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        nodes.push({
+          baseX: col * spacingX,
+          baseY: row * spacingY,
+          x: col * spacingX,
+          y: row * spacingY,
+          vx: 0,
+          vy: 0,
+          phase: Math.random() * Math.PI * 2,
+          freq: 0.3 + Math.random() * 0.4,
+          amp: 8 + Math.random() * 12,
+          row, col
+        });
+      }
+    }
+  }
+  initNodes();
+  window.addEventListener('resize', initNodes);
+
+  // Color palette: cool blues and purples with warm accents
+  function nodeColor(n, alpha) {
+    const dist = Math.hypot(n.x - W/2, n.y - H/2) / Math.hypot(W/2, H/2);
+    const hue = 220 + dist * 60 + Math.sin(time * 0.3 + n.phase) * 20;
+    const sat = 50 + dist * 30;
+    const light = 45 + Math.sin(time * 0.5 + n.phase) * 10;
+    return `hsla(${hue}, ${sat}%, ${light}%, ${alpha})`;
+  }
+
+  function edgeColor(n1, n2, alpha) {
+    const mx = (n1.x + n2.x) / 2;
+    const my = (n1.y + n2.y) / 2;
+    const dist = Math.hypot(mx - W/2, my - H/2) / Math.hypot(W/2, H/2);
+    const hue = 220 + dist * 60 + Math.sin(time * 0.2) * 15;
+    return `hsla(${hue}, 40%, 50%, ${alpha})`;
+  }
+
+  // Pointer
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+  }
+  function onPointerDown() {
+    mouse.down = true;
+    mouse.pulse = 1.0;
+  }
+  function onPointerUp() { mouse.down = false; }
+
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointerleave', () => { mouse.x = -9999; mouse.y = -9999; });
+
+  // Touch support
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    onPointerMove(t);
+  }, { passive: false });
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    onPointerMove(t);
+    onPointerDown();
+  }, { passive: false });
+  canvas.addEventListener('touchend', onPointerUp);
+
+  function update(dt) {
+    time += dt;
+    mouse.pulse *= 0.94;
+
+    const mouseRadius = 180 + mouse.pulse * 250;
+    const mouseForce = 50 + mouse.pulse * 120;
+
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+
+      // Ambient drift
+      const driftX = Math.sin(time * n.freq + n.phase) * n.amp;
+      const driftY = Math.cos(time * n.freq * 0.7 + n.phase + 1.3) * n.amp * 0.8;
+      const targetX = n.baseX + driftX;
+      const targetY = n.baseY + driftY;
+
+      // Mouse interaction
+      const dx = n.x - mouse.x;
+      const dy = n.y - mouse.y;
+      const dist = Math.hypot(dx, dy);
+      let pushX = 0, pushY = 0;
+
+      if (dist < mouseRadius && dist > 0) {
+        const strength = (1 - dist / mouseRadius) * mouseForce;
+        const angle = Math.atan2(dy, dx);
+        if (mouse.down) {
+          // Attract when pressed
+          pushX = -Math.cos(angle) * strength * 0.6;
+          pushY = -Math.sin(angle) * strength * 0.6;
+        } else {
+          // Repel on hover, with slight tangential twist
+          pushX = Math.cos(angle) * strength + Math.cos(angle + 1.2) * strength * 0.3;
+          pushY = Math.sin(angle) * strength + Math.sin(angle + 1.2) * strength * 0.3;
+        }
+      }
+
+      // Spring back + mouse push
+      n.vx += (targetX - n.x) * 0.04 + pushX * 0.02;
+      n.vy += (targetY - n.y) * 0.04 + pushY * 0.02;
+      n.vx *= 0.88;
+      n.vy *= 0.88;
+      n.x += n.vx;
+      n.y += n.vy;
+    }
+  }
+
+  function getNode(row, col) {
+    if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return null;
+    return nodes[row * COLS + col];
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Background gradient
+    const bg = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.hypot(W, H) * 0.6);
+    bg.addColorStop(0, '#0f1018');
+    bg.addColorStop(1, '#06060a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw edges (lattice connections)
+    ctx.lineWidth = 1;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      // Connect to right neighbor
+      const right = getNode(n.row, n.col + 1);
+      if (right) {
+        const d = Math.hypot(n.x - right.x, n.y - right.y);
+        const maxD = W / (COLS - 1) * 2.2;
+        if (d < maxD) {
+          const alpha = (1 - d / maxD) * 0.25;
+          ctx.strokeStyle = edgeColor(n, right, alpha);
+          ctx.beginPath();
+          ctx.moveTo(n.x, n.y);
+          ctx.lineTo(right.x, right.y);
+          ctx.stroke();
+        }
+      }
+      // Connect to bottom neighbor
+      const bottom = getNode(n.row + 1, n.col);
+      if (bottom) {
+        const d = Math.hypot(n.x - bottom.x, n.y - bottom.y);
+        const maxD = H / (ROWS - 1) * 2.2;
+        if (d < maxD) {
+          const alpha = (1 - d / maxD) * 0.25;
+          ctx.strokeStyle = edgeColor(n, bottom, alpha);
+          ctx.beginPath();
+          ctx.moveTo(n.x, n.y);
+          ctx.lineTo(bottom.x, bottom.y);
+          ctx.stroke();
+        }
+      }
+      // Diagonal connection (bottom-right)
+      const diag = getNode(n.row + 1, n.col + 1);
+      if (diag) {
+        const d = Math.hypot(n.x - diag.x, n.y - diag.y);
+        const maxD = Math.hypot(W / (COLS - 1), H / (ROWS - 1)) * 2.0;
+        if (d < maxD) {
+          const alpha = (1 - d / maxD) * 0.1;
+          ctx.strokeStyle = edgeColor(n, diag, alpha);
+          ctx.beginPath();
+          ctx.moveTo(n.x, n.y);
+          ctx.lineTo(diag.x, diag.y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Draw triangular fills for nearby triplets
+    for (let row = 0; row < ROWS - 1; row++) {
+      for (let col = 0; col < COLS - 1; col++) {
+        const tl = getNode(row, col);
+        const tr = getNode(row, col + 1);
+        const bl = getNode(row + 1, col);
+        const br = getNode(row + 1, col + 1);
+
+        // Upper triangle
+        drawTriangle(tl, tr, bl);
+        // Lower triangle
+        drawTriangle(tr, br, bl);
+      }
+    }
+
+    // Draw nodes
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const mouseDist = Math.hypot(n.x - mouse.x, n.y - mouse.y);
+      const proximity = Math.max(0, 1 - mouseDist / 200);
+      const baseR = 1.5 + proximity * 2.5 + mouse.pulse * proximity * 3;
+      const alpha = 0.3 + proximity * 0.5;
+
+      ctx.fillStyle = nodeColor(n, alpha);
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, baseR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glow for close nodes
+      if (proximity > 0.3) {
+        ctx.fillStyle = nodeColor(n, proximity * 0.15);
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, baseR + 4 + mouse.pulse * 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Mouse glow
+    if (mouse.x > -999) {
+      const glowR = 80 + mouse.pulse * 140;
+      const glow = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, glowR);
+      glow.addColorStop(0, `hsla(260, 60%, 60%, ${0.06 + mouse.pulse * 0.12})`);
+      glow.addColorStop(0.5, `hsla(240, 50%, 50%, ${0.02 + mouse.pulse * 0.05})`);
+      glow.addColorStop(1, 'hsla(240, 50%, 50%, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(mouse.x - glowR, mouse.y - glowR, glowR * 2, glowR * 2);
+    }
+  }
+
+  function drawTriangle(a, b, c) {
+    const cx = (a.x + b.x + c.x) / 3;
+    const cy = (a.y + b.y + c.y) / 3;
+    const mouseDist = Math.hypot(cx - mouse.x, cy - mouse.y);
+    const proximity = Math.max(0, 1 - mouseDist / 250);
+
+    // Area-based opacity: stretched triangles are more transparent
+    const area = Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2;
+    const avgSpacing = (W / (COLS - 1)) * (H / (ROWS - 1)) / 2;
+    const areaRatio = Math.min(area / avgSpacing, 2);
+    const alpha = (0.015 + proximity * 0.04) * Math.max(0, 1.2 - areaRatio * 0.6);
+
+    if (alpha < 0.003) return;
+
+    const dist = Math.hypot(cx - W/2, cy - H/2) / Math.hypot(W/2, H/2);
+    const hue = 225 + dist * 50 + Math.sin(time * 0.25 + a.phase) * 15;
+
+    ctx.fillStyle = `hsla(${hue}, 35%, 40%, ${alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Animation loop
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // Fade in info text
+  const info = document.getElementById('info');
+  info.style.opacity = '0';
+  info.style.transition = 'opacity 2s ease';
+  setTimeout(() => { info.style.opacity = '1'; }, 500);
+  setTimeout(() => {
+    info.style.transition = 'opacity 3s ease';
+    info.style.opacity = '0';
+  }, 8000);
+})();
+</script>
+</body>
+</html>

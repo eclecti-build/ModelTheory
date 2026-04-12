@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Axiom Mill</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="stage" role="application" aria-label="Axiom Mill">
+      <canvas id="c" class="c" aria-label="relation canvas"></canvas>
+
+      <aside class="hud" aria-label="controls">
+        <div class="titleRow">
+          <div>
+            <div class="kicker">A relation that keeps trying.</div>
+            <h1>Axiom Mill</h1>
+            <p class="sub">
+              Toggle axioms. The graph flips edges to reduce violations. Sometimes it finds peace. Sometimes it grinds.
+            </p>
+          </div>
+          <div class="btnCol">
+            <button id="btn-random" type="button" class="btn">New relation</button>
+            <button id="btn-shake" type="button" class="btn ghost">Shake</button>
+            <button id="btn-freeze" type="button" class="btn ghost">Freeze</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="group">
+            <div class="label">Size</div>
+            <div class="rangeRow">
+              <input id="size" type="range" min="3" max="14" value="9" />
+              <div id="sizeVal" class="pill" aria-label="size value">9</div>
+            </div>
+            <div class="hint">Drag nodes. The positions are just for your eyes.</div>
+          </div>
+        </div>
+
+        <div class="row split">
+          <div class="group">
+            <div class="label">Presets</div>
+            <div class="presetRow">
+              <button id="pre-eq" type="button" class="btn small">Equivalence</button>
+              <button id="pre-po" type="button" class="btn small">Partial order</button>
+              <button id="pre-chaos" type="button" class="btn small ghost">Nothing</button>
+            </div>
+          </div>
+          <div class="group">
+            <div class="label">Rules</div>
+            <div class="checks">
+              <label class="check"><input id="ax-ref" type="checkbox" /> Reflexive</label>
+              <label class="check"><input id="ax-irref" type="checkbox" /> Irreflexive</label>
+              <label class="check"><input id="ax-sym" type="checkbox" /> Symmetric</label>
+              <label class="check"><input id="ax-antisym" type="checkbox" /> Antisymmetric</label>
+              <label class="check"><input id="ax-trans" type="checkbox" /> Transitive</label>
+              <label class="check"><input id="ax-total" type="checkbox" /> Total</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="group">
+            <div class="label">Meter</div>
+            <div class="meter">
+              <div class="meterTop">
+                <div class="pill">
+                  score <span id="score">0</span>
+                </div>
+                <div class="pill ghost">
+                  best <span id="best">0</span>
+                </div>
+                <div class="pill ghost">
+                  temp <span id="temp">0.0</span>
+                </div>
+              </div>
+              <div id="breakdown" class="breakdown" aria-label="violation breakdown"></div>
+            </div>
+            <div class="hint">
+              If the score will not go to zero, your axioms fight each other at this size.
+            </div>
+          </div>
+        </div>
+
+        <div class="footer">
+          <div class="dim">No network. No popups. Just a small loop trying to be consistent.</div>
+        </div>
+      </aside>
+    </div>
+
+    <script src="./sim.js"></script>
+  </body>
+</html>

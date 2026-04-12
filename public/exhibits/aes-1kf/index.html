@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pocket Planetarium</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Pocket Planetarium">
+      <canvas id="sky" aria-label="Starfield canvas"></canvas>
+
+      <section class="hud" aria-label="Controls and info">
+        <header class="hud__header">
+          <div class="hud__title">Pocket Planetarium</div>
+          <div class="hud__subtitle">Drag to look around. Click a star to name it.</div>
+        </header>
+
+        <div class="hud__row">
+          <button id="newSky" class="btn" type="button">New sky</button>
+          <button id="resetView" class="btn btn--ghost" type="button">Reset view</button>
+          <label class="toggle">
+            <input id="connectMode" type="checkbox" />
+            <span>Connect</span>
+          </label>
+        </div>
+
+        <div class="hud__grid" role="group" aria-label="Sky settings">
+          <label class="field">
+            <span class="field__label">Stars</span>
+            <input id="density" type="range" min="250" max="2200" step="10" />
+          </label>
+          <label class="field">
+            <span class="field__label">Glow</span>
+            <input id="glow" type="range" min="0" max="100" step="1" />
+          </label>
+          <label class="field">
+            <span class="field__label">Twinkle</span>
+            <input id="twinkle" type="range" min="0" max="100" step="1" />
+          </label>
+          <label class="field">
+            <span class="field__label">Meteors</span>
+            <input id="meteors" type="range" min="0" max="100" step="1" />
+          </label>
+        </div>
+
+        <div class="hud__row hud__row--small">
+          <div id="hint" class="hint" aria-live="polite">
+            Tip: In Connect mode, click a few stars to draw a constellation.
+          </div>
+        </div>
+      </section>
+
+      <section id="namePanel" class="panel" aria-label="Name a star" hidden>
+        <div class="panel__title">Name this star</div>
+        <div class="panel__row">
+          <input
+            id="starName"
+            class="panel__input"
+            type="text"
+            inputmode="text"
+            maxlength="24"
+            placeholder="Short name"
+            aria-label="Star name"
+          />
+          <button id="saveName" class="btn" type="button">Save</button>
+          <button id="cancelName" class="btn btn--ghost" type="button">Cancel</button>
+        </div>
+      </section>
+
+      <noscript>
+        <div class="noscript">
+          This piece needs JavaScript to draw the sky.
+        </div>
+      </noscript>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

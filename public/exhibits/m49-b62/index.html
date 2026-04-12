@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Finite Model Playground</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Finite Model Playground</div>
+          <div class="subtitle">
+            Build a tiny structure. Ask it a first-order question. See what comes out.
+          </div>
+        </div>
+        <div class="status" id="status" aria-live="polite"></div>
+      </header>
+
+      <main class="grid">
+        <section class="card">
+          <h2>Structure</h2>
+
+          <div class="row">
+            <label class="label" for="size">Domain size</label>
+            <select id="size" class="select" aria-label="Domain size">
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8">8</option>
+            </select>
+          </div>
+
+          <div class="split">
+            <div>
+              <h3>Unary predicate P</h3>
+              <div id="predP" class="pillbox" role="group" aria-label="Predicate P assignment"></div>
+            </div>
+
+            <div>
+              <h3>Binary relation R</h3>
+              <div class="hint">
+                Toggle edges in an adjacency matrix. Rows are x, columns are y.
+              </div>
+              <div id="relR" class="matrixWrap" aria-label="Relation R adjacency matrix"></div>
+            </div>
+          </div>
+
+          <div class="row rowButtons">
+            <button id="randomize" class="btn">Randomize</button>
+            <button id="clear" class="btn btnSubtle">Clear</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Formula</h2>
+
+          <div class="row">
+            <label class="label" for="preset">Preset</label>
+            <select id="preset" class="select" aria-label="Preset formulas">
+              <option value="">Pick one</option>
+              <option value="forall x. P(x)">forall x. P(x)</option>
+              <option value="exists x. (P(x) and forall y. (P(y) -> y = x))">exists x. (P(x) and forall y. (P(y) -> y = x))</option>
+              <option value="exists x. forall y. R(x,y)">exists x. forall y. R(x,y)</option>
+              <option value="forall x. exists y. R(x,y)">forall x. exists y. R(x,y)</option>
+              <option value="forall x. not R(x,x)">forall x. not R(x,x)</option>
+              <option value="forall x. forall y. (R(x,y) -> R(y,x))">forall x. forall y. (R(x,y) -> R(y,x))</option>
+            </select>
+          </div>
+
+          <label class="label" for="formula">Enter a formula</label>
+          <textarea
+            id="formula"
+            class="textarea"
+            rows="4"
+            spellcheck="false"
+            placeholder="Examples: forall x. P(x)  |  exists x. forall y. R(x,y)  |  forall x. exists y. R(x,y)"
+          ></textarea>
+
+          <div class="row rowButtons">
+            <button id="evaluate" class="btn btnPrimary">Evaluate</button>
+            <button id="format" class="btn btnSubtle">Format</button>
+          </div>
+
+          <div class="result" id="result" aria-live="polite">
+            <div class="resultLine">
+              <span class="badge badgeNeutral" id="truthBadge">Waiting</span>
+              <span class="resultText" id="resultText">Type a formula and evaluate.</span>
+            </div>
+            <pre class="details" id="details" hidden></pre>
+            <div class="error" id="error" hidden></div>
+          </div>
+
+          <details class="help">
+            <summary>Syntax help</summary>
+            <div class="helpBody">
+              <div class="helpGrid">
+                <div class="helpCol">
+                  <div class="helpTitle">Atoms</div>
+                  <ul class="helpList">
+                    <li><code>P(x)</code></li>
+                    <li><code>R(x,y)</code></li>
+                    <li><code>x = y</code></li>
+                  </ul>
+                </div>
+                <div class="helpCol">
+                  <div class="helpTitle">Connectives</div>
+                  <ul class="helpList">
+                    <li><code>not</code></li>
+                    <li><code>and</code></li>
+                    <li><code>or</code></li>
+                    <li><code>-&gt;</code></li>
+                  </ul>
+                </div>
+                <div class="helpCol">
+                  <div class="helpTitle">Quantifiers</div>
+                  <ul class="helpList">
+                    <li><code>forall x. ...</code></li>
+                    <li><code>exists y. ...</code></li>
+                  </ul>
+                </div>
+              </div>
+              <div class="helpNote">
+                Variables are single names like <code>x</code>, <code>y</code>, <code>z</code>. Parentheses are
+                allowed and often helpful.
+              </div>
+            </div>
+          </details>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="footInner">
+          This runs inside a sandboxed iframe. No popups, no navigation, just the model in front of you.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

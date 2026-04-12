@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Melting Monolith</title>
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <div class="monolith-container">
+        <h1 class="monolith-text" id="monolith" data-text="OBLIVION">OBLIVION</h1>
+    </div>
+
+    <!-- SVG Filters for distortion -->
+    <svg xmlns="http://www.w3.org/2000/svg" version="1.1" class="hidden-svg">
+        <defs>
+            <filter id="melt-filter">
+                <feTurbulence type="fractalNoise" baseFrequency="0.01 0.05" numOctaves="3" result="noise" id="turbulence" />
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="30" xChannelSelector="R" yChannelSelector="G" id="displacement" />
+                <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="blur" />
+                <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7" result="goo" />
+                <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+            </filter>
+        </defs>
+    </svg>
+    <script src="./script.js"></script>
+</body>
+</html>

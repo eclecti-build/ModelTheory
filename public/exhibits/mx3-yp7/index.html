@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Substrate</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #0b0b0b;
+    font-family: 'Courier New', monospace;
+    cursor: crosshair;
+  }
+  #world {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    overflow: hidden;
+    box-shadow:
+      0 0 60px rgba(80, 200, 140, 0.08),
+      0 0 2px rgba(255,255,255,0.1);
+  }
+  #ui {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(255,255,255,0.3);
+    font-size: 11px;
+    letter-spacing: 0.5px;
+    text-align: center;
+    pointer-events: none;
+    user-select: none;
+    line-height: 1.6;
+  }
+  #clock {
+    position: fixed;
+    top: 16px;
+    right: 20px;
+    color: rgba(255,255,255,0.2);
+    font-size: 11px;
+    letter-spacing: 1px;
+    pointer-events: none;
+    user-select: none;
+  }
+  #species-count {
+    position: fixed;
+    top: 16px;
+    left: 20px;
+    color: rgba(255,255,255,0.2);
+    font-size: 11px;
+    letter-spacing: 1px;
+    pointer-events: none;
+    user-select: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="world"></canvas>
+<div id="clock">gen 0</div>
+<div id="species-count">species: 3</div>
+<div id="ui">click to seed a colony. watch them compete.</div>
+
+<script>
+const canvas = document.getElementById('world');
+const ctx = canvas.getContext('2d');
+const clockEl = document.getElementById('clock');
+const speciesEl = document.getElementById('species-count');
+
+let SIZE;
+let grid, nextGrid;
+let generation = 0;
+let speciesId = 4;
+let imageData;
+
+const EMPTY = 0;
+const NUTRIENT = 1;
+
+// Each species has: id (>= 2), hue, growth rate, decay rate, aggression
+let speciesDefs = [
+  { id: 2, hue: 150, sat: 65, growth: 0.035, decay: 0.0004, aggression: 0.4 },
+  { id: 3, hue: 280, sat: 55, growth: 0.025, decay: 0.0003, aggression: 0.6 },
+  { id: 4, hue: 30,  sat: 70, growth: 0.045, decay: 0.0006, aggression: 0.3 },
+];
+
+function init() {
+  const dim = Math.min(window.innerWidth, window.innerHeight) * 0.85;
+  SIZE = Math.min(Math.floor(dim), 600);
+  if (SIZE % 2 !== 0) SIZE--;
+
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  canvas.style.width = SIZE + 'px';
+  canvas.style.height = SIZE + 'px';
+
+  const totalCells = SIZE * SIZE;
+  grid = new Float32Array(totalCells * 3); // [species, energy, age] per cell
+  nextGrid = new Float32Array(totalCells * 3);
+  imageData = ctx.createImageData(SIZE, SIZE);
+
+  // Fill with nutrients and empty space
+  for (let i = 0; i < totalCells; i++) {
+    const x = i % SIZE;
+    const y = Math.floor(i / SIZE);
+    const cx = x - SIZE / 2;
+    const cy = y - SIZE / 2;
+    const r = Math.sqrt(cx * cx + cy * cy);
+
+    if (r < SIZE / 2 - 2) {
+      grid[i * 3] = NUTRIENT;
+      grid[i * 3 + 1] = 0.5 + Math.random() * 0.5; // nutrient richness
+      grid[i * 3 + 2] = 0;
+    } else {
+      grid[i * 3] = EMPTY;
+      grid[i * 3 + 1] = 0;
+      grid[i * 3 + 2] = 0;
+    }
+  }
+
+  // Seed initial colonies
+  seedColony(SIZE * 0.3, SIZE * 0.35, speciesDefs[0], 12);
+  seedColony(SIZE * 0.7, SIZE * 0.6, speciesDefs[1], 12);
+  seedColony(SIZE * 0.45, SIZE * 0.75, speciesDefs[2], 12);
+
+  speciesId = 5;
+}
+
+function seedColony(cx, cy, species, radius) {
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      if (dx * dx + dy * dy > radius * radius) continue;
+      const x = Math.floor(cx + dx);
+      const y = Math.floor(cy + dy);
+      if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) continue;
+      const idx = (y * SIZE + x) * 3;
+      if (grid[idx] === EMPTY) continue;
+      grid[idx] = species.id;
+      grid[idx + 1] = 0.8 + Math.random() * 0.2;
+      grid[idx + 2] = 0;
+    }
+  }
+}
+
+function idx(x, y) {
+  return ((y + SIZE) % SIZE) * SIZE + ((x + SIZE) % SIZE);
+}
+
+function step() {
+  const totalCells = SIZE * SIZE;
+  nextGrid.set(grid);
+
+  for (let y = 1; y < SIZE - 1; y++) {
+    for (let x = 1; x < SIZE - 1; x++) {
+      const cx = x - SIZE / 2;
+      const cy = y - SIZE / 2;
+      if (cx * cx + cy * cy >= (SIZE / 2 - 2) * (SIZE / 2 - 2)) continue;
+
+      const i = (y * SIZE + x) * 3;
+      const cellType = grid[i];
+      const energy = grid[i + 1];
+      const age = grid[i + 2];
+
+      if (cellType === NUTRIENT) {
+        // Nutrients slowly regenerate
+        nextGrid[i + 1] = Math.min(1.0, energy + 0.0008);
+        continue;
+      }
+
+      if (cellType === EMPTY) continue;
+
+      // This is a living cell belonging to some species
+      const species = speciesDefs.find(s => s.id === cellType);
+      if (!species) {
+        nextGrid[i] = NUTRIENT;
+        nextGrid[i + 1] = 0.3;
+        nextGrid[i + 2] = 0;
+        continue;
+      }
+
+      // Age and energy decay
+      const newAge = age + 1;
+      let newEnergy = energy - species.decay * (1 + newAge * 0.00005);
+
+      // Death: cell becomes nutrient-rich dead matter
+      if (newEnergy <= 0) {
+        nextGrid[i] = NUTRIENT;
+        nextGrid[i + 1] = 0.6;
+        nextGrid[i + 2] = 0;
+        continue;
+      }
+
+      nextGrid[i + 1] = newEnergy;
+      nextGrid[i + 2] = newAge;
+
+      // Try to grow into a neighboring nutrient cell
+      if (Math.random() < species.growth * energy) {
+        const dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+        const d = dirs[Math.floor(Math.random() * dirs.length)];
+        const nx = x + d[0], ny = y + d[1];
+        if (nx >= 0 && nx < SIZE && ny >= 0 && ny < SIZE) {
+          const ni = (ny * SIZE + nx) * 3;
+          const neighborType = grid[ni];
+
+          if (neighborType === NUTRIENT && grid[ni + 1] > 0.2) {
+            nextGrid[ni] = cellType;
+            nextGrid[ni + 1] = energy * 0.7;
+            nextGrid[ni + 2] = 0;
+            nextGrid[i + 1] = newEnergy * 0.85;
+          }
+          // Compete with other species
+          else if (neighborType >= 2 && neighborType !== cellType) {
+            const enemySpecies = speciesDefs.find(s => s.id === neighborType);
+            if (enemySpecies && Math.random() < species.aggression * energy * 0.15) {
+              const enemyEnergy = grid[ni + 1];
+              if (energy > enemyEnergy * 0.7) {
+                nextGrid[ni] = cellType;
+                nextGrid[ni + 1] = energy * 0.4;
+                nextGrid[ni + 2] = 0;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Swap
+  const tmp = grid;
+  grid = nextGrid;
+  nextGrid = tmp;
+  generation++;
+}
+
+function hslToRgb(h, s, l) {
+  h /= 360; s /= 100; l /= 100;
+  let r, g, b;
+  if (s === 0) { r = g = b = l; }
+  else {
+    const hue2rgb = (p, q, t) => {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1/6) return p + (q - p) * 6 * t;
+      if (t < 1/2) return q;
+      if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1/3);
+    g = hue2rgb(p, q, h);
+    b = hue2rgb(p, q, h - 1/3);
+  }
+  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+}
+
+// Pre-compute color lookup per species
+let colorCache = {};
+function getSpeciesColors(species) {
+  if (colorCache[species.id]) return colorCache[species.id];
+  const colors = [];
+  for (let e = 0; e <= 100; e++) {
+    const energy = e / 100;
+    const lightness = 12 + energy * 42;
+    const sat = species.sat * (0.4 + energy * 0.6);
+    const [r, g, b] = hslToRgb(species.hue, sat, lightness);
+    colors.push([r, g, b]);
+  }
+  colorCache[species.id] = colors;
+  return colors;
+}
+
+function render() {
+  const data = imageData.data;
+  const totalCells = SIZE * SIZE;
+
+  for (let i = 0; i < totalCells; i++) {
+    const cellType = grid[i * 3];
+    const energy = grid[i * 3 + 1];
+    const pi = i * 4;
+
+    if (cellType === EMPTY) {
+      data[pi] = 11;
+      data[pi + 1] = 11;
+      data[pi + 2] = 11;
+      data[pi + 3] = 255;
+    } else if (cellType === NUTRIENT) {
+      const v = Math.floor(14 + energy * 16);
+      data[pi] = v;
+      data[pi + 1] = v + 2;
+      data[pi + 2] = v;
+      data[pi + 3] = 255;
+    } else {
+      const species = speciesDefs.find(s => s.id === cellType);
+      if (species) {
+        const colors = getSpeciesColors(species);
+        const ei = Math.min(100, Math.max(0, Math.floor(energy * 100)));
+        const [r, g, b] = colors[ei];
+        data[pi] = r;
+        data[pi + 1] = g;
+        data[pi + 2] = b;
+        data[pi + 3] = 255;
+      } else {
+        data[pi] = 20;
+        data[pi + 1] = 20;
+        data[pi + 2] = 20;
+        data[pi + 3] = 255;
+      }
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+}
+
+function countSpecies() {
+  const counts = {};
+  const totalCells = SIZE * SIZE;
+  for (let i = 0; i < totalCells; i++) {
+    const t = grid[i * 3];
+    if (t >= 2) {
+      counts[t] = (counts[t] || 0) + 1;
+    }
+  }
+  return counts;
+}
+
+// Click to seed new species
+function handleClick(px, py) {
+  const rect = canvas.getBoundingClientRect();
+  const x = Math.floor((px - rect.left) * (SIZE / rect.width));
+  const y = Math.floor((py - rect.top) * (SIZE / rect.height));
+
+  const cx = x - SIZE / 2;
+  const cy = y - SIZE / 2;
+  if (cx * cx + cy * cy >= (SIZE / 2 - 10) * (SIZE / 2 - 10)) return;
+
+  const hue = Math.floor(Math.random() * 360);
+  const newSpecies = {
+    id: speciesId++,
+    hue: hue,
+    sat: 45 + Math.random() * 35,
+    growth: 0.02 + Math.random() * 0.04,
+    decay: 0.0002 + Math.random() * 0.0005,
+    aggression: 0.2 + Math.random() * 0.6
+  };
+  speciesDefs.push(newSpecies);
+  colorCache = {};
+  seedColony(x, y, newSpecies, 8 + Math.floor(Math.random() * 6));
+}
+
+canvas.addEventListener('click', e => handleClick(e.clientX, e.clientY));
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  handleClick(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+
+let lastResize = 0;
+window.addEventListener('resize', () => {
+  const now = Date.now();
+  if (now - lastResize < 500) return;
+  lastResize = now;
+  // Only resize the container, keep the simulation running
+  const dim = Math.min(window.innerWidth, window.innerHeight) * 0.85;
+  const displaySize = Math.min(Math.floor(dim), 600);
+  canvas.style.width = displaySize + 'px';
+  canvas.style.height = displaySize + 'px';
+});
+
+init();
+
+let frame = 0;
+function loop() {
+  // Run multiple simulation steps per frame for visible activity
+  for (let s = 0; s < 3; s++) {
+    step();
+  }
+  render();
+
+  frame++;
+  if (frame % 30 === 0) {
+    clockEl.textContent = `gen ${generation}`;
+    const counts = countSpecies();
+    const alive = Object.keys(counts).length;
+    speciesEl.textContent = `species: ${alive}`;
+
+    // Prune dead species from defs periodically
+    if (frame % 300 === 0) {
+      speciesDefs = speciesDefs.filter(s => counts[s.id] && counts[s.id] > 5);
+      colorCache = {};
+    }
+  }
+
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>

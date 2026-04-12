@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #06080f;
+  font-family: 'Space Mono', monospace, sans-serif;
+  color: #c8d0e0;
+  cursor: crosshair;
+  user-select: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+#ui {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#hint {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: rgba(160, 180, 220, 0.5);
+  transition: opacity 1.5s ease;
+  white-space: nowrap;
+}
+
+#hint.hidden { opacity: 0; }
+
+#counter {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: rgba(160, 180, 220, 0.35);
+}
+
+#clear-btn {
+  position: absolute;
+  top: 18px;
+  left: 24px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: rgba(160, 180, 220, 0.35);
+  background: none;
+  border: 1px solid rgba(160, 180, 220, 0.15);
+  padding: 4px 12px;
+  cursor: pointer;
+  pointer-events: all;
+  font-family: inherit;
+  text-transform: uppercase;
+  transition: color 0.3s, border-color 0.3s;
+  border-radius: 2px;
+}
+
+#clear-btn:hover {
+  color: rgba(160, 180, 220, 0.7);
+  border-color: rgba(160, 180, 220, 0.4);
+}
+
+#mode-toggle {
+  position: absolute;
+  bottom: 24px;
+  right: 24px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: rgba(160, 180, 220, 0.35);
+  background: none;
+  border: 1px solid rgba(160, 180, 220, 0.15);
+  padding: 4px 12px;
+  cursor: pointer;
+  pointer-events: all;
+  font-family: inherit;
+  text-transform: uppercase;
+  transition: color 0.3s, border-color 0.3s;
+  border-radius: 2px;
+}
+
+#mode-toggle:hover {
+  color: rgba(160, 180, 220, 0.7);
+  border-color: rgba(160, 180, 220, 0.4);
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="ui">
+  <button id="clear-btn">Clear</button>
+  <span id="counter">0 stars</span>
+  <span id="hint">Click to place stars. They will find each other.</span>
+  <button id="mode-toggle">Mode: Constellation</button>
+</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+  const counter = document.getElementById('counter');
+  const clearBtn = document.getElementById('clear-btn');
+  const modeToggle = document.getElementById('mode-toggle');
+
+  let W, H, dpr;
+  const stars = [];
+  const bgStars = [];
+  const particles = [];
+  let clickCount = 0;
+  let mode = 'constellation'; // constellation | gravity | wander
+  const modes = ['constellation', 'gravity', 'wander'];
+  let modeIndex = 0;
+  let mouse = { x: -1000, y: -1000 };
+
+  const CONNECTION_DIST = 180;
+  const STAR_COLORS = [
+    [200, 210, 240],
+    [180, 200, 255],
+    [255, 220, 180],
+    [220, 180, 255],
+    [180, 255, 220],
+    [255, 180, 200],
+  ];
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = canvas.clientWidth;
+    H = canvas.clientHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (bgStars.length === 0) initBgStars();
+  }
+
+  function initBgStars() {
+    bgStars.length = 0;
+    const count = Math.floor((W * H) / 3000);
+    for (let i = 0; i < count; i++) {
+      bgStars.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: Math.random() * 1.2 + 0.2,
+        a: Math.random() * 0.5 + 0.1,
+        twinkleSpeed: Math.random() * 0.02 + 0.005,
+        twinkleOffset: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function addStar(x, y) {
+    const color = STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)];
+    const star = {
+      x, y,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: (Math.random() - 0.5) * 0.3,
+      baseR: Math.random() * 2 + 2,
+      r: 0,
+      color,
+      birth: performance.now(),
+      pulse: Math.random() * Math.PI * 2,
+      pulseSpeed: Math.random() * 0.02 + 0.01,
+    };
+    stars.push(star);
+    clickCount++;
+    counter.textContent = stars.length + (stars.length === 1 ? ' star' : ' stars');
+
+    for (let i = 0; i < 8; i++) {
+      const angle = (Math.PI * 2 * i) / 8 + Math.random() * 0.3;
+      const speed = Math.random() * 1.5 + 0.5;
+      particles.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 1,
+        decay: Math.random() * 0.02 + 0.01,
+        color,
+      });
+    }
+
+    if (clickCount === 1) {
+      setTimeout(() => hint.classList.add('hidden'), 500);
+    }
+  }
+
+  function dist(a, b) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function drawBg(time) {
+    ctx.fillStyle = '#06080f';
+    ctx.fillRect(0, 0, W, H);
+
+    for (const s of bgStars) {
+      const twinkle = Math.sin(time * s.twinkleSpeed + s.twinkleOffset);
+      const alpha = s.a + twinkle * 0.15;
+      if (alpha <= 0) continue;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(200, 210, 230, ${alpha})`;
+      ctx.fill();
+    }
+  }
+
+  function updateStars(time) {
+    for (const s of stars) {
+      const age = time - s.birth;
+      const growIn = Math.min(age / 400, 1);
+      s.pulse += s.pulseSpeed;
+      s.r = s.baseR * growIn * (1 + Math.sin(s.pulse) * 0.15);
+
+      if (mode === 'gravity') {
+        for (const other of stars) {
+          if (other === s) continue;
+          const dx = other.x - s.x;
+          const dy = other.y - s.y;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d < 10) continue;
+          const force = 0.02 / (d * 0.1);
+          s.vx += (dx / d) * force;
+          s.vy += (dy / d) * force;
+        }
+        s.vx *= 0.995;
+        s.vy *= 0.995;
+      } else if (mode === 'wander') {
+        s.vx += (Math.random() - 0.5) * 0.05;
+        s.vy += (Math.random() - 0.5) * 0.05;
+        s.vx *= 0.98;
+        s.vy *= 0.98;
+      } else {
+        s.vx *= 0.99;
+        s.vy *= 0.99;
+      }
+
+      s.x += s.vx;
+      s.y += s.vy;
+
+      if (s.x < -50) s.x = W + 50;
+      if (s.x > W + 50) s.x = -50;
+      if (s.y < -50) s.y = H + 50;
+      if (s.y > H + 50) s.y = -50;
+    }
+  }
+
+  function drawConnections() {
+    for (let i = 0; i < stars.length; i++) {
+      for (let j = i + 1; j < stars.length; j++) {
+        const d = dist(stars[i], stars[j]);
+        if (d < CONNECTION_DIST) {
+          const alpha = (1 - d / CONNECTION_DIST) * 0.3;
+          const ci = stars[i].color;
+          const cj = stars[j].color;
+          const r = Math.round((ci[0] + cj[0]) / 2);
+          const g = Math.round((ci[1] + cj[1]) / 2);
+          const b = Math.round((ci[2] + cj[2]) / 2);
+          ctx.beginPath();
+          ctx.moveTo(stars[i].x, stars[i].y);
+          ctx.lineTo(stars[j].x, stars[j].y);
+          ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  function drawMouseConnections() {
+    if (mouse.x < 0) return;
+    for (const s of stars) {
+      const dx = s.x - mouse.x;
+      const dy = s.y - mouse.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < CONNECTION_DIST * 1.2) {
+        const alpha = (1 - d / (CONNECTION_DIST * 1.2)) * 0.15;
+        ctx.beginPath();
+        ctx.moveTo(mouse.x, mouse.y);
+        ctx.lineTo(s.x, s.y);
+        ctx.strokeStyle = `rgba(200, 210, 240, ${alpha})`;
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawStars() {
+    for (const s of stars) {
+      const [r, g, b] = s.color;
+
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r * 3, 0, Math.PI * 2);
+      const glow = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r * 3);
+      glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.3)`);
+      glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.9)`;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r * 0.4, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 255, 255, 0.7)`;
+      ctx.fill();
+    }
+  }
+
+  function updateParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.97;
+      p.vy *= 0.97;
+      p.life -= p.decay;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+      }
+    }
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      const [r, g, b] = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.2 * p.life, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${p.life * 0.8})`;
+      ctx.fill();
+    }
+  }
+
+  function drawNebula(time) {
+    if (stars.length < 3) return;
+    const cx = stars.reduce((s, st) => s + st.x, 0) / stars.length;
+    const cy = stars.reduce((s, st) => s + st.y, 0) / stars.length;
+    const spread = Math.min(W, H) * 0.3;
+    const alpha = Math.min(stars.length * 0.004, 0.06);
+    const pulse = 1 + Math.sin(time * 0.0005) * 0.1;
+
+    const nebGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, spread * pulse);
+    nebGrad.addColorStop(0, `rgba(100, 120, 200, ${alpha})`);
+    nebGrad.addColorStop(0.5, `rgba(150, 100, 180, ${alpha * 0.5})`);
+    nebGrad.addColorStop(1, 'rgba(100, 120, 200, 0)');
+    ctx.fillStyle = nebGrad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function frame(time) {
+    drawBg(time);
+    drawNebula(time);
+    updateStars(time);
+    updateParticles();
+    drawConnections();
+    drawMouseConnections();
+    drawStars();
+    drawParticles();
+    requestAnimationFrame(frame);
+  }
+
+  canvas.addEventListener('click', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    addStar(x, y);
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    mouse.x = -1000;
+    mouse.y = -1000;
+  });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    addStar(touch.clientX - rect.left, touch.clientY - rect.top);
+  }, { passive: false });
+
+  clearBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    stars.length = 0;
+    particles.length = 0;
+    clickCount = 0;
+    counter.textContent = '0 stars';
+    hint.classList.remove('hidden');
+  });
+
+  modeToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    modeIndex = (modeIndex + 1) % modes.length;
+    mode = modes[modeIndex];
+    modeToggle.textContent = 'Mode: ' + mode.charAt(0).toUpperCase() + mode.slice(1);
+  });
+
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

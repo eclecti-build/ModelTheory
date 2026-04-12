@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Worlds and Arrows</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" role="application" aria-label="Worlds and Arrows">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Worlds and Arrows</div>
+          <div class="subtitle">
+            Draw a finite structure. Watch sentences turn true or false.
+          </div>
+        </div>
+        <div class="status" id="status" aria-live="polite"></div>
+      </header>
+
+      <main class="main">
+        <section class="panel left" aria-label="Controls">
+          <div class="card">
+            <div class="cardTitle">Domain</div>
+            <div class="row">
+              <label class="label" for="nSlider">Size</label>
+              <input id="nSlider" type="range" min="2" max="10" step="1" value="6" />
+              <div class="pill" id="nValue" aria-label="Domain size">6</div>
+            </div>
+            <div class="row">
+              <button class="btn" id="randomBtn" type="button">Random</button>
+              <button class="btn" id="clearBtn" type="button">Clear</button>
+            </div>
+            <div class="hint">
+              Click a node, then click another node to toggle an arrow.
+              Click the same node twice to toggle a loop.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="cardTitle">View</div>
+            <div class="row">
+              <label class="check">
+                <input id="showMatrix" type="checkbox" checked />
+                <span>Adjacency grid</span>
+              </label>
+            </div>
+            <div class="row">
+              <label class="check">
+                <input id="showLabels" type="checkbox" checked />
+                <span>Node labels</span>
+              </label>
+            </div>
+            <div class="row">
+              <label class="check">
+                <input id="reduceMotion" type="checkbox" />
+                <span>Reduce motion</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="cardTitle">Sentences</div>
+            <div class="hint">
+              These are small first-order statements about the edge relation \(E\).
+              They update as you draw.
+            </div>
+            <ul class="sentences" id="sentences" aria-label="Sentence list"></ul>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Canvas stage">
+          <div class="canvasWrap">
+            <canvas id="canvas"></canvas>
+          </div>
+
+          <div class="matrix card" id="matrixCard" aria-label="Adjacency grid">
+            <div class="cardTitle">Adjacency \(E(i,j)\)</div>
+            <div class="matrixWrap" id="matrixWrap"></div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="footerText">
+          Tip: Try making a tournament. Or try to force \(\forall x\exists y\,E(x,y)\) to fail.
+        </div>
+      </footer>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

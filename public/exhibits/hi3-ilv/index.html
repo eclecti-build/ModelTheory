@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Orbital Flow</title>
+  <style>
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050510;
+    }
+    canvas {
+      display: block;
+    }
+    #ui {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      color: rgba(255, 255, 255, 0.5);
+      font-family: monospace;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div id="ui">Move cursor to guide particles</div>
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    let width, height;
+    let particles = [];
+    let mouse = { x: -1000, y: -1000 };
+    let isMouseIn = false;
+
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width;
+      canvas.height = height;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    class Particle {
+      constructor() {
+        this.reset();
+        this.x = Math.random() * width;
+        this.y = Math.random() * height;
+      }
+      
+      reset() {
+        this.x = Math.random() * width;
+        this.y = Math.random() * height;
+        this.vx = (Math.random() - 0.5) * 2;
+        this.vy = (Math.random() - 0.5) * 2;
+        this.life = Math.random() * 100 + 50;
+        this.maxLife = this.life;
+        this.color = `hsl(${Math.random() * 60 + 200}, 80%, 60%)`;
+        this.size = Math.random() * 2 + 0.5;
+      }
+
+      update() {
+        if (isMouseIn) {
+          const dx = mouse.x - this.x;
+          const dy = mouse.y - this.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < 300) {
+            const force = (300 - dist) / 300;
+            const angle = Math.atan2(dy, dx);
+            // orbit effect
+            this.vx += Math.cos(angle + Math.PI / 2) * force * 0.5;
+            this.vy += Math.sin(angle + Math.PI / 2) * force * 0.5;
+            // attraction
+            this.vx += Math.cos(angle) * force * 0.1;
+            this.vy += Math.sin(angle) * force * 0.1;
+          }
+        }
+
+        // friction
+        this.vx *= 0.98;
+        this.vy *= 0.98;
+
+        this.x += this.vx;
+        this.y += this.vy;
+
+        // wrap
+        if (this.x < 0) this.x += width;
+        if (this.x > width) this.x -= width;
+        if (this.y < 0) this.y += height;
+        if (this.y > height) this.y -= height;
+
+        this.life--;
+        if (this.life <= 0) {
+          this.reset();
+        }
+      }
+
+      draw() {
+        ctx.globalAlpha = this.life / this.maxLife;
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    for (let i = 0; i < 2000; i++) {
+      particles.push(new Particle());
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+      isMouseIn = true;
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      isMouseIn = false;
+    });
+    
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      mouse.x = e.touches[0].clientX;
+      mouse.y = e.touches[0].clientY;
+      isMouseIn = true;
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', () => {
+      isMouseIn = false;
+    });
+
+    function loop() {
+      ctx.fillStyle = 'rgba(5, 5, 16, 0.1)';
+      ctx.fillRect(0, 0, width, height);
+
+      particles.forEach(p => {
+        p.update();
+        p.draw();
+      });
+
+      requestAnimationFrame(loop);
+    }
+    
+    loop();
+  </script>
+</body>
+</html>

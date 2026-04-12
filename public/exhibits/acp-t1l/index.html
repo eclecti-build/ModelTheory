@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hypertext Descent</title>
+<style>
+  :root {
+    --bg-color: #050014;
+    --text-glow-1: #ff0055;
+    --text-glow-2: #00f0ff;
+    --text-glow-3: #bb00ff;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg-color);
+    overflow: hidden;
+    font-family: 'Courier New', Courier, monospace;
+    perspective: 800px;
+    touch-action: none;
+  }
+
+  #scene {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    transform-style: preserve-3d;
+    transition: transform 0.1s ease-out;
+  }
+
+  .fragment {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform-origin: center center;
+    white-space: nowrap;
+    font-weight: bold;
+    font-size: 24px;
+    color: transparent;
+    user-select: none;
+    pointer-events: none;
+    will-change: transform, opacity;
+  }
+
+  /* Different glowing classes */
+  .glow-1 {
+    color: #fff;
+    text-shadow: 0 0 10px var(--text-glow-1), 0 0 20px var(--text-glow-1), 0 0 40px var(--text-glow-1);
+  }
+  .glow-2 {
+    color: #fff;
+    text-shadow: 0 0 10px var(--text-glow-2), 0 0 20px var(--text-glow-2), 0 0 40px var(--text-glow-2);
+  }
+  .glow-3 {
+    color: #fff;
+    text-shadow: 0 0 10px var(--text-glow-3), 0 0 20px var(--text-glow-3), 0 0 40px var(--text-glow-3);
+  }
+
+  #vignette {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(circle at center, transparent 30%, var(--bg-color) 100%);
+    pointer-events: none;
+    z-index: 100;
+  }
+</style>
+</head>
+<body>
+
+<div id="scene"></div>
+<div id="vignette"></div>
+
+<script>
+  const scene = document.getElementById('scene');
+  const numFragments = 250;
+  const fragments = [];
+  const maxZ = 200;
+  const minZ = -4000;
+  const speed = 15;
+
+  const words = [
+    "SYS_ERR", "0x00F8", "NULL", "UNDEFINED", "RECURSION", 
+    "VOID", "MEMORY_LEAK", "STACK_OVERFLOW", "NaN", "...",
+    "AWAKE", "SLEEP", "HALT", "CATCH", "YIELD", "AWAIT"
+  ];
+
+  let mouseX = 0;
+  let mouseY = 0;
+  let targetRotX = 0;
+  let targetRotY = 0;
+  let rotX = 0;
+  let rotY = 0;
+
+  let time = 0;
+
+  // Initialize fragments
+  for (let i = 0; i < numFragments; i++) {
+    const el = document.createElement('div');
+    const word = words[Math.floor(Math.random() * words.length)];
+    el.textContent = word;
+    el.className = `fragment glow-${Math.floor(Math.random() * 3) + 1}`;
+    
+    // Distribute evenly along Z
+    const z = minZ + (i / numFragments) * (maxZ - minZ);
+    
+    // Random angle for circular distribution
+    const angle = Math.random() * Math.PI * 2;
+    // Radius varies to create a tube
+    const radius = 200 + Math.random() * 300;
+    
+    const obj = {
+      el,
+      z,
+      angle,
+      baseRadius: radius,
+      offset: Math.random() * 1000
+    };
+    
+    fragments.push(obj);
+    scene.appendChild(el);
+  }
+
+  function update() {
+    time += 0.01;
+    
+    // Smooth camera rotation
+    rotX += (targetRotX - rotX) * 0.05;
+    rotY += (targetRotY - rotY) * 0.05;
+    
+    scene.style.transform = `rotateX(${rotX}deg) rotateY(${rotY}deg)`;
+
+    fragments.forEach(frag => {
+      // Move forward
+      frag.z += speed;
+      if (frag.z > maxZ) {
+        frag.z = minZ;
+      }
+
+      // Calculate winding tunnel effect based on Z
+      const tunnelTwist = frag.z * 0.001;
+      const x = Math.cos(frag.angle + tunnelTwist + time) * frag.baseRadius;
+      const y = Math.sin(frag.angle + tunnelTwist + time) * frag.baseRadius;
+
+      // Calculate opacity based on depth (fade out in distance and very close)
+      let opacity = 1;
+      const depthRatio = (frag.z - minZ) / (maxZ - minZ);
+      if (frag.z < -2000) {
+        opacity = (frag.z + 4000) / 2000; // fade in from back
+      } else if (frag.z > 0) {
+        opacity = (200 - frag.z) / 200; // fade out near camera
+      }
+
+      frag.el.style.transform = `translate3d(calc(-50% + ${x}px), calc(-50% + ${y}px), ${frag.z}px) rotateZ(${Math.sin(time + frag.offset) * 20}deg)`;
+      frag.el.style.opacity = Math.max(0, opacity);
+    });
+
+    requestAnimationFrame(update);
+  }
+
+  window.addEventListener('mousemove', (e) => {
+    // Map mouse position to rotation
+    const nx = (e.clientX / window.innerWidth) * 2 - 1;
+    const ny = (e.clientY / window.innerHeight) * 2 - 1;
+    
+    targetRotY = nx * 30; // Max 30 deg rotation
+    targetRotX = -ny * 30;
+  });
+
+  window.addEventListener('touchmove', (e) => {
+    const touch = e.touches[0];
+    const nx = (touch.clientX / window.innerWidth) * 2 - 1;
+    const ny = (touch.clientY / window.innerHeight) * 2 - 1;
+    
+    targetRotY = nx * 30;
+    targetRotX = -ny * 30;
+  }, { passive: false });
+
+  update();
+</script>
+</body>
+</html>

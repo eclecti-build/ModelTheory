@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Lock</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #07090f;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  color: #c8cdd8;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+#ui {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  pointer-events: none;
+  user-select: none;
+  z-index: 10;
+}
+
+#ui h1 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #e2e6ef;
+  margin-bottom: 4px;
+}
+
+#ui p {
+  font-size: 11px;
+  line-height: 1.5;
+  color: #7a8199;
+  max-width: 260px;
+}
+
+#stats {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  font-size: 11px;
+  color: #4a5068;
+  pointer-events: none;
+  user-select: none;
+  z-index: 10;
+  font-variant-numeric: tabular-nums;
+}
+
+#controls {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 10;
+}
+
+#controls button {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.08);
+  color: #8a90a6;
+  font-size: 11px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 0.15s, color 0.15s;
+  font-family: inherit;
+}
+
+#controls button:hover {
+  background: rgba(255,255,255,0.1);
+  color: #c8cdd8;
+}
+
+.spawn-ring {
+  position: fixed;
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 50%;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="ui">
+  <h1>Tidal Lock</h1>
+  <p>Click to place bodies. Drag to set velocity. Hold shift for a heavy one. Right-click to clear all.</p>
+</div>
+
+<div id="stats">
+  <span id="bodyCount">0</span> bodies
+</div>
+
+<div id="controls">
+  <button id="btnReset">Clear</button>
+  <button id="btnPreset">Preset</button>
+  <button id="btnTrails">Trails: On</button>
+  <button id="btnPause">Pause</button>
+</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const bodyCountEl = document.getElementById('bodyCount');
+
+  let W, H, dpr;
+  let bodies = [];
+  let paused = false;
+  let showTrails = true;
+  let dragging = false;
+  let dragStart = null;
+  let dragCurrent = null;
+  let trailCanvas, trailCtx;
+
+  const G = 800;
+  const MIN_DIST = 4;
+  const MERGE_FACTOR = 0.8;
+  const DT = 1 / 60;
+  const SUB_STEPS = 4;
+  const TRAIL_FADE = 0.012;
+  const MAX_BODIES = 300;
+
+  const PALETTE = [
+    [100, 180, 255],
+    [255, 140, 100],
+    [180, 130, 255],
+    [100, 230, 180],
+    [255, 200, 100],
+    [255, 120, 180],
+    [130, 220, 255],
+  ];
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (trailCanvas) {
+      const oldData = trailCtx.getImageData(0, 0, trailCanvas.width, trailCanvas.height);
+      trailCanvas.width = W * dpr;
+      trailCanvas.height = H * dpr;
+      trailCtx.putImageData(oldData, 0, 0);
+      trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+
+  function initTrailCanvas() {
+    trailCanvas = document.createElement('canvas');
+    trailCtx = trailCanvas.getContext('2d');
+    trailCanvas.width = W * dpr;
+    trailCanvas.height = H * dpr;
+    trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function randomColor() {
+    return PALETTE[Math.floor(Math.random() * PALETTE.length)];
+  }
+
+  function createBody(x, y, vx, vy, mass) {
+    const col = randomColor();
+    return {
+      x, y, vx, vy,
+      mass: mass || (3 + Math.random() * 8),
+      color: col,
+      trail: [],
+      alive: true
+    };
+  }
+
+  function bodyRadius(mass) {
+    return Math.sqrt(mass) * 1.2;
+  }
+
+  function spawnPreset() {
+    bodies = [];
+    const cx = W / 2;
+    const cy = H / 2;
+
+    // central heavy body
+    bodies.push(createBody(cx, cy, 0, 0, 200));
+
+    // orbiting bodies
+    const count = 40 + Math.floor(Math.random() * 20);
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 80 + Math.random() * Math.min(W, H) * 0.35;
+      const x = cx + Math.cos(angle) * dist;
+      const y = cy + Math.sin(angle) * dist;
+      const speed = Math.sqrt(G * 200 / dist) * (0.7 + Math.random() * 0.6);
+      const vx = -Math.sin(angle) * speed;
+      const vy = Math.cos(angle) * speed;
+      const mass = 1 + Math.random() * 5;
+      bodies.push(createBody(x, y, vx, vy, mass));
+    }
+  }
+
+  function clearTrails() {
+    if (trailCtx) {
+      trailCtx.clearRect(0, 0, W, H);
+    }
+    for (const b of bodies) b.trail = [];
+  }
+
+  function simulate(dt) {
+    const subDt = dt / SUB_STEPS;
+
+    for (let s = 0; s < SUB_STEPS; s++) {
+      const n = bodies.length;
+
+      // compute accelerations
+      for (let i = 0; i < n; i++) {
+        const a = bodies[i];
+        if (!a.alive) continue;
+        let ax = 0, ay = 0;
+
+        for (let j = 0; j < n; j++) {
+          if (i === j) continue;
+          const b = bodies[j];
+          if (!b.alive) continue;
+
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const distSq = dx * dx + dy * dy;
+          const dist = Math.sqrt(distSq);
+          const minR = bodyRadius(a.mass) + bodyRadius(b.mass);
+
+          if (dist < minR * MERGE_FACTOR && b.mass <= a.mass) {
+            // merge b into a
+            const totalMass = a.mass + b.mass;
+            a.vx = (a.vx * a.mass + b.vx * b.mass) / totalMass;
+            a.vy = (a.vy * a.mass + b.vy * b.mass) / totalMass;
+            a.x = (a.x * a.mass + b.x * b.mass) / totalMass;
+            a.y = (a.y * a.mass + b.y * b.mass) / totalMass;
+            a.mass = totalMass;
+            // blend colors
+            const t = b.mass / totalMass;
+            a.color = [
+              Math.round(a.color[0] * (1 - t) + b.color[0] * t),
+              Math.round(a.color[1] * (1 - t) + b.color[1] * t),
+              Math.round(a.color[2] * (1 - t) + b.color[2] * t),
+            ];
+            b.alive = false;
+            continue;
+          }
+
+          const softDist = Math.max(dist, MIN_DIST);
+          const force = G * b.mass / (softDist * softDist * softDist);
+          ax += dx * force;
+          ay += dy * force;
+        }
+
+        a.vx += ax * subDt;
+        a.vy += ay * subDt;
+      }
+
+      // integrate positions
+      for (let i = 0; i < n; i++) {
+        const b = bodies[i];
+        if (!b.alive) continue;
+        b.x += b.vx * subDt;
+        b.y += b.vy * subDt;
+      }
+    }
+
+    // remove dead
+    bodies = bodies.filter(b => b.alive);
+
+    // store trail points
+    for (const b of bodies) {
+      b.trail.push({ x: b.x, y: b.y });
+      if (b.trail.length > 80) b.trail.shift();
+    }
+  }
+
+  function drawTrailsToBuffer() {
+    if (!showTrails) return;
+
+    // fade existing trails
+    trailCtx.fillStyle = `rgba(7, 9, 15, ${TRAIL_FADE})`;
+    trailCtx.fillRect(0, 0, W, H);
+
+    // draw new trail segments
+    for (const b of bodies) {
+      if (b.trail.length < 2) continue;
+      const [r, g, bb] = b.color;
+      const alpha = Math.min(0.4, 0.1 + b.mass * 0.005);
+      trailCtx.strokeStyle = `rgba(${r},${g},${bb},${alpha})`;
+      trailCtx.lineWidth = Math.max(0.5, bodyRadius(b.mass) * 0.3);
+      trailCtx.beginPath();
+      const last = b.trail[b.trail.length - 2];
+      const cur = b.trail[b.trail.length - 1];
+      trailCtx.moveTo(last.x, last.y);
+      trailCtx.lineTo(cur.x, cur.y);
+      trailCtx.stroke();
+    }
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // background
+    ctx.fillStyle = '#07090f';
+    ctx.fillRect(0, 0, W, H);
+
+    // draw trail buffer
+    if (showTrails) {
+      ctx.drawImage(trailCanvas, 0, 0, W, H);
+    }
+
+    // draw bodies
+    for (const b of bodies) {
+      const r = bodyRadius(b.mass);
+      const [cr, cg, cb] = b.color;
+
+      // glow
+      const glowR = r * 3;
+      const grad = ctx.createRadialGradient(b.x, b.y, r * 0.3, b.x, b.y, glowR);
+      grad.addColorStop(0, `rgba(${cr},${cg},${cb},0.25)`);
+      grad.addColorStop(0.5, `rgba(${cr},${cg},${cb},0.06)`);
+      grad.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // body
+      ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // highlight
+      ctx.fillStyle = `rgba(255,255,255,0.3)`;
+      ctx.beginPath();
+      ctx.arc(b.x - r * 0.25, b.y - r * 0.25, r * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // draw velocity line while dragging
+    if (dragging && dragStart && dragCurrent) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(dragStart.x, dragStart.y);
+      ctx.lineTo(dragCurrent.x, dragCurrent.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // preview body
+      ctx.fillStyle = 'rgba(255,255,255,0.2)';
+      ctx.beginPath();
+      ctx.arc(dragStart.x, dragStart.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    bodyCountEl.textContent = bodies.length;
+  }
+
+  function loop() {
+    if (!paused) {
+      simulate(DT);
+      drawTrailsToBuffer();
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // input handling
+  function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top
+    };
+  }
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 2) {
+      bodies = [];
+      clearTrails();
+      return;
+    }
+    if (e.button === 0) {
+      dragging = true;
+      dragStart = getPos(e);
+      dragCurrent = { ...dragStart };
+    }
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    if (dragging) {
+      dragCurrent = getPos(e);
+    }
+  });
+
+  canvas.addEventListener('mouseup', (e) => {
+    if (e.button === 0 && dragging && dragStart) {
+      const end = getPos(e);
+      const vx = (dragStart.x - end.x) * 1.5;
+      const vy = (dragStart.y - end.y) * 1.5;
+      const mass = e.shiftKey ? (40 + Math.random() * 60) : (3 + Math.random() * 8);
+
+      if (bodies.length < MAX_BODIES) {
+        bodies.push(createBody(dragStart.x, dragStart.y, vx, vy, mass));
+      }
+
+      dragging = false;
+      dragStart = null;
+      dragCurrent = null;
+    }
+  });
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // touch support
+  let touchStart = null;
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    touchStart = {
+      x: touch.clientX - rect.left,
+      y: touch.clientY - rect.top
+    };
+    dragging = true;
+    dragStart = { ...touchStart };
+    dragCurrent = { ...touchStart };
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (dragging) {
+      const touch = e.touches[0];
+      const rect = canvas.getBoundingClientRect();
+      dragCurrent = {
+        x: touch.clientX - rect.left,
+        y: touch.clientY - rect.top
+      };
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    if (dragging && dragStart) {
+      const vx = touchStart ? (dragStart.x - dragCurrent.x) * 1.5 : 0;
+      const vy = touchStart ? (dragStart.y - dragCurrent.y) * 1.5 : 0;
+      const mass = 3 + Math.random() * 8;
+
+      if (bodies.length < MAX_BODIES) {
+        bodies.push(createBody(dragStart.x, dragStart.y, vx, vy, mass));
+      }
+    }
+    dragging = false;
+    dragStart = null;
+    dragCurrent = null;
+    touchStart = null;
+  }, { passive: false });
+
+  // buttons
+  document.getElementById('btnReset').addEventListener('click', () => {
+    bodies = [];
+    clearTrails();
+  });
+
+  document.getElementById('btnPreset').addEventListener('click', () => {
+    clearTrails();
+    spawnPreset();
+  });
+
+  document.getElementById('btnTrails').addEventListener('click', (e) => {
+    showTrails = !showTrails;
+    e.target.textContent = showTrails ? 'Trails: On' : 'Trails: Off';
+    if (!showTrails) clearTrails();
+  });
+
+  document.getElementById('btnPause').addEventListener('click', (e) => {
+    paused = !paused;
+    e.target.textContent = paused ? 'Play' : 'Pause';
+  });
+
+  // keyboard
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      paused = !paused;
+      document.getElementById('btnPause').textContent = paused ? 'Play' : 'Pause';
+    }
+    if (e.code === 'KeyR') {
+      bodies = [];
+      clearTrails();
+    }
+    if (e.code === 'KeyP') {
+      clearTrails();
+      spawnPreset();
+    }
+    if (e.code === 'KeyT') {
+      showTrails = !showTrails;
+      document.getElementById('btnTrails').textContent = showTrails ? 'Trails: On' : 'Trails: Off';
+      if (!showTrails) clearTrails();
+    }
+  });
+
+  // init
+  resize();
+  initTrailCanvas();
+  window.addEventListener('resize', resize);
+  spawnPreset();
+  loop();
+})();
+</script>
+</body>
+</html>

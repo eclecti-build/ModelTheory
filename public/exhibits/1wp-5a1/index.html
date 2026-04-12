@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Finite Model Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@450;600;750&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="titleBlock">
+          <h1>Finite Model Lab</h1>
+          <p class="sub">
+            Build a tiny structure. Type a first order formula. See if it is true.
+          </p>
+        </div>
+        <div class="topActions">
+          <button class="btn" id="randomizeBtn" type="button">Randomize</button>
+          <label class="toggle">
+            <input id="symmetricR" type="checkbox" />
+            <span>Keep R symmetric</span>
+          </label>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="card">
+          <h2>Structure</h2>
+
+          <div class="row">
+            <label class="field">
+              <span>Domain size</span>
+              <input id="domainN" type="range" min="1" max="8" step="1" value="5" />
+            </label>
+            <div class="pill" id="domainLabel" aria-live="polite"></div>
+          </div>
+
+          <div class="row">
+            <label class="field">
+              <span>Random density</span>
+              <input id="density" type="range" min="0" max="100" step="1" value="35" />
+            </label>
+            <div class="pill" id="densityLabel"></div>
+          </div>
+
+          <div class="split">
+            <div>
+              <h3>Unary predicate P</h3>
+              <div class="chips" id="Pchips" role="group" aria-label="Predicate P membership"></div>
+            </div>
+            <div>
+              <h3>Unary predicate Q</h3>
+              <div class="chips" id="Qchips" role="group" aria-label="Predicate Q membership"></div>
+            </div>
+          </div>
+
+          <h3>Binary relation R</h3>
+          <div class="matrixWrap">
+            <div class="matrix" id="Rmatrix" aria-label="Relation R adjacency matrix"></div>
+          </div>
+
+          <details class="help">
+            <summary>Syntax help</summary>
+            <div class="helpBody">
+              <p>You can use <code>forall</code>, <code>exists</code>, <code>~</code>, <code>&amp;</code>, <code>|</code>, <code>-&gt;</code>, and parentheses.</p>
+              <p>Atoms: <code>P(x)</code>, <code>Q(x)</code>, <code>R(x,y)</code>, and <code>x=y</code>.</p>
+              <p>Unicode also works: <code>∀</code>, <code>∃</code>, <code>¬</code>, <code>∧</code>, <code>∨</code>, <code>→</code>.</p>
+              <p>
+                If you want a quantifier to cover a bigger expression, use parentheses.
+                Example: <code>forall x (P(x) -&gt; exists y R(x,y))</code>.
+              </p>
+            </div>
+          </details>
+        </section>
+
+        <section class="card">
+          <h2>Formula</h2>
+
+          <div class="examples" aria-label="Example formulas">
+            <button class="chipBtn" type="button" data-example="forall x (P(x) -> exists y R(x,y))">
+              Total from P
+            </button>
+            <button class="chipBtn" type="button" data-example="exists x forall y R(x,y)">
+              Universal source
+            </button>
+            <button class="chipBtn" type="button" data-example="forall x (Q(x) -> P(x))">
+              Q subset P
+            </button>
+            <button class="chipBtn" type="button" data-example="forall x exists y (R(x,y) & R(y,x))">
+              Mutual edge
+            </button>
+          </div>
+
+          <label class="field">
+            <span>Enter a formula</span>
+            <textarea
+              id="formulaInput"
+              spellcheck="false"
+              rows="6"
+              aria-label="Formula input"
+            >forall x (P(x) -> exists y R(x,y))</textarea>
+          </label>
+
+          <div class="row">
+            <button class="btn primary" id="evalBtn" type="button">Evaluate</button>
+            <label class="toggle">
+              <input id="liveEval" type="checkbox" checked />
+              <span>Live evaluate</span>
+            </label>
+          </div>
+
+          <div class="result" id="result" aria-live="polite">
+            <div class="status" id="status">Ready.</div>
+            <div class="detail" id="detail"></div>
+          </div>
+
+          <div class="foot">
+            <p class="hint">
+              Tip: click the row and column headers to toggle a full row or column in R.
+            </p>
+            <p class="hint">
+              Everything stays local. Your state is saved in this browser session.
+            </p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <noscript>
+      <div class="noscript">
+        This exhibit needs JavaScript to run.
+      </div>
+    </noscript>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

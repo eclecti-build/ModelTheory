@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Structure Lab</title>
+    <meta
+      name="description"
+      content="Build a small world. Flip relations. Watch the rules pass or fail."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Tiny Structure Lab</div>
+          <div class="subtitle">A relation on a finite set, in your hands.</div>
+        </div>
+        <div class="top-actions">
+          <button class="btn" id="btnRandom" type="button" title="Random relation">
+            Random
+          </button>
+          <button class="btn" id="btnClear" type="button" title="Remove all edges">
+            Clear
+          </button>
+          <button class="btn btn-primary" id="btnSave" type="button" title="Save to this browser">
+            Save
+          </button>
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="panel panel-controls" aria-label="Controls">
+          <div class="card">
+            <div class="card-title">Universe</div>
+            <div class="row">
+              <label class="label" for="size">
+                Size
+                <span class="mono" id="sizeValue">7</span>
+              </label>
+              <input id="size" type="range" min="2" max="12" step="1" value="7" />
+            </div>
+            <div class="row row-inline">
+              <button class="btn" id="btnSparse" type="button">Sparse</button>
+              <button class="btn" id="btnDense" type="button">Dense</button>
+            </div>
+            <div class="hint">
+              Tap cells in the grid to toggle R(i, j). The graph updates live.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Rules</div>
+            <div class="checks" id="checks"></div>
+            <div class="fail" id="counterexample" aria-live="polite"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Quick fixes</div>
+            <div class="row row-inline">
+              <button class="btn" id="btnMakeReflexive" type="button">Make reflexive</button>
+              <button class="btn" id="btnSymmetrize" type="button">Symmetrize</button>
+            </div>
+            <div class="row row-inline">
+              <button class="btn" id="btnTransitiveClosure" type="button">Transitive closure</button>
+              <button class="btn" id="btnEquivClosure" type="button">Equivalence closure</button>
+            </div>
+            <div class="hint">
+              These change the relation. You can always undo by hitting Clear or loading your last Save.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">View</div>
+            <label class="toggle">
+              <input id="toggleArrows" type="checkbox" checked />
+              <span>Show arrowheads</span>
+            </label>
+            <label class="toggle">
+              <input id="toggleLabels" type="checkbox" checked />
+              <span>Show labels</span>
+            </label>
+            <label class="toggle">
+              <input id="toggleHeat" type="checkbox" checked />
+              <span>Highlight diagonal</span>
+            </label>
+          </div>
+        </section>
+
+        <section class="panel panel-work" aria-label="Workspace">
+          <div class="split">
+            <div class="card">
+              <div class="card-title">Relation matrix</div>
+              <div class="matrix-wrap">
+                <div class="matrix" id="matrix" role="grid" aria-label="Relation matrix"></div>
+              </div>
+              <div class="hint">
+                Tip: click and drag to paint. Hold Alt and drag to erase.
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-title">Graph</div>
+              <div class="canvas-wrap">
+                <canvas id="graph" aria-label="Relation graph"></canvas>
+              </div>
+              <div class="hint" id="graphHint">
+                Each dot is an element. A line means R(i, j).
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="mono" id="status"></div>
+        <div class="footer-right">
+          <button class="link" id="btnLoad" type="button">Load saved</button>
+          <span class="sep">|</span>
+          <button class="link" id="btnNew" type="button">New world</button>
+        </div>
+      </footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

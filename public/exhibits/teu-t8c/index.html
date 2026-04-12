@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gravitational Threads</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #05050a;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 2s ease;
+  text-align: center;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">move your cursor to weave light</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  let mouse = { x: W / 2, y: H / 2, active: false };
+  let prevMouse = { x: W / 2, y: H / 2 };
+
+  const isTouchDevice = 'ontouchstart' in window;
+
+  canvas.addEventListener('mousemove', e => {
+    prevMouse.x = mouse.x;
+    prevMouse.y = mouse.y;
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+    hideInfo();
+  });
+
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    prevMouse.x = mouse.x;
+    prevMouse.y = mouse.y;
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.active = true;
+    hideInfo();
+  }, { passive: false });
+
+  canvas.addEventListener('touchstart', e => {
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    prevMouse.x = mouse.x;
+    prevMouse.y = mouse.y;
+    mouse.active = true;
+    hideInfo();
+  });
+
+  canvas.addEventListener('mouseleave', () => { mouse.active = false; });
+  canvas.addEventListener('touchend', () => { mouse.active = false; });
+
+  let infoHidden = false;
+  function hideInfo() {
+    if (!infoHidden) {
+      infoHidden = true;
+      setTimeout(() => info.classList.add('hidden'), 800);
+    }
+  }
+
+  if (isTouchDevice) {
+    info.textContent = 'touch and drag to weave light';
+  }
+
+  // Color palette: shifting hues based on time
+  function getColor(t, offset) {
+    const hue = (t * 0.015 + offset) % 360;
+    return `hsla(${hue}, 70%, 65%, `;
+  }
+
+  // Attractor nodes that orbit slowly
+  class Attractor {
+    constructor(index, total) {
+      this.index = index;
+      this.total = total;
+      this.angle = (index / total) * Math.PI * 2;
+      this.radius = Math.min(W, H) * 0.25;
+      this.speed = 0.0003 + Math.random() * 0.0004;
+      this.phase = Math.random() * Math.PI * 2;
+      this.mass = 40 + Math.random() * 60;
+    }
+
+    update(time) {
+      this.angle += this.speed;
+      const wobble = Math.sin(time * 0.001 + this.phase) * 0.3;
+      this.x = W / 2 + Math.cos(this.angle + wobble) * this.radius;
+      this.y = H / 2 + Math.sin(this.angle * 0.7 + wobble) * this.radius * 0.8;
+    }
+  }
+
+  class Particle {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      if (mouse.active) {
+        const spread = 8;
+        this.x = mouse.x + (Math.random() - 0.5) * spread;
+        this.y = mouse.y + (Math.random() - 0.5) * spread;
+        const dx = mouse.x - prevMouse.x;
+        const dy = mouse.y - prevMouse.y;
+        this.vx = dx * 0.2 + (Math.random() - 0.5) * 0.8;
+        this.vy = dy * 0.2 + (Math.random() - 0.5) * 0.8;
+      } else {
+        this.x = Math.random() * W;
+        this.y = Math.random() * H;
+        this.vx = (Math.random() - 0.5) * 0.5;
+        this.vy = (Math.random() - 0.5) * 0.5;
+      }
+      this.life = 1;
+      this.maxLife = 180 + Math.random() * 200;
+      this.decay = 1 / this.maxLife;
+      this.size = 1 + Math.random() * 1.5;
+      this.hueOffset = Math.random() * 60;
+    }
+
+    update(attractors, time) {
+      for (const a of attractors) {
+        const dx = a.x - this.x;
+        const dy = a.y - this.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) + 1;
+        const force = a.mass / (dist * dist) * 0.4;
+        this.vx += (dx / dist) * force;
+        this.vy += (dy / dist) * force;
+      }
+
+      // Slight friction
+      this.vx *= 0.995;
+      this.vy *= 0.995;
+
+      // Speed limit
+      const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      if (speed > 4) {
+        this.vx = (this.vx / speed) * 4;
+        this.vy = (this.vy / speed) * 4;
+      }
+
+      this.x += this.vx;
+      this.y += this.vy;
+      this.life -= this.decay;
+
+      if (this.life <= 0 || this.x < -50 || this.x > W + 50 || this.y < -50 || this.y > H + 50) {
+        this.reset();
+      }
+    }
+
+    draw(ctx, time) {
+      const alpha = Math.pow(this.life, 0.7) * 0.6;
+      if (alpha < 0.01) return;
+
+      const colorBase = getColor(time, this.hueOffset);
+      ctx.fillStyle = colorBase + alpha + ')';
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size * (0.5 + this.life * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Thread connections between nearby particles
+  function drawThreads(particles, ctx, time) {
+    const maxDist = 60;
+    const maxDistSq = maxDist * maxDist;
+    const len = particles.length;
+
+    ctx.lineWidth = 0.5;
+
+    for (let i = 0; i < len; i += 3) {
+      const a = particles[i];
+      if (a.life < 0.2) continue;
+
+      for (let j = i + 3; j < len; j += 3) {
+        const b = particles[j];
+        if (b.life < 0.2) continue;
+
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq < maxDistSq) {
+          const dist = Math.sqrt(distSq);
+          const alpha = (1 - dist / maxDist) * Math.min(a.life, b.life) * 0.2;
+          if (alpha < 0.01) continue;
+
+          const colorBase = getColor(time, (a.hueOffset + b.hueOffset) * 0.5);
+          ctx.strokeStyle = colorBase + alpha + ')';
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // Initialize
+  const NUM_ATTRACTORS = 5;
+  const NUM_PARTICLES = 600;
+
+  const attractors = [];
+  for (let i = 0; i < NUM_ATTRACTORS; i++) {
+    attractors.push(new Attractor(i, NUM_ATTRACTORS));
+  }
+
+  const particles = [];
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    particles.push(new Particle());
+  }
+
+  // Spawn rate control
+  let spawnBudget = 0;
+
+  function animate(time) {
+    // Fade the canvas instead of clearing it
+    ctx.fillStyle = 'rgba(5, 5, 10, 0.08)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Update attractors
+    for (const a of attractors) {
+      a.update(time);
+      a.radius = Math.min(W, H) * 0.25;
+    }
+
+    // When mouse is active, gradually respawn particles from cursor
+    if (mouse.active) {
+      spawnBudget += 4;
+      const toSpawn = Math.min(Math.floor(spawnBudget), 6);
+      spawnBudget -= toSpawn;
+      let spawned = 0;
+      for (const p of particles) {
+        if (spawned >= toSpawn) break;
+        if (p.life < 0.05) {
+          p.reset();
+          spawned++;
+        }
+      }
+    }
+
+    // Update and draw particles
+    for (const p of particles) {
+      p.update(attractors, time);
+      p.draw(ctx, time);
+    }
+
+    // Draw threads (skip some frames for performance)
+    if (Math.floor(time / 16) % 2 === 0) {
+      drawThreads(particles, ctx, time);
+    }
+
+    // Draw subtle glow at attractor positions
+    for (const a of attractors) {
+      const gradient = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, 40);
+      const hue = (time * 0.01 + a.index * 72) % 360;
+      gradient.addColorStop(0, `hsla(${hue}, 50%, 50%, 0.015)`);
+      gradient.addColorStop(1, 'transparent');
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, 40, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

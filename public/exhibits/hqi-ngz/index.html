@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Morphogenesis Map</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050005;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #ui {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            color: rgba(255, 255, 255, 0.85);
+            pointer-events: none;
+            max-width: 450px;
+            background: rgba(5, 5, 20, 0.6);
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid rgba(100, 255, 200, 0.2);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+        }
+        h1 {
+            margin: 0 0 10px 0;
+            font-size: 1.4rem;
+            font-weight: 500;
+            color: #88ffcc;
+            letter-spacing: 0.5px;
+        }
+        p {
+            margin: 0 0 10px 0;
+            font-size: 0.95rem;
+            line-height: 1.5;
+        }
+        .controls {
+            font-size: 0.85rem;
+            opacity: 0.7;
+            margin-top: 15px;
+            border-top: 1px solid rgba(255,255,255,0.2);
+            padding-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="display"></canvas>
+    <div id="ui">
+        <h1>Morphogenesis Map</h1>
+        <p>A continuous simulation of the Gray-Scott reaction-diffusion model across a varying parameter space. Patterns emerge naturally from the interaction of two virtual chemicals.</p>
+        <p class="controls">X-axis: Feed rate<br>Y-axis: Kill rate<br>Interact: Click and drag to seed</p>
+    </div>
+    
+    <script>
+        const displayCanvas = document.getElementById('display');
+        const displayCtx = displayCanvas.getContext('2d', { alpha: false });
+        
+        const W = 250;
+        const H = 250;
+        
+        const offscreen = document.createElement('canvas');
+        offscreen.width = W;
+        offscreen.height = H;
+        const offCtx = offscreen.getContext('2d', { alpha: false });
+        const imgData = offCtx.createImageData(W, H);
+        const data = imgData.data;
+        
+        let A = new Float32Array(W * H);
+        let B = new Float32Array(W * H);
+        let nextA = new Float32Array(W * H);
+        let nextB = new Float32Array(W * H);
+        
+        const dA = 1.0;
+        const dB = 0.5;
+        const iterPerFrame = 8;
+        
+        A.fill(1.0);
+        B.fill(0.0);
+        nextA.fill(1.0);
+        nextB.fill(0.0);
+        
+        function seed(cx, cy, radius) {
+            for(let y = Math.max(1, cy - radius); y < Math.min(H - 1, cy + radius); y++) {
+                for(let x = Math.max(1, cx - radius); x < Math.min(W - 1, cx + radius); x++) {
+                    if ((x - cx)**2 + (y - cy)**2 < radius**2) {
+                        B[y * W + x] = 1.0;
+                    }
+                }
+            }
+        }
+        
+        // Initial random seeds
+        for(let n=0; n<35; n++){
+            seed(Math.floor(Math.random()*W), Math.floor(Math.random()*H), 4);
+        }
+        
+        // Precompute bioluminescent palette
+        const palette = new Uint8Array(256 * 3);
+        for(let i = 0; i < 256; i++) {
+            let v = i / 255;
+            let r, g, b;
+            if (v < 0.3) {
+                let t = v / 0.3;
+                r = 100 + t*(0-100); g = 255 + t*(150-255); b = 200 + t*(200-200);
+            } else if (v < 0.7) {
+                let t = (v - 0.3) / 0.4;
+                r = 0 + t*(0-0); g = 150 + t*(50-150); b = 200 + t*(100-200);
+            } else {
+                let t = (v - 0.7) / 0.3;
+                r = 0 + t*(5-0); g = 50 + t*(5-50); b = 100 + t*(20-100);
+            }
+            palette[i*3] = r;
+            palette[i*3+1] = g;
+            palette[i*3+2] = b;
+        }
+
+        function resize() {
+            displayCanvas.width = window.innerWidth;
+            displayCanvas.height = window.innerHeight;
+            displayCtx.imageSmoothingEnabled = true;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+        
+        let isDown = false;
+        
+        function handlePointer(e) {
+            if (!isDown && e.type !== 'pointerdown') return;
+            const rect = displayCanvas.getBoundingClientRect();
+            const scaleX = W / rect.width;
+            const scaleY = H / rect.height;
+            const x = Math.floor((e.clientX - rect.left) * scaleX);
+            const y = Math.floor((e.clientY - rect.top) * scaleY);
+            seed(x, y, 6);
+        }
+        
+        window.addEventListener('pointerdown', e => { isDown = true; handlePointer(e); });
+        window.addEventListener('pointermove', handlePointer);
+        window.addEventListener('pointerup', () => { isDown = false; });
+        
+        function update() {
+            for (let i = 0; i < iterPerFrame; i++) {
+                for (let y = 1; y < H - 1; y++) {
+                    let idx = y * W + 1;
+                    let k_base = 0.05 + (y / H) * 0.02;
+                    
+                    for (let x = 1; x < W - 1; x++, idx++) {
+                        let a = A[idx];
+                        let b = B[idx];
+                        
+                        let lapA = (A[idx - W] + A[idx + W] + A[idx - 1] + A[idx + 1]) * 0.2 +
+                                   (A[idx - W - 1] + A[idx - W + 1] + A[idx + W - 1] + A[idx + W + 1]) * 0.05 - a;
+                        let lapB = (B[idx - W] + B[idx + W] + B[idx - 1] + B[idx + 1]) * 0.2 +
+                                   (B[idx - W - 1] + B[idx - W + 1] + B[idx + W - 1] + B[idx + W + 1]) * 0.05 - b;
+                                   
+                        let f = 0.01 + (x / W) * 0.08;
+                        let k = k_base;
+                        
+                        let abb = a * b * b;
+                        
+                        nextA[idx] = Math.max(0, Math.min(1, a + (dA * lapA - abb + f * (1 - a))));
+                        nextB[idx] = Math.max(0, Math.min(1, b + (dB * lapB + abb - (k + f) * b)));
+                    }
+                }
+                let tempA = A; A = nextA; nextA = tempA;
+                let tempB = B; B = nextB; nextB = tempB;
+            }
+        }
+        
+        function render() {
+            for(let i = 0; i < W*H; i++) {
+                let v = A[i] - B[i];
+                let idx255 = Math.floor((v * 0.5 + 0.5) * 255);
+                if (idx255 < 0) idx255 = 0;
+                if (idx255 > 255) idx255 = 255;
+                
+                let pIdx = idx255 * 3;
+                let dIdx = i * 4;
+                data[dIdx] = palette[pIdx];
+                data[dIdx + 1] = palette[pIdx + 1];
+                data[dIdx + 2] = palette[pIdx + 2];
+                data[dIdx + 3] = 255;
+            }
+            offCtx.putImageData(imgData, 0, 0);
+            displayCtx.drawImage(offscreen, 0, 0, displayCanvas.width, displayCanvas.height);
+        }
+        
+        function loop() {
+            update();
+            render();
+            requestAnimationFrame(loop);
+        }
+        
+        loop();
+    </script>
+</body>
+</html>

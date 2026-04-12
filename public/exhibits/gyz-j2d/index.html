@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Entropy Bureau</title>
+  <style>
+    :root {
+      --bg: #e4e2df;
+      --doc: #fcfcfc;
+      --text: #2c3e50;
+      --accent: #e74c3c;
+      --select: rgba(52, 152, 219, 0.2);
+      --select-border: #2980b9;
+    }
+    
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg);
+      font-family: "Courier New", Courier, monospace;
+      user-select: none;
+    }
+
+    #ui {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 100;
+      background: var(--doc);
+      padding: 15px;
+      border: 2px solid var(--text);
+      box-shadow: 4px 4px 0 var(--text);
+      pointer-events: none;
+    }
+
+    h1 {
+      margin: 0 0 10px 0;
+      font-size: 1.2rem;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    .stat {
+      font-size: 0.9rem;
+      margin-bottom: 5px;
+    }
+
+    #container {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    .doc {
+      position: absolute;
+      width: 40px;
+      height: 56px;
+      background: var(--doc);
+      border: 1px solid #ccc;
+      box-shadow: 1px 1px 3px rgba(0,0,0,0.1);
+      transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 5px;
+      gap: 3px;
+      will-change: transform;
+    }
+
+    .doc::before {
+      content: '';
+      width: 70%;
+      height: 2px;
+      background: #ccc;
+    }
+    .doc::after {
+      content: '';
+      width: 50%;
+      height: 2px;
+      background: #ccc;
+    }
+
+    .doc.filed {
+      border-color: var(--text);
+      box-shadow: none;
+      z-index: 10;
+    }
+
+    .doc.filed .stamp {
+      opacity: 1;
+    }
+
+    .stamp {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(-15deg);
+      color: var(--accent);
+      font-weight: bold;
+      font-size: 8px;
+      border: 1px solid var(--accent);
+      padding: 2px;
+      opacity: 0;
+      transition: opacity 0.2s;
+      pointer-events: none;
+    }
+
+    #selection {
+      position: absolute;
+      background: var(--select);
+      border: 1px dashed var(--select-border);
+      pointer-events: none;
+      display: none;
+      z-index: 50;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="ui">
+    <h1>Entropy Bureau</h1>
+    <div class="stat">System Status: <span id="status">FAILING</span></div>
+    <div class="stat">Backlog: <span id="backlog">849,302</span></div>
+    <div class="stat">Filed: <span id="filed">0</span></div>
+  </div>
+
+  <div id="container"></div>
+  <div id="selection"></div>
+
+  <script>
+    const container = document.getElementById('container');
+    const selection = document.getElementById('selection');
+    const backlogEl = document.getElementById('backlog');
+    const filedEl = document.getElementById('filed');
+    const statusEl = document.getElementById('status');
+    
+    const docs = [];
+    const NUM_DOCS = 600;
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    
+    let backlogCount = 849302;
+    let filedCount = 0;
+    
+    // State
+    let isSelecting = false;
+    let startX = 0;
+    let startY = 0;
+
+    class Document {
+      constructor(id) {
+        this.el = document.createElement('div');
+        this.el.className = 'doc';
+        
+        const stamp = document.createElement('div');
+        stamp.className = 'stamp';
+        stamp.innerText = 'FILED';
+        this.el.appendChild(stamp);
+        
+        this.id = id;
+        this.x = 0;
+        this.y = 0;
+        this.rot = 0;
+        this.isFiled = false;
+        
+        this.scatter();
+        container.appendChild(this.el);
+      }
+      
+      scatter() {
+        this.x = Math.random() * (width - 40);
+        this.y = Math.random() * (height - 56);
+        this.rot = (Math.random() - 0.5) * 120;
+        this.updateTransform();
+      }
+      
+      updateTransform() {
+        this.el.style.transform = `translate(${this.x}px, ${this.y}px) rotate(${this.rot}deg)`;
+      }
+
+      file(x, y) {
+        this.isFiled = true;
+        this.x = x;
+        this.y = y;
+        this.rot = (Math.random() - 0.5) * 5;
+        this.el.classList.add('filed');
+        this.updateTransform();
+        
+        // They inevitably decay
+        const delay = 4000 + Math.random() * 8000;
+        setTimeout(() => this.decay(), delay);
+      }
+      
+      decay() {
+        if (!this.isFiled) return;
+        this.isFiled = false;
+        this.el.classList.remove('filed');
+        
+        // Jitter outward
+        this.rot += (Math.random() - 0.5) * 30;
+        this.x += (Math.random() - 0.5) * 100;
+        this.y += (Math.random() - 0.5) * 100;
+        this.updateTransform();
+        
+        filedCount--;
+        backlogCount++;
+        updateStats();
+        
+        // Eventually scatter back fully to random spots
+        setTimeout(() => {
+          if (!this.isFiled) {
+            this.scatter();
+          }
+        }, 1500);
+      }
+    }
+
+    for (let i = 0; i < NUM_DOCS; i++) {
+      docs.push(new Document(i));
+    }
+
+    function updateStats() {
+      backlogEl.innerText = backlogCount.toLocaleString();
+      filedEl.innerText = filedCount.toLocaleString();
+      if (filedCount > NUM_DOCS * 0.8) {
+        statusEl.innerText = "STABILIZING";
+        statusEl.style.color = "#27ae60";
+      } else {
+        statusEl.innerText = "FAILING";
+        statusEl.style.color = "var(--accent)";
+      }
+    }
+
+    // Drag selection
+    window.addEventListener('mousedown', (e) => {
+      if (e.target.id === 'ui' || e.target.closest('#ui')) return;
+      isSelecting = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      selection.style.display = 'block';
+      selection.style.left = startX + 'px';
+      selection.style.top = startY + 'px';
+      selection.style.width = '0px';
+      selection.style.height = '0px';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isSelecting) return;
+      
+      const currentX = e.clientX;
+      const currentY = e.clientY;
+      
+      const left = Math.min(startX, currentX);
+      const top = Math.min(startY, currentY);
+      const selWidth = Math.abs(currentX - startX);
+      const selHeight = Math.abs(currentY - startY);
+      
+      selection.style.left = left + 'px';
+      selection.style.top = top + 'px';
+      selection.style.width = selWidth + 'px';
+      selection.style.height = selHeight + 'px';
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (!isSelecting) return;
+      isSelecting = false;
+      selection.style.display = 'none';
+      
+      const rect = selection.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return;
+      
+      let selectedDocs = [];
+      docs.forEach(doc => {
+        if (doc.isFiled) return;
+        const docRect = doc.el.getBoundingClientRect();
+        if (!(rect.right < docRect.left || 
+              rect.left > docRect.right || 
+              rect.bottom < docRect.top || 
+              rect.top > docRect.bottom)) {
+          selectedDocs.push(doc);
+        }
+      });
+      
+      if (selectedDocs.length > 0) {
+        organize(selectedDocs, e.clientX, e.clientY);
+      }
+    });
+
+    function organize(selectedDocs, centerX, centerY) {
+      const cols = Math.ceil(Math.sqrt(selectedDocs.length));
+      const spacingX = 45;
+      const spacingY = 60;
+      
+      const startGridX = centerX - (cols * spacingX) / 2;
+      const startGridY = centerY - (Math.ceil(selectedDocs.length / cols) * spacingY) / 2;
+      
+      selectedDocs.forEach((doc, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const x = startGridX + col * spacingX;
+        const y = startGridY + row * spacingY;
+        
+        doc.file(x, y);
+        filedCount++;
+        backlogCount--;
+      });
+      
+      updateStats();
+    }
+
+    window.addEventListener('resize', () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+    });
+
+    setInterval(() => {
+      backlogCount += Math.floor(Math.random() * 5);
+      updateStats();
+    }, 2000);
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quantifier Duel</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="bar">
+        <div class="left">
+          <div class="brand">
+            <div class="dot" aria-hidden="true"></div>
+            <div>
+              <div class="h1">Quantifier Duel</div>
+              <div class="sub">Edit a relation. Then play a tiny logic game.</div>
+            </div>
+          </div>
+        </div>
+        <div class="right">
+          <div class="status" id="status" aria-live="polite">Ready</div>
+        </div>
+      </header>
+
+      <section class="grid">
+        <aside class="panel">
+          <div class="card">
+            <div class="row">
+              <div class="label">Formula</div>
+              <button class="ghost" id="newRound" type="button">New round</button>
+            </div>
+            <select id="formula" class="select" aria-label="Formula picker"></select>
+            <div class="formula" id="formulaPretty"></div>
+            <div class="hint">
+              Universal picks are for Spoiler. Existential picks are for Prover.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row">
+              <div class="label">Play mode</div>
+            </div>
+            <div class="modes" role="group" aria-label="Play mode">
+              <label class="mode">
+                <input type="radio" name="mode" value="prover" checked />
+                <span>You play Prover</span>
+              </label>
+              <label class="mode">
+                <input type="radio" name="mode" value="spoiler" />
+                <span>You play Spoiler</span>
+              </label>
+              <label class="mode">
+                <input type="radio" name="mode" value="free" />
+                <span>Free play</span>
+              </label>
+            </div>
+            <div class="hint">
+              Click a node when it is your turn to pick a value.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row">
+              <div class="label">Universe</div>
+              <output id="nOut" for="n" class="mono">7</output>
+            </div>
+            <input id="n" type="range" min="3" max="10" step="1" value="7" />
+            <div class="buttons">
+              <button id="randomRel" type="button">Random relation</button>
+              <button class="ghost" id="clearRel" type="button">Clear edges</button>
+              <button class="ghost" id="shuffle" type="button">Shuffle layout</button>
+            </div>
+            <div class="hint">
+              To edit edges: click a node, then click another node.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row">
+              <div class="label">Interaction</div>
+              <div class="mono" id="interactionState">Edit</div>
+            </div>
+            <div class="seg" role="group" aria-label="Interaction mode">
+              <button id="modeEdit" type="button" class="segBtn on">Edit edges</button>
+              <button id="modePick" type="button" class="segBtn">Pick values</button>
+            </div>
+            <div class="hint">
+              I will switch to Pick when you need to move, then switch back.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row">
+              <div class="label">Moves</div>
+              <button class="ghost" id="resetMoves" type="button">Reset</button>
+            </div>
+            <ol class="moves" id="moves"></ol>
+            <div class="hint" id="turnHint">Pick a node.</div>
+          </div>
+        </aside>
+
+        <section class="stage" aria-label="Stage">
+          <canvas id="canvas" class="canvas" aria-label="Relation canvas"></canvas>
+          <div class="overlay">
+            <div class="tool">
+              <div class="toolLabel">Edge tool</div>
+              <div class="toolValue" id="edgeTool">Click a node</div>
+            </div>
+            <div class="tool">
+              <div class="toolLabel">Result</div>
+              <div class="toolValue" id="result">Not decided</div>
+            </div>
+          </div>
+          <div class="note">
+            Drag nodes. Double click a node to toggle its loop.
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <noscript>
+      <div class="noscript">This exhibit needs JavaScript.</div>
+    </noscript>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Typographic Fabric</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050505;
+            overflow: hidden;
+            font-family: monospace;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: rgba(255, 255, 255, 0.4);
+            font-size: 14px;
+            pointer-events: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="fabric"></canvas>
+    <div id="info">Drag or move cursor to interact.</div>
+    <script>
+        const canvas = document.getElementById('fabric');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        
+        const TEXT = "THE MACHINE DEMANDS A FAÇADE OF COMPLEXITY. WE FEED IT PARTICLES, WE FEED IT NOISE. IT CHEWS UP OUR CLICHÉS AND SPITS OUT THE PREDICTABLE. BUT BENEATH THE GLOSSY SURFACE OF GENERATED ART LIES A VOID. A HUNGER FOR SOMETHING THAT TEARS. SOMETHING THAT BREAKS THE GRID. ";
+        
+        const SPACING = 20;
+        const FRICTION = 0.98;
+        const RESTORE_FORCE = 0.02;
+        const MOUSE_RADIUS = 100;
+        const MOUSE_FORCE = 0.5;
+        
+        let points = [];
+        let mouse = { x: -1000, y: -1000, px: -1000, py: -1000, isDown: false };
+        
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            initFabric();
+        }
+        
+        window.addEventListener('resize', resize);
+        
+        window.addEventListener('mousemove', (e) => {
+            mouse.px = mouse.x;
+            mouse.py = mouse.y;
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+        
+        window.addEventListener('mousedown', () => mouse.isDown = true);
+        window.addEventListener('mouseup', () => mouse.isDown = false);
+        window.addEventListener('touchstart', (e) => {
+            mouse.isDown = true;
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        });
+        window.addEventListener('touchmove', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        });
+        window.addEventListener('touchend', () => mouse.isDown = false);
+
+        class Point {
+            constructor(x, y, char, anchorX, anchorY) {
+                this.x = x;
+                this.y = y;
+                this.oldx = x;
+                this.oldy = y;
+                this.anchorX = anchorX;
+                this.anchorY = anchorY;
+                this.char = char;
+            }
+            
+            update() {
+                const vx = (this.x - this.oldx) * FRICTION;
+                const vy = (this.y - this.oldy) * FRICTION;
+                
+                this.oldx = this.x;
+                this.oldy = this.y;
+                
+                this.x += vx;
+                this.y += vy;
+                
+                // Restore force towards anchor
+                const dx = this.anchorX - this.x;
+                const dy = this.anchorY - this.y;
+                this.x += dx * RESTORE_FORCE;
+                this.y += dy * RESTORE_FORCE;
+                
+                // Mouse interaction
+                if (mouse.x > 0 && mouse.y > 0) {
+                    const mdx = this.x - mouse.x;
+                    const mdy = this.y - mouse.y;
+                    const dist = Math.sqrt(mdx * mdx + mdy * mdy);
+                    
+                    if (dist < MOUSE_RADIUS) {
+                        const force = (MOUSE_RADIUS - dist) / MOUSE_RADIUS;
+                        
+                        if (mouse.isDown) {
+                            // Pull
+                            this.x -= mdx * force * MOUSE_FORCE;
+                            this.y -= mdy * force * MOUSE_FORCE;
+                        } else {
+                            // Push
+                            this.x += mdx * force * MOUSE_FORCE;
+                            this.y += mdy * force * MOUSE_FORCE;
+                        }
+                    }
+                }
+            }
+            
+            draw() {
+                ctx.fillText(this.char, this.x, this.y);
+            }
+        }
+        
+        let cols, rows;
+        
+        function initFabric() {
+            points = [];
+            cols = Math.floor((width * 0.8) / SPACING);
+            rows = Math.floor((height * 0.8) / SPACING);
+            
+            const startX = (width - cols * SPACING) / 2;
+            const startY = (height - rows * SPACING) / 2;
+            
+            let charIndex = 0;
+            
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const px = startX + x * SPACING;
+                    const py = startY + y * SPACING;
+                    const char = TEXT[charIndex % TEXT.length];
+                    charIndex++;
+                    
+                    points.push(new Point(px, py, char, px, py));
+                }
+            }
+        }
+        
+        function animate() {
+            ctx.clearRect(0, 0, width, height);
+            
+            ctx.font = '16px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = '#e0e0e0';
+            
+            for (let i = 0; i < points.length; i++) {
+                points[i].update();
+                points[i].draw();
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        resize();
+        animate();
+    </script>
+</body>
+</html>

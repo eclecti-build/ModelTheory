@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div>
+          <div class="kicker">A small game about partial isomorphisms</div>
+          <h1>Back-and-Forth</h1>
+          <p class="sub">
+            You are Spoiler. Click an element in one structure. Duplicator replies in the other.
+            If the chosen pairs stop matching P, Q, or R, you win.
+          </p>
+        </div>
+
+        <div class="controls">
+          <div class="row">
+            <label class="label" for="size">Size</label>
+            <input id="size" type="range" min="3" max="8" step="1" value="6" />
+            <output id="sizeOut" for="size">6</output>
+          </div>
+
+          <div class="row">
+            <label class="label" for="rounds">Rounds</label>
+            <input id="rounds" type="range" min="1" max="8" step="1" value="4" />
+            <output id="roundsOut" for="rounds">4</output>
+          </div>
+
+          <div class="row">
+            <label class="label" for="bias">Trickiness</label>
+            <input id="bias" type="range" min="0" max="100" step="5" value="55" />
+            <output id="biasOut" for="bias">55</output>
+          </div>
+
+          <div class="row two">
+            <button id="newBtn" class="btn">New game</button>
+            <button id="revealBtn" class="btn ghost" title="Show a hidden mismatch">
+              Reveal a clue
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel">
+          <div class="panelTop">
+            <h2>Structure A</h2>
+            <div class="badge" id="badgeA">A</div>
+          </div>
+          <div class="legend">
+            <div class="pill p">P</div>
+            <div class="pill q">Q</div>
+            <div class="pill r">R</div>
+          </div>
+          <div class="deck" id="deckA" aria-label="Elements in A"></div>
+          <div class="gridWrap">
+            <div class="gridLabel">R adjacency</div>
+            <div class="grid" id="gridA" aria-label="Adjacency grid for A"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panelTop">
+            <h2>Structure B</h2>
+            <div class="badge" id="badgeB">B</div>
+          </div>
+          <div class="legend">
+            <div class="pill p">P</div>
+            <div class="pill q">Q</div>
+            <div class="pill r">R</div>
+          </div>
+          <div class="deck" id="deckB" aria-label="Elements in B"></div>
+          <div class="gridWrap">
+            <div class="gridLabel">R adjacency</div>
+            <div class="grid" id="gridB" aria-label="Adjacency grid for B"></div>
+          </div>
+        </section>
+      </main>
+
+      <section class="panel logPanel">
+        <div class="panelTop">
+          <h2>Play log</h2>
+          <div class="small" id="roundLine"></div>
+        </div>
+        <div id="status" class="status" role="status"></div>
+        <div class="log" id="log" aria-label="Move log"></div>
+        <details class="details">
+          <summary>What is happening?</summary>
+          <p>
+            Each round adds one pair (a,b) to a map. Duplicator tries to keep that map a partial
+            isomorphism, meaning it preserves P, Q, and whether R holds between any already chosen
+            elements.
+          </p>
+          <p>
+            Trickiness controls how often B is made by copying A and then changing one small fact.
+            Higher means you are more likely to have a real mismatch to find.
+          </p>
+        </details>
+      </section>
+
+      <footer class="foot">Runs fully offline. No data leaves the page.</footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

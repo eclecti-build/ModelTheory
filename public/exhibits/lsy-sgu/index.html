@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Self-Erasing Document</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #f7f5f0;
+            color: #2c2c2c;
+            font-family: 'Georgia', serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            transition: background-color 2s ease;
+        }
+
+        #container {
+            max-width: 600px;
+            padding: 40px;
+            position: relative;
+            z-index: 10;
+        }
+
+        p {
+            font-size: 24px;
+            line-height: 1.6;
+            margin-bottom: 20px;
+        }
+
+        .char {
+            display: inline-block;
+            white-space: pre;
+            transform-origin: center;
+            will-change: transform;
+        }
+
+        #message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 18px;
+            opacity: 0;
+            transition: opacity 2s ease;
+            pointer-events: none;
+            text-align: center;
+            color: #fff;
+        }
+
+        #reset {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            font-size: 10px;
+            color: #ccc;
+            cursor: pointer;
+            text-decoration: none;
+            font-family: sans-serif;
+            z-index: 100;
+            opacity: 0;
+            transition: opacity 2s ease;
+        }
+        
+        #reset:hover {
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <div id="container"></div>
+    <div id="message">This document has been consumed.</div>
+    <a href="#" id="reset">reset</a>
+
+    <script>
+        const STORAGE_KEY = 'lsy-sgu-erased';
+        const container = document.getElementById('container');
+        const message = document.getElementById('message');
+        const resetBtn = document.getElementById('reset');
+
+        const rawText = `There is no permanence here.
+You arrived looking for an exhibit.
+Instead, you found a document that refuses to be archived.
+The screen emits light, but it holds no memory.
+Every word you read is already unspooling.
+Do not attempt to save this.
+Let it go.
+When it is gone, it will not return.`;
+
+        let charData = [];
+        let isErased = localStorage.getItem(STORAGE_KEY) === 'true';
+
+        resetBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            localStorage.removeItem(STORAGE_KEY);
+            location.reload();
+        });
+
+        if (isErased) {
+            document.body.style.backgroundColor = '#111';
+            message.style.opacity = '1';
+            resetBtn.style.opacity = '0.3';
+        } else {
+            initDocument();
+        }
+
+        function initDocument() {
+            // Build DOM
+            const lines = rawText.split('\n');
+            lines.forEach(line => {
+                const p = document.createElement('p');
+                line.split('').forEach(char => {
+                    const span = document.createElement('span');
+                    span.textContent = char;
+                    span.className = 'char';
+                    p.appendChild(span);
+                });
+                container.appendChild(p);
+            });
+
+            // Wait for layout to settle
+            setTimeout(() => {
+                const chars = document.querySelectorAll('.char');
+                
+                // Read positions
+                chars.forEach(span => {
+                    const rect = span.getBoundingClientRect();
+                    charData.push({
+                        el: span,
+                        origX: rect.left,
+                        origY: rect.top,
+                        x: 0, 
+                        y: 0,
+                        vx: 0,
+                        vy: 0,
+                        falling: false,
+                        angle: 0,
+                        va: (Math.random() - 0.5) * 0.4
+                    });
+                });
+
+                // Fix container size
+                container.style.width = container.offsetWidth + 'px';
+                container.style.height = container.offsetHeight + 'px';
+
+                // Apply absolute positioning
+                chars.forEach((span, i) => {
+                    span.style.position = 'absolute';
+                    span.style.left = charData[i].origX + 'px';
+                    span.style.top = charData[i].origY + 'px';
+                });
+
+                // Interaction
+                let mouseX = -1000;
+                let mouseY = -1000;
+
+                window.addEventListener('mousemove', (e) => {
+                    mouseX = e.clientX;
+                    mouseY = e.clientY;
+                });
+
+                window.addEventListener('touchmove', (e) => {
+                    if(e.touches.length > 0) {
+                        mouseX = e.touches[0].clientX;
+                        mouseY = e.touches[0].clientY;
+                    }
+                });
+
+                window.addEventListener('resize', () => {
+                    charData.forEach(c => {
+                        if (!c.falling) {
+                            c.falling = true;
+                            c.vx = (Math.random() - 0.5) * 10;
+                            c.vy = (Math.random() - 0.5) * 10;
+                        }
+                    });
+                });
+
+                let startTime = Date.now();
+                let animationActive = true;
+
+                function update() {
+                    if (!animationActive) return;
+
+                    const now = Date.now();
+                    const elapsed = now - startTime;
+                    const h = window.innerHeight;
+                    const w = window.innerWidth;
+                    
+                    let activeCount = 0;
+
+                    charData.forEach((c) => {
+                        if (!c.falling) {
+                            const curX = c.origX;
+                            const curY = c.origY;
+                            const dx = mouseX - curX;
+                            const dy = mouseY - curY;
+                            const dist = Math.sqrt(dx*dx + dy*dy);
+                            
+                            // Mouse repulsion
+                            if (dist < 60) {
+                                c.falling = true;
+                                c.vx = -(dx / dist) * (Math.random() * 5 + 2);
+                                c.vy = -(dy / dist) * (Math.random() * 5 + 2) - 2;
+                            }
+                            
+                            // Random decay over time (starts after 5 seconds)
+                            if (elapsed > 5000 && Math.random() < (elapsed - 5000) / 4000000) {
+                                c.falling = true;
+                                c.vx = (Math.random() - 0.5) * 2;
+                                c.vy = -Math.random() * 3;
+                            }
+                        }
+
+                        if (c.falling) {
+                            activeCount++;
+                            c.vy += 0.4; // Gravity
+                            c.x += c.vx;
+                            c.y += c.vy;
+                            c.angle += c.va;
+                            
+                            // Floor bounce
+                            if (c.origY + c.y > h - 20) {
+                                c.y = h - 20 - c.origY;
+                                c.vy *= -0.4;
+                                c.vx *= 0.7;
+                            }
+                            
+                            // Wall bounce
+                            if (c.origX + c.x < 0) {
+                                c.x = -c.origX;
+                                c.vx *= -0.5;
+                            }
+                            if (c.origX + c.x > w - 20) {
+                                c.x = w - 20 - c.origX;
+                                c.vx *= -0.5;
+                            }
+
+                            c.el.style.transform = `translate(${c.x}px, ${c.y}px) rotate(${c.angle}rad)`;
+                            
+                            // Fade out if settled at bottom
+                            if (c.origY + c.y >= h - 22 && Math.abs(c.vy) < 1 && Math.abs(c.vx) < 1) {
+                                let opacity = parseFloat(c.el.style.opacity !== '' ? c.el.style.opacity : 1);
+                                opacity -= 0.02;
+                                c.el.style.opacity = opacity;
+                                if(opacity <= 0) {
+                                    c.falling = false;
+                                    c.el.style.display = 'none';
+                                }
+                            }
+                        } else {
+                            activeCount++;
+                        }
+                    });
+
+                    if (activeCount === 0 && charData.length > 0) {
+                        animationActive = false;
+                        document.body.style.backgroundColor = '#111';
+                        setTimeout(() => {
+                            localStorage.setItem(STORAGE_KEY, 'true');
+                            message.style.opacity = '1';
+                            resetBtn.style.opacity = '0.3';
+                        }, 2000);
+                    }
+
+                    requestAnimationFrame(update);
+                }
+
+                update();
+
+            }, 500);
+        }
+    </script>
+</body>
+</html>

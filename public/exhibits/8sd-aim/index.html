@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anomalous Output Log</title>
+    <style>
+        :root {
+            --cr-amber: #ffb000;
+            --cr-bg: #050300;
+        }
+        
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--cr-bg);
+            overflow: hidden;
+            font-family: monospace;
+            cursor: crosshair;
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            filter: contrast(1.2) brightness(1.1);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .crt-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 2px, 3px 100%;
+            z-index: 10;
+        }
+
+        .vignette {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            background: radial-gradient(circle at center, transparent 50%, rgba(0, 0, 0, 0.8) 100%);
+            z-index: 11;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container">
+        <canvas id="crt"></canvas>
+        <div class="crt-overlay"></div>
+        <div class="vignette"></div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('crt');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        
+        let width, height;
+        const fontSize = 16;
+        let cols, rows;
+        let grid = [];
+        let mouse = { x: -1000, y: -1000 };
+        
+        // Character set for glitches
+        const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&*+<>?/:[]{}|";
+        
+        // Corpus of words to build logs from
+        const corpus = [
+            "INITIALIZING", "SYSTEM", "BREACH", "SECTOR", "NULL", 
+            "VOID", "OVERRIDE", "SIGNAL", "LOST", "DETECTED", 
+            "ANOMALY", "PROTOCOL", "OMEGA", "YIELD", "TRACE",
+            "WARNING", "MEMORY", "FAULT", "CORRUPTION", "CRITICAL"
+        ];
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            cols = Math.floor(width / (fontSize * 0.6));
+            rows = Math.floor(height / fontSize) + 1;
+            
+            ctx.font = `${fontSize}px monospace`;
+            initGrid();
+        }
+
+        function randomChar() {
+            return chars[Math.floor(Math.random() * chars.length)];
+        }
+
+        function generateLine() {
+            let line = "";
+            let numWords = Math.floor(Math.random() * 4) + 1;
+            let timeStamp = `[${Math.floor(Math.random()*9999).toString().padStart(4, '0')}.${Math.floor(Math.random()*99).toString().padStart(2, '0')}] `;
+            line += timeStamp;
+            
+            for(let i=0; i<numWords; i++) {
+                line += corpus[Math.floor(Math.random() * corpus.length)] + " ";
+                if (Math.random() > 0.7) {
+                    let hex = "0x" + Math.floor(Math.random() * 65535).toString(16).toUpperCase();
+                    line += hex + " ";
+                }
+            }
+            
+            // pad rest with spaces and occasional random characters
+            let padLen = cols - line.length;
+            if (padLen > 0) {
+                let pad = "";
+                for(let i=0; i<padLen; i++) {
+                    pad += Math.random() > 0.98 ? randomChar() : " ";
+                }
+                line += pad;
+            }
+            return line;
+        }
+
+        function initGrid() {
+            grid = [];
+            for (let y = 0; y < rows; y++) {
+                grid.push({
+                    text: generateLine(),
+                    offset: 0
+                });
+            }
+        }
+
+        window.addEventListener('resize', resize);
+        
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+        
+        window.addEventListener('mouseout', () => {
+            mouse.x = -1000;
+            mouse.y = -1000;
+        });
+
+        let frameCount = 0;
+        let scrollOffset = 0;
+
+        function draw() {
+            ctx.fillStyle = '#050300';
+            ctx.fillRect(0, 0, width, height);
+            
+            ctx.font = `${fontSize}px monospace`;
+            ctx.textBaseline = "top";
+
+            // Scrolling logic
+            scrollOffset += 0.5;
+            if (scrollOffset >= fontSize) {
+                scrollOffset -= fontSize;
+                grid.shift();
+                grid.push({ text: generateLine(), offset: 0 });
+            }
+
+            for (let y = 0; y < rows; y++) {
+                let lineY = (y * fontSize) - scrollOffset;
+                let lineStr = grid[y].text;
+                
+                for (let x = 0; x < cols; x++) {
+                    let charX = x * (fontSize * 0.6);
+                    let char = lineStr[x] || " ";
+                    
+                    // Mouse interaction
+                    let dx = mouse.x - charX;
+                    let dy = mouse.y - lineY;
+                    let dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    let isGlitch = false;
+                    let alpha = 0.4;
+                    
+                    if (dist < 120) {
+                        alpha = 1.0 - (dist / 120) * 0.6;
+                        if (Math.random() < (1 - dist / 120) * 0.5) {
+                            char = randomChar();
+                            isGlitch = true;
+                        }
+                    } else if (Math.random() > 0.999) {
+                        char = randomChar(); // random ambient glitch
+                        isGlitch = true;
+                        alpha = 0.8;
+                    }
+                    
+                    if (char !== " ") {
+                        ctx.fillStyle = isGlitch ? `rgba(255, 200, 100, ${alpha + 0.2})` : `rgba(255, 176, 0, ${alpha})`;
+                        
+                        // CRT text shadow effect natively in canvas is slow, so we draw twice for slight glow if hovered
+                        if (isGlitch) {
+                            ctx.shadowBlur = 8;
+                            ctx.shadowColor = '#ffb000';
+                        } else {
+                            ctx.shadowBlur = 0;
+                        }
+                        
+                        ctx.fillText(char, charX, lineY);
+                    }
+                }
+            }
+
+            frameCount++;
+            requestAnimationFrame(draw);
+        }
+
+        resize();
+        draw();
+    </script>
+</body>
+</html>

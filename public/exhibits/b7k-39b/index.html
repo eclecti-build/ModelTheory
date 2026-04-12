@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Particle Swarm</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #111;
+            overflow: hidden;
+            font-family: sans-serif;
+            color: white;
+        }
+        canvas {
+            display: block;
+        }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            opacity: 0.7;
+        }
+        h1 {
+            margin: 0 0 8px 0;
+            font-size: 24px;
+            font-weight: 500;
+        }
+        p {
+            margin: 0;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <h1>Particle Swarm</h1>
+        <p>Move mouse to repel. Click to attract.</p>
+    </div>
+    <canvas id="canvas"></canvas>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        let width = canvas.width = window.innerWidth;
+        let height = canvas.height = window.innerHeight;
+        
+        let particles = [];
+        const mouse = { x: -1000, y: -1000, isDown: false };
+        
+        window.addEventListener('resize', () => {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            init(); // Reinitialize to adapt to new size
+        });
+        
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+        
+        window.addEventListener('mousedown', () => mouse.isDown = true);
+        window.addEventListener('mouseup', () => mouse.isDown = false);
+        window.addEventListener('mouseleave', () => {
+            mouse.x = -1000;
+            mouse.y = -1000;
+            mouse.isDown = false;
+        });
+        
+        // Touch support
+        window.addEventListener('touchstart', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.isDown = true;
+        });
+        window.addEventListener('touchmove', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        });
+        window.addEventListener('touchend', () => {
+            mouse.isDown = false;
+            mouse.x = -1000;
+            mouse.y = -1000;
+        });
+        
+        class Particle {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.baseSize = Math.random() * 2 + 1;
+                this.size = this.baseSize;
+                this.hue = Math.random() * 60 + 180;
+                this.color = `hsl(${this.hue}, 100%, 60%)`;
+                this.friction = 0.95;
+            }
+            
+            update() {
+                let dx = mouse.x - this.x;
+                let dy = mouse.y - this.y;
+                let dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist < 150) {
+                    let force = (150 - dist) / 150;
+                    let angle = Math.atan2(dy, dx);
+                    
+                    if (mouse.isDown) {
+                        // Attract
+                        this.vx += Math.cos(angle) * force * 0.8;
+                        this.vy += Math.sin(angle) * force * 0.8;
+                        this.color = `hsl(${this.hue + 60}, 100%, 70%)`;
+                    } else {
+                        // Repel
+                        this.vx -= Math.cos(angle) * force * 0.4;
+                        this.vy -= Math.sin(angle) * force * 0.4;
+                        this.color = `hsl(${this.hue}, 100%, 60%)`;
+                    }
+                } else {
+                    this.color = `hsl(${this.hue}, 100%, 60%)`;
+                }
+                
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                this.vx *= this.friction;
+                this.vy *= this.friction;
+                
+                // Return to wandering gently
+                if (Math.abs(this.vx) < 0.2) this.vx += (Math.random() - 0.5) * 0.2;
+                if (Math.abs(this.vy) < 0.2) this.vy += (Math.random() - 0.5) * 0.2;
+                
+                // Screen boundaries
+                if (this.x < 0) { this.x = 0; this.vx *= -1; }
+                if (this.x > width) { this.x = width; this.vx *= -1; }
+                if (this.y < 0) { this.y = 0; this.vy *= -1; }
+                if (this.y > height) { this.y = height; this.vy *= -1; }
+            }
+            
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+        }
+        
+        function init() {
+            particles = [];
+            let particleCount = Math.min(width * height / 1500, 1000);
+            for (let i = 0; i < particleCount; i++) {
+                particles.push(new Particle(Math.random() * width, Math.random() * height));
+            }
+        }
+        
+        function animate() {
+            // Trail effect
+            ctx.fillStyle = 'rgba(17, 17, 17, 0.25)';
+            ctx.fillRect(0, 0, width, height);
+            
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+            
+            requestAnimationFrame(animate);
+        }
+        
+        init();
+        animate();
+    </script>
+</body>
+</html>

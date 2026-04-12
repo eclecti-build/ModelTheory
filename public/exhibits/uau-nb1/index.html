@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Substrate</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html { background: #040810; }
+body {
+  width: 100%; height: 100vh;
+  background: #040810;
+  overflow: hidden;
+  cursor: crosshair;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  color: rgba(120, 180, 200, 0.35);
+  pointer-events: none;
+  z-index: 10;
+  letter-spacing: 0.08em;
+  animation: fadein 2s ease forwards;
+}
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click to seed &middot; hold to nourish</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// --- CORAL SYSTEM ---
+const segments = [];
+const growQueue = [];
+const nutrients = [];
+const fish = [];
+const bubbles = [];
+let globalTime = 0;
+let totalSegments = 0;
+const MAX_SEGMENTS = 4000;
+
+// Water current: smooth Perlin-like noise via layered sine
+function current(x, y, t) {
+  const cx = Math.sin(x * 0.003 + t * 0.4) * 0.6
+           + Math.sin(y * 0.005 + t * 0.25) * 0.3
+           + Math.sin((x + y) * 0.002 + t * 0.15) * 0.4;
+  const cy = Math.cos(x * 0.004 + t * 0.3) * 0.2
+           + Math.sin(y * 0.003 - t * 0.2) * 0.15;
+  return { x: cx, y: cy };
+}
+
+// Color palette for coral species
+const palettes = [
+  { h: 350, s: 70, lBase: 45 },  // pink/red
+  { h: 25, s: 80, lBase: 50 },   // orange
+  { h: 45, s: 65, lBase: 55 },   // gold
+  { h: 280, s: 50, lBase: 40 },  // purple
+  { h: 170, s: 55, lBase: 45 },  // teal
+  { h: 320, s: 60, lBase: 42 },  // magenta
+  { h: 10, s: 75, lBase: 48 },   // coral red
+  { h: 55, s: 50, lBase: 52 },   // yellow-green
+];
+
+class Segment {
+  constructor(x, y, angle, length, thickness, depth, palette, gen) {
+    this.x = x;
+    this.y = y;
+    this.angle = angle;
+    this.length = length;
+    this.thickness = thickness;
+    this.depth = depth;
+    this.palette = palette;
+    this.gen = gen;
+    this.age = 0;
+    this.grown = 0; // 0..1 how much of this segment has extended
+    this.children = [];
+    this.wobblePhase = Math.random() * Math.PI * 2;
+    this.wobbleAmp = 0.3 + Math.random() * 0.5;
+
+    this.endX = x + Math.cos(angle) * length;
+    this.endY = y + Math.sin(angle) * length;
+  }
+
+  grow(dt) {
+    if (this.grown < 1) {
+      const rate = 0.3 + this.nutrientBoost();
+      this.grown = Math.min(1, this.grown + dt * rate);
+    }
+    this.age += dt;
+  }
+
+  nutrientBoost() {
+    let boost = 0;
+    for (const n of nutrients) {
+      const dx = this.endX - n.x;
+      const dy = this.endY - n.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < n.radius) {
+        boost += n.strength * (1 - dist / n.radius) * 2;
+      }
+    }
+    return boost;
+  }
+
+  tipX() { return this.x + Math.cos(this.angle) * this.length * this.grown; }
+  tipY() { return this.y + Math.sin(this.angle) * this.length * this.grown; }
+}
+
+function spawnCoral(x, y) {
+  if (totalSegments >= MAX_SEGMENTS) return;
+  const pal = palettes[Math.floor(Math.random() * palettes.length)];
+  const angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.5;
+  const seg = new Segment(x, y, angle, 8 + Math.random() * 15, 4 + Math.random() * 4, 0, pal, 0);
+  segments.push(seg);
+  growQueue.push(seg);
+  totalSegments++;
+}
+
+function branchFrom(parent) {
+  if (totalSegments >= MAX_SEGMENTS) return;
+  if (parent.gen > 12) return;
+  if (parent.grown < 0.95) return;
+
+  const numBranches = parent.gen < 3 ? (2 + Math.floor(Math.random() * 2)) : (1 + Math.floor(Math.random() * 2));
+  const spreadBase = 0.3 + parent.gen * 0.05;
+
+  for (let i = 0; i < numBranches; i++) {
+    if (totalSegments >= MAX_SEGMENTS) break;
+    const spread = (i - (numBranches - 1) / 2) * spreadBase + (Math.random() - 0.5) * 0.3;
+    const newAngle = parent.angle + spread;
+    const shrink = 0.7 + Math.random() * 0.15;
+    const newLen = Math.max(3, parent.length * shrink);
+    const newThick = Math.max(0.5, parent.thickness * (0.6 + Math.random() * 0.2));
+
+    // Slight hue variation per generation
+    const pal = {
+      h: parent.palette.h + (Math.random() - 0.5) * 8,
+      s: parent.palette.s + (Math.random() - 0.5) * 5,
+      lBase: parent.palette.lBase + (Math.random() - 0.5) * 4,
+    };
+
+    const child = new Segment(
+      parent.tipX(), parent.tipY(),
+      newAngle, newLen, newThick, parent.depth + 1, pal, parent.gen + 1
+    );
+    parent.children.push(child);
+    segments.push(child);
+    growQueue.push(child);
+    totalSegments++;
+  }
+}
+
+// --- FISH ---
+class Fish {
+  constructor() {
+    this.x = Math.random() * W;
+    this.y = H * 0.2 + Math.random() * H * 0.6;
+    this.vx = (Math.random() - 0.5) * 1.5;
+    this.vy = (Math.random() - 0.5) * 0.5;
+    this.size = 2 + Math.random() * 4;
+    this.hue = Math.random() * 360;
+    this.alpha = 0.3 + Math.random() * 0.4;
+    this.wobble = Math.random() * Math.PI * 2;
+    this.turnTimer = 2 + Math.random() * 5;
+  }
+
+  update(dt) {
+    const c = current(this.x, this.y, globalTime);
+    this.vx += c.x * dt * 0.3;
+    this.vy += c.y * dt * 0.3;
+
+    this.turnTimer -= dt;
+    if (this.turnTimer <= 0) {
+      this.vx += (Math.random() - 0.5) * 1.0;
+      this.vy += (Math.random() - 0.5) * 0.5;
+      this.turnTimer = 2 + Math.random() * 5;
+    }
+
+    // Avoid coral segments (rough proximity)
+    for (let i = 0; i < segments.length; i += 8) {
+      const s = segments[i];
+      if (!s || s.grown < 0.5) continue;
+      const dx = this.x - s.tipX();
+      const dy = this.y - s.tipY();
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 30 && dist > 0) {
+        this.vx += (dx / dist) * 0.5;
+        this.vy += (dy / dist) * 0.5;
+      }
+    }
+
+    const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+    const maxSpeed = 2;
+    if (speed > maxSpeed) {
+      this.vx = (this.vx / speed) * maxSpeed;
+      this.vy = (this.vy / speed) * maxSpeed;
+    }
+
+    this.x += this.vx;
+    this.y += this.vy;
+    this.wobble += dt * 8;
+
+    if (this.x < -20) this.x = W + 20;
+    if (this.x > W + 20) this.x = -20;
+    if (this.y < 10) this.vy += 0.3;
+    if (this.y > H - 30) this.vy -= 0.3;
+  }
+
+  draw() {
+    const dir = this.vx >= 0 ? 1 : -1;
+    const tailWag = Math.sin(this.wobble) * 0.3;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.scale(dir, 1);
+
+    ctx.fillStyle = `hsla(${this.hue}, 60%, 65%, ${this.alpha})`;
+    ctx.beginPath();
+    // Body ellipse
+    ctx.ellipse(0, 0, this.size * 1.5, this.size * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tail
+    ctx.beginPath();
+    ctx.moveTo(-this.size * 1.2, 0);
+    ctx.lineTo(-this.size * 2.2, -this.size * 0.5 + tailWag * this.size);
+    ctx.lineTo(-this.size * 2.2, this.size * 0.5 + tailWag * this.size);
+    ctx.closePath();
+    ctx.fillStyle = `hsla(${this.hue}, 50%, 55%, ${this.alpha * 0.8})`;
+    ctx.fill();
+
+    // Eye
+    ctx.beginPath();
+    ctx.arc(this.size * 0.7, -this.size * 0.1, this.size * 0.15, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,255,255,${this.alpha})`;
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+// --- BUBBLES ---
+class Bubble {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.r = 1 + Math.random() * 3;
+    this.vy = -0.3 - Math.random() * 0.8;
+    this.wobblePhase = Math.random() * Math.PI * 2;
+    this.alpha = 0.15 + Math.random() * 0.2;
+    this.life = 1;
+  }
+
+  update(dt) {
+    const c = current(this.x, this.y, globalTime);
+    this.x += c.x * dt * 0.5 + Math.sin(globalTime * 2 + this.wobblePhase) * 0.2;
+    this.y += this.vy;
+    this.life -= dt * 0.05;
+    return this.life > 0 && this.y > -10;
+  }
+
+  draw() {
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(150, 200, 230, ${this.alpha * this.life})`;
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+    // highlight
+    ctx.beginPath();
+    ctx.arc(this.x - this.r * 0.3, this.y - this.r * 0.3, this.r * 0.25, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(200, 240, 255, ${this.alpha * this.life * 0.6})`;
+    ctx.fill();
+  }
+}
+
+// --- INITIAL SEEDING ---
+function initialSeed() {
+  const count = Math.max(3, Math.floor(W / 150));
+  for (let i = 0; i < count; i++) {
+    const x = W * 0.1 + (W * 0.8) * (i / (count - 1)) + (Math.random() - 0.5) * 40;
+    spawnCoral(x, H - 5 - Math.random() * 15);
+  }
+  // A few random extras
+  for (let i = 0; i < 3; i++) {
+    spawnCoral(Math.random() * W, H - 5 - Math.random() * 10);
+  }
+}
+initialSeed();
+
+// Spawn fish
+for (let i = 0; i < 12; i++) fish.push(new Fish());
+
+// --- INTERACTION ---
+let mouseDown = false;
+let mouseX = W / 2, mouseY = H / 2;
+
+function addNutrient(x, y, strength) {
+  nutrients.push({ x, y, radius: 80 + Math.random() * 40, strength, life: 3 });
+  // Spawn bubbles at click point
+  for (let i = 0; i < 5; i++) {
+    bubbles.push(new Bubble(x + (Math.random() - 0.5) * 20, y + (Math.random() - 0.5) * 10));
+  }
+}
+
+canvas.addEventListener('mousedown', e => {
+  mouseDown = true;
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  // Click near bottom spawns new coral; elsewhere adds nutrients
+  if (mouseY > H * 0.85) {
+    spawnCoral(mouseX, H - 5 - Math.random() * 10);
+  } else {
+    addNutrient(mouseX, mouseY, 1.5);
+  }
+});
+canvas.addEventListener('mousemove', e => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  mouseDown = true;
+  const t = e.touches[0];
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+  if (mouseY > H * 0.85) {
+    spawnCoral(mouseX, H - 5 - Math.random() * 10);
+  } else {
+    addNutrient(mouseX, mouseY, 1.5);
+  }
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  mouseX = e.touches[0].clientX;
+  mouseY = e.touches[0].clientY;
+}, { passive: false });
+canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+// --- WATER RENDERING ---
+function drawWater() {
+  // Deep water gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#081828');
+  grad.addColorStop(0.3, '#061420');
+  grad.addColorStop(0.7, '#040e18');
+  grad.addColorStop(1, '#030a12');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Caustic light patterns on upper portion
+  ctx.globalAlpha = 0.03;
+  for (let i = 0; i < 6; i++) {
+    const cx = W * 0.5 + Math.sin(globalTime * 0.3 + i * 1.2) * W * 0.4;
+    const cy = Math.sin(globalTime * 0.2 + i * 0.8) * H * 0.15;
+    const r = 100 + Math.sin(globalTime * 0.5 + i) * 50;
+    const cGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    cGrad.addColorStop(0, 'rgba(100, 200, 255, 1)');
+    cGrad.addColorStop(1, 'rgba(100, 200, 255, 0)');
+    ctx.fillStyle = cGrad;
+    ctx.fillRect(0, 0, W, H * 0.5);
+  }
+  ctx.globalAlpha = 1;
+
+  // Light rays from above
+  ctx.save();
+  ctx.globalAlpha = 0.015;
+  for (let i = 0; i < 4; i++) {
+    const rx = W * (0.2 + i * 0.2) + Math.sin(globalTime * 0.15 + i) * 60;
+    const rw = 30 + Math.sin(globalTime * 0.3 + i * 2) * 15;
+    const lg = ctx.createLinearGradient(rx, 0, rx, H * 0.7);
+    lg.addColorStop(0, 'rgba(140, 210, 255, 1)');
+    lg.addColorStop(1, 'rgba(140, 210, 255, 0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.moveTo(rx - rw, 0);
+    ctx.lineTo(rx + rw, 0);
+    ctx.lineTo(rx + rw * 0.3 + 20, H * 0.7);
+    ctx.lineTo(rx - rw * 0.3 - 20, H * 0.7);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Sandy floor
+function drawFloor() {
+  const floorY = H - 20;
+  const grad = ctx.createLinearGradient(0, floorY - 10, 0, H);
+  grad.addColorStop(0, 'rgba(60, 50, 35, 0)');
+  grad.addColorStop(0.3, 'rgba(60, 50, 35, 0.4)');
+  grad.addColorStop(1, 'rgba(45, 38, 28, 0.8)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, floorY - 10, W, 30);
+
+  // Subtle sand grains
+  ctx.fillStyle = 'rgba(80, 70, 50, 0.15)';
+  const seed = 12345;
+  for (let i = 0; i < 80; i++) {
+    const px = ((seed * (i + 1) * 7) % 10000) / 10000 * W;
+    const py = floorY + ((seed * (i + 3) * 13) % 10000) / 10000 * 18;
+    ctx.fillRect(px, py, 2, 1);
+  }
+}
+
+// --- DRAW CORAL ---
+function drawSegment(seg) {
+  if (seg.grown < 0.01) return;
+
+  const tx = seg.tipX();
+  const ty = seg.tipY();
+
+  // Underwater current wobble on tips
+  const c = current(tx, ty, globalTime);
+  const wobX = c.x * seg.gen * 0.4 * Math.sin(globalTime * 1.5 + seg.wobblePhase);
+  const wobY = c.y * seg.gen * 0.2;
+
+  const actualTipX = seg.x + (tx - seg.x) + wobX;
+  const actualTipY = seg.y + (ty - seg.y) + wobY;
+
+  const pal = seg.palette;
+  const light = pal.lBase + seg.gen * 1.5;
+  const alpha = Math.min(1, seg.grown * 1.2);
+
+  // Main branch line
+  ctx.beginPath();
+  ctx.moveTo(seg.x, seg.y);
+  ctx.lineTo(actualTipX, actualTipY);
+  ctx.strokeStyle = `hsla(${pal.h}, ${pal.s}%, ${light}%, ${alpha * 0.9})`;
+  ctx.lineWidth = seg.thickness * seg.grown;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // Glow around branch
+  if (seg.thickness > 1) {
+    ctx.beginPath();
+    ctx.moveTo(seg.x, seg.y);
+    ctx.lineTo(actualTipX, actualTipY);
+    ctx.strokeStyle = `hsla(${pal.h}, ${pal.s * 0.6}%, ${light + 15}%, ${alpha * 0.15})`;
+    ctx.lineWidth = seg.thickness * seg.grown * 2.5;
+    ctx.stroke();
+  }
+
+  // Polyp dots at tips of terminal branches
+  if (seg.children.length === 0 && seg.grown > 0.8 && seg.gen > 3) {
+    const polypPhase = Math.sin(globalTime * 2 + seg.wobblePhase);
+    const polypSize = (1 + polypPhase * 0.3) * Math.min(seg.thickness, 2);
+    ctx.beginPath();
+    ctx.arc(actualTipX, actualTipY, polypSize, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${pal.h + 20}, ${pal.s + 10}%, ${light + 20}%, ${alpha * 0.7})`;
+    ctx.fill();
+
+    // Tiny tentacle lines
+    if (seg.gen > 5) {
+      for (let t = 0; t < 3; t++) {
+        const ta = (t / 3) * Math.PI * 2 + globalTime * 0.8 + seg.wobblePhase;
+        const tLen = 2 + polypPhase;
+        ctx.beginPath();
+        ctx.moveTo(actualTipX, actualTipY);
+        ctx.lineTo(
+          actualTipX + Math.cos(ta) * tLen,
+          actualTipY + Math.sin(ta) * tLen
+        );
+        ctx.strokeStyle = `hsla(${pal.h + 30}, ${pal.s}%, ${light + 25}%, ${alpha * 0.4})`;
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+// --- SEAFLOOR ANEMONES (small background decoration) ---
+const anemones = [];
+for (let i = 0; i < 8; i++) {
+  anemones.push({
+    x: Math.random() * W,
+    y: H - 8 - Math.random() * 12,
+    tentacles: 5 + Math.floor(Math.random() * 6),
+    len: 8 + Math.random() * 15,
+    hue: Math.random() * 360,
+    phase: Math.random() * Math.PI * 2,
+  });
+}
+
+function drawAnemones() {
+  for (const a of anemones) {
+    for (let t = 0; t < a.tentacles; t++) {
+      const baseAngle = -Math.PI / 2 + ((t / (a.tentacles - 1)) - 0.5) * 1.2;
+      const sway = Math.sin(globalTime * 1.2 + a.phase + t * 0.5) * 0.15;
+      const angle = baseAngle + sway;
+      const c = current(a.x, a.y, globalTime);
+      const bendX = c.x * 3;
+
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo(
+        a.x + bendX + Math.sin(angle + sway) * a.len * 0.5,
+        a.y + Math.cos(angle) * a.len * 0.5,
+        a.x + Math.sin(angle + sway * 2) * a.len * 0.3 + bendX * 2,
+        a.y + Math.cos(angle) * a.len
+      );
+      ctx.strokeStyle = `hsla(${a.hue}, 40%, 45%, 0.25)`;
+      ctx.lineWidth = 1.5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+  }
+}
+
+// --- MAIN LOOP ---
+let lastTime = performance.now();
+let branchTimer = 0;
+let nutrientHoldTimer = 0;
+let bubbleSpawnTimer = 0;
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  globalTime += dt;
+
+  // Hold-to-nourish
+  if (mouseDown) {
+    nutrientHoldTimer += dt;
+    if (nutrientHoldTimer > 0.3) {
+      addNutrient(mouseX, mouseY, 0.8);
+      nutrientHoldTimer = 0;
+    }
+  }
+
+  // Update nutrients
+  for (let i = nutrients.length - 1; i >= 0; i--) {
+    nutrients[i].life -= dt;
+    nutrients[i].strength *= 0.98;
+    if (nutrients[i].life <= 0) nutrients.splice(i, 1);
+  }
+
+  // Grow segments
+  for (const seg of segments) seg.grow(dt);
+
+  // Branch expansion
+  branchTimer += dt;
+  if (branchTimer > 0.15) {
+    branchTimer = 0;
+    for (let i = growQueue.length - 1; i >= 0; i--) {
+      const seg = growQueue[i];
+      if (seg.grown >= 0.95 && seg.children.length === 0) {
+        branchFrom(seg);
+        growQueue.splice(i, 1);
+      }
+    }
+  }
+
+  // Random ambient bubbles
+  bubbleSpawnTimer += dt;
+  if (bubbleSpawnTimer > 0.5) {
+    bubbleSpawnTimer = 0;
+    if (Math.random() < 0.3) {
+      const bx = Math.random() * W;
+      bubbles.push(new Bubble(bx, H - Math.random() * 30));
+    }
+  }
+
+  // Update fish
+  for (const f of fish) f.update(dt);
+
+  // Update bubbles
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    if (!bubbles[i].update(dt)) bubbles.splice(i, 1);
+  }
+
+  // --- DRAW ---
+  drawWater();
+  drawFloor();
+  drawAnemones();
+
+  // Draw nutrient glow zones
+  for (const n of nutrients) {
+    const nAlpha = n.life / 3 * 0.08;
+    const ng = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.radius);
+    ng.addColorStop(0, `rgba(180, 255, 200, ${nAlpha})`);
+    ng.addColorStop(1, `rgba(180, 255, 200, 0)`);
+    ctx.fillStyle = ng;
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Draw coral (sorted back-to-front roughly by depth)
+  segments.sort((a, b) => a.depth - b.depth);
+  for (const seg of segments) drawSegment(seg);
+
+  // Draw fish
+  for (const f of fish) f.draw();
+
+  // Draw bubbles
+  for (const b of bubbles) b.draw();
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

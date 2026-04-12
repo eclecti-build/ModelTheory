@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #06060f;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  color: #c8cdd8;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#ui {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  z-index: 10;
+  background: rgba(10, 10, 30, 0.7);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  padding: 10px 20px;
+  border-radius: 40px;
+  border: 1px solid rgba(100, 120, 200, 0.15);
+  user-select: none;
+  opacity: 0;
+  animation: fadeIn 2s 1s forwards;
+}
+
+@keyframes fadeIn {
+  to { opacity: 1; }
+}
+
+#ui button {
+  background: rgba(80, 100, 200, 0.15);
+  border: 1px solid rgba(100, 120, 200, 0.25);
+  color: #8890b0;
+  padding: 6px 16px;
+  border-radius: 20px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.3s;
+  font-family: inherit;
+}
+
+#ui button:hover {
+  background: rgba(80, 100, 200, 0.3);
+  color: #b0b8d8;
+}
+
+#ui button.active {
+  background: rgba(100, 130, 255, 0.25);
+  color: #d0d8ff;
+  border-color: rgba(100, 130, 255, 0.4);
+}
+
+#hint {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 15px;
+  color: rgba(140, 150, 200, 0.5);
+  pointer-events: none;
+  z-index: 5;
+  text-align: center;
+  line-height: 1.8;
+  opacity: 0;
+  animation: fadeIn 1.5s 0.5s forwards;
+}
+
+#hint.hidden {
+  animation: fadeOut 1s forwards;
+}
+
+@keyframes fadeOut {
+  to { opacity: 0; pointer-events: none; }
+}
+
+#count {
+  font-size: 12px;
+  color: rgba(140, 150, 200, 0.4);
+  min-width: 40px;
+  text-align: center;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hint">
+  click to place stars<br>
+  they'll find each other
+</div>
+
+<div id="ui">
+  <button id="btnGravity" class="active">gravity</button>
+  <button id="btnColor">color</button>
+  <button id="btnClear">clear</button>
+  <span id="count">0</span>
+</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+  const countEl = document.getElementById('count');
+  const btnGravity = document.getElementById('btnGravity');
+  const btnColor = document.getElementById('btnColor');
+  const btnClear = document.getElementById('btnClear');
+
+  let W, H, dpr;
+  let particles = [];
+  let gravityOn = true;
+  let hueShift = 0;
+  let colorMode = 0;
+  let hintVisible = true;
+  let mouseX = -1000, mouseY = -1000;
+  let mouseDown = false;
+  let spawnTimer = 0;
+
+  const palettes = [
+    [210, 230, 260, 190, 245],
+    [20, 35, 45, 10, 55],
+    [140, 160, 180, 120, 170],
+    [280, 300, 320, 270, 310],
+  ];
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  const CONNECTION_DIST = 150;
+  const MAX_PARTICLES = 300;
+  const GRAVITY_STRENGTH = 0.00008;
+
+  class Particle {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.vx = (Math.random() - 0.5) * 0.6;
+      this.vy = (Math.random() - 0.5) * 0.6;
+      const pal = palettes[colorMode];
+      this.hue = pal[Math.floor(Math.random() * pal.length)] + (Math.random() - 0.5) * 20;
+      this.saturation = 40 + Math.random() * 30;
+      this.lightness = 55 + Math.random() * 25;
+      this.radius = 1.2 + Math.random() * 1.8;
+      this.life = 1;
+      this.age = 0;
+      this.twinkleSpeed = 0.01 + Math.random() * 0.03;
+      this.twinklePhase = Math.random() * Math.PI * 2;
+      this.mass = this.radius * this.radius;
+    }
+
+    update(dt) {
+      this.age += dt;
+      this.twinklePhase += this.twinkleSpeed * dt;
+
+      if (gravityOn) {
+        for (let i = 0; i < particles.length; i++) {
+          const other = particles[i];
+          if (other === this) continue;
+          const dx = other.x - this.x;
+          const dy = other.y - this.y;
+          const distSq = dx * dx + dy * dy + 100;
+          const dist = Math.sqrt(distSq);
+          const force = GRAVITY_STRENGTH * this.mass * other.mass / distSq;
+          this.vx += (dx / dist) * force * dt;
+          this.vy += (dy / dist) * force * dt;
+        }
+      }
+
+      const mDx = mouseX - this.x;
+      const mDy = mouseY - this.y;
+      const mDistSq = mDx * mDx + mDy * mDy + 1;
+      const mDist = Math.sqrt(mDistSq);
+      if (mDist < 200) {
+        const pull = mouseDown ? 0.0003 : -0.00015;
+        this.vx += (mDx / mDist) * pull * this.mass * dt;
+        this.vy += (mDy / mDist) * pull * this.mass * dt;
+      }
+
+      this.vx *= 0.998;
+      this.vy *= 0.998;
+
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+
+      const margin = 50;
+      if (this.x < -margin) this.x = W + margin;
+      if (this.x > W + margin) this.x = -margin;
+      if (this.y < -margin) this.y = H + margin;
+      if (this.y > H + margin) this.y = -margin;
+    }
+
+    draw() {
+      const twinkle = 0.5 + 0.5 * Math.sin(this.twinklePhase);
+      const alpha = 0.3 + 0.7 * twinkle;
+      const r = this.radius * (0.8 + 0.4 * twinkle);
+
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, r + 2, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${this.hue + hueShift}, ${this.saturation}%, ${this.lightness}%, ${alpha * 0.15})`;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${this.hue + hueShift}, ${this.saturation}%, ${this.lightness + 15}%, ${alpha})`;
+      ctx.fill();
+    }
+  }
+
+  function spawnStar(x, y) {
+    if (particles.length >= MAX_PARTICLES) return;
+    particles.push(new Particle(x, y));
+    countEl.textContent = particles.length;
+
+    if (hintVisible && particles.length >= 3) {
+      hintVisible = false;
+      hint.classList.add('hidden');
+    }
+  }
+
+  function seedBackground() {
+    const count = Math.floor(Math.min(W, H) * 0.02);
+    for (let i = 0; i < count; i++) {
+      spawnStar(Math.random() * W, Math.random() * H);
+    }
+  }
+
+  function drawConnections() {
+    for (let i = 0; i < particles.length; i++) {
+      for (let j = i + 1; j < particles.length; j++) {
+        const a = particles[i];
+        const b = particles[j];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < CONNECTION_DIST) {
+          const alpha = (1 - dist / CONNECTION_DIST) * 0.12;
+          const midHue = (a.hue + b.hue) / 2 + hueShift;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = `hsla(${midHue}, 50%, 65%, ${alpha})`;
+          ctx.lineWidth = 0.5;
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  function drawBackground() {
+    ctx.fillStyle = '#06060f';
+    ctx.fillRect(0, 0, W, H);
+
+    const grd = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.6);
+    grd.addColorStop(0, 'rgba(15, 15, 50, 0.4)');
+    grd.addColorStop(0.5, 'rgba(10, 10, 30, 0.2)');
+    grd.addColorStop(1, 'rgba(6, 6, 15, 0)');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  let lastTime = performance.now();
+
+  function frame(now) {
+    const rawDt = now - lastTime;
+    lastTime = now;
+    const dt = Math.min(rawDt, 50);
+
+    hueShift += 0.005 * dt;
+
+    if (mouseDown) {
+      spawnTimer += dt;
+      if (spawnTimer > 80) {
+        spawnTimer = 0;
+        const ox = (Math.random() - 0.5) * 20;
+        const oy = (Math.random() - 0.5) * 20;
+        spawnStar(mouseX + ox, mouseY + oy);
+      }
+    }
+
+    drawBackground();
+    drawConnections();
+
+    for (let i = 0; i < particles.length; i++) {
+      particles[i].update(dt);
+      particles[i].draw();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    mouseDown = true;
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    spawnStar(mouseX, mouseY);
+    spawnTimer = 0;
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+
+  canvas.addEventListener('pointerup', () => {
+    mouseDown = false;
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    mouseDown = false;
+    mouseX = -1000;
+    mouseY = -1000;
+  });
+
+  btnGravity.addEventListener('click', () => {
+    gravityOn = !gravityOn;
+    btnGravity.classList.toggle('active', gravityOn);
+  });
+
+  btnColor.addEventListener('click', () => {
+    colorMode = (colorMode + 1) % palettes.length;
+  });
+
+  btnClear.addEventListener('click', () => {
+    particles = [];
+    countEl.textContent = '0';
+    if (!hintVisible) {
+      hintVisible = true;
+      hint.classList.remove('hidden');
+      hint.style.animation = 'none';
+      hint.offsetHeight;
+      hint.style.animation = 'fadeIn 1.5s forwards';
+    }
+  });
+
+  seedBackground();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

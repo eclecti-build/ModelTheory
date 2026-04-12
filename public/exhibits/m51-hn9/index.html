@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Neon Ripple</title>
+  <style>
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050510;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #ui {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      color: rgba(255, 255, 255, 0.6);
+      pointer-events: none;
+      user-select: none;
+    }
+    h1 {
+      margin: 0 0 5px 0;
+      font-size: 1.2rem;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    p {
+      margin: 0;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <h1>Neon Ripple</h1>
+    <p>Move your mouse to disturb the field.</p>
+  </div>
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    
+    let width, height;
+    let particles = [];
+    const spacing = 20;
+    let cols, rows;
+    
+    let mouseX = -1000;
+    let mouseY = -1000;
+    let targetMouseX = -1000;
+    let targetMouseY = -1000;
+
+    class Particle {
+      constructor(x, y) {
+        this.baseX = x;
+        this.baseY = y;
+        this.x = x;
+        this.y = y;
+        this.vx = 0;
+        this.vy = 0;
+        this.size = 2;
+        this.hue = 220;
+      }
+
+      update() {
+        const dx = mouseX - this.baseX;
+        const dy = mouseY - this.baseY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        
+        const maxDist = 150;
+        const force = Math.max(0, maxDist - dist) / maxDist;
+        
+        const angle = Math.atan2(dy, dx);
+        
+        const targetX = this.baseX - Math.cos(angle) * force * 30;
+        const targetY = this.baseY - Math.sin(angle) * force * 30;
+        
+        this.vx += (targetX - this.x) * 0.1;
+        this.vy += (targetY - this.y) * 0.1;
+        
+        this.vx *= 0.8;
+        this.vy *= 0.8;
+        
+        this.x += this.vx;
+        this.y += this.vy;
+        
+        const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+        this.size = 2 + speed * 0.5;
+        this.hue = 220 + speed * 15;
+      }
+
+      draw() {
+        ctx.fillStyle = `hsl(${this.hue}, 80%, 60%)`;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function init() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width;
+      canvas.height = height;
+      
+      cols = Math.floor(width / spacing) + 2;
+      rows = Math.floor(height / spacing) + 2;
+      
+      particles = [];
+      
+      const offsetX = (width - (cols - 1) * spacing) / 2;
+      const offsetY = (height - (rows - 1) * spacing) / 2;
+      
+      for (let i = 0; i < cols; i++) {
+        for (let j = 0; j < rows; j++) {
+          particles.push(new Particle(offsetX + i * spacing, offsetY + j * spacing));
+        }
+      }
+    }
+
+    function animate() {
+      ctx.fillStyle = '#050510';
+      ctx.fillRect(0, 0, width, height);
+      
+      // Smooth mouse movement
+      mouseX += (targetMouseX - mouseX) * 0.1;
+      mouseY += (targetMouseY - mouseY) * 0.1;
+      
+      for (const particle of particles) {
+        particle.update();
+        particle.draw();
+      }
+      
+      requestAnimationFrame(animate);
+    }
+
+    window.addEventListener('resize', init);
+    
+    window.addEventListener('mousemove', (e) => {
+      targetMouseX = e.clientX;
+      targetMouseY = e.clientY;
+    });
+
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) {
+        targetMouseX = e.touches[0].clientX;
+        targetMouseY = e.touches[0].clientY;
+      }
+    });
+
+    window.addEventListener('mouseout', () => {
+      targetMouseX = -1000;
+      targetMouseY = -1000;
+    });
+
+    init();
+    animate();
+  </script>
+</body>
+</html>

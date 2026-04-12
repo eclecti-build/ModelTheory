@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palimpsest</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #1a1610;
+    cursor: none;
+    font-family: Georgia, 'Times New Roman', serif;
+  }
+  canvas { display: block; position: absolute; top: 0; left: 0; }
+  #terrain { z-index: 1; }
+  #scars { z-index: 2; mix-blend-mode: screen; pointer-events: none; }
+  #cursor-layer { z-index: 3; pointer-events: none; }
+  #info {
+    position: fixed; bottom: 16px; left: 16px; z-index: 10;
+    color: rgba(180, 165, 140, 0.5); font-size: 12px;
+    letter-spacing: 0.05em; pointer-events: none;
+    transition: opacity 4s;
+  }
+  #erosion-counter {
+    position: fixed; top: 16px; right: 16px; z-index: 10;
+    color: rgba(180, 165, 140, 0.0); font-size: 11px;
+    letter-spacing: 0.1em; pointer-events: none;
+    font-variant-numeric: tabular-nums;
+    transition: color 2s;
+  }
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<canvas id="scars"></canvas>
+<canvas id="cursor-layer"></canvas>
+<div id="info">touch to erode</div>
+<div id="erosion-counter"></div>
+
+<script>
+const terrainCanvas = document.getElementById('terrain');
+const scarCanvas = document.getElementById('scars');
+const cursorCanvas = document.getElementById('cursor-layer');
+const tCtx = terrainCanvas.getContext('2d');
+const sCtx = scarCanvas.getContext('2d');
+const cCtx = cursorCanvas.getContext('2d');
+const info = document.getElementById('info');
+const counter = document.getElementById('erosion-counter');
+
+let W, H;
+const GRID = 3;
+let cols, rows;
+let heightMap, scarMap, erosionDepth;
+let totalErosion = 0;
+let maxErosionSeen = 0;
+let time = 0;
+let mouseX = -100, mouseY = -100;
+let isEroding = false;
+let audioStarted = false;
+let audioCtx, gainNode, filterNode;
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  terrainCanvas.width = scarCanvas.width = cursorCanvas.width = W;
+  terrainCanvas.height = scarCanvas.height = cursorCanvas.height = H;
+  cols = Math.ceil(W / GRID);
+  rows = Math.ceil(H / GRID);
+  initTerrain();
+}
+
+function initTerrain() {
+  heightMap = new Float32Array(cols * rows);
+  scarMap = new Float32Array(cols * rows);
+  erosionDepth = new Float32Array(cols * rows);
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = y * cols + x;
+      const nx = x / cols, ny = y / rows;
+      heightMap[i] =
+        fbm(nx * 3.5, ny * 3.5, 0) * 0.5 +
+        fbm(nx * 7, ny * 7, 100) * 0.25 +
+        fbm(nx * 14, ny * 14, 200) * 0.125 +
+        fbm(nx * 28, ny * 28, 300) * 0.0625;
+    }
+  }
+}
+
+function fbm(x, y, seed) {
+  return (noise(x + seed, y + seed) + 1) * 0.5;
+}
+
+// Simplex-ish value noise
+const PERM = new Uint8Array(512);
+(function() {
+  const p = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) p[i] = i;
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [p[i], p[j]] = [p[j], p[i]];
+  }
+  for (let i = 0; i < 512; i++) PERM[i] = p[i & 255];
+})();
+
+function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function grad(hash, x, y) {
+  const h = hash & 3;
+  const u = h < 2 ? x : y;
+  const v = h < 2 ? y : x;
+  return ((h & 1) ? -u : u) + ((h & 2) ? -v : v);
+}
+
+function noise(x, y) {
+  const xi = Math.floor(x) & 255, yi = Math.floor(y) & 255;
+  const xf = x - Math.floor(x), yf = y - Math.floor(y);
+  const u = fade(xf), v = fade(yf);
+  const aa = PERM[PERM[xi] + yi], ab = PERM[PERM[xi] + yi + 1];
+  const ba = PERM[PERM[xi + 1] + yi], bb = PERM[PERM[xi + 1] + yi + 1];
+  return lerp(
+    lerp(grad(aa, xf, yf), grad(ba, xf - 1, yf), u),
+    lerp(grad(ab, xf, yf - 1), grad(bb, xf - 1, yf - 1), u),
+    v
+  );
+}
+
+function initAudio() {
+  if (audioStarted) return;
+  audioStarted = true;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    const osc1 = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const osc3 = audioCtx.createOscillator();
+    gainNode = audioCtx.createGain();
+    filterNode = audioCtx.createBiquadFilter();
+
+    osc1.type = 'sine';
+    osc1.frequency.value = 55;
+    osc2.type = 'sine';
+    osc2.frequency.value = 82.5;
+    osc3.type = 'triangle';
+    osc3.frequency.value = 110;
+
+    filterNode.type = 'lowpass';
+    filterNode.frequency.value = 200;
+    filterNode.Q.value = 2;
+
+    gainNode.gain.value = 0;
+
+    osc1.connect(filterNode);
+    osc2.connect(filterNode);
+    osc3.connect(filterNode);
+    filterNode.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+
+    osc1.start();
+    osc2.start();
+    osc3.start();
+  } catch(e) {}
+}
+
+function erode(cx, cy, radius, strength) {
+  const gx = Math.floor(cx / GRID);
+  const gy = Math.floor(cy / GRID);
+  const gr = Math.ceil(radius / GRID);
+  let eroded = 0;
+
+  for (let dy = -gr; dy <= gr; dy++) {
+    for (let dx = -gr; dx <= gr; dx++) {
+      const x = gx + dx, y = gy + dy;
+      if (x < 0 || x >= cols || y < 0 || y >= rows) continue;
+      const dist = Math.sqrt(dx * dx + dy * dy) * GRID;
+      if (dist > radius) continue;
+      const falloff = 1 - dist / radius;
+      const amount = strength * falloff * falloff;
+      const i = y * cols + x;
+      const before = heightMap[i];
+      heightMap[i] = Math.max(0, heightMap[i] - amount);
+      const delta = before - heightMap[i];
+      erosionDepth[i] += delta;
+      scarMap[i] = Math.min(1, scarMap[i] + delta * 3);
+      eroded += delta;
+    }
+  }
+  totalErosion += eroded;
+  maxErosionSeen = Math.max(maxErosionSeen, totalErosion);
+}
+
+function heal(dt) {
+  const rate = 0.0003 * dt;
+  for (let i = 0; i < heightMap.length; i++) {
+    const target =
+      fbm((i % cols) / cols * 3.5, Math.floor(i / cols) / rows * 3.5, 0) * 0.5 +
+      fbm((i % cols) / cols * 7, Math.floor(i / cols) / rows * 7, 100) * 0.25 +
+      fbm((i % cols) / cols * 14, Math.floor(i / cols) / rows * 14, 200) * 0.125;
+
+    if (heightMap[i] < target) {
+      const healAmount = (target - heightMap[i]) * rate;
+      heightMap[i] += healAmount;
+      // Scars fade much slower than terrain heals
+      scarMap[i] *= (1 - rate * 0.1);
+    }
+  }
+}
+
+function getContourColor(h, scar, depth) {
+  // Shift palette from warm to cool based on cumulative erosion
+  const coolShift = Math.min(1, totalErosion / 500);
+
+  const warmR = 140 + h * 80;
+  const warmG = 120 + h * 60;
+  const warmB = 80 + h * 40;
+
+  const coolR = 80 + h * 40;
+  const coolG = 100 + h * 80;
+  const coolB = 130 + h * 90;
+
+  const r = lerp(warmR, coolR, coolShift);
+  const g = lerp(warmG, coolG, coolShift);
+  const b = lerp(warmB, coolB, coolShift);
+
+  return [r, g, b];
+}
+
+function drawTerrain() {
+  const imageData = tCtx.createImageData(W, H);
+  const data = imageData.data;
+  const breathe = Math.sin(time * 0.0008) * 0.015;
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = y * cols + x;
+      const h = heightMap[i] + breathe;
+      const scar = scarMap[i];
+      const depth = erosionDepth[i];
+
+      const contourVal = (h * 20) % 1;
+      const isContour = contourVal < 0.08 || contourVal > 0.92;
+      const halfContour = contourVal < 0.15 || contourVal > 0.85;
+
+      const [cr, cg, cb] = getContourColor(h, scar, depth);
+
+      let r, g, b, a;
+      if (isContour) {
+        r = cr; g = cg; b = cb;
+        a = 200 + scar * 55;
+      } else if (halfContour) {
+        r = cr * 0.6; g = cg * 0.6; b = cb * 0.6;
+        a = 60 + scar * 40;
+      } else {
+        r = 26; g = 22; b = 16;
+        a = 255;
+      }
+
+      const px = x * GRID;
+      const py = y * GRID;
+      for (let fy = 0; fy < GRID && py + fy < H; fy++) {
+        for (let fx = 0; fx < GRID && px + fx < W; fx++) {
+          const pi = ((py + fy) * W + (px + fx)) * 4;
+          data[pi] = r;
+          data[pi + 1] = g;
+          data[pi + 2] = b;
+          data[pi + 3] = a;
+        }
+      }
+    }
+  }
+  tCtx.putImageData(imageData, 0, 0);
+}
+
+function drawScars() {
+  sCtx.clearRect(0, 0, W, H);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = y * cols + x;
+      const scar = scarMap[i];
+      if (scar < 0.02) continue;
+
+      const depth = Math.min(1, erosionDepth[i] * 2);
+      const coolShift = Math.min(1, totalErosion / 500);
+
+      const r = lerp(200, 120, coolShift);
+      const g = lerp(160, 140, coolShift);
+      const b = lerp(100, 180, coolShift);
+
+      sCtx.fillStyle = `rgba(${r|0},${g|0},${b|0},${scar * 0.3})`;
+      sCtx.fillRect(x * GRID, y * GRID, GRID, GRID);
+    }
+  }
+}
+
+function drawCursor() {
+  cCtx.clearRect(0, 0, W, H);
+  if (mouseX < 0 || mouseY < 0) return;
+
+  const pulse = 1 + Math.sin(time * 0.005) * 0.15;
+  const radius = (isEroding ? 35 : 25) * pulse;
+
+  cCtx.beginPath();
+  cCtx.arc(mouseX, mouseY, radius, 0, Math.PI * 2);
+  cCtx.strokeStyle = isEroding
+    ? 'rgba(200, 180, 140, 0.6)'
+    : 'rgba(180, 165, 140, 0.25)';
+  cCtx.lineWidth = 1;
+  cCtx.stroke();
+
+  if (isEroding) {
+    const inner = radius * 0.3;
+    cCtx.beginPath();
+    cCtx.arc(mouseX, mouseY, inner, 0, Math.PI * 2);
+    cCtx.strokeStyle = 'rgba(200, 180, 140, 0.4)';
+    cCtx.stroke();
+
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 3) {
+      const angle = a + time * 0.002;
+      const r1 = radius * 0.5;
+      const r2 = radius * 0.9;
+      cCtx.beginPath();
+      cCtx.moveTo(mouseX + Math.cos(angle) * r1, mouseY + Math.sin(angle) * r1);
+      cCtx.lineTo(mouseX + Math.cos(angle) * r2, mouseY + Math.sin(angle) * r2);
+      cCtx.strokeStyle = 'rgba(200, 180, 140, 0.2)';
+      cCtx.stroke();
+    }
+  }
+}
+
+function updateAudio() {
+  if (!audioCtx || !gainNode) return;
+  const targetGain = isEroding ? 0.06 : 0.0;
+  gainNode.gain.value += (targetGain - gainNode.gain.value) * 0.05;
+
+  if (filterNode) {
+    const targetFreq = 200 + Math.min(1, totalErosion / 300) * 600;
+    filterNode.frequency.value += (targetFreq - filterNode.frequency.value) * 0.02;
+  }
+}
+
+function updateCounter() {
+  if (totalErosion > 1) {
+    const val = totalErosion.toFixed(1);
+    counter.textContent = `erosion: ${val}`;
+    const opacity = Math.min(0.4, totalErosion / 200);
+    counter.style.color = `rgba(180, 165, 140, ${opacity})`;
+  }
+}
+
+// Event handling
+document.addEventListener('mousemove', e => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+document.addEventListener('mousedown', e => {
+  isEroding = true;
+  initAudio();
+  info.style.opacity = '0';
+});
+document.addEventListener('mouseup', () => { isEroding = false; });
+document.addEventListener('mouseleave', () => { mouseX = mouseY = -100; });
+
+document.addEventListener('touchstart', e => {
+  e.preventDefault();
+  isEroding = true;
+  initAudio();
+  info.style.opacity = '0';
+  const t = e.touches[0];
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+}, { passive: false });
+document.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+}, { passive: false });
+document.addEventListener('touchend', () => {
+  isEroding = false;
+  mouseX = mouseY = -100;
+});
+
+resize();
+window.addEventListener('resize', resize);
+
+let lastTime = performance.now();
+
+function frame(now) {
+  const dt = Math.min(now - lastTime, 50);
+  lastTime = now;
+  time = now;
+
+  if (isEroding && mouseX > 0 && mouseY > 0) {
+    erode(mouseX, mouseY, 35, 0.015 * dt * 0.06);
+  }
+
+  heal(dt);
+  drawTerrain();
+  drawScars();
+  drawCursor();
+  updateAudio();
+
+  if (now % 10 < 2) updateCounter();
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

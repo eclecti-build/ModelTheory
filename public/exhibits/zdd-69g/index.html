@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0a0a0f;
+  color: #c8c8d4;
+  font-family: 'IBM Plex Mono', 'Courier New', monospace;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+#ui {
+  position: fixed;
+  bottom: 24px;
+  left: 24px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+#ui h1 {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6e6e8a;
+  margin-bottom: 6px;
+}
+
+#ui p {
+  font-size: 11px;
+  font-weight: 300;
+  color: #44445a;
+  line-height: 1.5;
+  max-width: 280px;
+}
+
+#controls {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+button.ctrl {
+  pointer-events: all;
+  background: rgba(20, 20, 35, 0.8);
+  border: 1px solid #2a2a40;
+  color: #8888a8;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  padding: 6px 14px;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: all 0.2s;
+  text-align: left;
+}
+
+button.ctrl:hover {
+  background: rgba(30, 30, 55, 0.9);
+  border-color: #4a4a70;
+  color: #b0b0cc;
+}
+
+#info {
+  position: fixed;
+  top: 24px;
+  left: 24px;
+  z-index: 10;
+  font-size: 11px;
+  color: #3a3a55;
+  font-weight: 300;
+}
+
+#formula-bar {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 10;
+  background: rgba(15, 15, 25, 0.85);
+  border: 1px solid #2a2a40;
+  border-radius: 4px;
+  padding: 10px 16px;
+  font-size: 12px;
+  color: #7878a0;
+  max-width: 340px;
+  line-height: 1.6;
+}
+
+#formula-bar .sym { color: #9090cc; }
+#formula-bar .sat { color: #5ca85c; }
+#formula-bar .unsat { color: #a85c5c; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="info"></div>
+
+<div id="controls">
+  <button class="ctrl" id="btn-add">+ element</button>
+  <button class="ctrl" id="btn-relate">+ relation</button>
+  <button class="ctrl" id="btn-reset">reset</button>
+  <button class="ctrl" id="btn-mode">mode: graph</button>
+</div>
+
+<div id="ui">
+  <h1>Drift</h1>
+  <p>A small universe of elements and relations. Click to select, drag to move. Watch the structure settle.</p>
+</div>
+
+<div id="formula-bar" id="formulas"></div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const info = document.getElementById('info');
+const formulaBar = document.getElementById('formula-bar');
+
+let W, H, dpr;
+let mode = 'graph';
+let dragging = null;
+let dragOffX = 0, dragOffY = 0;
+let selected = null;
+let relateMode = false;
+let relateFirst = null;
+let mouseX = 0, mouseY = 0;
+let time = 0;
+
+const COLORS = [
+  '#6a7fd2', '#d26a8f', '#6ad2a8', '#d2b06a',
+  '#9b6ad2', '#6abcd2', '#d26a6a', '#8fd26a'
+];
+
+const NAMES = [
+  'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+  'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p'
+];
+
+class Element {
+  constructor(x, y, idx) {
+    this.x = x;
+    this.y = y;
+    this.vx = 0;
+    this.vy = 0;
+    this.r = 18;
+    this.idx = idx;
+    this.name = NAMES[idx % NAMES.length];
+    this.color = COLORS[idx % COLORS.length];
+    this.born = time;
+    this.unary = new Set();
+  }
+}
+
+class Relation {
+  constructor(from, to, label) {
+    this.from = from;
+    this.to = to;
+    this.label = label || 'R';
+    this.born = time;
+  }
+}
+
+let elements = [];
+let relations = [];
+let relLabels = ['R', 'S', 'T'];
+let nextRelLabel = 0;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function addElement(x, y) {
+  if (x === undefined) {
+    x = W * 0.2 + Math.random() * W * 0.6;
+    y = H * 0.2 + Math.random() * H * 0.6;
+  }
+  const el = new Element(x, y, elements.length);
+  elements.push(el);
+  return el;
+}
+
+function addRelation(from, to) {
+  const existing = relations.find(r =>
+    (r.from === from && r.to === to) || (r.from === to && r.to === from)
+  );
+  if (existing) return;
+  const label = relLabels[nextRelLabel % relLabels.length];
+  nextRelLabel++;
+  relations.push(new Relation(from, to, label));
+}
+
+function initStructure() {
+  elements = [];
+  relations = [];
+  nextRelLabel = 0;
+
+  const cx = W / 2, cy = H / 2;
+  const spread = Math.min(W, H) * 0.25;
+  const n = 5 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n; i++) {
+    const angle = (i / n) * Math.PI * 2 + Math.random() * 0.3;
+    const dist = spread * (0.5 + Math.random() * 0.5);
+    addElement(cx + Math.cos(angle) * dist, cy + Math.sin(angle) * dist);
+  }
+
+  for (let i = 0; i < elements.length; i++) {
+    for (let j = i + 1; j < elements.length; j++) {
+      if (Math.random() < 0.3) {
+        addRelation(elements[i], elements[j]);
+      }
+    }
+  }
+
+  const unaryProps = ['P', 'Q'];
+  elements.forEach(el => {
+    unaryProps.forEach(p => {
+      if (Math.random() < 0.4) el.unary.add(p);
+    });
+  });
+}
+
+function physics() {
+  const damping = 0.92;
+  const repulsion = 2000;
+  const attraction = 0.005;
+  const restLength = 140;
+
+  for (let i = 0; i < elements.length; i++) {
+    for (let j = i + 1; j < elements.length; j++) {
+      const a = elements[i], b = elements[j];
+      let dx = b.x - a.x, dy = b.y - a.y;
+      let dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      let force = repulsion / (dist * dist);
+      let fx = (dx / dist) * force;
+      let fy = (dy / dist) * force;
+      a.vx -= fx; a.vy -= fy;
+      b.vx += fx; b.vy += fy;
+    }
+  }
+
+  for (const rel of relations) {
+    const a = rel.from, b = rel.to;
+    let dx = b.x - a.x, dy = b.y - a.y;
+    let dist = Math.sqrt(dx * dx + dy * dy) || 1;
+    let force = (dist - restLength) * attraction;
+    let fx = (dx / dist) * force;
+    let fy = (dy / dist) * force;
+    a.vx += fx; a.vy += fy;
+    b.vx -= fx; b.vy -= fy;
+  }
+
+  const margin = 40;
+  for (const el of elements) {
+    if (el === dragging) continue;
+    el.vx *= damping;
+    el.vy *= damping;
+    el.x += el.vx;
+    el.y += el.vy;
+    el.x = Math.max(margin, Math.min(W - margin, el.x));
+    el.y = Math.max(margin, Math.min(H - margin, el.y));
+  }
+}
+
+function drawEdge(a, b, label, alpha) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.strokeStyle = `rgba(60, 60, 90, ${0.4 * alpha})`;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const headLen = 10;
+  const angle = Math.atan2(dy, dx);
+  const endX = b.x - (dx / dist) * b.r;
+  const endY = b.y - (dy / dist) * b.r;
+  ctx.beginPath();
+  ctx.moveTo(endX, endY);
+  ctx.lineTo(endX - headLen * Math.cos(angle - 0.3), endY - headLen * Math.sin(angle - 0.3));
+  ctx.moveTo(endX, endY);
+  ctx.lineTo(endX - headLen * Math.cos(angle + 0.3), endY - headLen * Math.sin(angle + 0.3));
+  ctx.strokeStyle = `rgba(80, 80, 120, ${0.5 * alpha})`;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  ctx.font = '10px IBM Plex Mono, monospace';
+  ctx.fillStyle = `rgba(100, 100, 150, ${0.6 * alpha})`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const offsetX = -dy / dist * 10;
+  const offsetY = dx / dist * 10;
+  ctx.fillText(label, mx + offsetX, my + offsetY);
+}
+
+function drawNode(el, alpha) {
+  const isSelected = el === selected;
+  const pulse = Math.sin(time * 2 + el.idx) * 0.1 + 0.9;
+  const r = el.r * (isSelected ? 1.15 : 1) * pulse;
+  const age = Math.min(1, (time - el.born) * 2);
+
+  ctx.beginPath();
+  ctx.arc(el.x, el.y, r + 6, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(${hexToRgb(el.color)}, ${0.06 * alpha * age})`;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(el.x, el.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(10, 10, 18, ${0.9 * alpha * age})`;
+  ctx.fill();
+  ctx.strokeStyle = `rgba(${hexToRgb(el.color)}, ${(isSelected ? 0.8 : 0.4) * alpha * age})`;
+  ctx.lineWidth = isSelected ? 2 : 1;
+  ctx.stroke();
+
+  ctx.font = '12px IBM Plex Mono, monospace';
+  ctx.fillStyle = `rgba(${hexToRgb(el.color)}, ${0.9 * alpha * age})`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(el.name, el.x, el.y);
+
+  if (el.unary.size > 0) {
+    const props = [...el.unary].join(',');
+    ctx.font = '9px IBM Plex Mono, monospace';
+    ctx.fillStyle = `rgba(${hexToRgb(el.color)}, ${0.45 * alpha * age})`;
+    ctx.fillText(props, el.x, el.y + r + 12);
+  }
+}
+
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `${r}, ${g}, ${b}`;
+}
+
+function drawGrid() {
+  const spacing = 50;
+  ctx.strokeStyle = 'rgba(25, 25, 40, 0.3)';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x < W; x += spacing) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = 0; y < H; y += spacing) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+}
+
+function evaluateFormulas() {
+  const results = [];
+
+  const hasR = relations.some(r => r.label === 'R');
+  const hasS = relations.some(r => r.label === 'S');
+
+  if (elements.length > 0) {
+    results.push({
+      text: `|A| = ${elements.length}`,
+      ok: true
+    });
+  }
+
+  if (hasR) {
+    const rEdges = relations.filter(r => r.label === 'R');
+    const symmetric = rEdges.every(r =>
+      rEdges.some(r2 => r2.from === r.to && r2.to === r.from)
+    );
+
+    const reflexiveCount = elements.filter(el =>
+      rEdges.some(r => r.from === el && r.to === el)
+    ).length;
+    const isReflexive = reflexiveCount === elements.length;
+
+    results.push({
+      text: `R symmetric: ${symmetric ? 'yes' : 'no'}`,
+      ok: symmetric
+    });
+    results.push({
+      text: `R reflexive: ${isReflexive ? 'yes' : 'no'}`,
+      ok: isReflexive
+    });
+  }
+
+  const pElements = elements.filter(el => el.unary.has('P'));
+  const qElements = elements.filter(el => el.unary.has('Q'));
+
+  if (pElements.length > 0 || qElements.length > 0) {
+    const pSubsetQ = pElements.every(el => el.unary.has('Q'));
+    results.push({
+      text: `P ⊆ Q: ${pSubsetQ ? 'yes' : 'no'}`,
+      ok: pSubsetQ
+    });
+  }
+
+  const existsPandQ = elements.some(el => el.unary.has('P') && el.unary.has('Q'));
+  results.push({
+    text: `∃x(Px ∧ Qx): ${existsPandQ ? 'yes' : 'no'}`,
+    ok: existsPandQ
+  });
+
+  if (hasR) {
+    const rEdges = relations.filter(r => r.label === 'R');
+    const connected = elements.length <= 1 || elements.every(a =>
+      elements.every(b => {
+        if (a === b) return true;
+        return rEdges.some(r =>
+          (r.from === a && r.to === b) || (r.from === b && r.to === a)
+        );
+      })
+    );
+
+    if (elements.length > 1) {
+      results.push({
+        text: `R complete: ${connected ? 'yes' : 'no'}`,
+        ok: connected
+      });
+    }
+  }
+
+  return results;
+}
+
+function drawMatrixMode() {
+  const pad = 60;
+  const topLeft = { x: W * 0.15, y: H * 0.15 };
+  const n = elements.length;
+  if (n === 0) return;
+
+  const cellSize = Math.min(
+    (W * 0.7) / (n + 1),
+    (H * 0.6) / (n + 1),
+    50
+  );
+
+  ctx.font = '11px IBM Plex Mono, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (let i = 0; i < n; i++) {
+    ctx.fillStyle = `rgba(${hexToRgb(elements[i].color)}, 0.7)`;
+    ctx.fillText(elements[i].name, topLeft.x + (i + 1) * cellSize + cellSize / 2, topLeft.y + cellSize / 2);
+    ctx.fillText(elements[i].name, topLeft.x + cellSize / 2, topLeft.y + (i + 1) * cellSize + cellSize / 2);
+  }
+
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const x = topLeft.x + (j + 1) * cellSize;
+      const y = topLeft.y + (i + 1) * cellSize;
+
+      ctx.strokeStyle = 'rgba(40, 40, 65, 0.3)';
+      ctx.lineWidth = 0.5;
+      ctx.strokeRect(x, y, cellSize, cellSize);
+
+      const hasEdge = relations.some(r =>
+        r.from === elements[i] && r.to === elements[j]
+      );
+
+      if (hasEdge) {
+        ctx.fillStyle = 'rgba(90, 130, 200, 0.15)';
+        ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+        ctx.fillStyle = 'rgba(120, 140, 200, 0.8)';
+        ctx.fillText('1', x + cellSize / 2, y + cellSize / 2);
+      } else {
+        ctx.fillStyle = 'rgba(50, 50, 70, 0.3)';
+        ctx.fillText('0', x + cellSize / 2, y + cellSize / 2);
+      }
+    }
+  }
+
+  ctx.fillStyle = 'rgba(80, 80, 120, 0.5)';
+  ctx.font = '10px IBM Plex Mono, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('adjacency matrix (all relations)', topLeft.x + cellSize, topLeft.y - 10);
+}
+
+function draw() {
+  time += 0.016;
+
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
+
+  if (mode === 'matrix') {
+    drawGrid();
+    drawMatrixMode();
+  } else {
+    drawGrid();
+    physics();
+
+    for (const rel of relations) {
+      const alpha = Math.min(1, (time - rel.born) * 2);
+      drawEdge(rel.from, rel.to, rel.label, alpha);
+    }
+
+    for (const el of elements) {
+      drawNode(el, 1);
+    }
+
+    if (relateMode && relateFirst) {
+      ctx.beginPath();
+      ctx.moveTo(relateFirst.x, relateFirst.y);
+      ctx.lineTo(mouseX, mouseY);
+      ctx.strokeStyle = 'rgba(100, 100, 180, 0.3)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  const formulas = evaluateFormulas();
+  formulaBar.innerHTML = formulas.map(f =>
+    `<span class="${f.ok ? 'sat' : 'unsat'}">${f.text}</span>`
+  ).join('<br>');
+
+  info.textContent = `${elements.length} elements, ${relations.length} relations`;
+
+  requestAnimationFrame(draw);
+}
+
+function hitTest(x, y) {
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const el = elements[i];
+    const dx = x - el.x, dy = y - el.y;
+    if (dx * dx + dy * dy < el.r * el.r * 1.5) return el;
+  }
+  return null;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  const x = e.clientX, y = e.clientY;
+  const hit = hitTest(x, y);
+
+  if (relateMode) {
+    if (hit) {
+      if (!relateFirst) {
+        relateFirst = hit;
+        selected = hit;
+      } else if (hit !== relateFirst) {
+        addRelation(relateFirst, hit);
+        relateFirst = null;
+        relateMode = false;
+        selected = null;
+      }
+    }
+    return;
+  }
+
+  if (hit) {
+    selected = hit;
+    dragging = hit;
+    dragOffX = x - hit.x;
+    dragOffY = y - hit.y;
+  } else {
+    selected = null;
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  if (dragging) {
+    dragging.x = e.clientX - dragOffX;
+    dragging.y = e.clientY - dragOffY;
+    dragging.vx = 0;
+    dragging.vy = 0;
+  }
+});
+
+canvas.addEventListener('pointerup', () => {
+  dragging = null;
+});
+
+canvas.addEventListener('dblclick', (e) => {
+  const hit = hitTest(e.clientX, e.clientY);
+  if (hit) {
+    const props = ['P', 'Q'];
+    const nextProp = props.find(p => !hit.unary.has(p));
+    if (nextProp) {
+      hit.unary.add(nextProp);
+    } else {
+      hit.unary.clear();
+    }
+  }
+});
+
+document.getElementById('btn-add').addEventListener('click', () => {
+  addElement();
+});
+
+document.getElementById('btn-relate').addEventListener('click', () => {
+  relateMode = !relateMode;
+  relateFirst = null;
+  document.getElementById('btn-relate').textContent = relateMode ? '+ relation (pick 2)' : '+ relation';
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  initStructure();
+});
+
+document.getElementById('btn-mode').addEventListener('click', () => {
+  mode = mode === 'graph' ? 'matrix' : 'graph';
+  document.getElementById('btn-mode').textContent = `mode: ${mode}`;
+});
+
+window.addEventListener('resize', resize);
+
+resize();
+initStructure();
+draw();
+</script>
+</body>
+</html>

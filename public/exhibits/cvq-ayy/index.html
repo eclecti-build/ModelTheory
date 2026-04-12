@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chrono-Typography</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+        
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #020205;
+            font-family: 'Share Tech Mono', monospace;
+        }
+        
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: rgba(255, 255, 255, 0.4);
+            pointer-events: none;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            line-height: 1.5;
+            text-shadow: 0 0 10px rgba(0,255,255,0.3);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="c"></canvas>
+    <div id="ui">
+        > SYSTEM_STATE: NOMINAL<br>
+        > INPUT: MOUSE_MOVE<br>
+        > VELOCITY: <span id="vel">1.0</span>x
+    </div>
+    <script>
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d');
+        const velEl = document.getElementById('vel');
+
+        let w, h, centerX, centerY;
+        let mouseX, mouseY;
+        let targetX, targetY;
+        let isMouseDown = false;
+
+        function resize() {
+            w = window.innerWidth;
+            h = window.innerHeight;
+            canvas.width = w;
+            canvas.height = h;
+            centerX = w / 2;
+            centerY = h / 2;
+            if (mouseX === undefined) {
+                mouseX = centerX;
+                mouseY = centerY;
+                targetX = centerX;
+                targetY = centerY;
+            }
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        window.addEventListener('mousemove', (e) => {
+            targetX = e.clientX;
+            targetY = e.clientY;
+        });
+        
+        window.addEventListener('mousedown', () => isMouseDown = true);
+        window.addEventListener('mouseup', () => isMouseDown = false);
+        window.addEventListener('touchstart', (e) => {
+            isMouseDown = true;
+            targetX = e.touches[0].clientX;
+            targetY = e.touches[0].clientY;
+        });
+        window.addEventListener('touchend', () => isMouseDown = false);
+        window.addEventListener('touchmove', (e) => {
+            targetX = e.touches[0].clientX;
+            targetY = e.touches[0].clientY;
+        });
+
+        const chars = "アァカサタナハマヤャラワガザダバパイィキシチニヒミリヰギジヂビピウゥクスツヌフムユュルグズブヅプエェケセテネヘメレゲゼデベペオォコソトノホモヨョロゴゾドボポヴッン0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        
+        const fov = 300;
+        const maxZ = 2000;
+        const numParticles = 1200;
+        const radius = 400;
+
+        let particles = [];
+        let cameraZ = 0;
+        let speed = 4;
+        let baseSpeed = 4;
+
+        for (let i = 0; i < numParticles; i++) {
+            const z = Math.random() * maxZ;
+            const a = Math.random() * Math.PI * 2;
+            const r = radius * (0.5 + Math.random() * 0.8);
+            
+            particles.push({
+                a: a,
+                r: r,
+                z: z,
+                char: chars[Math.floor(Math.random() * chars.length)],
+                rotSpeed: (Math.random() - 0.5) * 0.02,
+                aOffset: 0
+            });
+        }
+
+        let time = 0;
+
+        function draw() {
+            // Motion blur effect
+            ctx.fillStyle = 'rgba(2, 2, 5, 0.25)';
+            ctx.fillRect(0, 0, w, h);
+
+            mouseX += (targetX - mouseX) * 0.05;
+            mouseY += (targetY - mouseY) * 0.05;
+
+            let dx = mouseX - centerX;
+            let dy = mouseY - centerY;
+
+            // Warp effect on click
+            if (isMouseDown) {
+                speed += (25 - speed) * 0.1;
+            } else {
+                speed += (baseSpeed - speed) * 0.1;
+            }
+            velEl.innerText = (speed / baseSpeed).toFixed(2);
+
+            cameraZ -= speed;
+            time += 0.01;
+
+            const hueBase = (time * 20) % 360;
+
+            // Sort particles by distance (far to near) for painter's algorithm
+            // We compute their relative Z first
+            particles.forEach(p => {
+                let zRel = p.z - cameraZ;
+                while (zRel < 0) zRel += maxZ;
+                while (zRel > maxZ) zRel -= maxZ;
+                p.zRel = zRel;
+            });
+
+            particles.sort((a, b) => b.zRel - a.zRel);
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                const zRel = p.zRel;
+                
+                // Add some rotation over time
+                p.aOffset += p.rotSpeed * (speed / baseSpeed);
+                const angle = p.a + p.aOffset;
+
+                const scale = fov / (fov + zRel);
+                
+                // Spiral warp based on depth and time
+                const twist = Math.sin(zRel * 0.005 - time * 2) * 100;
+                
+                // The tunnel bends towards the mouse at the far end
+                const depthFactor = zRel / maxZ;
+                const offsetX = dx * depthFactor;
+                const offsetY = dy * depthFactor;
+
+                const x = p.r * Math.cos(angle) + twist;
+                const y = p.r * Math.sin(angle) + twist * 0.5;
+
+                const screenX = centerX + (x + offsetX) * scale;
+                const screenY = centerY + (y + offsetY) * scale;
+
+                const fontSize = Math.max(1, 40 * scale);
+                
+                // Don't draw if behind camera or too small/far to see clearly
+                if (zRel > 10 && screenX > -50 && screenX < w + 50 && screenY > -50 && screenY < h + 50) {
+                    const opacity = Math.min(1, Math.max(0, 1.2 - zRel / maxZ));
+                    const hue = (hueBase + zRel * 0.1) % 360;
+                    
+                    // High speed adds chromatic aberration feeling and brightness
+                    const lum = isMouseDown ? 70 : 50;
+                    ctx.fillStyle = `hsla(${hue}, 80%, ${lum}%, ${opacity})`;
+                    
+                    // Neon glow for nearby particles
+                    if (zRel < 500) {
+                        ctx.shadowBlur = (1 - zRel/500) * 15;
+                        ctx.shadowColor = `hsl(${hue}, 100%, 50%)`;
+                    } else {
+                        ctx.shadowBlur = 0;
+                    }
+
+                    ctx.font = `bold ${fontSize}px 'Share Tech Mono', monospace`;
+                    
+                    // Randomly change characters sometimes
+                    if (Math.random() < 0.01) {
+                        p.char = chars[Math.floor(Math.random() * chars.length)];
+                    }
+                    
+                    ctx.fillText(p.char, screenX, screenY);
+                }
+            }
+
+            requestAnimationFrame(draw);
+        }
+
+        draw();
+    </script>
+</body>
+</html>

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Structures</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Tiny Structures">
+      <header class="topbar">
+        <div class="topbar__title">
+          <h1>Tiny Structures</h1>
+          <p class="subtitle">Build a relation. Watch simple sentences flip true or false.</p>
+        </div>
+        <div class="topbar__actions">
+          <button id="clearBtn" class="btn" type="button">Clear</button>
+          <button id="randomBtn" class="btn" type="button">Random</button>
+          <button id="shareBtn" class="btn btn--ghost" type="button">Copy snapshot</button>
+        </div>
+      </header>
+
+      <section class="layout">
+        <aside class="panel" aria-label="Controls and properties">
+          <div class="card">
+            <h2>Universe</h2>
+            <div class="row">
+              <label class="label" for="sizeRange">Size</label>
+              <div class="grow">
+                <input id="sizeRange" type="range" min="1" max="10" step="1" value="5" />
+              </div>
+              <output id="sizeOut" class="mono" for="sizeRange">5</output>
+            </div>
+            <div class="row">
+              <label class="label" for="densityRange">Random density</label>
+              <div class="grow">
+                <input id="densityRange" type="range" min="0" max="100" step="1" value="22" />
+              </div>
+              <output id="densityOut" class="mono" for="densityRange">22%</output>
+            </div>
+            <p class="hint">
+              Click the matrix to toggle \(R(a,b)\). This is a directed relation.
+            </p>
+          </div>
+
+          <div class="card">
+            <h2>Sentences</h2>
+            <ul id="sentences" class="sentences" aria-label="Sentence truth list"></ul>
+            <p class="hint">
+              These are everyday names for first-order properties of a single binary relation.
+            </p>
+          </div>
+
+          <div class="card">
+            <h2>Notes</h2>
+            <p class="hint">
+              Nothing leaves this page. Snapshots are short text you can paste back later.
+            </p>
+            <label class="label" for="snapshotBox">Snapshot</label>
+            <textarea
+              id="snapshotBox"
+              class="snapshot"
+              rows="3"
+              spellcheck="false"
+              placeholder="Paste a snapshot here, then press Load."
+            ></textarea>
+            <div class="row row--tight">
+              <button id="loadBtn" class="btn btn--ghost" type="button">Load</button>
+              <span id="msg" class="msg" role="status" aria-live="polite"></span>
+            </div>
+          </div>
+        </aside>
+
+        <section class="stage" aria-label="Relation views">
+          <div class="card card--stage">
+            <div class="stage__head">
+              <h2>Graph view</h2>
+              <div class="stage__toggles">
+                <label class="toggle">
+                  <input id="animateChk" type="checkbox" checked />
+                  <span>Animate</span>
+                </label>
+                <label class="toggle">
+                  <input id="labelsChk" type="checkbox" checked />
+                  <span>Labels</span>
+                </label>
+              </div>
+            </div>
+            <canvas id="graph" class="canvas" aria-label="Graph of the relation"></canvas>
+          </div>
+
+          <div class="card card--stage" aria-label="Adjacency matrix editor">
+            <div class="stage__head">
+              <h2>Matrix</h2>
+              <div class="legend mono" aria-hidden="true">
+                Rows are \(a\). Columns are \(b\). Cell is \(R(a,b)\).
+              </div>
+            </div>
+            <div id="matrix" class="matrix" role="grid" aria-label="Adjacency matrix"></div>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <noscript>
+      <div class="noscript">
+        This exhibit needs JavaScript to run.
+      </div>
+    </noscript>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

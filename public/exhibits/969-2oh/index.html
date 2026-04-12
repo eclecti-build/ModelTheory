@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Watershed</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #f4efe6;
+    font-family: Georgia, 'Times New Roman', serif;
+  }
+  canvas { display: block; position: absolute; top: 0; left: 0; }
+  #terrain { z-index: 1; }
+  #water { z-index: 2; pointer-events: none; }
+  #ui {
+    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+    z-index: 10; display: flex; gap: 12px; align-items: center;
+  }
+  #ui button {
+    background: #3d3630; color: #f4efe6; border: none;
+    padding: 6px 16px; font-size: 13px; cursor: pointer;
+    font-family: Georgia, serif; letter-spacing: 0.5px;
+    transition: background 0.2s;
+  }
+  #ui button:hover { background: #5a4f46; }
+  #hint {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 10; color: #8a7e72; font-size: 15px; pointer-events: none;
+    opacity: 1; transition: opacity 1.5s;
+    text-align: center; line-height: 1.6;
+  }
+  #hint.hidden { opacity: 0; }
+  #age {
+    position: absolute; top: 12px; right: 16px; z-index: 10;
+    color: #a89d90; font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<canvas id="water"></canvas>
+<div id="hint">click and drag to bring rain<br>the land remembers where water flows</div>
+<div id="age"></div>
+<div id="ui">
+  <button id="btnReset">new terrain</button>
+  <button id="btnFlood">cloudburst</button>
+</div>
+<script>
+(function() {
+  const TC = document.getElementById('terrain');
+  const WC = document.getElementById('water');
+  const tCtx = TC.getContext('2d');
+  const wCtx = WC.getContext('2d');
+  const hint = document.getElementById('hint');
+  const ageEl = document.getElementById('age');
+
+  const SIM_W = 256;
+  const SIM_H = 256;
+
+  let height = new Float32Array(SIM_W * SIM_H);
+  let waterMap = new Float32Array(SIM_W * SIM_H);
+  let sediment = new Float32Array(SIM_W * SIM_H);
+  let canvasW, canvasH;
+  let mouseDown = false;
+  let mouseX = -1, mouseY = -1;
+  let totalDrops = 0;
+  let hintShown = true;
+  let epoch = 0;
+
+  function idx(x, y) { return y * SIM_W + x; }
+
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  function generateTerrain() {
+    height.fill(0);
+    waterMap.fill(0);
+    sediment.fill(0);
+    totalDrops = 0;
+    epoch++;
+
+    const layers = [
+      { freq: 0.008, amp: 80 },
+      { freq: 0.02, amp: 35 },
+      { freq: 0.05, amp: 15 },
+      { freq: 0.12, amp: 6 },
+      { freq: 0.25, amp: 2.5 }
+    ];
+
+    const seed = Math.random() * 10000;
+
+    for (let y = 0; y < SIM_H; y++) {
+      for (let x = 0; x < SIM_W; x++) {
+        let h = 0;
+        for (const l of layers) {
+          h += simplex2(x * l.freq + seed, y * l.freq + seed) * l.amp;
+        }
+        // ridge near edges to keep water in
+        const edgeDist = Math.min(x, y, SIM_W - 1 - x, SIM_H - 1 - y);
+        const edgeFactor = Math.min(1, edgeDist / 30);
+        h = h * edgeFactor + (1 - edgeFactor) * 90;
+        height[idx(x, y)] = h;
+      }
+    }
+  }
+
+  // simplex noise (fast inline 2D)
+  const F2 = 0.5 * (Math.sqrt(3) - 1);
+  const G2 = (3 - Math.sqrt(3)) / 6;
+  const perm = new Uint8Array(512);
+  const grad2 = [[1,1],[-1,1],[1,-1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]];
+
+  function initNoise() {
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  }
+
+  function simplex2(xin, yin) {
+    const s = (xin + yin) * F2;
+    const i = Math.floor(xin + s);
+    const j = Math.floor(yin + s);
+    const t = (i + j) * G2;
+    const x0 = xin - (i - t);
+    const y0 = yin - (j - t);
+    const i1 = x0 > y0 ? 1 : 0;
+    const j1 = x0 > y0 ? 0 : 1;
+    const x1 = x0 - i1 + G2;
+    const y1 = y0 - j1 + G2;
+    const x2 = x0 - 1 + 2 * G2;
+    const y2 = y0 - 1 + 2 * G2;
+    const ii = i & 255, jj = j & 255;
+    let n0 = 0, n1 = 0, n2 = 0;
+    let t0 = 0.5 - x0*x0 - y0*y0;
+    if (t0 > 0) { t0 *= t0; const g = grad2[perm[ii + perm[jj]] & 7]; n0 = t0*t0*(g[0]*x0+g[1]*y0); }
+    let t1 = 0.5 - x1*x1 - y1*y1;
+    if (t1 > 0) { t1 *= t1; const g = grad2[perm[ii+i1 + perm[jj+j1]] & 7]; n1 = t1*t1*(g[0]*x1+g[1]*y1); }
+    let t2 = 0.5 - x2*x2 - y2*y2;
+    if (t2 > 0) { t2 *= t2; const g = grad2[perm[ii+1 + perm[jj+1]] & 7]; n2 = t2*t2*(g[0]*x2+g[1]*y2); }
+    return 70 * (n0 + n1 + n2);
+  }
+
+  function dropletErosion(startX, startY) {
+    let x = startX + (Math.random() - 0.5) * 3;
+    let y = startY + (Math.random() - 0.5) * 3;
+    let vx = 0, vy = 0;
+    let carry = 0;
+    const inertia = 0.3;
+    const capacity = 6;
+    const deposition = 0.02;
+    const erosion = 0.04;
+    const evaporation = 0.01;
+    const gravity = 4;
+    let water = 1;
+    const maxSteps = 120;
+
+    for (let step = 0; step < maxSteps; step++) {
+      const ix = Math.floor(x);
+      const iy = Math.floor(y);
+      if (ix < 1 || ix >= SIM_W - 1 || iy < 1 || iy >= SIM_H - 1) break;
+
+      const fx = x - ix;
+      const fy = y - iy;
+
+      const h00 = height[idx(ix, iy)];
+      const h10 = height[idx(ix+1, iy)];
+      const h01 = height[idx(ix, iy+1)];
+      const h11 = height[idx(ix+1, iy+1)];
+
+      // gradient
+      const gx = (h10 - h00) * (1 - fy) + (h11 - h01) * fy;
+      const gy = (h01 - h00) * (1 - fx) + (h11 - h10) * fx;
+
+      vx = vx * inertia - gx * gravity;
+      vy = vy * inertia - gy * gravity;
+
+      const len = Math.sqrt(vx*vx + vy*vy);
+      if (len < 0.001) break;
+      vx /= len; vy /= len;
+
+      const nx = x + vx;
+      const ny = y + vy;
+
+      const nix = Math.floor(nx);
+      const niy = Math.floor(ny);
+      if (nix < 0 || nix >= SIM_W || niy < 0 || niy >= SIM_H) break;
+
+      const hOld = h00*(1-fx)*(1-fy) + h10*fx*(1-fy) + h01*(1-fx)*fy + h11*fx*fy;
+      const nh00 = height[idx(clamp(nix,0,SIM_W-1), clamp(niy,0,SIM_H-1))];
+      const hNew = nh00;
+      const hDiff = hNew - hOld;
+
+      const c = Math.max(-hDiff, 0.01) * len * water * capacity;
+
+      if (carry > c || hDiff > 0) {
+        const drop = (hDiff > 0) ? Math.min(hDiff, carry) : (carry - c) * deposition;
+        carry -= drop;
+        height[idx(ix, iy)] += drop * (1-fx)*(1-fy);
+        height[idx(ix+1, iy)] += drop * fx*(1-fy);
+        height[idx(ix, iy+1)] += drop * (1-fx)*fy;
+        height[idx(ix+1, iy+1)] += drop * fx*fy;
+      } else {
+        const take = Math.min((c - carry) * erosion, -hDiff);
+        carry += take;
+        height[idx(ix, iy)] -= take * (1-fx)*(1-fy);
+        height[idx(ix+1, iy)] -= take * fx*(1-fy);
+        height[idx(ix, iy+1)] -= take * (1-fx)*fy;
+        height[idx(ix+1, iy+1)] -= take * fx*fy;
+      }
+
+      waterMap[idx(ix, iy)] += 0.15;
+
+      x = nx;
+      y = ny;
+      water *= (1 - evaporation);
+    }
+  }
+
+  function resize() {
+    canvasW = window.innerWidth;
+    canvasH = window.innerHeight;
+    TC.width = canvasW;
+    TC.height = canvasH;
+    WC.width = canvasW;
+    WC.height = canvasH;
+  }
+
+  function screenToSim(sx, sy) {
+    const scale = Math.min(canvasW / SIM_W, canvasH / SIM_H);
+    const offX = (canvasW - SIM_W * scale) / 2;
+    const offY = (canvasH - SIM_H * scale) / 2;
+    return {
+      x: (sx - offX) / scale,
+      y: (sy - offY) / scale
+    };
+  }
+
+  function renderTerrain() {
+    tCtx.fillStyle = '#f4efe6';
+    tCtx.fillRect(0, 0, canvasW, canvasH);
+
+    const scale = Math.min(canvasW / SIM_W, canvasH / SIM_H);
+    const offX = (canvasW - SIM_W * scale) / 2;
+    const offY = (canvasH - SIM_H * scale) / 2;
+
+    // find height range
+    let minH = Infinity, maxH = -Infinity;
+    for (let i = 0; i < height.length; i++) {
+      if (height[i] < minH) minH = height[i];
+      if (height[i] > maxH) maxH = height[i];
+    }
+    const range = maxH - minH || 1;
+
+    // color terrain with elevation bands
+    const imgData = tCtx.createImageData(SIM_W, SIM_H);
+    const d = imgData.data;
+
+    const palette = [
+      [62, 88, 75],    // deep valley: dark green-grey
+      [107, 130, 108], // low: muted sage
+      [168, 162, 130], // mid-low: warm khaki
+      [199, 186, 158], // mid: warm tan
+      [220, 208, 185], // mid-high: light sand
+      [235, 225, 205], // high: cream
+      [245, 238, 225], // peak: near-white warm
+    ];
+
+    for (let y = 0; y < SIM_H; y++) {
+      for (let x = 0; x < SIM_W; x++) {
+        const i = idx(x, y);
+        const norm = (height[i] - minH) / range;
+        const pIdx = norm * (palette.length - 1);
+        const lo = Math.floor(pIdx);
+        const hi = Math.min(lo + 1, palette.length - 1);
+        const t = pIdx - lo;
+        const r = palette[lo][0] * (1-t) + palette[hi][0] * t;
+        const g = palette[lo][1] * (1-t) + palette[hi][1] * t;
+        const b = palette[lo][2] * (1-t) + palette[hi][2] * t;
+
+        const wi = Math.min(waterMap[i] * 0.8, 1);
+        const wr = r * (1-wi) + 60 * wi;
+        const wg = g * (1-wi) + 80 * wi;
+        const wb = b * (1-wi) + 110 * wi;
+
+        const pi = (y * SIM_W + x) * 4;
+        d[pi] = wr;
+        d[pi+1] = wg;
+        d[pi+2] = wb;
+        d[pi+3] = 255;
+      }
+    }
+
+    const tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = SIM_W;
+    tmpCanvas.height = SIM_H;
+    const tmpCtx = tmpCanvas.getContext('2d');
+    tmpCtx.putImageData(imgData, 0, 0);
+
+    tCtx.imageSmoothingEnabled = true;
+    tCtx.drawImage(tmpCanvas, offX, offY, SIM_W * scale, SIM_H * scale);
+
+    // draw contour lines
+    const contourInterval = range / 18;
+    tCtx.lineWidth = 0.8;
+
+    for (let level = minH + contourInterval; level < maxH; level += contourInterval) {
+      const isMajor = Math.abs(level - minH) % (contourInterval * 5) < contourInterval * 0.5;
+      tCtx.strokeStyle = isMajor ? 'rgba(60, 50, 40, 0.45)' : 'rgba(60, 50, 40, 0.18)';
+      tCtx.lineWidth = isMajor ? 1.2 : 0.6;
+      tCtx.beginPath();
+
+      for (let y = 0; y < SIM_H - 1; y++) {
+        for (let x = 0; x < SIM_W - 1; x++) {
+          const h00 = height[idx(x, y)];
+          const h10 = height[idx(x+1, y)];
+          const h01 = height[idx(x, y+1)];
+          const h11 = height[idx(x+1, y+1)];
+
+          marchSquare(tCtx, x, y, h00, h10, h01, h11, level, scale, offX, offY);
+        }
+      }
+      tCtx.stroke();
+    }
+  }
+
+  function marchSquare(ctx, x, y, h00, h10, h01, h11, level, scale, offX, offY) {
+    let config = 0;
+    if (h00 >= level) config |= 1;
+    if (h10 >= level) config |= 2;
+    if (h01 >= level) config |= 4;
+    if (h11 >= level) config |= 8;
+
+    if (config === 0 || config === 15) return;
+
+    const lerp = (a, b, va, vb) => {
+      const t = (level - va) / (vb - va + 0.0001);
+      return a + t * (b - a);
+    };
+
+    const px = (v) => offX + v * scale;
+    const py = (v) => offY + v * scale;
+
+    const top =    { x: lerp(x, x+1, h00, h10), y: y };
+    const bottom = { x: lerp(x, x+1, h01, h11), y: y+1 };
+    const left =   { x: x, y: lerp(y, y+1, h00, h01) };
+    const right =  { x: x+1, y: lerp(y, y+1, h10, h11) };
+
+    const segments = [];
+    switch(config) {
+      case 1: case 14: segments.push([top, left]); break;
+      case 2: case 13: segments.push([top, right]); break;
+      case 3: case 12: segments.push([left, right]); break;
+      case 4: case 11: segments.push([bottom, left]); break;
+      case 5: segments.push([top, right], [bottom, left]); break;
+      case 6: case 9: segments.push([top, bottom]); break;
+      case 7: case 8: segments.push([bottom, right]); break;
+      case 10: segments.push([top, left], [bottom, right]); break;
+    }
+
+    for (const [a, b] of segments) {
+      ctx.moveTo(px(a.x), py(a.y));
+      ctx.lineTo(px(b.x), py(b.y));
+    }
+  }
+
+  function renderWater() {
+    wCtx.clearRect(0, 0, canvasW, canvasH);
+
+    // fade water map
+    for (let i = 0; i < waterMap.length; i++) {
+      waterMap[i] *= 0.997;
+    }
+  }
+
+  let lastRender = 0;
+  function loop(ts) {
+    if (mouseDown && mouseX >= 0) {
+      const sim = screenToSim(mouseX, mouseY);
+      if (sim.x >= 2 && sim.x < SIM_W - 2 && sim.y >= 2 && sim.y < SIM_H - 2) {
+        for (let i = 0; i < 8; i++) {
+          dropletErosion(sim.x, sim.y);
+          totalDrops++;
+        }
+      }
+    }
+
+    if (ts - lastRender > 50) {
+      renderTerrain();
+      renderWater();
+      lastRender = ts;
+
+      if (totalDrops > 0) {
+        const years = Math.floor(totalDrops * 10);
+        ageEl.textContent = years.toLocaleString() + ' years';
+      }
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // events
+  function getPos(e) {
+    const r = TC.getBoundingClientRect();
+    if (e.touches) {
+      return { x: e.touches[0].clientX - r.left, y: e.touches[0].clientY - r.top };
+    }
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  TC.addEventListener('mousedown', e => {
+    mouseDown = true;
+    const p = getPos(e);
+    mouseX = p.x; mouseY = p.y;
+    if (hintShown) { hint.classList.add('hidden'); hintShown = false; }
+  });
+  TC.addEventListener('mousemove', e => {
+    const p = getPos(e);
+    mouseX = p.x; mouseY = p.y;
+  });
+  window.addEventListener('mouseup', () => { mouseDown = false; });
+
+  TC.addEventListener('touchstart', e => {
+    e.preventDefault();
+    mouseDown = true;
+    const p = getPos(e);
+    mouseX = p.x; mouseY = p.y;
+    if (hintShown) { hint.classList.add('hidden'); hintShown = false; }
+  }, { passive: false });
+  TC.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const p = getPos(e);
+    mouseX = p.x; mouseY = p.y;
+  }, { passive: false });
+  TC.addEventListener('touchend', () => { mouseDown = false; });
+
+  document.getElementById('btnReset').addEventListener('click', () => {
+    initNoise();
+    generateTerrain();
+    renderTerrain();
+    ageEl.textContent = '';
+  });
+
+  document.getElementById('btnFlood').addEventListener('click', () => {
+    if (hintShown) { hint.classList.add('hidden'); hintShown = false; }
+    for (let i = 0; i < 3000; i++) {
+      const x = 10 + Math.random() * (SIM_W - 20);
+      const y = 10 + Math.random() * (SIM_H - 20);
+      dropletErosion(x, y);
+      totalDrops++;
+    }
+    renderTerrain();
+  });
+
+  window.addEventListener('resize', () => { resize(); renderTerrain(); });
+
+  // init
+  initNoise();
+  resize();
+  generateTerrain();
+  renderTerrain();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

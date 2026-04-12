@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Magnetic Field Lines</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #0a0a12;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100%; height: 100%;
+  }
+  #hint {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(180, 190, 220, 0.5);
+    font-size: 13px;
+    pointer-events: none;
+    transition: opacity 1.5s ease;
+    text-align: center;
+    white-space: nowrap;
+  }
+  #hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">Drag the poles. Tap to add a new one.</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+
+  let W, H, dpr;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Poles: each has position, charge (+1 or -1), and color
+  const poles = [
+    { x: 0.3, y: 0.4, charge: 1, hue: 200 },
+    { x: 0.7, y: 0.6, charge: -1, hue: 340 },
+    { x: 0.5, y: 0.25, charge: 1, hue: 120 },
+  ];
+
+  function worldPoles() {
+    return poles.map(p => ({ x: p.x * W, y: p.y * H, charge: p.charge, hue: p.hue }));
+  }
+
+  // Particles trace field lines
+  const PARTICLE_COUNT = 600;
+  const particles = [];
+
+  function spawnParticle() {
+    const wp = worldPoles();
+    const src = wp[Math.floor(Math.random() * wp.length)];
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 8 + Math.random() * 20;
+    return {
+      x: src.x + Math.cos(angle) * dist,
+      y: src.y + Math.sin(angle) * dist,
+      vx: 0,
+      vy: 0,
+      life: 0,
+      maxLife: 120 + Math.random() * 200,
+      hue: src.hue + (Math.random() - 0.5) * 30,
+      size: 1 + Math.random() * 1.5,
+    };
+  }
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    particles.push(spawnParticle());
+  }
+
+  function fieldAt(x, y, wp) {
+    let fx = 0, fy = 0;
+    for (const p of wp) {
+      const dx = x - p.x;
+      const dy = y - p.y;
+      const distSq = dx * dx + dy * dy + 100;
+      const dist = Math.sqrt(distSq);
+      const strength = (p.charge * 800) / distSq;
+      fx += strength * (dx / dist);
+      fy += strength * (dy / dist);
+    }
+    return { fx, fy };
+  }
+
+  // Interaction
+  let dragging = null;
+  let dragOffset = { x: 0, y: 0 };
+  let interacted = false;
+
+  function getPointerPos(e) {
+    const r = canvas.getBoundingClientRect();
+    const touch = e.touches ? e.touches[0] : e;
+    return { x: touch.clientX - r.left, y: touch.clientY - r.top };
+  }
+
+  function findPole(px, py) {
+    const wp = worldPoles();
+    let best = null, bestDist = 40;
+    for (let i = 0; i < wp.length; i++) {
+      const d = Math.hypot(wp[i].x - px, wp[i].y - py);
+      if (d < bestDist) { bestDist = d; best = i; }
+    }
+    return best;
+  }
+
+  function onDown(e) {
+    e.preventDefault();
+    const pos = getPointerPos(e);
+    const idx = findPole(pos.x, pos.y);
+    if (idx !== null) {
+      dragging = idx;
+      dragOffset.x = poles[idx].x * W - pos.x;
+      dragOffset.y = poles[idx].y * H - pos.y;
+    } else {
+      const hue = Math.random() * 360;
+      const charge = Math.random() > 0.5 ? 1 : -1;
+      poles.push({ x: pos.x / W, y: pos.y / H, charge, hue });
+      dragging = poles.length - 1;
+      dragOffset.x = 0;
+      dragOffset.y = 0;
+    }
+    if (!interacted) {
+      interacted = true;
+      hint.classList.add('hidden');
+    }
+  }
+
+  function onMove(e) {
+    if (dragging === null) return;
+    e.preventDefault();
+    const pos = getPointerPos(e);
+    poles[dragging].x = Math.max(0, Math.min(1, (pos.x + dragOffset.x) / W));
+    poles[dragging].y = Math.max(0, Math.min(1, (pos.y + dragOffset.y) / H));
+  }
+
+  function onUp() {
+    dragging = null;
+  }
+
+  canvas.addEventListener('mousedown', onDown);
+  canvas.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+  canvas.addEventListener('touchstart', onDown, { passive: false });
+  canvas.addEventListener('touchmove', onMove, { passive: false });
+  window.addEventListener('touchend', onUp);
+
+  // Double-click/tap to remove a pole (if more than 2)
+  let lastTap = 0;
+  canvas.addEventListener('dblclick', (e) => {
+    if (poles.length <= 2) return;
+    const pos = getPointerPos(e);
+    const idx = findPole(pos.x, pos.y);
+    if (idx !== null) poles.splice(idx, 1);
+  });
+
+  // Glow layers
+  function drawGlow(x, y, radius, hue, alpha) {
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    grad.addColorStop(0, `hsla(${hue}, 80%, 60%, ${alpha})`);
+    grad.addColorStop(0.5, `hsla(${hue}, 70%, 40%, ${alpha * 0.3})`);
+    grad.addColorStop(1, `hsla(${hue}, 60%, 20%, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Main loop
+  let frame = 0;
+  function loop() {
+    frame++;
+    ctx.fillStyle = 'rgba(10, 10, 18, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    const wp = worldPoles();
+
+    // Draw pole glows
+    for (const p of wp) {
+      const glowSize = 60 + Math.sin(frame * 0.03) * 10;
+      drawGlow(p.x, p.y, glowSize, p.hue, 0.25);
+    }
+
+    // Draw pole markers
+    for (const p of wp) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${p.hue}, 80%, 65%, 0.9)`;
+      ctx.fill();
+      ctx.strokeStyle = `hsla(${p.hue}, 60%, 80%, 0.5)`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // + or - sign
+      ctx.fillStyle = '#0a0a12';
+      ctx.font = 'bold 10px system-ui';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(p.charge > 0 ? '+' : '\u2013', p.x, p.y + 0.5);
+    }
+
+    // Update and draw particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.life++;
+
+      if (p.life > p.maxLife || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) {
+        particles[i] = spawnParticle();
+        continue;
+      }
+
+      const { fx, fy } = fieldAt(p.x, p.y, wp);
+      const speed = Math.sqrt(fx * fx + fy * fy);
+      const maxSpeed = 3;
+      const scale = speed > maxSpeed ? maxSpeed / speed : 1;
+
+      p.vx = p.vx * 0.85 + fx * scale * 0.15;
+      p.vy = p.vy * 0.85 + fy * scale * 0.15;
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Fade in and out
+      const fadeIn = Math.min(p.life / 20, 1);
+      const fadeOut = Math.max(0, 1 - (p.life - p.maxLife + 40) / 40);
+      const alpha = fadeIn * fadeOut * 0.7;
+
+      const brightness = 50 + speed * 8;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${p.hue}, 70%, ${Math.min(brightness, 80)}%, ${alpha})`;
+      ctx.fill();
+    }
+
+    // Subtle field line hints (drawn every few frames to avoid overdraw)
+    if (frame % 4 === 0) {
+      ctx.globalAlpha = 0.015;
+      for (let i = 0; i < 20; i++) {
+        let x = Math.random() * W;
+        let y = Math.random() * H;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let s = 0; s < 30; s++) {
+          const { fx, fy } = fieldAt(x, y, wp);
+          const mag = Math.sqrt(fx * fx + fy * fy) + 0.001;
+          x += (fx / mag) * 4;
+          y += (fy / mag) * 4;
+          ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = '#4466aa';
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  loop();
+
+  // Hide hint after 6 seconds
+  setTimeout(() => { if (!interacted) hint.classList.add('hidden'); }, 6000);
+})();
+</script>
+</body>
+</html>

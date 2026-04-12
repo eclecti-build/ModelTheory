@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lattice of Structures</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background-color: #0a0e17;
+  color: #c8cdd5;
+  font-family: 'IBM Plex Mono', 'Courier New', monospace;
+  overflow: hidden;
+  user-select: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  max-width: 320px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#info h1 {
+  font-size: 15px;
+  font-weight: 500;
+  color: #e0e4ea;
+  margin-bottom: 6px;
+  letter-spacing: 0.02em;
+}
+
+#info p {
+  font-size: 11px;
+  font-weight: 300;
+  line-height: 1.55;
+  color: #7a8394;
+}
+
+#stats {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  font-size: 11px;
+  font-weight: 300;
+  color: #4a5568;
+  text-align: right;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#legend {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  font-size: 10px;
+  font-weight: 300;
+  color: #4a5568;
+  pointer-events: none;
+  z-index: 10;
+  display: flex;
+  gap: 14px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+</style>
+</head>
+<body>
+<div id="info">
+  <h1>Lattice of Structures</h1>
+  <p>Click a node to toggle its truth value. Satisfaction propagates through the lattice. Drag to pan. Scroll to zoom.</p>
+</div>
+<div id="stats">
+  <span id="sat-count"></span> / <span id="total-count"></span> satisfied
+</div>
+<div id="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:#5ce0b8"></div> satisfied</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#e05c7a"></div> unsatisfied</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#3a4255"></div> indeterminate</div>
+</div>
+<canvas id="canvas"></canvas>
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const satCountEl = document.getElementById('sat-count');
+  const totalCountEl = document.getElementById('total-count');
+
+  let W, H, dpr;
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Camera
+  let camX = 0, camY = 0, camZoom = 1;
+  let dragging = false, dragStartX, dragStartY, camStartX, camStartY;
+
+  // Lattice generation
+  const COLS = 12;
+  const ROWS = 9;
+  const SPACING = 70;
+  const nodes = [];
+  const edges = [];
+
+  function buildLattice() {
+    const offsetX = -(COLS - 1) * SPACING / 2;
+    const offsetY = -(ROWS - 1) * SPACING / 2;
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const jitterX = (Math.random() - 0.5) * 14;
+        const jitterY = (Math.random() - 0.5) * 14;
+        nodes.push({
+          x: offsetX + c * SPACING + jitterX,
+          y: offsetY + r * SPACING + jitterY,
+          state: 0, // -1 unsat, 0 indeterminate, 1 sat
+          radius: 5 + Math.random() * 3,
+          pulse: Math.random() * Math.PI * 2,
+          pulseSpeed: 0.01 + Math.random() * 0.02,
+          neighbors: [],
+          targetGlow: 0,
+          glow: 0,
+          rippleTime: -1
+        });
+      }
+    }
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const idx = r * COLS + c;
+        // right
+        if (c < COLS - 1) {
+          const right = idx + 1;
+          edges.push([idx, right]);
+          nodes[idx].neighbors.push(right);
+          nodes[right].neighbors.push(idx);
+        }
+        // down
+        if (r < ROWS - 1) {
+          const down = idx + COLS;
+          edges.push([idx, down]);
+          nodes[idx].neighbors.push(down);
+          nodes[down].neighbors.push(idx);
+        }
+        // diagonal (sparse)
+        if (c < COLS - 1 && r < ROWS - 1 && Math.random() < 0.3) {
+          const diag = idx + COLS + 1;
+          edges.push([idx, diag]);
+          nodes[idx].neighbors.push(diag);
+          nodes[diag].neighbors.push(idx);
+        }
+      }
+    }
+
+    // Seed some initial satisfied nodes
+    const seeds = 8;
+    for (let i = 0; i < seeds; i++) {
+      const idx = Math.floor(Math.random() * nodes.length);
+      nodes[idx].state = 1;
+      nodes[idx].rippleTime = 0;
+    }
+  }
+
+  buildLattice();
+  totalCountEl.textContent = nodes.length;
+
+  // Propagation logic
+  let propagationQueue = [];
+  let lastPropTime = 0;
+  const PROP_INTERVAL = 80;
+
+  function toggleNode(idx) {
+    const node = nodes[idx];
+    if (node.state === 0) {
+      node.state = 1;
+    } else if (node.state === 1) {
+      node.state = -1;
+    } else {
+      node.state = 0;
+    }
+    node.rippleTime = 0;
+    node.glow = 1;
+
+    // Queue neighbors for potential propagation
+    for (const ni of node.neighbors) {
+      propagationQueue.push({ idx: ni, from: idx, time: performance.now() + PROP_INTERVAL });
+    }
+  }
+
+  function processPropagation(now) {
+    if (propagationQueue.length === 0) return;
+    const ready = [];
+    const remaining = [];
+
+    for (const item of propagationQueue) {
+      if (now >= item.time) {
+        ready.push(item);
+      } else {
+        remaining.push(item);
+      }
+    }
+    propagationQueue = remaining;
+
+    for (const item of ready) {
+      const node = nodes[item.idx];
+      const source = nodes[item.from];
+
+      // Propagation rule: if a neighbor becomes satisfied, and
+      // the majority of this node's satisfied neighbors exceeds
+      // unsatisfied ones, shift toward satisfaction (and vice versa)
+      let satCount = 0, unsatCount = 0;
+      for (const ni of node.neighbors) {
+        if (nodes[ni].state === 1) satCount++;
+        else if (nodes[ni].state === -1) unsatCount++;
+      }
+
+      const prevState = node.state;
+      if (satCount > unsatCount && satCount >= 2) {
+        node.state = 1;
+      } else if (unsatCount > satCount && unsatCount >= 2) {
+        node.state = -1;
+      }
+
+      if (node.state !== prevState) {
+        node.rippleTime = 0;
+        node.glow = 0.7;
+        for (const ni of node.neighbors) {
+          if (!propagationQueue.some(q => q.idx === ni)) {
+            propagationQueue.push({ idx: ni, from: item.idx, time: now + PROP_INTERVAL });
+          }
+        }
+      }
+    }
+  }
+
+  // Colors
+  const colors = {
+    sat: { r: 92, g: 224, b: 184 },
+    unsat: { r: 224, g: 92, b: 122 },
+    indet: { r: 58, g: 66, b: 85 },
+    edgeBase: { r: 30, g: 36, b: 52 }
+  };
+
+  function stateColor(state, alpha) {
+    if (state === 1) return `rgba(${colors.sat.r},${colors.sat.g},${colors.sat.b},${alpha})`;
+    if (state === -1) return `rgba(${colors.unsat.r},${colors.unsat.g},${colors.unsat.b},${alpha})`;
+    return `rgba(${colors.indet.r},${colors.indet.g},${colors.indet.b},${alpha})`;
+  }
+
+  function lerpColor(a, b, t) {
+    return {
+      r: a.r + (b.r - a.r) * t,
+      g: a.g + (b.g - a.g) * t,
+      b: a.b + (b.b - a.b) * t
+    };
+  }
+
+  // World to screen
+  function toScreen(wx, wy) {
+    return {
+      x: (wx - camX) * camZoom + W / 2,
+      y: (wy - camY) * camZoom + H / 2
+    };
+  }
+
+  function toWorld(sx, sy) {
+    return {
+      x: (sx - W / 2) / camZoom + camX,
+      y: (sy - H / 2) / camZoom + camY
+    };
+  }
+
+  // Interaction
+  canvas.addEventListener('mousedown', function(e) {
+    dragging = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    camStartX = camX;
+    camStartY = camY;
+  });
+
+  canvas.addEventListener('mousemove', function(e) {
+    if (!dragging) return;
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    camX = camStartX - dx / camZoom;
+    camY = camStartY - dy / camZoom;
+  });
+
+  canvas.addEventListener('mouseup', function(e) {
+    if (!dragging) return;
+    dragging = false;
+    const dx = Math.abs(e.clientX - dragStartX);
+    const dy = Math.abs(e.clientY - dragStartY);
+    if (dx < 5 && dy < 5) {
+      handleClick(e.clientX, e.clientY);
+    }
+  });
+
+  canvas.addEventListener('wheel', function(e) {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 0.92 : 1.08;
+    camZoom = Math.max(0.3, Math.min(4, camZoom * factor));
+  }, { passive: false });
+
+  // Touch support
+  let touchStartDist = 0, touchStartZoom = 1;
+  canvas.addEventListener('touchstart', function(e) {
+    if (e.touches.length === 1) {
+      dragging = true;
+      dragStartX = e.touches[0].clientX;
+      dragStartY = e.touches[0].clientY;
+      camStartX = camX;
+      camStartY = camY;
+    } else if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      touchStartDist = Math.sqrt(dx * dx + dy * dy);
+      touchStartZoom = camZoom;
+    }
+  }, { passive: true });
+
+  canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    if (e.touches.length === 1 && dragging) {
+      const dx = e.touches[0].clientX - dragStartX;
+      const dy = e.touches[0].clientY - dragStartY;
+      camX = camStartX - dx / camZoom;
+      camY = camStartY - dy / camZoom;
+    } else if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      camZoom = Math.max(0.3, Math.min(4, touchStartZoom * (dist / touchStartDist)));
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', function(e) {
+    if (e.changedTouches.length === 1 && dragging) {
+      dragging = false;
+      const dx = Math.abs(e.changedTouches[0].clientX - dragStartX);
+      const dy = Math.abs(e.changedTouches[0].clientY - dragStartY);
+      if (dx < 10 && dy < 10) {
+        handleClick(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+      }
+    }
+  });
+
+  function handleClick(sx, sy) {
+    const world = toWorld(sx, sy);
+    let closest = -1, closestDist = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      const dx = nodes[i].x - world.x;
+      const dy = nodes[i].y - world.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < closestDist && d < 25) {
+        closest = i;
+        closestDist = d;
+      }
+    }
+    if (closest >= 0) {
+      toggleNode(closest);
+    }
+  }
+
+  // Render
+  let frame = 0;
+
+  function draw(now) {
+    frame++;
+    processPropagation(now);
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Draw edges
+    ctx.lineWidth = 1;
+    for (const [a, b] of edges) {
+      const na = nodes[a], nb = nodes[b];
+      const sa = toScreen(na.x, na.y);
+      const sb = toScreen(nb.x, nb.y);
+
+      let alpha = 0.15;
+      let edgeColor = colors.edgeBase;
+
+      if (na.state === 1 && nb.state === 1) {
+        edgeColor = colors.sat;
+        alpha = 0.35;
+      } else if (na.state === -1 && nb.state === -1) {
+        edgeColor = colors.unsat;
+        alpha = 0.3;
+      } else if ((na.state === 1 && nb.state === -1) || (na.state === -1 && nb.state === 1)) {
+        alpha = 0.2;
+        edgeColor = { r: 180, g: 130, b: 60 };
+      }
+
+      ctx.strokeStyle = `rgba(${edgeColor.r},${edgeColor.g},${edgeColor.b},${alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(sa.x, sa.y);
+      ctx.lineTo(sb.x, sb.y);
+      ctx.stroke();
+    }
+
+    // Draw nodes
+    let satTotal = 0;
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      node.pulse += node.pulseSpeed;
+      if (node.rippleTime >= 0) node.rippleTime += 0.016;
+      node.glow = Math.max(0, node.glow - 0.015);
+
+      if (node.state === 1) satTotal++;
+
+      const screen = toScreen(node.x, node.y);
+      const pulseFactor = 1 + Math.sin(node.pulse) * 0.1;
+      const r = node.radius * camZoom * pulseFactor;
+
+      // Glow / ripple ring
+      if (node.rippleTime >= 0 && node.rippleTime < 1.5) {
+        const rippleR = r + node.rippleTime * 30 * camZoom;
+        const rippleAlpha = Math.max(0, 0.4 * (1 - node.rippleTime / 1.5));
+        ctx.strokeStyle = stateColor(node.state, rippleAlpha);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(screen.x, screen.y, rippleR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Outer glow
+      if (node.glow > 0 || node.state !== 0) {
+        const glowAlpha = node.state !== 0 ? 0.08 + node.glow * 0.2 : node.glow * 0.15;
+        const glowR = r * (2 + node.glow * 2);
+        const grad = ctx.createRadialGradient(screen.x, screen.y, r * 0.5, screen.x, screen.y, glowR);
+        grad.addColorStop(0, stateColor(node.state, glowAlpha));
+        grad.addColorStop(1, stateColor(node.state, 0));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(screen.x, screen.y, glowR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Core
+      const coreAlpha = node.state === 0 ? 0.4 : 0.85;
+      ctx.fillStyle = stateColor(node.state, coreAlpha);
+      ctx.beginPath();
+      ctx.arc(screen.x, screen.y, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bright center
+      if (node.state !== 0) {
+        ctx.fillStyle = stateColor(node.state, 0.5);
+        ctx.beginPath();
+        ctx.arc(screen.x, screen.y, r * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    satCountEl.textContent = satTotal;
+
+    requestAnimationFrame(draw);
+  }
+
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

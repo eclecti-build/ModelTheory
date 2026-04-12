@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reaction-Diffusion Textures</title>
+    <style>
+        :root {
+            --bg-color: #030303;
+            --text-color: #e5e5e5;
+        }
+        
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 14px;
+            line-height: 12px;
+            user-select: none;
+            touch-action: none;
+        }
+
+        #display {
+            white-space: pre;
+            text-align: center;
+            letter-spacing: 0.1em;
+            text-shadow: 0 0 5px rgba(255, 255, 255, 0.2);
+        }
+
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            font-size: 12px;
+            opacity: 0.4;
+            letter-spacing: 0.1em;
+            pointer-events: none;
+            font-family: sans-serif;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+    <div id="display"></div>
+    <div id="ui">Draw to seed chemical</div>
+
+    <script>
+        // Use a block set that creates an interesting texture
+        const chars = [' ', '░', '▒', '▓', '█'];
+        const charLen = chars.length;
+
+        // Constants
+        const cellW = 10;
+        const cellH = 12;
+
+        let cols, rows;
+        let grid = [];
+        let next = [];
+
+        // Gray-Scott parameters (Mitosis)
+        let dA = 1.0;
+        let dB = 0.5;
+        let feed = 0.0367;
+        let k = 0.0649;
+
+        const display = document.getElementById('display');
+
+        function initGrid() {
+            cols = Math.floor(window.innerWidth / cellW);
+            rows = Math.floor(window.innerHeight / cellH);
+
+            grid = [];
+            next = [];
+            for (let x = 0; x < cols; x++) {
+                grid[x] = new Float32Array(rows * 2); // pairs of A, B
+                next[x] = new Float32Array(rows * 2);
+                for (let y = 0; y < rows; y++) {
+                    grid[x][y*2] = 1;     // A
+                    grid[x][y*2+1] = 0;   // B
+                    next[x][y*2] = 1;
+                    next[x][y*2+1] = 0;
+                }
+            }
+
+            // Seed some B
+            for (let i = 0; i < 5; i++) {
+                seedB(Math.floor(Math.random() * cols), Math.floor(Math.random() * rows), 3);
+            }
+        }
+
+        function seedB(cx, cy, radius) {
+            for (let x = -radius; x <= radius; x++) {
+                for (let y = -radius; y <= radius; y++) {
+                    let px = cx + x;
+                    let py = cy + y;
+                    if (px >= 0 && px < cols && py >= 0 && py < rows) {
+                        grid[px][py*2+1] = 1;
+                    }
+                }
+            }
+        }
+
+        function compute() {
+            for (let x = 1; x < cols - 1; x++) {
+                for (let y = 1; y < rows - 1; y++) {
+                    let idx = y * 2;
+                    let a = grid[x][idx];
+                    let b = grid[x][idx+1];
+
+                    let laplaceA = 0;
+                    let laplaceB = 0;
+
+                    // center
+                    laplaceA += a * -1.0;
+                    laplaceB += b * -1.0;
+                    
+                    // adjacent
+                    laplaceA += grid[x-1][idx] * 0.2;
+                    laplaceB += grid[x-1][idx+1] * 0.2;
+                    laplaceA += grid[x+1][idx] * 0.2;
+                    laplaceB += grid[x+1][idx+1] * 0.2;
+                    laplaceA += grid[x][idx-2] * 0.2;
+                    laplaceB += grid[x][idx-1] * 0.2;
+                    laplaceA += grid[x][idx+2] * 0.2;
+                    laplaceB += grid[x][idx+3] * 0.2;
+                    
+                    // diagonal
+                    laplaceA += grid[x-1][idx-2] * 0.05;
+                    laplaceB += grid[x-1][idx-1] * 0.05;
+                    laplaceA += grid[x+1][idx-2] * 0.05;
+                    laplaceB += grid[x+1][idx-1] * 0.05;
+                    laplaceA += grid[x-1][idx+2] * 0.05;
+                    laplaceB += grid[x-1][idx+3] * 0.05;
+                    laplaceA += grid[x+1][idx+2] * 0.05;
+                    laplaceB += grid[x+1][idx+3] * 0.05;
+
+                    let abb = a * b * b;
+                    let newA = a + (dA * laplaceA - abb + feed * (1 - a));
+                    let newB = b + (dB * laplaceB + abb - (k + feed) * b);
+
+                    newA = Math.max(0, Math.min(1, newA));
+                    newB = Math.max(0, Math.min(1, newB));
+
+                    next[x][idx] = newA;
+                    next[x][idx+1] = newB;
+                }
+            }
+
+            let temp = grid;
+            grid = next;
+            next = temp;
+        }
+
+        function render() {
+            let out = [];
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    let a = grid[x][y*2];
+                    let b = grid[x][y*2+1];
+                    let c = Math.max(0, Math.min(1, a - b));
+                    let charIdx = Math.floor((1 - c) * (charLen - 0.01));
+                    out.push(chars[charIdx]);
+                }
+                out.push('\n');
+            }
+            display.textContent = out.join('');
+        }
+
+        let isRunning = true;
+        function animate() {
+            if (!isRunning) return;
+            // Multiple compute steps per frame for speed
+            for (let i = 0; i < 5; i++) {
+                compute();
+            }
+            render();
+            requestAnimationFrame(animate);
+        }
+
+        initGrid();
+        animate();
+
+        // Interaction
+        let isDrawing = false;
+
+        function getCoordinates(e) {
+            let rect = display.getBoundingClientRect();
+            // ClientX/Y might be touch points
+            let clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            let clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+            let charW = rect.width / cols;
+            let charH = rect.height / rows;
+            
+            let x = Math.floor((clientX - rect.left) / charW);
+            let y = Math.floor((clientY - rect.top) / charH);
+            return {x, y};
+        }
+
+        function handlePointerDown(e) {
+            isDrawing = true;
+            let {x, y} = getCoordinates(e);
+            seedB(x, y, 2);
+            // Randomize feed/k slightly when drawing to add variation
+            feed = 0.0367 + (Math.random() * 0.02 - 0.01);
+            k = 0.0649 + (Math.random() * 0.01 - 0.005);
+        }
+
+        function handlePointerMove(e) {
+            if (!isDrawing) return;
+            e.preventDefault(); // Prevent scrolling on touch
+            let {x, y} = getCoordinates(e);
+            seedB(x, y, 2);
+        }
+
+        function handlePointerUp() {
+            isDrawing = false;
+        }
+
+        window.addEventListener('mousedown', handlePointerDown);
+        window.addEventListener('mousemove', handlePointerMove, { passive: false });
+        window.addEventListener('mouseup', handlePointerUp);
+        
+        window.addEventListener('touchstart', handlePointerDown, { passive: false });
+        window.addEventListener('touchmove', handlePointerMove, { passive: false });
+        window.addEventListener('touchend', handlePointerUp);
+
+        let resizeTimeout;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimeout);
+            resizeTimeout = setTimeout(() => {
+                initGrid();
+            }, 200);
+        });
+    </script>
+</body>
+</html>

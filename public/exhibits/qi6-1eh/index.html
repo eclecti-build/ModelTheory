@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deep Time</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  background: #1a1714;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  height: 100%;
+  cursor: none;
+}
+#ui {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  color: rgba(220, 210, 190, 0.5);
+  font-size: 11px;
+  line-height: 1.6;
+  pointer-events: none;
+  z-index: 10;
+  user-select: none;
+}
+#age {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  color: rgba(220, 210, 190, 0.4);
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 10;
+  text-align: right;
+  user-select: none;
+}
+#cursor-ring {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(180, 200, 255, 0.3);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 20;
+  transform: translate(-50%, -50%);
+  transition: width 0.1s, height 0.1s;
+  display: none;
+}
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<div id="cursor-ring"></div>
+<div id="age">0 years</div>
+<div id="ui">click + drag to erode &middot; scroll to change brush</div>
+<script>
+const canvas = document.getElementById('terrain');
+const ctx = canvas.getContext('2d');
+const cursorEl = document.getElementById('cursor-ring');
+const ageEl = document.getElementById('age');
+
+let W, H, COLS, ROWS;
+const CELL = 3;
+let heightmap, water, sediment, hardness;
+
+function init() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  COLS = Math.ceil(W / CELL);
+  ROWS = Math.ceil(H / CELL);
+
+  heightmap = new Float32Array(COLS * ROWS);
+  water = new Float32Array(COLS * ROWS);
+  sediment = new Float32Array(COLS * ROWS);
+  hardness = new Float32Array(COLS * ROWS);
+
+  generateTerrain();
+}
+
+function generateTerrain() {
+  // Multi-octave simplex-style noise via layered sine waves
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      const i = y * COLS + x;
+      const nx = x / COLS;
+      const ny = y / ROWS;
+
+      let h = 0;
+      h += 0.5  * fbm(nx * 3, ny * 3, 0);
+      h += 0.25 * fbm(nx * 7, ny * 7, 100);
+      h += 0.12 * fbm(nx * 15, ny * 15, 200);
+      h += 0.06 * fbm(nx * 30, ny * 30, 300);
+
+      // Ridge-like features
+      const ridge = Math.abs(fbm(nx * 5 + 50, ny * 5 + 50, 400));
+      h += 0.3 * (1 - ridge);
+
+      // Central mountain bias
+      const cx = nx - 0.5;
+      const cy = ny - 0.5;
+      const dist = Math.sqrt(cx * cx + cy * cy);
+      h += 0.4 * Math.max(0, 1 - dist * 2.5);
+
+      heightmap[i] = h;
+
+      // Hardness varies - some rock is tougher
+      hardness[i] = 0.3 + 0.7 * (0.5 + 0.5 * fbm(nx * 10 + 500, ny * 10 + 500, 600));
+    }
+  }
+}
+
+// Simple hash-based noise
+function hash(x, y, seed) {
+  let n = Math.sin(x * 127.1 + y * 311.7 + seed * 53.3) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+function noise2d(x, y, seed) {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+
+  const a = hash(ix, iy, seed);
+  const b = hash(ix + 1, iy, seed);
+  const c = hash(ix, iy + 1, seed);
+  const d = hash(ix + 1, iy + 1, seed);
+
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function fbm(x, y, seed) {
+  return noise2d(x, y, seed) * 2 - 1;
+}
+
+// Erosion simulation
+let eroding = false;
+let brushRadius = 12;
+let mouseX = 0, mouseY = 0;
+let totalErosion = 0;
+
+canvas.addEventListener('mousedown', e => {
+  eroding = true;
+  mouseX = e.clientX; mouseY = e.clientY;
+});
+canvas.addEventListener('mouseup', () => { eroding = false; });
+canvas.addEventListener('mousemove', e => {
+  mouseX = e.clientX; mouseY = e.clientY;
+  cursorEl.style.display = 'block';
+  cursorEl.style.left = e.clientX + 'px';
+  cursorEl.style.top = e.clientY + 'px';
+});
+canvas.addEventListener('mouseleave', () => {
+  eroding = false;
+  cursorEl.style.display = 'none';
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  brushRadius = Math.max(4, Math.min(40, brushRadius - Math.sign(e.deltaY) * 2));
+  const size = brushRadius * CELL * 2;
+  cursorEl.style.width = size + 'px';
+  cursorEl.style.height = size + 'px';
+}, { passive: false });
+
+// Touch
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  eroding = true;
+  mouseX = e.touches[0].clientX;
+  mouseY = e.touches[0].clientY;
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  mouseX = e.touches[0].clientX;
+  mouseY = e.touches[0].clientY;
+}, { passive: false });
+canvas.addEventListener('touchend', () => { eroding = false; });
+
+function erode() {
+  if (!eroding) return;
+
+  const cx = Math.floor(mouseX / CELL);
+  const cy = Math.floor(mouseY / CELL);
+  const r = brushRadius;
+
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > r) continue;
+
+      const x = cx + dx;
+      const y = cy + dy;
+      if (x < 1 || x >= COLS - 1 || y < 1 || y >= ROWS - 1) continue;
+
+      const i = y * COLS + x;
+      const falloff = 1 - (d / r);
+      const strength = falloff * falloff * 0.02;
+
+      // Water-like erosion: carve based on slope
+      const erosionAmount = strength / (0.5 + hardness[i]);
+      heightmap[i] -= erosionAmount;
+      sediment[i] += erosionAmount * 0.5;
+      water[i] += strength * 0.3;
+      totalErosion += erosionAmount;
+    }
+  }
+}
+
+function simulateWaterFlow() {
+  const newWater = new Float32Array(COLS * ROWS);
+  const newSediment = new Float32Array(COLS * ROWS);
+
+  for (let y = 1; y < ROWS - 1; y++) {
+    for (let x = 1; x < COLS - 1; x++) {
+      const i = y * COLS + x;
+      if (water[i] < 0.001) continue;
+
+      const h = heightmap[i] + water[i];
+      let totalDiff = 0;
+      const neighbors = [];
+
+      for (let ny = -1; ny <= 1; ny++) {
+        for (let nx = -1; nx <= 1; nx++) {
+          if (nx === 0 && ny === 0) continue;
+          const ni = (y + ny) * COLS + (x + nx);
+          const nh = heightmap[ni] + water[ni];
+          const diff = h - nh;
+          if (diff > 0) {
+            neighbors.push({ idx: ni, diff });
+            totalDiff += diff;
+          }
+        }
+      }
+
+      if (totalDiff > 0) {
+        const flowAmount = Math.min(water[i], totalDiff * 0.25);
+        const sedimentFlow = sediment[i] * (flowAmount / Math.max(water[i], 0.001));
+
+        for (const n of neighbors) {
+          const share = (n.diff / totalDiff) * flowAmount;
+          newWater[n.idx] += share;
+          newSediment[n.idx] += sedimentFlow * (n.diff / totalDiff);
+
+          // Erode as water flows
+          const erosion = share * 0.01 / (0.5 + hardness[n.idx]);
+          heightmap[n.idx] -= erosion;
+          newSediment[n.idx] += erosion;
+        }
+
+        newWater[i] += water[i] - flowAmount;
+        newSediment[i] += sediment[i] - sedimentFlow;
+      } else {
+        newWater[i] += water[i];
+        newSediment[i] += sediment[i];
+      }
+
+      // Evaporation and sediment deposition
+      newWater[i] *= 0.95;
+      if (newWater[i] < 0.005) {
+        heightmap[i] += newSediment[i] * 0.3;
+        newSediment[i] *= 0.7;
+      }
+    }
+  }
+
+  water = newWater;
+  sediment = newSediment;
+}
+
+// Color palette: earth tones, topo-map style
+function getTerrainColor(h, waterLevel, sed, slope) {
+  // Normalize height to 0-1 range roughly
+  const hn = Math.max(0, Math.min(1, (h + 0.3) / 1.3));
+
+  let r, g, b;
+
+  if (hn < 0.15) {
+    // Deep valley: dark brown-green
+    r = 45 + hn * 200;
+    g = 50 + hn * 180;
+    b = 35 + hn * 100;
+  } else if (hn < 0.35) {
+    // Low ground: olive/sage
+    const t = (hn - 0.15) / 0.2;
+    r = 75 + t * 50;
+    g = 82 + t * 40;
+    b = 50 + t * 30;
+  } else if (hn < 0.55) {
+    // Mid elevation: warm tan
+    const t = (hn - 0.35) / 0.2;
+    r = 130 + t * 50;
+    g = 120 + t * 30;
+    b = 80 + t * 20;
+  } else if (hn < 0.75) {
+    // High ground: pale sandstone
+    const t = (hn - 0.55) / 0.2;
+    r = 180 + t * 40;
+    g = 155 + t * 35;
+    b = 105 + t * 40;
+  } else {
+    // Peaks: light cream/snow
+    const t = (hn - 0.75) / 0.25;
+    r = 220 + t * 30;
+    g = 195 + t * 40;
+    b = 150 + t * 60;
+  }
+
+  // Shade by slope
+  const shadeFactor = Math.max(0.5, 1 - slope * 3);
+  r *= shadeFactor;
+  g *= shadeFactor;
+  b *= shadeFactor;
+
+  // Water tint
+  if (waterLevel > 0.01) {
+    const wt = Math.min(1, waterLevel * 5);
+    r = r * (1 - wt * 0.5) + 80 * wt * 0.5;
+    g = g * (1 - wt * 0.3) + 120 * wt * 0.3;
+    b = b * (1 - wt * 0.1) + 180 * wt * 0.1;
+  }
+
+  // Sediment tint (reddish-brown)
+  if (sed > 0.01) {
+    const st = Math.min(1, sed * 3);
+    r = r * (1 - st * 0.3) + 160 * st * 0.3;
+    g = g * (1 - st * 0.3) + 100 * st * 0.3;
+    b = b * (1 - st * 0.3) + 60 * st * 0.3;
+  }
+
+  return [Math.min(255, r) | 0, Math.min(255, g) | 0, Math.min(255, b) | 0];
+}
+
+// Contour lines
+function isContourLine(h, interval) {
+  const line = h / interval;
+  const frac = line - Math.floor(line);
+  return frac < 0.03 || frac > 0.97;
+}
+
+function render() {
+  const imageData = ctx.createImageData(W, H);
+  const data = imageData.data;
+
+  for (let y = 1; y < ROWS - 1; y++) {
+    for (let x = 1; x < COLS - 1; x++) {
+      const i = y * COLS + x;
+      const h = heightmap[i];
+      const w = water[i];
+      const s = sediment[i];
+
+      // Calculate slope for shading (using Sobel-like gradient)
+      const hL = heightmap[i - 1];
+      const hR = heightmap[i + 1];
+      const hU = heightmap[i - COLS];
+      const hD = heightmap[i + COLS];
+      const slope = Math.sqrt((hR - hL) * (hR - hL) + (hD - hU) * (hD - hU));
+
+      // Directional light from top-left
+      const lightX = (hL - hR);
+      const lightY = (hU - hD);
+      const lightIntensity = 0.5 + 0.5 * Math.max(-1, Math.min(1, (lightX + lightY) * 4));
+
+      let [r, g, b] = getTerrainColor(h, w, s, slope);
+
+      // Apply directional lighting
+      r = r * (0.6 + lightIntensity * 0.4);
+      g = g * (0.6 + lightIntensity * 0.4);
+      b = b * (0.6 + lightIntensity * 0.4);
+
+      // Contour lines
+      if (isContourLine(h, 0.08)) {
+        r = r * 0.65;
+        g = g * 0.65;
+        b = b * 0.65;
+      }
+
+      // Major contour lines
+      if (isContourLine(h, 0.4)) {
+        r = r * 0.45;
+        g = g * 0.45;
+        b = b * 0.45;
+      }
+
+      // Fill the CELL x CELL block
+      for (let py = 0; py < CELL; py++) {
+        for (let px = 0; px < CELL; px++) {
+          const screenX = x * CELL + px;
+          const screenY = y * CELL + py;
+          if (screenX >= W || screenY >= H) continue;
+          const pi = (screenY * W + screenX) * 4;
+          data[pi] = Math.min(255, r) | 0;
+          data[pi + 1] = Math.min(255, g) | 0;
+          data[pi + 2] = Math.min(255, b) | 0;
+          data[pi + 3] = 255;
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+}
+
+function formatAge(years) {
+  if (years < 1000) return Math.floor(years) + ' years';
+  if (years < 1000000) return (years / 1000).toFixed(1) + ' thousand years';
+  if (years < 1000000000) return (years / 1000000).toFixed(1) + ' million years';
+  return (years / 1000000000).toFixed(1) + ' billion years';
+}
+
+let frame = 0;
+let age = 0;
+
+function loop() {
+  erode();
+
+  // Run water simulation every other frame for perf
+  if (frame % 2 === 0) {
+    simulateWaterFlow();
+  }
+
+  // Natural weathering: gentle random erosion
+  if (frame % 10 === 0) {
+    for (let k = 0; k < 200; k++) {
+      const rx = 1 + Math.floor(Math.random() * (COLS - 2));
+      const ry = 1 + Math.floor(Math.random() * (ROWS - 2));
+      const ri = ry * COLS + rx;
+      heightmap[ri] -= 0.0001 / hardness[ri];
+    }
+  }
+
+  render();
+
+  age += eroding ? 50000 : 100;
+  ageEl.textContent = formatAge(age);
+
+  frame++;
+  requestAnimationFrame(loop);
+}
+
+init();
+
+// Set initial cursor ring size
+const size = brushRadius * CELL * 2;
+cursorEl.style.width = size + 'px';
+cursorEl.style.height = size + 'px';
+
+window.addEventListener('resize', () => {
+  init();
+});
+
+loop();
+</script>
+</body>
+</html>

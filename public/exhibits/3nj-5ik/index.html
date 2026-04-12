@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Swarm</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050510;
+            overflow: hidden;
+            font-family: monospace;
+            color: #00ffcc;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            pointer-events: none;
+            background: rgba(5, 5, 16, 0.7);
+            padding: 10px;
+            border: 1px solid #00ffcc;
+            border-radius: 4px;
+        }
+        h1 {
+            margin: 0 0 5px 0;
+            font-size: 16px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        p {
+            margin: 0;
+            font-size: 12px;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="sim"></canvas>
+    <div id="ui">
+        <h1>Swarm</h1>
+        <p>Click and drag to attract.</p>
+    </div>
+    <script>
+        const canvas = document.getElementById('sim');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let boids = [];
+        const numBoids = 200;
+        
+        let mouse = { x: -1000, y: -1000, active: false };
+        
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        
+        window.addEventListener('resize', resize);
+        resize();
+        
+        canvas.addEventListener('mousedown', () => mouse.active = true);
+        canvas.addEventListener('mouseup', () => mouse.active = false);
+        canvas.addEventListener('mouseleave', () => mouse.active = false);
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.clientX - rect.left;
+            mouse.y = e.clientY - rect.top;
+        });
+        canvas.addEventListener('touchstart', (e) => {
+            mouse.active = true;
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.touches[0].clientX - rect.left;
+            mouse.y = e.touches[0].clientY - rect.top;
+        });
+        canvas.addEventListener('touchend', () => mouse.active = false);
+        canvas.addEventListener('touchmove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.touches[0].clientX - rect.left;
+            mouse.y = e.touches[0].clientY - rect.top;
+            e.preventDefault();
+        }, { passive: false });
+
+        class Boid {
+            constructor() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 4;
+                this.vy = (Math.random() - 0.5) * 4;
+                this.color = `hsl(${Math.random() * 40 + 160}, 100%, 60%)`;
+                this.history = [];
+            }
+            
+            update() {
+                let sepX = 0, sepY = 0;
+                let aliX = 0, aliY = 0;
+                let cohX = 0, cohY = 0;
+                let count = 0;
+                
+                const visualRange = 75;
+                const minDistance = 25;
+                
+                for (let other of boids) {
+                    if (other === this) continue;
+                    
+                    // Simple wrapping distance check
+                    let dx = this.x - other.x;
+                    let dy = this.y - other.y;
+                    
+                    if (Math.abs(dx) > width / 2) dx = dx > 0 ? dx - width : dx + width;
+                    if (Math.abs(dy) > height / 2) dy = dy > 0 ? dy - height : dy + height;
+                    
+                    const distSq = dx*dx + dy*dy;
+                    
+                    if (distSq < visualRange * visualRange) {
+                        aliX += other.vx;
+                        aliY += other.vy;
+                        cohX += other.x;
+                        cohY += other.y;
+                        count++;
+                    }
+                    if (distSq < minDistance * minDistance) {
+                        sepX += dx;
+                        sepY += dy;
+                    }
+                }
+                
+                if (count > 0) {
+                    aliX = (aliX / count - this.vx) * 0.05;
+                    aliY = (aliY / count - this.vy) * 0.05;
+                    cohX = (cohX / count - this.x) * 0.005;
+                    cohY = (cohY / count - this.y) * 0.005;
+                }
+                
+                this.vx += aliX + cohX + sepX * 0.05;
+                this.vy += aliY + cohY + sepY * 0.05;
+                
+                if (mouse.active) {
+                    let dx = mouse.x - this.x;
+                    let dy = mouse.y - this.y;
+                    
+                    if (Math.abs(dx) > width / 2) dx = dx > 0 ? dx - width : dx + width;
+                    if (Math.abs(dy) > height / 2) dy = dy > 0 ? dy - height : dy + height;
+                    
+                    const distSq = dx*dx + dy*dy;
+                    if (distSq < 40000) { // 200 * 200
+                        this.vx += dx * 0.005;
+                        this.vy += dy * 0.005;
+                    }
+                }
+                
+                const speed = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+                const limit = 4;
+                if (speed > limit) {
+                    this.vx = (this.vx / speed) * limit;
+                    this.vy = (this.vy / speed) * limit;
+                }
+                
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                if (this.x < 0) this.x += width;
+                if (this.x >= width) this.x -= width;
+                if (this.y < 0) this.y += height;
+                if (this.y >= height) this.y -= height;
+                
+                this.history.push({x: this.x, y: this.y});
+                if (this.history.length > 8) {
+                    this.history.shift();
+                }
+            }
+            
+            draw() {
+                ctx.beginPath();
+                if (this.history.length > 0) {
+                    ctx.moveTo(this.history[0].x, this.history[0].y);
+                    for (let i = 1; i < this.history.length; i++) {
+                        // Don't draw lines across screen wrap
+                        let dx = this.history[i].x - this.history[i-1].x;
+                        let dy = this.history[i].y - this.history[i-1].y;
+                        if (Math.abs(dx) > width / 2 || Math.abs(dy) > height / 2) {
+                            ctx.moveTo(this.history[i].x, this.history[i].y);
+                        } else {
+                            ctx.lineTo(this.history[i].x, this.history[i].y);
+                        }
+                    }
+                    
+                    let dx = this.x - this.history[this.history.length-1].x;
+                    let dy = this.y - this.history[this.history.length-1].y;
+                    if (Math.abs(dx) <= width / 2 && Math.abs(dy) <= height / 2) {
+                        ctx.lineTo(this.x, this.y);
+                    }
+                }
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 2.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#fff';
+                ctx.fill();
+            }
+        }
+        
+        for (let i = 0; i < numBoids; i++) {
+            boids.push(new Boid());
+        }
+        
+        function loop() {
+            ctx.fillStyle = 'rgba(5, 5, 16, 0.4)';
+            ctx.fillRect(0, 0, width, height);
+            
+            for (let boid of boids) {
+                boid.update();
+                boid.draw();
+            }
+            
+            requestAnimationFrame(loop);
+        }
+        
+        loop();
+    </script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Logic Worlds</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" role="application" aria-label="Tiny Logic Worlds">
+      <header class="topbar">
+        <div class="brand">
+          <div class="title">Tiny Logic Worlds</div>
+          <div class="subtitle">Click dots, then test sentences.</div>
+        </div>
+        <div class="status" aria-live="polite">
+          <span class="pill" id="truthPill">Ready</span>
+          <span class="pill subtle" id="worldPill">0 dots</span>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="panel" aria-label="Controls and sentences">
+          <div class="panelBlock">
+            <h2>Controls</h2>
+            <div class="row">
+              <label for="count">Dots</label>
+              <input id="count" type="range" min="3" max="30" step="1" value="12" />
+              <output id="countOut" for="count">12</output>
+            </div>
+            <div class="row">
+              <label for="k">Arrows per dot</label>
+              <input id="k" type="range" min="1" max="4" step="1" value="1" />
+              <output id="kOut" for="k">1</output>
+            </div>
+            <div class="row">
+              <label for="shuffle">Shuffle</label>
+              <button id="shuffle" type="button">New layout</button>
+              <button id="reset" type="button" class="ghost">Reset</button>
+            </div>
+          </div>
+
+          <div class="panelBlock">
+            <h2>Sentences</h2>
+            <p class="hint">
+              Pick one. The canvas will mark witnesses in green and counterexamples in red.
+            </p>
+            <div class="sentences" role="listbox" aria-label="Sentence list" id="sentences"></div>
+          </div>
+
+          <div class="panelBlock">
+            <h2>How to play</h2>
+            <ul class="howto">
+              <li><span class="kbd">Click</span> a dot to flip its property P (blue or gray).</li>
+              <li><span class="kbd">Drag</span> a dot to move it.</li>
+              <li><span class="kbd">Click</span> empty space to add a dot.</li>
+              <li><span class="kbd">Shift</span> + <span class="kbd">Click</span> a dot to remove it.</li>
+            </ul>
+            <p class="hint">
+              This is a toy. It is still real logic.
+            </p>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="World canvas area">
+          <div class="canvasWrap">
+            <canvas id="c" aria-label="Logic world canvas"></canvas>
+            <div class="fallback" id="fallback" hidden>
+              Your browser does not support canvas. This exhibit needs it.
+            </div>
+          </div>
+          <footer class="footer">
+            <div class="footerLine">
+              <span class="dotLegend p"></span> P(x) is true
+              <span class="spacer"></span>
+              <span class="dotLegend np"></span> P(x) is false
+              <span class="spacer"></span>
+              <span class="arrowLegend"></span> R(x, y) is an arrow
+            </div>
+          </footer>
+        </section>
+      </main>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

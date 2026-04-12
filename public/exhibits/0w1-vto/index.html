@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Watersheds</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #f4f1eb; font-family: 'Courier New', monospace; }
+canvas { display: block; position: absolute; top: 0; left: 0; }
+#terrain { z-index: 1; pointer-events: none; }
+#water { z-index: 2; pointer-events: none; }
+#ui { z-index: 3; }
+#controls {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+  z-index: 10; display: flex; gap: 8px; pointer-events: auto;
+}
+#controls button {
+  background: rgba(40, 40, 35, 0.8); color: #f4f1eb; border: 1px solid rgba(244,241,235,0.3);
+  padding: 6px 14px; font-family: 'Courier New', monospace; font-size: 12px;
+  cursor: pointer; border-radius: 3px; transition: background 0.15s;
+}
+#controls button:hover { background: rgba(60, 60, 55, 0.9); }
+#controls button.active { background: rgba(90, 70, 40, 0.9); border-color: rgba(244,241,235,0.6); }
+#info {
+  position: fixed; top: 12px; left: 16px; z-index: 10;
+  font-size: 11px; color: rgba(40,40,35,0.6); line-height: 1.6;
+  pointer-events: none; max-width: 260px;
+}
+#age { position: fixed; top: 12px; right: 16px; z-index: 10; font-size: 11px; color: rgba(40,40,35,0.5); pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="terrain"></canvas>
+<canvas id="water"></canvas>
+<canvas id="ui"></canvas>
+<div id="controls">
+  <button id="btnRaise" class="active">raise</button>
+  <button id="btnLower">lower</button>
+  <button id="btnSpring">spring</button>
+  <button id="btnRain">rain burst</button>
+</div>
+<div id="info">click/drag to shape terrain. place springs for permanent water sources. watch rivers carve.</div>
+<div id="age">age: 0</div>
+<script>
+(function() {
+  const terrainCanvas = document.getElementById('terrain');
+  const waterCanvas = document.getElementById('water');
+  const uiCanvas = document.getElementById('ui');
+  const tCtx = terrainCanvas.getContext('2d');
+  const wCtx = waterCanvas.getContext('2d');
+  const uCtx = uiCanvas.getContext('2d');
+
+  const GRID = 150;
+  let cellW, cellH;
+  let W, H;
+
+  const height = new Float32Array(GRID * GRID);
+  const water = new Float32Array(GRID * GRID);
+  const sediment = new Float32Array(GRID * GRID);
+  const springs = [];
+  let totalAge = 0;
+
+  function idx(x, y) { return y * GRID + x; }
+
+  // Perlin-ish noise via layered sine
+  function noiseAt(x, y) {
+    let v = 0;
+    v += Math.sin(x * 0.05 + 1.3) * Math.cos(y * 0.04 + 0.7) * 0.4;
+    v += Math.sin(x * 0.12 + 3.1) * Math.cos(y * 0.09 + 2.2) * 0.25;
+    v += Math.sin(x * 0.03 + y * 0.02) * 0.3;
+    v += Math.sin(x * 0.21 - y * 0.17 + 5.0) * 0.1;
+    v += Math.cos(x * 0.07 + y * 0.11 + 1.0) * 0.15;
+    return v;
+  }
+
+  function initTerrain() {
+    for (let y = 0; y < GRID; y++) {
+      for (let x = 0; x < GRID; x++) {
+        const nx = x / GRID, ny = y / GRID;
+        // Bowl shape to contain water
+        const edgeDist = Math.min(nx, ny, 1 - nx, 1 - ny);
+        const bowl = Math.pow(Math.max(0, edgeDist), 0.5) * 0.6;
+        height[idx(x, y)] = noiseAt(x, y) * 0.5 + bowl + 0.2;
+      }
+    }
+  }
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    terrainCanvas.width = waterCanvas.width = uiCanvas.width = W;
+    terrainCanvas.height = waterCanvas.height = uiCanvas.height = H;
+    cellW = W / GRID;
+    cellH = H / GRID;
+    drawTerrain();
+  }
+
+  function getContourColor(h) {
+    // Earthy palette from low to high
+    if (h < 0.2) return [88, 110, 96];
+    if (h < 0.35) return [120, 135, 100];
+    if (h < 0.5) return [160, 150, 110];
+    if (h < 0.65) return [180, 160, 120];
+    if (h < 0.8) return [170, 145, 115];
+    return [145, 125, 105];
+  }
+
+  const offscreen = document.createElement('canvas');
+  offscreen.width = GRID;
+  offscreen.height = GRID;
+  const oCtx = offscreen.getContext('2d');
+
+  function drawTerrain() {
+    const imgData = oCtx.createImageData(GRID, GRID);
+    const d = imgData.data;
+
+    for (let y = 0; y < GRID; y++) {
+      for (let x = 0; x < GRID; x++) {
+        const h = height[idx(x, y)];
+        const [cr, cg, cb] = getContourColor(h);
+
+        const contourInterval = 0.04;
+        const contourPhase = ((h % contourInterval) + contourInterval) % contourInterval / contourInterval;
+        const contourEdge = Math.min(contourPhase, 1 - contourPhase);
+        const isContour = contourEdge < 0.1;
+
+        const nx = Math.min(x + 1, GRID - 1);
+        const ny = Math.min(y + 1, GRID - 1);
+        const dhdx = height[idx(nx, y)] - h;
+        const dhdy = height[idx(x, ny)] - h;
+        const shade = 0.5 - dhdx * 3 + dhdy * 2;
+        const shadeFactor = Math.max(0.55, Math.min(1.35, shade));
+
+        let r, g, b;
+        if (isContour) {
+          r = cr * 0.4 * shadeFactor;
+          g = cg * 0.4 * shadeFactor;
+          b = cb * 0.4 * shadeFactor;
+        } else {
+          r = cr * shadeFactor;
+          g = cg * shadeFactor;
+          b = cb * shadeFactor;
+        }
+
+        const off = (y * GRID + x) * 4;
+        d[off] = r | 0;
+        d[off + 1] = g | 0;
+        d[off + 2] = b | 0;
+        d[off + 3] = 255;
+      }
+    }
+    oCtx.putImageData(imgData, 0, 0);
+    tCtx.imageSmoothingEnabled = false;
+    tCtx.clearRect(0, 0, W, H);
+    tCtx.drawImage(offscreen, 0, 0, W, H);
+  }
+
+  function simulateWater() {
+    const newWater = new Float32Array(GRID * GRID);
+    const newSediment = new Float32Array(GRID * GRID);
+
+    for (let i = 0; i < GRID * GRID; i++) {
+      newWater[i] = water[i];
+      newSediment[i] = sediment[i];
+    }
+
+    // Emit from springs
+    for (const s of springs) {
+      newWater[idx(s.x, s.y)] += 0.015;
+    }
+
+    // Flow simulation
+    for (let y = 1; y < GRID - 1; y++) {
+      for (let x = 1; x < GRID - 1; x++) {
+        const i = idx(x, y);
+        const wh = height[i] + water[i]; // water surface height
+
+        const neighbors = [
+          { i: idx(x - 1, y), h: height[idx(x - 1, y)] + water[idx(x - 1, y)] },
+          { i: idx(x + 1, y), h: height[idx(x + 1, y)] + water[idx(x + 1, y)] },
+          { i: idx(x, y - 1), h: height[idx(x, y - 1)] + water[idx(x, y - 1)] },
+          { i: idx(x, y + 1), h: height[idx(x, y + 1)] + water[idx(x, y + 1)] },
+        ];
+
+        let totalDiff = 0;
+        const flows = [];
+        for (const n of neighbors) {
+          const diff = wh - n.h;
+          if (diff > 0) {
+            flows.push({ i: n.i, diff });
+            totalDiff += diff;
+          }
+        }
+
+        if (totalDiff > 0 && water[i] > 0.0001) {
+          const flowAmount = Math.min(water[i] * 0.25, totalDiff * 0.15);
+          for (const f of flows) {
+            const share = (f.diff / totalDiff) * flowAmount;
+            newWater[i] -= share;
+            newWater[f.i] += share;
+
+            // Erosion: moving water picks up sediment
+            const erosion = share * 0.008;
+            height[i] -= erosion;
+            newSediment[f.i] += erosion;
+          }
+        }
+
+        // Deposition: sediment settles in still water
+        if (water[i] > 0.001 && sediment[i] > 0) {
+          const deposit = sediment[i] * 0.05;
+          newSediment[i] -= deposit;
+          height[i] += deposit;
+        }
+
+        // Evaporation
+        newWater[i] = Math.max(0, newWater[i] - 0.0003);
+      }
+    }
+
+    for (let i = 0; i < GRID * GRID; i++) {
+      water[i] = newWater[i];
+      sediment[i] = newSediment[i];
+    }
+  }
+
+  const waterOff = document.createElement('canvas');
+  waterOff.width = GRID;
+  waterOff.height = GRID;
+  const woCtx = waterOff.getContext('2d');
+
+  function drawWater() {
+    const imgData = woCtx.createImageData(GRID, GRID);
+    const d = imgData.data;
+
+    for (let y = 0; y < GRID; y++) {
+      for (let x = 0; x < GRID; x++) {
+        const w = water[idx(x, y)];
+        if (w > 0.002) {
+          const alpha = Math.min(0.85, w * 10);
+          const depth = Math.min(1, w * 4);
+          const off = (y * GRID + x) * 4;
+          d[off] = (50 + (1 - depth) * 40) | 0;
+          d[off + 1] = (90 + (1 - depth) * 50) | 0;
+          d[off + 2] = (140 + (1 - depth) * 40) | 0;
+          d[off + 3] = (alpha * 255) | 0;
+        }
+      }
+    }
+
+    woCtx.putImageData(imgData, 0, 0);
+    wCtx.clearRect(0, 0, W, H);
+    wCtx.imageSmoothingEnabled = true;
+    wCtx.drawImage(waterOff, 0, 0, W, H);
+
+    for (const s of springs) {
+      const sx = (s.x / GRID) * W;
+      const sy = (s.y / GRID) * H;
+      wCtx.beginPath();
+      wCtx.arc(sx, sy, 4, 0, Math.PI * 2);
+      wCtx.fillStyle = 'rgba(30, 80, 150, 0.7)';
+      wCtx.fill();
+      wCtx.strokeStyle = 'rgba(30, 80, 150, 0.3)';
+      wCtx.lineWidth = 1;
+      wCtx.beginPath();
+      wCtx.arc(sx, sy, 8 + Math.sin(totalAge * 0.1) * 2, 0, Math.PI * 2);
+      wCtx.stroke();
+    }
+  }
+
+  // Interaction
+  let tool = 'raise';
+  let isDown = false;
+
+  const btnRaise = document.getElementById('btnRaise');
+  const btnLower = document.getElementById('btnLower');
+  const btnSpring = document.getElementById('btnSpring');
+  const btnRain = document.getElementById('btnRain');
+
+  function setTool(t) {
+    tool = t;
+    btnRaise.classList.toggle('active', t === 'raise');
+    btnLower.classList.toggle('active', t === 'lower');
+    btnSpring.classList.toggle('active', t === 'spring');
+    btnRain.classList.toggle('active', t === 'rain');
+  }
+
+  btnRaise.addEventListener('click', () => setTool('raise'));
+  btnLower.addEventListener('click', () => setTool('lower'));
+  btnSpring.addEventListener('click', () => setTool('spring'));
+  btnRain.addEventListener('click', () => setTool('rain'));
+
+  function applyTool(px, py) {
+    const gx = Math.floor((px / W) * GRID);
+    const gy = Math.floor((py / H) * GRID);
+    if (gx < 1 || gx >= GRID - 1 || gy < 1 || gy >= GRID - 1) return;
+
+    if (tool === 'raise' || tool === 'lower') {
+      const sign = tool === 'raise' ? 1 : -1;
+      const radius = 6;
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const nx = gx + dx, ny = gy + dy;
+          if (nx < 0 || nx >= GRID || ny < 0 || ny >= GRID) continue;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d <= radius) {
+            const falloff = 1 - d / radius;
+            height[idx(nx, ny)] += sign * 0.015 * falloff * falloff;
+          }
+        }
+      }
+      terrainDirty = true;
+    } else if (tool === 'spring') {
+      const exists = springs.some(s => Math.abs(s.x - gx) < 3 && Math.abs(s.y - gy) < 3);
+      if (!exists) {
+        springs.push({ x: gx, y: gy });
+      }
+    } else if (tool === 'rain') {
+      for (let i = 0; i < 300; i++) {
+        const rx = Math.floor(Math.random() * (GRID - 2)) + 1;
+        const ry = Math.floor(Math.random() * (GRID - 2)) + 1;
+        water[idx(rx, ry)] += 0.05;
+      }
+    }
+  }
+
+  let terrainDirty = false;
+
+  function getPointerPos(e) {
+    const rect = uiCanvas.getBoundingClientRect();
+    if (e.touches) {
+      return { x: e.touches[0].clientX - rect.left, y: e.touches[0].clientY - rect.top };
+    }
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  uiCanvas.addEventListener('mousedown', e => {
+    isDown = true;
+    const p = getPointerPos(e);
+    applyTool(p.x, p.y);
+  });
+  uiCanvas.addEventListener('mousemove', e => {
+    if (!isDown) return;
+    const p = getPointerPos(e);
+    applyTool(p.x, p.y);
+  });
+  uiCanvas.addEventListener('mouseup', () => { isDown = false; });
+  uiCanvas.addEventListener('mouseleave', () => { isDown = false; });
+
+  uiCanvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    isDown = true;
+    const p = getPointerPos(e);
+    applyTool(p.x, p.y);
+  }, { passive: false });
+  uiCanvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (!isDown) return;
+    const p = getPointerPos(e);
+    applyTool(p.x, p.y);
+  }, { passive: false });
+  uiCanvas.addEventListener('touchend', () => { isDown = false; });
+
+  initTerrain();
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Seed a couple of starting springs
+  springs.push({ x: Math.floor(GRID * 0.3), y: Math.floor(GRID * 0.25) });
+  springs.push({ x: Math.floor(GRID * 0.7), y: Math.floor(GRID * 0.35) });
+
+  const ageEl = document.getElementById('age');
+  let frameCount = 0;
+
+  function loop() {
+    // Run multiple sim steps per frame for faster evolution
+    for (let s = 0; s < 3; s++) {
+      simulateWater();
+    }
+
+    totalAge++;
+    frameCount++;
+
+    // Redraw terrain periodically when modified or eroded
+    if (frameCount % 15 === 0 || terrainDirty) {
+      drawTerrain();
+      terrainDirty = false;
+    }
+
+    drawWater();
+    ageEl.textContent = 'age: ' + totalAge;
+
+    requestAnimationFrame(loop);
+  }
+  loop();
+})();
+</script>
+</body>
+</html>

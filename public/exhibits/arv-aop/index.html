@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Living Ink</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #0c0c0c;
+  cursor: crosshair;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+#ui {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  z-index: 10;
+  pointer-events: none;
+}
+#hint {
+  color: rgba(255,255,255,0.35);
+  font: 13px/1 system-ui, sans-serif;
+  transition: opacity 2s;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.preset-btn {
+  pointer-events: all;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.15);
+  color: rgba(255,255,255,0.5);
+  font: 11px/1 system-ui, sans-serif;
+  padding: 5px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.preset-btn:hover {
+  background: rgba(255,255,255,0.15);
+  color: rgba(255,255,255,0.8);
+}
+.preset-btn.active {
+  background: rgba(255,255,255,0.18);
+  color: rgba(255,255,255,0.9);
+  border-color: rgba(255,255,255,0.35);
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <span id="hint">draw to seed. patterns grow on their own.</span>
+  <button class="preset-btn active" data-preset="coral">coral</button>
+  <button class="preset-btn" data-preset="mitosis">mitosis</button>
+  <button class="preset-btn" data-preset="maze">maze</button>
+  <button class="preset-btn" data-preset="worms">worms</button>
+</div>
+<script>
+// Gray-Scott reaction-diffusion on a grid.
+// Two chemicals A and B react: A + 2B -> 3B.
+// Feed rate (f) and kill rate (k) determine the pattern type.
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+const SCALE = 2;
+let W, H, gw, gh;
+let gridA, gridB, nextA, nextB;
+let imageData;
+let painting = false;
+let brushRadius = 12;
+let hintDismissed = false;
+let time = 0;
+
+const presets = {
+  coral:   { f: 0.0545, k: 0.062,  label: 'branching coral growth' },
+  mitosis: { f: 0.0367, k: 0.0649, label: 'cell-like splitting' },
+  maze:    { f: 0.029,  k: 0.057,  label: 'labyrinth patterns' },
+  worms:   { f: 0.078,  k: 0.061,  label: 'squirming tubes' },
+};
+
+let currentPreset = 'coral';
+let feed = presets.coral.f;
+let kill = presets.coral.k;
+
+function init() {
+  W = Math.ceil(window.innerWidth / SCALE);
+  H = Math.ceil(window.innerHeight / SCALE);
+  gw = W;
+  gh = H;
+  canvas.width = gw;
+  canvas.height = gh;
+
+  gridA = new Float32Array(gw * gh);
+  gridB = new Float32Array(gw * gh);
+  nextA = new Float32Array(gw * gh);
+  nextB = new Float32Array(gw * gh);
+
+  gridA.fill(1.0);
+  gridB.fill(0.0);
+
+  seedCenter();
+
+  imageData = ctx.createImageData(gw, gh);
+}
+
+function seedCenter() {
+  const cx = gw / 2;
+  const cy = gh / 2;
+  const r = Math.min(gw, gh) * 0.04;
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy < r * r) {
+        const idx = y * gw + x;
+        gridB[idx] = 1.0;
+        gridA[idx] = 0.0;
+      }
+    }
+  }
+  // scatter a few random seeds
+  for (let i = 0; i < 5; i++) {
+    const sx = Math.random() * gw * 0.6 + gw * 0.2;
+    const sy = Math.random() * gh * 0.6 + gh * 0.2;
+    paintSeed(sx, sy, r * 0.6);
+  }
+}
+
+function paintSeed(px, py, radius) {
+  const r2 = radius * radius;
+  const x0 = Math.max(0, Math.floor(px - radius));
+  const x1 = Math.min(gw - 1, Math.ceil(px + radius));
+  const y0 = Math.max(0, Math.floor(py - radius));
+  const y1 = Math.min(gh - 1, Math.ceil(py + radius));
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const dx = x - px;
+      const dy = y - py;
+      if (dx * dx + dy * dy < r2) {
+        const idx = y * gw + x;
+        gridB[idx] = 1.0;
+        gridA[idx] = 0.0;
+      }
+    }
+  }
+}
+
+function step() {
+  const dA = 1.0;
+  const dB = 0.5;
+  const dt = 1.0;
+
+  for (let y = 1; y < gh - 1; y++) {
+    for (let x = 1; x < gw - 1; x++) {
+      const idx = y * gw + x;
+      const a = gridA[idx];
+      const b = gridB[idx];
+
+      // 5-point Laplacian
+      const lapA = gridA[idx - 1] + gridA[idx + 1] +
+                   gridA[idx - gw] + gridA[idx + gw] - 4 * a;
+      const lapB = gridB[idx - 1] + gridB[idx + 1] +
+                   gridB[idx - gw] + gridB[idx + gw] - 4 * b;
+
+      const abb = a * b * b;
+      nextA[idx] = a + (dA * lapA - abb + feed * (1.0 - a)) * dt;
+      nextB[idx] = b + (dB * lapB + abb - (kill + feed) * b) * dt;
+
+      nextA[idx] = Math.max(0, Math.min(1, nextA[idx]));
+      nextB[idx] = Math.max(0, Math.min(1, nextB[idx]));
+    }
+  }
+
+  // swap
+  const tmpA = gridA; gridA = nextA; nextA = tmpA;
+  const tmpB = gridB; gridB = nextB; nextB = tmpB;
+}
+
+function colorMap(a, b, t) {
+  // b is the "ink" chemical. Map it to color with time-shifting hue.
+  const v = b;
+  const baseHue = (t * 0.0003) % 1;
+
+  if (v < 0.01) {
+    // background: very dark with slight warmth
+    return [12, 12, 14];
+  }
+
+  // Three-tone color ramp shifting slowly over time
+  const h1 = (baseHue) * 360;
+  const h2 = (baseHue + 0.15) * 360;
+  const h3 = (baseHue + 0.4) * 360;
+
+  let r, g, bl;
+  if (v < 0.25) {
+    const t2 = v / 0.25;
+    const c1 = hslToRgb(h1, 0.7, 0.15);
+    const c2 = hslToRgb(h2, 0.8, 0.35);
+    r = c1[0] + (c2[0] - c1[0]) * t2;
+    g = c1[1] + (c2[1] - c1[1]) * t2;
+    bl = c1[2] + (c2[2] - c1[2]) * t2;
+  } else if (v < 0.6) {
+    const t2 = (v - 0.25) / 0.35;
+    const c2 = hslToRgb(h2, 0.8, 0.35);
+    const c3 = hslToRgb(h3, 0.6, 0.55);
+    r = c2[0] + (c3[0] - c2[0]) * t2;
+    g = c2[1] + (c3[1] - c2[1]) * t2;
+    bl = c2[2] + (c3[2] - c2[2]) * t2;
+  } else {
+    const t2 = (v - 0.6) / 0.4;
+    const c3 = hslToRgb(h3, 0.6, 0.55);
+    const c4 = hslToRgb((h3 + 40) % 360, 0.3, 0.85);
+    r = c3[0] + (c4[0] - c3[0]) * t2;
+    g = c3[1] + (c4[1] - c3[1]) * t2;
+    bl = c3[2] + (c4[2] - c3[2]) * t2;
+  }
+
+  return [r | 0, g | 0, bl | 0];
+}
+
+function hslToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+  const m = l - c / 2;
+  let r, g, b;
+  if (h < 60) { r = c; g = x; b = 0; }
+  else if (h < 120) { r = x; g = c; b = 0; }
+  else if (h < 180) { r = 0; g = c; b = x; }
+  else if (h < 240) { r = 0; g = x; b = c; }
+  else if (h < 300) { r = x; g = 0; b = c; }
+  else { r = c; g = 0; b = x; }
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+}
+
+function render() {
+  const data = imageData.data;
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      const idx = y * gw + x;
+      const pix = idx * 4;
+      const [r, g, b] = colorMap(gridA[idx], gridB[idx], time);
+      data[pix] = r;
+      data[pix + 1] = g;
+      data[pix + 2] = b;
+      data[pix + 3] = 255;
+    }
+  }
+  ctx.putImageData(imageData, 0, 0);
+}
+
+// Input handling
+function getGridPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX !== undefined ? e.clientX : e.touches[0].clientX;
+  const sy = e.clientY !== undefined ? e.clientY : e.touches[0].clientY;
+  return {
+    x: ((sx - rect.left) / rect.width) * gw,
+    y: ((sy - rect.top) / rect.height) * gh
+  };
+}
+
+function onPointerDown(e) {
+  painting = true;
+  if (!hintDismissed) {
+    hintDismissed = true;
+    document.getElementById('hint').style.opacity = '0';
+  }
+  const pos = getGridPos(e);
+  paintSeed(pos.x, pos.y, brushRadius);
+}
+
+function onPointerMove(e) {
+  if (!painting) return;
+  const pos = getGridPos(e);
+  paintSeed(pos.x, pos.y, brushRadius);
+}
+
+function onPointerUp() {
+  painting = false;
+}
+
+canvas.addEventListener('mousedown', onPointerDown);
+canvas.addEventListener('mousemove', onPointerMove);
+canvas.addEventListener('mouseup', onPointerUp);
+canvas.addEventListener('mouseleave', onPointerUp);
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  onPointerDown(e);
+}, { passive: false });
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  onPointerMove(e);
+}, { passive: false });
+canvas.addEventListener('touchend', onPointerUp);
+
+// Preset buttons
+document.querySelectorAll('.preset-btn').forEach(btn => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const key = btn.dataset.preset;
+    if (presets[key]) {
+      currentPreset = key;
+      feed = presets[key].f;
+      kill = presets[key].k;
+      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+  });
+});
+
+// Reset on double-click
+canvas.addEventListener('dblclick', () => {
+  gridA.fill(1.0);
+  gridB.fill(0.0);
+  seedCenter();
+});
+
+// Handle resize
+let resizeTimeout;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimeout);
+  resizeTimeout = setTimeout(() => {
+    init();
+  }, 200);
+});
+
+// Main loop
+const STEPS_PER_FRAME = 8;
+
+function loop() {
+  for (let i = 0; i < STEPS_PER_FRAME; i++) {
+    step();
+  }
+  time++;
+  render();
+  requestAnimationFrame(loop);
+}
+
+init();
+loop();
+</script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axiom Tuner</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;550;750&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Axiom Tuner</div>
+          <div class="subtitle">
+            Turn the knobs. A small world changes shape. Some sentences stay true, some flip.
+          </div>
+        </div>
+        <div class="actions" role="group" aria-label="Actions">
+          <button id="newWorld" type="button">New world</button>
+          <button id="lock" type="button">Lock 4 truths</button>
+          <button id="unlock" type="button" disabled>Unlock</button>
+          <button id="mute" type="button" aria-pressed="false">Sound off</button>
+        </div>
+      </header>
+
+      <section class="stage" aria-label="Canvas and sentences">
+        <div class="left">
+          <canvas id="c" class="canvas" aria-hidden="true"></canvas>
+          <div class="overlay">
+            <div class="pill" id="worldPill">World</div>
+            <div class="pill subtle" id="audioPill">Touch to enable sound</div>
+            <div class="pill warn" id="lockPill" hidden>Could not satisfy all locked truths</div>
+          </div>
+        </div>
+
+        <aside class="right" aria-label="Controls and truth table">
+          <div class="panel">
+            <div class="panelTitle">Knobs</div>
+
+            <div class="knob">
+              <label for="size">Size</label>
+              <input id="size" type="range" min="6" max="18" step="1" value="12" />
+              <div class="val" id="sizeVal">12</div>
+            </div>
+
+            <div class="knob">
+              <label for="friend">Friend density</label>
+              <input id="friend" type="range" min="0" max="0.65" step="0.01" value="0.24" />
+              <div class="val" id="friendVal">0.24</div>
+            </div>
+
+            <div class="knob">
+              <label for="arrow">Arrow density</label>
+              <input id="arrow" type="range" min="0" max="0.65" step="0.01" value="0.22" />
+              <div class="val" id="arrowVal">0.22</div>
+            </div>
+
+            <div class="knob">
+              <label for="recip">Reciprocity</label>
+              <input id="recip" type="range" min="0" max="1" step="0.01" value="0.35" />
+              <div class="val" id="recipVal">0.35</div>
+            </div>
+
+            <div class="knob">
+              <label for="memory">Memory</label>
+              <input id="memory" type="range" min="0" max="1" step="0.01" value="0.55" />
+              <div class="val" id="memoryVal">0.55</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panelTitle">Sentences</div>
+            <div class="hint">
+              Green means true in this world. Click a sentence to pin it.
+            </div>
+            <ul class="sentences" id="sentences" aria-label="Truth values"></ul>
+          </div>
+
+          <div class="panel small">
+            <div class="hint">
+              Locked truths push the generator. It tries a few times, then gives up.
+            </div>
+          </div>
+        </aside>
+      </section>
+    </main>
+
+    <script src="./script.js"></script>
+  </body>
+</html>
+

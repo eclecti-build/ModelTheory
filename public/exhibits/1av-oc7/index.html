@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Worn Down</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #f4f0e8;
+    overflow: hidden;
+    font-family: Georgia, 'Times New Roman', serif;
+  }
+  canvas {
+    display: block;
+    width: 100%; height: 100%;
+    cursor: crosshair;
+  }
+  #info {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #8a7e6b;
+    font-size: 13px;
+    letter-spacing: 0.03em;
+    pointer-events: none;
+    text-align: center;
+    opacity: 0.9;
+    line-height: 1.5;
+  }
+  #age {
+    position: absolute;
+    top: 16px;
+    right: 20px;
+    color: #8a7e6b;
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click to bring rain. hold to pour.</div>
+<div id="age"></div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const ageEl = document.getElementById('age');
+const infoEl = document.getElementById('info');
+
+const GRID = 256;
+let height = new Float32Array(GRID * GRID);
+let water = new Float32Array(GRID * GRID);
+let sediment = new Float32Array(GRID * GRID);
+let flux = new Float32Array(GRID * GRID * 4);
+
+let totalErosionCycles = 0;
+let mouseDown = false;
+let mouseX = -1, mouseY = -1;
+let infoFaded = false;
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Perlin-ish noise via layered sine waves
+function generateTerrain() {
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const i = y * GRID + x;
+      const nx = x / GRID, ny = y / GRID;
+      let h = 0;
+      h += 0.50 * fbm(nx * 3, ny * 3, 0);
+      h += 0.25 * fbm(nx * 7, ny * 7, 5.3);
+      h += 0.15 * fbm(nx * 13, ny * 13, 9.1);
+      h += 0.10 * fbm(nx * 23, ny * 23, 17.7);
+
+      // Ridge in the middle
+      const cx = nx - 0.5, cy = ny - 0.5;
+      const ridge = Math.exp(-(cx * cx + cy * cy) * 6) * 0.4;
+      h += ridge;
+
+      // Lower the edges to create natural drainage
+      const edgeDist = Math.min(nx, ny, 1 - nx, 1 - ny);
+      const edgeFalloff = smoothstep(0, 0.15, edgeDist);
+      h *= edgeFalloff;
+
+      height[i] = h;
+    }
+  }
+}
+
+function smoothstep(a, b, t) {
+  const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
+  return x * x * (3 - 2 * x);
+}
+
+// Simple hash-based pseudo noise
+function hash(x, y) {
+  let n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function noise2d(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const a = lerp(hash(ix, iy), hash(ix + 1, iy), sx);
+  const b = lerp(hash(ix, iy + 1), hash(ix + 1, iy + 1), sx);
+  return lerp(a, b, sy);
+}
+
+function fbm(x, y, seed) {
+  return noise2d(x + seed, y + seed);
+}
+
+function idx(x, y) {
+  return Math.max(0, Math.min(GRID - 1, y)) * GRID + Math.max(0, Math.min(GRID - 1, x));
+}
+
+// Hydraulic erosion: drop-based
+function erode(cx, cy, strength) {
+  const drops = Math.floor(strength);
+  for (let d = 0; d < drops; d++) {
+    let px = cx + (Math.random() - 0.5) * 20;
+    let py = cy + (Math.random() - 0.5) * 20;
+    let vx = 0, vy = 0;
+    let carry = 0;
+    const inertia = 0.3;
+    const capacity = 0.8;
+    const deposition = 0.02;
+    const erosionRate = 0.04;
+    const evaporation = 0.01;
+    let waterAmount = 1;
+
+    for (let step = 0; step < 80; step++) {
+      const ix = Math.floor(px), iy = Math.floor(py);
+      if (ix < 1 || ix >= GRID - 2 || iy < 1 || iy >= GRID - 2) break;
+
+      // Gradient
+      const i = idx(ix, iy);
+      const gx = height[idx(ix + 1, iy)] - height[idx(ix - 1, iy)];
+      const gy = height[idx(ix, iy + 1)] - height[idx(ix, iy - 1)];
+
+      vx = vx * inertia - gx * (1 - inertia);
+      vy = vy * inertia - gy * (1 - inertia);
+
+      const speed = Math.sqrt(vx * vx + vy * vy);
+      if (speed < 0.001) break;
+
+      vx /= speed;
+      vy /= speed;
+
+      px += vx;
+      py += vy;
+
+      const ni = idx(Math.floor(px), Math.floor(py));
+      const dh = height[ni] - height[i];
+
+      const cap = Math.max(-dh * speed * waterAmount * capacity, 0.001);
+
+      if (carry > cap || dh > 0) {
+        const dep = dh > 0
+          ? Math.min(carry, dh)
+          : (carry - cap) * deposition;
+        carry -= dep;
+        height[i] += dep;
+      } else {
+        const er = Math.min((cap - carry) * erosionRate, -dh);
+        carry += er;
+        height[i] -= er;
+      }
+
+      waterAmount *= (1 - evaporation);
+    }
+  }
+}
+
+// Natural rain across the whole map
+function rain(amount) {
+  for (let i = 0; i < amount; i++) {
+    const rx = Math.random() * (GRID - 4) + 2;
+    const ry = Math.random() * (GRID - 4) + 2;
+    erode(rx, ry, 1);
+  }
+}
+
+// Render terrain as topographic contour map
+function render() {
+  const W = canvas.width, H = canvas.height;
+  const size = Math.min(W, H);
+  const ox = (W - size) / 2;
+  const oy = (H - size) / 2;
+  const cellW = size / GRID;
+  const cellH = size / GRID;
+
+  ctx.fillStyle = '#f4f0e8';
+  ctx.fillRect(0, 0, W, H);
+
+  // Find height range
+  let minH = Infinity, maxH = -Infinity;
+  for (let i = 0; i < height.length; i++) {
+    if (height[i] < minH) minH = height[i];
+    if (height[i] > maxH) maxH = height[i];
+  }
+  const range = maxH - minH || 1;
+
+  // Draw elevation as subtle color fill
+  const imgData = ctx.createImageData(GRID, GRID);
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const i = y * GRID + x;
+      const t = (height[i] - minH) / range;
+      const pi = i * 4;
+
+      // Paper-like palette: low=muted sage, mid=warm tan, high=dusty brown
+      let r, g, b;
+      if (t < 0.3) {
+        const s = t / 0.3;
+        r = lerp(195, 200, s);
+        g = lerp(200, 195, s);
+        b = lerp(185, 175, s);
+      } else if (t < 0.6) {
+        const s = (t - 0.3) / 0.3;
+        r = lerp(200, 210, s);
+        g = lerp(195, 190, s);
+        b = lerp(175, 165, s);
+      } else {
+        const s = (t - 0.6) / 0.4;
+        r = lerp(210, 180, s);
+        g = lerp(190, 165, s);
+        b = lerp(165, 145, s);
+      }
+
+      imgData.data[pi] = r;
+      imgData.data[pi + 1] = g;
+      imgData.data[pi + 2] = b;
+      imgData.data[pi + 3] = 255;
+    }
+  }
+
+  // Scale imagedata to canvas
+  const tmpCanvas = document.createElement('canvas');
+  tmpCanvas.width = GRID;
+  tmpCanvas.height = GRID;
+  tmpCanvas.getContext('2d').putImageData(imgData, 0, 0);
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(tmpCanvas, ox, oy, size, size);
+
+  // Contour lines
+  const contourCount = 30;
+  ctx.lineWidth = 0.6;
+
+  for (let c = 0; c < contourCount; c++) {
+    const threshold = minH + (c / contourCount) * range;
+    const isMajor = c % 5 === 0;
+
+    ctx.strokeStyle = isMajor
+      ? 'rgba(90, 75, 55, 0.55)'
+      : 'rgba(90, 75, 55, 0.2)';
+    ctx.lineWidth = isMajor ? 1.0 : 0.5;
+
+    // Marching squares for this contour level
+    ctx.beginPath();
+    for (let y = 0; y < GRID - 1; y++) {
+      for (let x = 0; x < GRID - 1; x++) {
+        const v0 = height[y * GRID + x] - threshold;
+        const v1 = height[y * GRID + x + 1] - threshold;
+        const v2 = height[(y + 1) * GRID + x + 1] - threshold;
+        const v3 = height[(y + 1) * GRID + x] - threshold;
+
+        const config =
+          (v0 > 0 ? 8 : 0) |
+          (v1 > 0 ? 4 : 0) |
+          (v2 > 0 ? 2 : 0) |
+          (v3 > 0 ? 1 : 0);
+
+        if (config === 0 || config === 15) continue;
+
+        const px0 = ox + x * cellW;
+        const py0 = oy + y * cellH;
+        const px1 = ox + (x + 1) * cellW;
+        const py1 = oy + (y + 1) * cellH;
+
+        const t01 = v0 / (v0 - v1);
+        const t12 = v1 / (v1 - v2);
+        const t23 = v3 / (v3 - v2);
+        const t30 = v0 / (v0 - v3);
+
+        const top = { x: lerp(px0, px1, t01), y: py0 };
+        const right = { x: px1, y: lerp(py0, py1, t12) };
+        const bottom = { x: lerp(px0, px1, t23), y: py1 };
+        const left = { x: px0, y: lerp(py0, py1, t30) };
+
+        const segments = marchingSquaresSegments(config, top, right, bottom, left);
+        for (const seg of segments) {
+          ctx.moveTo(seg[0].x, seg[0].y);
+          ctx.lineTo(seg[1].x, seg[1].y);
+        }
+      }
+    }
+    ctx.stroke();
+  }
+
+  // Draw water flow hints: show recent erosion channels as blue tint
+  // (skip for perf, the contour shifting tells the story)
+
+  // Age counter
+  const years = totalErosionCycles * 100;
+  if (years > 0) {
+    ageEl.textContent = formatAge(years);
+  }
+}
+
+function marchingSquaresSegments(config, top, right, bottom, left) {
+  switch (config) {
+    case 1: return [[left, bottom]];
+    case 2: return [[bottom, right]];
+    case 3: return [[left, right]];
+    case 4: return [[top, right]];
+    case 5: return [[top, left], [bottom, right]]; // saddle
+    case 6: return [[top, bottom]];
+    case 7: return [[top, left]];
+    case 8: return [[top, left]];
+    case 9: return [[top, bottom]];
+    case 10: return [[top, right], [left, bottom]]; // saddle
+    case 11: return [[top, right]];
+    case 12: return [[left, right]];
+    case 13: return [[bottom, right]];
+    case 14: return [[left, bottom]];
+    default: return [];
+  }
+}
+
+function formatAge(years) {
+  if (years < 1000) return years + ' years';
+  if (years < 1000000) return (years / 1000).toFixed(1) + 'k years';
+  return (years / 1000000).toFixed(2) + 'M years';
+}
+
+// Mouse/touch interaction
+function getGridCoords(e) {
+  const rect = canvas.getBoundingClientRect();
+  const W = canvas.width, H = canvas.height;
+  const size = Math.min(W, H);
+  const ox = (W - size) / 2;
+  const oy = (H - size) / 2;
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  const px = (clientX - rect.left) * (W / rect.width);
+  const py = (clientY - rect.top) * (H / rect.height);
+  return {
+    x: ((px - ox) / size) * GRID,
+    y: ((py - oy) / size) * GRID
+  };
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  mouseDown = true;
+  const g = getGridCoords(e);
+  mouseX = g.x; mouseY = g.y;
+  if (!infoFaded) {
+    infoEl.style.transition = 'opacity 2s';
+    infoEl.style.opacity = '0';
+    infoFaded = true;
+  }
+});
+canvas.addEventListener('mousemove', (e) => {
+  if (!mouseDown) return;
+  const g = getGridCoords(e);
+  mouseX = g.x; mouseY = g.y;
+});
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  mouseDown = true;
+  const g = getGridCoords(e);
+  mouseX = g.x; mouseY = g.y;
+  if (!infoFaded) {
+    infoEl.style.transition = 'opacity 2s';
+    infoEl.style.opacity = '0';
+    infoFaded = true;
+  }
+}, { passive: false });
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const g = getGridCoords(e);
+  mouseX = g.x; mouseY = g.y;
+}, { passive: false });
+canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+// Init
+generateTerrain();
+
+// Light initial erosion to give the terrain some starting character
+for (let i = 0; i < 20; i++) rain(30);
+totalErosionCycles = 0;
+
+render();
+
+// Main loop
+let lastFrame = 0;
+function loop(time) {
+  const dt = time - lastFrame;
+  if (dt > 50) {
+    lastFrame = time;
+
+    // Background natural rain
+    rain(5);
+    totalErosionCycles++;
+
+    // User-directed rain
+    if (mouseDown && mouseX > 0 && mouseX < GRID && mouseY > 0 && mouseY < GRID) {
+      erode(mouseX, mouseY, 40);
+      totalErosionCycles += 2;
+    }
+
+    render();
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

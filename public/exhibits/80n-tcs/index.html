@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Strum - Emergent Harp</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #050510 0%, #151025 100%);
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #ui {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: rgba(255,255,255,0.8);
+            font-family: system-ui, -apple-system, sans-serif;
+            text-align: center;
+            pointer-events: none;
+            transition: opacity 1.5s ease;
+        }
+        .fade-out {
+            opacity: 0;
+        }
+        h1 { 
+            margin: 0 0 10px 0; 
+            font-weight: 200; 
+            letter-spacing: 4px;
+            font-size: 2rem;
+            text-transform: uppercase;
+        }
+        p { 
+            margin: 0; 
+            font-weight: 300; 
+            opacity: 0.5; 
+            font-size: 0.9rem;
+            letter-spacing: 1px;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <h1>Strum</h1>
+        <p>Drag or move your cursor across the strings</p>
+    </div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const ui = document.getElementById('ui');
+
+        let width, height;
+        let strings = [];
+        let mouseX = -1000, mouseY = -1000;
+        let prevMouseX = -1000, prevMouseY = -1000;
+        let mouseVelocityX = 0;
+        let audioCtx, masterGain, compressor;
+        let isAudioInitialized = false;
+
+        // A Major Pentatonic scale starting at A2 (110 Hz)
+        const baseFreqs = [110.00, 123.47, 138.59, 164.81, 185.00];
+        let scale = [];
+        for (let octave = 0; octave < 4; octave++) {
+            for (let f of baseFreqs) {
+                scale.push(f * Math.pow(2, octave));
+            }
+        }
+        // Total 20 strings
+
+        function initAudio() {
+            if (isAudioInitialized) return;
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContext) return;
+            
+            audioCtx = new AudioContext();
+            compressor = audioCtx.createDynamicsCompressor();
+            masterGain = audioCtx.createGain();
+            
+            compressor.threshold.value = -12;
+            compressor.knee.value = 30;
+            compressor.ratio.value = 10;
+            compressor.attack.value = 0.01;
+            compressor.release.value = 0.25;
+            
+            masterGain.gain.value = 0.7;
+            
+            compressor.connect(masterGain);
+            masterGain.connect(audioCtx.destination);
+            
+            isAudioInitialized = true;
+            ui.classList.add('fade-out');
+        }
+
+        function pluckString(frequency) {
+            if (!audioCtx || audioCtx.state !== 'running') return;
+            
+            // Karplus-Strong string synthesis
+            const bufferSize = Math.floor(audioCtx.sampleRate * (1 / frequency));
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = (Math.random() * 2 - 1);
+            }
+            
+            const noiseSource = audioCtx.createBufferSource();
+            noiseSource.buffer = buffer;
+            
+            const delay = audioCtx.createDelay();
+            delay.delayTime.value = 1 / frequency;
+            
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            // Higher strings are brighter
+            filter.frequency.value = Math.min(frequency * 10, 20000); 
+            
+            const feedback = audioCtx.createGain();
+            feedback.gain.value = 0.99; // Sustain/Decay
+            
+            const nodeGain = audioCtx.createGain();
+            nodeGain.gain.setValueAtTime(0, audioCtx.currentTime);
+            nodeGain.gain.linearRampToValueAtTime(1, audioCtx.currentTime + 0.01);
+            nodeGain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 5.0);
+            
+            noiseSource.connect(delay);
+            delay.connect(filter);
+            filter.connect(feedback);
+            feedback.connect(delay);
+            
+            delay.connect(nodeGain);
+            nodeGain.connect(compressor);
+            
+            noiseSource.start();
+            
+            setTimeout(() => {
+                nodeGain.disconnect();
+            }, 5500);
+        }
+
+        class StringLine {
+            constructor(index, total, frequency) {
+                this.index = index;
+                this.total = total;
+                this.baseX = 0; // Set in resize
+                this.displacement = 0;
+                this.velocity = 0;
+                this.frequency = frequency;
+                
+                // Color gradient from cyan to deep magenta to orange
+                this.hue = 180 + (index / total) * 160; 
+                this.pluckY = 0;
+                this.isHovered = false;
+                
+                // Slightly vary physics per string
+                this.k = 0.04 + (frequency / 3000) + Math.random() * 0.02; 
+                this.damping = 0.92 + Math.random() * 0.04; 
+            }
+
+            update(targetBaseX) {
+                this.baseX += (targetBaseX - this.baseX) * 0.2;
+
+                const captureDist = 45;
+                let crossed = (prevMouseX <= this.baseX && mouseX >= this.baseX) || (prevMouseX >= this.baseX && mouseX <= this.baseX);
+                let mouseActive = Math.abs(mouseVelocityX) > 0.5 || Math.abs(mouseY - prevMouseY) > 0.5;
+
+                if (crossed && !this.isHovered && mouseActive) {
+                    this.displacement = (mouseX - prevMouseX) * 1.5;
+                    this.pluckY = mouseY;
+                    pluckString(this.frequency);
+                } else if (Math.abs(mouseX - this.baseX) < captureDist && !crossed && mouseActive) {
+                    this.isHovered = true;
+                    this.displacement = mouseX - this.baseX;
+                    this.pluckY = mouseY;
+                } else {
+                    if (this.isHovered) {
+                        this.isHovered = false;
+                        pluckString(this.frequency);
+                    }
+                }
+                
+                if (!this.isHovered) {
+                    let force = -this.k * this.displacement;
+                    this.velocity += force;
+                    this.velocity *= this.damping;
+                    this.displacement += this.velocity;
+                    
+                    if (Math.abs(this.displacement) < 0.01 && Math.abs(this.velocity) < 0.01) {
+                        this.displacement = 0;
+                        this.velocity = 0;
+                    }
+                    this.pluckY += (height / 2 - this.pluckY) * 0.03;
+                }
+            }
+
+            draw(ctx) {
+                ctx.beginPath();
+                ctx.moveTo(this.baseX, 0);
+                
+                let cpX = this.baseX + this.displacement * 2.5;
+                let cpY = this.pluckY || (height / 2); 
+                
+                ctx.quadraticCurveTo(cpX, cpY, this.baseX, height);
+                
+                let amplitude = Math.abs(this.displacement);
+                let alpha = this.isHovered ? 1.0 : Math.min(1.0, 0.15 + amplitude / 25);
+                
+                ctx.strokeStyle = `hsla(${this.hue}, 80%, 65%, ${alpha})`;
+                ctx.lineWidth = this.isHovered ? 3 : 1 + amplitude / 15;
+                
+                // Glow effect when active
+                if (amplitude > 1 || this.isHovered) {
+                    ctx.shadowColor = `hsla(${this.hue}, 100%, 60%, ${alpha})`;
+                    ctx.shadowBlur = amplitude / 2 + 5;
+                } else {
+                    ctx.shadowBlur = 0;
+                }
+                
+                ctx.stroke();
+            }
+        }
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            
+            if (strings.length === 0) {
+                for (let i = 0; i < scale.length; i++) {
+                    strings.push(new StringLine(i, scale.length, scale[i]));
+                }
+            }
+            
+            // Immediately set initial Y for pluck center
+            if (!strings[0].pluckY) {
+                strings.forEach(s => s.pluckY = height / 2);
+            }
+        }
+
+        function animate() {
+            // Semi-transparent clear for subtle motion blur
+            ctx.fillStyle = 'rgba(10, 8, 20, 0.4)';
+            ctx.fillRect(0, 0, width, height);
+            
+            mouseVelocityX = mouseX - prevMouseX;
+            
+            let targetSpacing = width / (strings.length + 1);
+            
+            for (let i = 0; i < strings.length; i++) {
+                let targetX = targetSpacing * (i + 1);
+                strings[i].update(targetX);
+                strings[i].draw(ctx);
+            }
+            
+            prevMouseX = mouseX;
+            prevMouseY = mouseY;
+            
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resize);
+
+        function handleInput(e) {
+            e.preventDefault(); // Prevent touch scrolling
+            
+            if (e.touches && e.touches.length > 0) {
+                mouseX = e.touches[0].clientX;
+                mouseY = e.touches[0].clientY;
+            } else {
+                mouseX = e.clientX;
+                mouseY = e.clientY;
+            }
+            
+            if (!isAudioInitialized) {
+                initAudio();
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+            }
+        }
+
+        window.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+        
+        window.addEventListener('touchmove', handleInput, { passive: false });
+        window.addEventListener('mousedown', handleInput);
+        window.addEventListener('touchstart', handleInput, { passive: false });
+
+        window.addEventListener('mouseout', () => {
+            mouseX = -1000;
+            mouseY = -1000;
+            mouseVelocityX = 0;
+        });
+
+        resize();
+        animate();
+    </script>
+</body>
+</html>

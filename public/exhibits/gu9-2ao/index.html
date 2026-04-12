@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Small Structures</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="title">
+          <div class="h1">Small Structures</div>
+          <div class="sub">
+            Click squares to change a relation. Type a formula. See if it is true.
+          </div>
+        </div>
+        <div class="status" aria-live="polite">
+          <div class="pill" id="truthPill">Ready</div>
+          <div class="pill ghost" id="explainPill">No explanation yet</div>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="card">
+          <div class="cardHead">
+            <div>
+              <div class="cardTitle">Your structure</div>
+              <div class="cardHint">Domain is {0..n-1}. R is a binary relation. P is a unary predicate.</div>
+            </div>
+            <div class="controls">
+              <label class="ctrl">
+                <span>n</span>
+                <input id="nRange" type="range" min="1" max="7" step="1" value="4" />
+                <output id="nOut">4</output>
+              </label>
+              <button class="btn" id="clearBtn" type="button">Clear</button>
+              <button class="btn" id="randomBtn" type="button">Random</button>
+            </div>
+          </div>
+
+          <div class="split">
+            <div class="panel">
+              <div class="panelTitle">R adjacency</div>
+              <div class="matrixWrap" id="matrixWrap" role="group" aria-label="Adjacency matrix for R"></div>
+            </div>
+            <div class="panel">
+              <div class="panelTitle">P membership</div>
+              <div class="pRow" id="pRow"></div>
+              <div class="panelTitle">Picture</div>
+              <canvas id="viz" width="560" height="420" aria-label="Graph view"></canvas>
+              <div class="miniHint">
+                Tip: click a node to toggle P. Use the matrix to toggle R.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="cardHead">
+            <div>
+              <div class="cardTitle">Formula</div>
+              <div class="cardHint">
+                Syntax: <code>forall x. ...</code> <code>exists y. ...</code> <code>and</code> <code>or</code> <code>not</code>.
+                Atoms: <code>R(x,y)</code> <code>P(x)</code> <code>x=y</code>.
+              </div>
+            </div>
+          </div>
+
+          <div class="formula">
+            <textarea
+              id="formula"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              rows="4"
+            >exists x. forall y. R(x,y)</textarea>
+            <div class="row">
+              <button class="btn primary" id="checkBtn" type="button">Check</button>
+              <button class="btn" id="example1" type="button">Example: has a hub</button>
+              <button class="btn" id="example2" type="button">Example: R is symmetric</button>
+              <button class="btn" id="example3" type="button">Example: P is nonempty</button>
+            </div>
+            <div class="row">
+              <div class="assign">
+                <div class="assignTitle">Free variables</div>
+                <div class="assignCtrls">
+                  <label class="ctrl small">
+                    <span>x</span>
+                    <select id="freeX"></select>
+                  </label>
+                  <label class="ctrl small">
+                    <span>y</span>
+                    <select id="freeY"></select>
+                  </label>
+                  <label class="ctrl small">
+                    <span>z</span>
+                    <select id="freeZ"></select>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="out">
+            <div class="panelTitle">Result</div>
+            <pre class="box" id="resultBox"></pre>
+          </div>
+
+          <details class="help">
+            <summary>More examples</summary>
+            <div class="examples">
+              <button class="chip" type="button" data-formula="forall x. R(x,x)">reflexive</button>
+              <button class="chip" type="button" data-formula="forall x. forall y. (R(x,y) implies R(y,x))">symmetric</button>
+              <button class="chip" type="button" data-formula="forall x. exists y. R(x,y)">every node points somewhere</button>
+              <button class="chip" type="button" data-formula="exists x. P(x) and forall y. (P(y) implies y=x)">P has exactly one element</button>
+              <button class="chip" type="button" data-formula="exists x. exists y. (x!=y) and R(x,y)">has a nontrivial edge</button>
+              <button class="chip" type="button" data-formula="forall x. forall y. forall z. ((R(x,y) and R(y,z)) implies R(x,z))">transitive</button>
+            </div>
+          </details>
+        </section>
+      </main>
+
+      <footer class="foot">
+        Built to run as static files in a sandboxed iframe. No network required.
+      </footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

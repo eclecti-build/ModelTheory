@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #1a1a2e;
+  font-family: 'Courier New', monospace;
+}
+canvas {
+  display: block;
+  width: 100%; height: 100%;
+}
+#time-label {
+  position: fixed;
+  bottom: 16px;
+  right: 20px;
+  color: rgba(255,255,255,0.25);
+  font-size: 13px;
+  letter-spacing: 1px;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="time-label"></div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const label = document.getElementById('time-label');
+
+const COLS = 40;
+const ROWS = 40;
+const ISO_X = 1;
+const ISO_Y = 0.5;
+
+let W, H, cellW, cellH, maxHeight;
+let heights = [];
+let targetHeights = [];
+let velocities = [];
+let disturbances = [];
+let lastTime = 0;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = canvas.clientWidth * dpr;
+  H = canvas.clientHeight * dpr;
+  canvas.width = W;
+  canvas.height = H;
+  cellW = W / (COLS + ROWS) * 1.6;
+  cellH = cellW * 0.5;
+  maxHeight = H * 0.25;
+}
+
+function initTerrain() {
+  heights = [];
+  targetHeights = [];
+  velocities = [];
+  for (let r = 0; r < ROWS; r++) {
+    heights[r] = [];
+    targetHeights[r] = [];
+    velocities[r] = [];
+    for (let c = 0; c < COLS; c++) {
+      heights[r][c] = 0;
+      targetHeights[r][c] = 0;
+      velocities[r][c] = 0;
+    }
+  }
+}
+
+function timeToTerrain(now) {
+  const d = now || new Date();
+  const sec = d.getSeconds() + d.getMilliseconds() / 1000;
+  const min = d.getMinutes() + sec / 60;
+  const hr = (d.getHours() % 12) + min / 60;
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const nx = c / COLS;
+      const ny = r / ROWS;
+
+      // layered noise-like functions driven by time
+      const s1 = Math.sin(nx * 6.28 * 2 + min * 0.1) * Math.cos(ny * 6.28 * 3 + sec * 0.05);
+      const s2 = Math.sin((nx + ny) * 6.28 + hr * 0.5) * 0.5;
+      const s3 = Math.cos(nx * 10 - sec * 0.15) * Math.sin(ny * 8 + min * 0.08) * 0.3;
+
+      // second-based ripple that sweeps across the grid
+      const rippleDist = Math.sqrt((nx - 0.5) ** 2 + (ny - 0.5) ** 2);
+      const ripple = Math.sin(rippleDist * 20 - sec * 0.3) * 0.2 * Math.max(0, 1 - rippleDist * 1.5);
+
+      // combine into a height between 0 and 1
+      const raw = (s1 + s2 + s3 + ripple + 1.5) / 3.5;
+      targetHeights[r][c] = Math.max(0.02, Math.min(1, raw));
+    }
+  }
+}
+
+function toIso(col, row, h) {
+  const x = (col - row) * cellW * 0.5 + W * 0.5;
+  const y = (col + row) * cellH * 0.5 - h + H * 0.35;
+  return [x, y];
+}
+
+function getTimePalette() {
+  const hr = new Date().getHours();
+  // dawn: warm amber; day: pale blue-green; dusk: purple-orange; night: deep blue
+  if (hr >= 5 && hr < 8) {
+    return { base: [45, 20, 50], top: [220, 160, 80], accent: [255, 120, 60] };
+  } else if (hr >= 8 && hr < 17) {
+    return { base: [30, 50, 60], top: [140, 200, 180], accent: [80, 180, 220] };
+  } else if (hr >= 17 && hr < 20) {
+    return { base: [50, 20, 40], top: [200, 100, 60], accent: [220, 80, 120] };
+  } else {
+    return { base: [15, 15, 35], top: [60, 80, 140], accent: [100, 60, 160] };
+  }
+}
+
+function lerpColor(a, b, t) {
+  return [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t
+  ];
+}
+
+function rgbStr(c, alpha) {
+  if (alpha !== undefined) return `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${alpha})`;
+  return `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`;
+}
+
+function addDisturbance(gridR, gridC) {
+  disturbances.push({ r: gridR, c: gridC, time: 0, strength: 1 });
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const px = (e.clientX - rect.left) * dpr;
+  const py = (e.clientY - rect.top) * dpr;
+
+  // reverse isometric projection (approximate)
+  let bestDist = Infinity, bestR = 0, bestC = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const [ix, iy] = toIso(c, r, heights[r][c] * maxHeight);
+      const d = (px - ix) ** 2 + (py - iy) ** 2;
+      if (d < bestDist) { bestDist = d; bestR = r; bestC = c; }
+    }
+  }
+  addDisturbance(bestR, bestC);
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (e.buttons === 0) return;
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const px = (e.clientX - rect.left) * dpr;
+  const py = (e.clientY - rect.top) * dpr;
+
+  let bestDist = Infinity, bestR = 0, bestC = 0;
+  for (let r = 0; r < ROWS; r += 3) {
+    for (let c = 0; c < COLS; c += 3) {
+      const [ix, iy] = toIso(c, r, heights[r][c] * maxHeight);
+      const d = (px - ix) ** 2 + (py - iy) ** 2;
+      if (d < bestDist) { bestDist = d; bestR = r; bestC = c; }
+    }
+  }
+  addDisturbance(bestR, bestC);
+});
+
+function updateDisturbances(dt) {
+  for (let i = disturbances.length - 1; i >= 0; i--) {
+    const d = disturbances[i];
+    d.time += dt;
+    const radius = d.time * 18;
+    const fade = Math.max(0, d.strength * (1 - d.time * 0.6));
+
+    if (fade <= 0.01) {
+      disturbances.splice(i, 1);
+      continue;
+    }
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const dist = Math.sqrt((r - d.r) ** 2 + (c - d.c) ** 2);
+        if (dist < radius && dist > radius - 4) {
+          const wave = Math.sin((dist - radius) * 1.5) * fade * 0.5;
+          velocities[r][c] += wave;
+        }
+      }
+    }
+  }
+}
+
+function update(dt) {
+  timeToTerrain();
+  updateDisturbances(dt);
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const diff = targetHeights[r][c] - heights[r][c];
+      velocities[r][c] += diff * 2.0 * dt;
+      velocities[r][c] *= 0.92;
+      heights[r][c] += velocities[r][c] * dt + diff * dt * 0.5;
+      heights[r][c] = Math.max(0, Math.min(1.2, heights[r][c]));
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  const palette = getTimePalette();
+
+  // draw back-to-front for correct depth
+  for (let r = 0; r < ROWS - 1; r++) {
+    for (let c = 0; c < COLS - 1; c++) {
+      const h00 = heights[r][c];
+      const h10 = heights[r][c + 1];
+      const h01 = heights[r + 1][c];
+      const h11 = heights[r + 1][c + 1];
+
+      const avgH = (h00 + h10 + h01 + h11) / 4;
+
+      const p00 = toIso(c, r, h00 * maxHeight);
+      const p10 = toIso(c + 1, r, h10 * maxHeight);
+      const p01 = toIso(c, r + 1, h01 * maxHeight);
+      const p11 = toIso(c + 1, r + 1, h11 * maxHeight);
+
+      // top face color based on height
+      const topCol = lerpColor(palette.base, palette.top, avgH);
+      const accentMix = Math.max(0, Math.sin(avgH * 6.28) * 0.3);
+      const faceCol = lerpColor(topCol, palette.accent, accentMix);
+
+      // top face
+      ctx.beginPath();
+      ctx.moveTo(p00[0], p00[1]);
+      ctx.lineTo(p10[0], p10[1]);
+      ctx.lineTo(p11[0], p11[1]);
+      ctx.lineTo(p01[0], p01[1]);
+      ctx.closePath();
+      ctx.fillStyle = rgbStr(faceCol);
+      ctx.fill();
+
+      // subtle grid lines
+      ctx.strokeStyle = rgbStr(faceCol, 0.15);
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+
+      // right side face (depth)
+      if (c === COLS - 2) {
+        const baseR = toIso(c + 1, r, 0);
+        const baseR1 = toIso(c + 1, r + 1, 0);
+        const sideCol = lerpColor(palette.base, [0, 0, 0], 0.3);
+        ctx.beginPath();
+        ctx.moveTo(p10[0], p10[1]);
+        ctx.lineTo(baseR[0], baseR[1]);
+        ctx.lineTo(baseR1[0], baseR1[1]);
+        ctx.lineTo(p11[0], p11[1]);
+        ctx.closePath();
+        ctx.fillStyle = rgbStr(sideCol, 0.5);
+        ctx.fill();
+      }
+
+      // front side face (depth)
+      if (r === ROWS - 2) {
+        const baseF = toIso(c, r + 1, 0);
+        const baseF1 = toIso(c + 1, r + 1, 0);
+        const sideCol = lerpColor(palette.base, [0, 0, 0], 0.5);
+        ctx.beginPath();
+        ctx.moveTo(p01[0], p01[1]);
+        ctx.lineTo(baseF[0], baseF[1]);
+        ctx.lineTo(baseF1[0], baseF1[1]);
+        ctx.lineTo(p11[0], p11[1]);
+        ctx.closePath();
+        ctx.fillStyle = rgbStr(sideCol, 0.5);
+        ctx.fill();
+      }
+    }
+  }
+
+  // time display
+  const d = new Date();
+  const hrs = String(d.getHours()).padStart(2, '0');
+  const mins = String(d.getMinutes()).padStart(2, '0');
+  const secs = String(d.getSeconds()).padStart(2, '0');
+  label.textContent = `${hrs}:${mins}:${secs}`;
+}
+
+resize();
+initTerrain();
+timeToTerrain();
+for (let r = 0; r < ROWS; r++) {
+  for (let c = 0; c < COLS; c++) {
+    heights[r][c] = targetHeights[r][c];
+  }
+}
+
+window.addEventListener('resize', () => {
+  resize();
+});
+
+function loop(ts) {
+  const dt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

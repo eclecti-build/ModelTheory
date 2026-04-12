@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Viscous Topography</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #0c0e13;
+    cursor: crosshair;
+  }
+  canvas {
+    display: block;
+    width: 100%; height: 100%;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+let LINE_COUNT;
+const LINE_SPACING = 5;
+const POINTS_PER_LINE = 200;
+
+let lines = [];
+let mouse = { x: -9999, y: -9999, down: false, px: -9999, py: -9999 };
+let time = 0;
+
+// Each line stores an array of vertical offsets from its rest position.
+// Interactions push offsets; they slowly decay back to 0.
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  initLines();
+}
+
+function initLines() {
+  LINE_COUNT = Math.ceil(H / LINE_SPACING) + 2;
+  lines = [];
+  for (let i = 0; i < LINE_COUNT; i++) {
+    const offsets = new Float32Array(POINTS_PER_LINE);
+    lines.push(offsets);
+  }
+}
+
+// Color palette: deep oceanic blues/greens with warm highlights
+function lineColor(normalizedY, offset) {
+  const absOff = Math.min(Math.abs(offset) / 30, 1);
+
+  // Base hue shifts from deep blue at top to teal-green at bottom
+  const hue = 210 + normalizedY * 40 + absOff * 30;
+  const sat = 35 + absOff * 45;
+  const light = 12 + normalizedY * 8 + absOff * 35;
+
+  return `hsl(${hue}, ${sat}%, ${light}%)`;
+}
+
+function warmColor(offset) {
+  const absOff = Math.min(Math.abs(offset) / 40, 1);
+  const hue = 20 + absOff * 20;
+  const sat = 70 + absOff * 20;
+  const light = 50 + absOff * 15;
+  return `hsla(${hue}, ${sat}%, ${light}%, ${absOff * 0.5})`;
+}
+
+function deform(mx, my, velX, velY, strength) {
+  const influenceRadius = 100;
+  const push = strength;
+
+  for (let i = 0; i < LINE_COUNT; i++) {
+    const restY = i * LINE_SPACING;
+    const dy = restY - my;
+    const yFactor = Math.exp(-(dy * dy) / (influenceRadius * influenceRadius * 0.4));
+    if (yFactor < 0.001) continue;
+
+    const offsets = lines[i];
+    for (let j = 0; j < POINTS_PER_LINE; j++) {
+      const px = (j / (POINTS_PER_LINE - 1)) * W;
+      const dx = px - mx;
+      const xFactor = Math.exp(-(dx * dx) / (influenceRadius * influenceRadius));
+      const combined = xFactor * yFactor;
+      if (combined < 0.001) continue;
+
+      // Push lines away from cursor vertically, plus some velocity influence
+      const pushAmount = (dy > 0 ? 1 : -1) * push * combined;
+      const velPush = (velY * 0.3 + velX * 0.1) * combined;
+      offsets[j] += pushAmount + velPush;
+    }
+  }
+}
+
+function heal(dt) {
+  const rate = 1.8 * dt;
+  for (let i = 0; i < LINE_COUNT; i++) {
+    const offsets = lines[i];
+    for (let j = 0; j < POINTS_PER_LINE; j++) {
+      offsets[j] *= (1 - rate);
+      // Tiny ambient drift
+      offsets[j] += Math.sin(time * 0.4 + i * 0.15 + j * 0.08) * 0.02;
+    }
+  }
+}
+
+// Spatial smoothing pass to prevent jagged lines
+function smooth() {
+  for (let i = 0; i < LINE_COUNT; i++) {
+    const offsets = lines[i];
+    const prev = offsets[0];
+    for (let j = 1; j < POINTS_PER_LINE - 1; j++) {
+      offsets[j] = offsets[j] * 0.7 + (offsets[j - 1] + offsets[j + 1]) * 0.15;
+    }
+  }
+}
+
+function draw() {
+  ctx.fillStyle = '#0c0e13';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.lineWidth = 1.2;
+
+  for (let i = 0; i < LINE_COUNT; i++) {
+    const offsets = lines[i];
+    const restY = i * LINE_SPACING;
+    const normalizedY = i / LINE_COUNT;
+
+    // Find max offset for this line to determine color intensity
+    let maxOff = 0;
+    for (let j = 0; j < POINTS_PER_LINE; j++) {
+      const a = Math.abs(offsets[j]);
+      if (a > maxOff) maxOff = a;
+    }
+
+    // Main line
+    ctx.beginPath();
+    for (let j = 0; j < POINTS_PER_LINE; j++) {
+      const px = (j / (POINTS_PER_LINE - 1)) * W;
+      const py = restY + offsets[j];
+      if (j === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = lineColor(normalizedY, maxOff);
+    ctx.stroke();
+
+    // Warm highlight on heavily deformed sections
+    if (maxOff > 5) {
+      ctx.beginPath();
+      for (let j = 0; j < POINTS_PER_LINE; j++) {
+        const px = (j / (POINTS_PER_LINE - 1)) * W;
+        const py = restY + offsets[j];
+        if (j === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = warmColor(maxOff);
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.lineWidth = 1.2;
+    }
+  }
+
+  // Glow at cursor position when interacting
+  if (mouse.down) {
+    const grd = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, 80);
+    grd.addColorStop(0, 'rgba(255, 160, 80, 0.06)');
+    grd.addColorStop(1, 'rgba(255, 160, 80, 0)');
+    ctx.fillStyle = grd;
+    ctx.fillRect(mouse.x - 80, mouse.y - 80, 160, 160);
+  }
+}
+
+let lastTime = 0;
+function loop(ts) {
+  const dt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+  time += dt;
+
+  if (mouse.down) {
+    const velX = mouse.x - mouse.px;
+    const velY = mouse.y - mouse.py;
+    deform(mouse.x, mouse.y, velX, velY, 3.5);
+  }
+
+  // Passive proximity deformation (lighter, just from hovering)
+  if (!mouse.down && mouse.x > 0 && mouse.x < W) {
+    deform(mouse.x, mouse.y, 0, 0, 0.6);
+  }
+
+  heal(dt);
+  smooth();
+  draw();
+
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+
+  requestAnimationFrame(loop);
+}
+
+// Input handlers
+canvas.addEventListener('mousemove', e => {
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+
+canvas.addEventListener('mousedown', e => {
+  mouse.down = true;
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+});
+
+canvas.addEventListener('mouseup', () => { mouse.down = false; });
+canvas.addEventListener('mouseleave', () => {
+  mouse.down = false;
+  mouse.x = -9999;
+  mouse.y = -9999;
+});
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.down = true;
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { mouse.down = false; });
+
+window.addEventListener('resize', resize);
+resize();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

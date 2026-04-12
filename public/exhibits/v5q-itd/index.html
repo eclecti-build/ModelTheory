@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Pool</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #0a0a1a;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: crosshair;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 13px;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 2s ease;
+  text-align: center;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">move your cursor to disturb the surface</div>
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H, dpr;
+  let mouse = { x: -9999, y: -9999, active: false };
+  let particles = [];
+  let attractors = [];
+  let time = 0;
+  let infoHidden = false;
+
+  const CONFIG = {
+    particleCount: 800,
+    attractorCount: 4,
+    trailAlpha: 0.04,
+    baseSpeed: 0.3,
+    mouseRadius: 180,
+    mouseForce: 0.08,
+    attractorForce: 0.0004,
+    attractorDrift: 0.0003,
+    damping: 0.985,
+    colors: [
+      [80, 180, 255],
+      [120, 220, 200],
+      [200, 140, 255],
+      [255, 160, 120],
+      [100, 255, 180],
+    ]
+  };
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function pickColor() {
+    const c = CONFIG.colors[Math.floor(Math.random() * CONFIG.colors.length)];
+    const shift = () => Math.max(0, Math.min(255, c[0] + (Math.random() - 0.5) * 40));
+    return [shift(), shift(), shift()];
+  }
+
+  function createParticle(x, y) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = CONFIG.baseSpeed * (0.3 + Math.random() * 0.7);
+    const color = pickColor();
+    return {
+      x: x !== undefined ? x : Math.random() * W,
+      y: y !== undefined ? y : Math.random() * H,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      r: color[0],
+      g: color[1],
+      b: color[2],
+      size: 1 + Math.random() * 1.5,
+      life: 0.6 + Math.random() * 0.4,
+    };
+  }
+
+  function createAttractor() {
+    return {
+      x: 0.2 * W + Math.random() * 0.6 * W,
+      y: 0.2 * H + Math.random() * 0.6 * H,
+      angle: Math.random() * Math.PI * 2,
+      radius: 80 + Math.random() * 200,
+      speed: CONFIG.attractorDrift * (0.5 + Math.random()),
+      mass: 0.5 + Math.random() * 1.5,
+    };
+  }
+
+  function init() {
+    resize();
+    particles = [];
+    attractors = [];
+    for (let i = 0; i < CONFIG.particleCount; i++) {
+      particles.push(createParticle());
+    }
+    for (let i = 0; i < CONFIG.attractorCount; i++) {
+      attractors.push(createAttractor());
+    }
+    ctx.fillStyle = '#0a0a1a';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function updateAttractors(dt) {
+    const cx = W / 2;
+    const cy = H / 2;
+    for (const a of attractors) {
+      a.angle += a.speed * dt;
+      a.x = cx + Math.cos(a.angle) * a.radius;
+      a.y = cy + Math.sin(a.angle * 0.7 + 1.3) * a.radius * 0.8;
+    }
+  }
+
+  function update(dt) {
+    time += dt;
+    updateAttractors(dt);
+
+    for (const p of particles) {
+      let fx = 0, fy = 0;
+
+      for (const a of attractors) {
+        const dx = a.x - p.x;
+        const dy = a.y - p.y;
+        const distSq = dx * dx + dy * dy + 100;
+        const dist = Math.sqrt(distSq);
+        const force = CONFIG.attractorForce * a.mass * dt / dist;
+        fx += dx * force;
+        fy += dy * force;
+      }
+
+      if (mouse.active) {
+        const dx = mouse.x - p.x;
+        const dy = mouse.y - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < CONFIG.mouseRadius && dist > 1) {
+          const angle = Math.atan2(dy, dx);
+          const push = CONFIG.mouseForce * (1 - dist / CONFIG.mouseRadius);
+          fx += Math.cos(angle + Math.PI / 2) * push * dt * 60;
+          fy += Math.sin(angle + Math.PI / 2) * push * dt * 60;
+          const repel = push * 0.3;
+          fx -= Math.cos(angle) * repel * dt * 60;
+          fy -= Math.sin(angle) * repel * dt * 60;
+        }
+      }
+
+      const noise = Math.sin(p.x * 0.005 + time * 0.5) * Math.cos(p.y * 0.005 + time * 0.3) * 0.01;
+      fx += noise * dt * 60;
+      fy += Math.cos(p.x * 0.003 + time * 0.4) * 0.005 * dt * 60;
+
+      p.vx += fx;
+      p.vy += fy;
+      p.vx *= CONFIG.damping;
+      p.vy *= CONFIG.damping;
+      p.x += p.vx * dt * 60;
+      p.y += p.vy * dt * 60;
+
+      const margin = 50;
+      if (p.x < -margin) p.x = W + margin;
+      if (p.x > W + margin) p.x = -margin;
+      if (p.y < -margin) p.y = H + margin;
+      if (p.y > H + margin) p.y = -margin;
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = `rgba(10, 10, 26, ${CONFIG.trailAlpha})`;
+    ctx.fillRect(0, 0, W, H);
+
+    for (const p of particles) {
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const alpha = Math.min(0.9, 0.2 + speed * 1.5) * p.life;
+      const size = p.size * (0.8 + speed * 0.5);
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${p.r}, ${p.g}, ${p.b}, ${alpha})`;
+      ctx.fill();
+
+      if (speed > 0.5) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, size * 2, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${p.r}, ${p.g}, ${p.b}, ${alpha * 0.15})`;
+        ctx.fill();
+      }
+    }
+  }
+
+  let lastTime = 0;
+  function loop(ts) {
+    const dt = Math.min((ts - lastTime) / 1000, 0.05);
+    lastTime = ts;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+    mouse.active = true;
+
+    if (!infoHidden) {
+      infoHidden = true;
+      info.classList.add('hidden');
+    }
+  }
+
+  function onPointerLeave() {
+    mouse.active = false;
+  }
+
+  function onTouchMove(e) {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = touch.clientX - rect.left;
+    mouse.y = touch.clientY - rect.top;
+    mouse.active = true;
+
+    if (!infoHidden) {
+      infoHidden = true;
+      info.classList.add('hidden');
+    }
+  }
+
+  function onTouchEnd() {
+    mouse.active = false;
+  }
+
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerleave', onPointerLeave);
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  canvas.addEventListener('touchend', onTouchEnd);
+  window.addEventListener('resize', () => {
+    resize();
+    ctx.fillStyle = '#0a0a1a';
+    ctx.fillRect(0, 0, W, H);
+  });
+
+  init();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Model Builder</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <main class="app" aria-label="Tiny Model Builder">
+      <header class="top">
+        <div class="top__text">
+          <h1 class="title">Tiny Model Builder</h1>
+          <p class="subtitle">
+            Pick a few rules. Then try to build a small structure that fits them.
+          </p>
+        </div>
+        <div class="top__actions">
+          <button id="buildBtn" class="btn" type="button">Build a model</button>
+          <button id="shuffleBtn" class="btn btn--ghost" type="button">Shuffle</button>
+        </div>
+      </header>
+
+      <section class="panel" aria-label="Controls">
+        <div class="row">
+          <label class="label" for="nRange">Domain size</label>
+          <div class="rangeWrap">
+            <input id="nRange" type="range" min="3" max="12" step="1" value="7" />
+            <div class="pill"><span id="nValue">7</span></div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="group" aria-label="Relation R">
+            <div class="group__title">Relation R</div>
+            <label class="check">
+              <input id="cSym" type="checkbox" checked />
+              <span>R is symmetric</span>
+            </label>
+            <label class="check">
+              <input id="cIrr" type="checkbox" checked />
+              <span>R is irreflexive</span>
+            </label>
+            <label class="check">
+              <input id="cNeighbor" type="checkbox" checked />
+              <span>Every point has an R-neighbor</span>
+            </label>
+          </div>
+
+          <div class="group" aria-label="Predicates P and Q">
+            <div class="group__title">Predicates</div>
+            <label class="check">
+              <input id="cPartition" type="checkbox" checked />
+              <span>Exactly one of P or Q holds at each point</span>
+            </label>
+            <label class="check">
+              <input id="cExistsP" type="checkbox" checked />
+              <span>There exists a point with P</span>
+            </label>
+            <label class="check">
+              <input id="cPImpQ" type="checkbox" />
+              <span>P implies Q</span>
+            </label>
+          </div>
+
+          <div class="group" aria-label="A mixed rule">
+            <div class="group__title">Mixed rule</div>
+            <label class="check">
+              <input id="cEdgePNotP" type="checkbox" checked />
+              <span>There exist x,y with R(x,y) and P(x) and not P(y)</span>
+            </label>
+            <div class="hint">
+              If you pick conflicting rules, you might get “no model”.
+            </div>
+          </div>
+        </div>
+
+        <div class="status" role="status" aria-live="polite">
+          <div id="statusLine" class="status__line">Ready.</div>
+          <div id="statusMeta" class="status__meta"></div>
+        </div>
+      </section>
+
+      <section class="viz" aria-label="Visualization">
+        <div class="viz__toolbar">
+          <div class="legend">
+            <span class="dot dot--p"></span><span class="legend__text">P</span>
+            <span class="dot dot--q"></span><span class="legend__text">Q</span>
+            <span class="dot dot--none"></span><span class="legend__text">neither</span>
+          </div>
+          <div class="small">
+            Click a point to inspect its neighborhood.
+          </div>
+        </div>
+        <canvas id="canvas" class="canvas" width="1200" height="800"></canvas>
+        <div id="inspect" class="inspect" aria-label="Inspection panel"></div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift Lines</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #0a0a12;
+    font-family: 'Courier New', monospace;
+    color: #aab;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    position: fixed;
+    top: 0;
+    left: 0;
+  }
+
+  #info {
+    position: fixed;
+    bottom: 16px;
+    left: 16px;
+    font-size: 11px;
+    opacity: 0.4;
+    pointer-events: none;
+    z-index: 10;
+    line-height: 1.5;
+  }
+
+  #title-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    pointer-events: none;
+    z-index: 5;
+    opacity: 1;
+    transition: opacity 3s ease;
+  }
+
+  #title-overlay.faded { opacity: 0; }
+
+  #title-overlay h1 {
+    font-size: clamp(20px, 4vw, 48px);
+    font-weight: 300;
+    letter-spacing: 0.3em;
+    color: rgba(180, 190, 220, 0.6);
+    text-transform: uppercase;
+  }
+
+  #title-overlay p {
+    font-size: clamp(10px, 1.5vw, 14px);
+    color: rgba(140, 150, 180, 0.4);
+    margin-top: 8px;
+    letter-spacing: 0.15em;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div id="title-overlay">
+  <h1>Drift Lines</h1>
+  <p>move your cursor to disturb the field</p>
+</div>
+
+<div id="info">
+  <span id="count"></span> particles<br>
+  <span id="lines"></span> connections
+</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('title-overlay');
+  const countEl = document.getElementById('count');
+  const linesEl = document.getElementById('lines');
+
+  let W, H, dpr;
+  let mouse = { x: -9999, y: -9999, active: false };
+  let particles = [];
+  let lineCount = 0;
+  let titleFaded = false;
+
+  const CONNECT_DIST = 120;
+  const MOUSE_RADIUS = 180;
+  const MOUSE_FORCE = 0.08;
+  const FRICTION = 0.985;
+  const BASE_SPEED = 0.3;
+
+  const PALETTE = [
+    [100, 140, 255],
+    [140, 100, 255],
+    [80, 200, 220],
+    [200, 120, 255],
+    [120, 180, 200],
+    [160, 140, 200],
+  ];
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function getParticleCount() {
+    const area = W * H;
+    const density = 0.00012;
+    return Math.max(60, Math.min(400, Math.floor(area * density)));
+  }
+
+  function createParticle(x, y) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = BASE_SPEED * (0.3 + Math.random() * 0.7);
+    const color = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+    return {
+      x: x !== undefined ? x : Math.random() * W,
+      y: y !== undefined ? y : Math.random() * H,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      radius: 1 + Math.random() * 1.5,
+      color: color,
+      alpha: 0.4 + Math.random() * 0.5,
+      pulse: Math.random() * Math.PI * 2,
+      pulseSpeed: 0.01 + Math.random() * 0.02,
+    };
+  }
+
+  function initParticles() {
+    const count = getParticleCount();
+    particles = [];
+    for (let i = 0; i < count; i++) {
+      particles.push(createParticle());
+    }
+  }
+
+  function updateParticles() {
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+
+      if (mouse.active) {
+        const dx = p.x - mouse.x;
+        const dy = p.y - mouse.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < MOUSE_RADIUS && dist > 1) {
+          const force = (1 - dist / MOUSE_RADIUS) * MOUSE_FORCE;
+          p.vx += (dx / dist) * force;
+          p.vy += (dy / dist) * force;
+        }
+      }
+
+      p.vx *= FRICTION;
+      p.vy *= FRICTION;
+
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      if (speed < BASE_SPEED * 0.2) {
+        const angle = Math.atan2(p.vy, p.vx);
+        p.vx += Math.cos(angle + 0.1) * 0.01;
+        p.vy += Math.sin(angle + 0.1) * 0.01;
+      }
+
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Wrap around edges with padding
+      const pad = 20;
+      if (p.x < -pad) p.x = W + pad;
+      if (p.x > W + pad) p.x = -pad;
+      if (p.y < -pad) p.y = H + pad;
+      if (p.y > H + pad) p.y = -pad;
+
+      p.pulse += p.pulseSpeed;
+    }
+  }
+
+  function drawParticles() {
+    lineCount = 0;
+
+    // Build a simple spatial grid for faster neighbor lookups
+    const cellSize = CONNECT_DIST;
+    const cols = Math.ceil(W / cellSize) + 1;
+    const rows = Math.ceil(H / cellSize) + 1;
+    const grid = new Array(cols * rows);
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const cx = Math.floor(p.x / cellSize);
+      const cy = Math.floor(p.y / cellSize);
+      if (cx >= 0 && cx < cols && cy >= 0 && cy < rows) {
+        const idx = cy * cols + cx;
+        if (!grid[idx]) grid[idx] = [];
+        grid[idx].push(i);
+      }
+    }
+
+    // Draw connections
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const cx = Math.floor(p.x / cellSize);
+      const cy = Math.floor(p.y / cellSize);
+
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+          const cell = grid[ny * cols + nx];
+          if (!cell) continue;
+
+          for (let k = 0; k < cell.length; k++) {
+            const j = cell[k];
+            if (j <= i) continue;
+            const q = particles[j];
+            const ddx = p.x - q.x;
+            const ddy = p.y - q.y;
+            const dist = Math.sqrt(ddx * ddx + ddy * ddy);
+
+            if (dist < CONNECT_DIST) {
+              const t = 1 - dist / CONNECT_DIST;
+              const alpha = t * t * 0.35;
+              const r = Math.floor((p.color[0] + q.color[0]) / 2);
+              const g = Math.floor((p.color[1] + q.color[1]) / 2);
+              const b = Math.floor((p.color[2] + q.color[2]) / 2);
+
+              ctx.beginPath();
+              ctx.moveTo(p.x, p.y);
+              ctx.lineTo(q.x, q.y);
+              ctx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
+              ctx.lineWidth = t * 1.2;
+              ctx.stroke();
+              lineCount++;
+            }
+          }
+        }
+      }
+    }
+
+    // Draw particles
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const pulseAlpha = p.alpha * (0.7 + 0.3 * Math.sin(p.pulse));
+
+      // Glow
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius * 3, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${p.color[0]},${p.color[1]},${p.color[2]},${pulseAlpha * 0.15})`;
+      ctx.fill();
+
+      // Core
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${p.color[0]},${p.color[1]},${p.color[2]},${pulseAlpha})`;
+      ctx.fill();
+    }
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Subtle radial gradient background
+    const grad = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.7);
+    grad.addColorStop(0, '#0e0e1a');
+    grad.addColorStop(1, '#0a0a12');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    updateParticles();
+    drawParticles();
+
+    countEl.textContent = particles.length;
+    linesEl.textContent = lineCount;
+
+    requestAnimationFrame(draw);
+  }
+
+  // Event handlers
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+    mouse.active = true;
+
+    if (!titleFaded) {
+      titleFaded = true;
+      overlay.classList.add('faded');
+    }
+  }
+
+  function onPointerLeave() {
+    mouse.active = false;
+  }
+
+  function onTouchMove(e) {
+    if (e.touches.length > 0) {
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = e.touches[0].clientX - rect.left;
+      mouse.y = e.touches[0].clientY - rect.top;
+      mouse.active = true;
+    }
+    if (!titleFaded) {
+      titleFaded = true;
+      overlay.classList.add('faded');
+    }
+  }
+
+  function onTouchEnd() {
+    mouse.active = false;
+  }
+
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerleave', onPointerLeave);
+  canvas.addEventListener('touchmove', onTouchMove, { passive: true });
+  canvas.addEventListener('touchend', onTouchEnd);
+
+  window.addEventListener('resize', function() {
+    resize();
+    // Re-initialize if particle count changed significantly
+    const target = getParticleCount();
+    const diff = Math.abs(particles.length - target);
+    if (diff > 20) {
+      initParticles();
+    }
+  });
+
+  // Fade title after a few seconds even without interaction
+  setTimeout(function() {
+    if (!titleFaded) {
+      titleFaded = true;
+      overlay.classList.add('faded');
+    }
+  }, 6000);
+
+  resize();
+  initParticles();
+  draw();
+})();
+</script>
+
+</body>
+</html>

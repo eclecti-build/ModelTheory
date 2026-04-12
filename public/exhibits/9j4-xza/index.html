@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Small Model Lab</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <div class="title">Small Model Lab</div>
+        <div class="subtitle">Draw a tiny structure. Ask it a question.</div>
+      </div>
+      <div class="status" id="status"></div>
+    </header>
+
+    <main class="grid">
+      <section class="panel">
+        <div class="panelTitle">Canvas</div>
+        <div class="panelBody">
+          <div class="toolbar">
+            <div class="toolGroup">
+              <div class="toolLabel">Mode</div>
+              <div class="seg" role="tablist" aria-label="Edit mode">
+                <button class="segBtn isOn" id="mode-nodes" type="button" role="tab">Nodes</button>
+                <button class="segBtn" id="mode-unary" type="button" role="tab">Unary</button>
+                <button class="segBtn" id="mode-edges" type="button" role="tab">Edges</button>
+              </div>
+            </div>
+
+            <div class="toolGroup" id="unaryGroup" hidden>
+              <div class="toolLabel">Predicate</div>
+              <div class="seg" role="tablist" aria-label="Unary predicate">
+                <button class="segBtn isOn" id="pred-P" type="button" role="tab">P</button>
+                <button class="segBtn" id="pred-Q" type="button" role="tab">Q</button>
+                <button class="segBtn" id="pred-R" type="button" role="tab">R</button>
+              </div>
+            </div>
+
+            <div class="toolGroup">
+              <div class="toolLabel">Constants</div>
+              <div class="constRow">
+                <label class="const">
+                  <span>a</span>
+                  <select id="const-a" aria-label="Constant a"></select>
+                </label>
+                <label class="const">
+                  <span>b</span>
+                  <select id="const-b" aria-label="Constant b"></select>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="canvasWrap">
+            <canvas id="c" width="900" height="520" aria-label="Structure canvas"></canvas>
+            <div class="hint" id="hint"></div>
+          </div>
+
+          <div class="row">
+            <button class="btn" id="reset" type="button">Reset</button>
+            <button class="btn ghost" id="example1" type="button">Load example</button>
+            <button class="btn ghost" id="export" type="button">Copy model JSON</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panelTitle">Formula</div>
+        <div class="panelBody">
+          <div class="formulaHeader">
+            <div class="mini">
+              <div class="miniLabel">Syntax</div>
+              <div class="miniText">
+                Predicates: <code>P(x)</code> <code>Q(x)</code> <code>R(x)</code> <code>E(x,y)</code>. Constants:
+                <code>a</code> <code>b</code>. Variables: <code>x</code> <code>y</code> <code>z</code>.
+                Quantifiers: <code>forall x.</code> <code>exists x.</code>
+              </div>
+            </div>
+          </div>
+
+          <textarea
+            id="formula"
+            spellcheck="false"
+            rows="7"
+            placeholder="Try: exists x. P(x) and not Q(x)"
+          ></textarea>
+
+          <div class="chips" aria-label="Insert tokens">
+            <button class="chip" data-insert="forall x. " type="button">forall x.</button>
+            <button class="chip" data-insert="exists x. " type="button">exists x.</button>
+            <button class="chip" data-insert="P(x)" type="button">P(x)</button>
+            <button class="chip" data-insert="Q(x)" type="button">Q(x)</button>
+            <button class="chip" data-insert="R(x)" type="button">R(x)</button>
+            <button class="chip" data-insert="E(x,y)" type="button">E(x,y)</button>
+            <button class="chip" data-insert="not " type="button">not</button>
+            <button class="chip" data-insert=" and " type="button">and</button>
+            <button class="chip" data-insert=" or " type="button">or</button>
+            <button class="chip" data-insert=" -> " type="button">-&gt;</button>
+            <button class="chip" data-insert=" ( " type="button">(</button>
+            <button class="chip" data-insert=" ) " type="button">)</button>
+          </div>
+
+          <div class="row">
+            <button class="btn primary" id="run" type="button">Evaluate</button>
+            <button class="btn ghost" id="clear" type="button">Clear</button>
+          </div>
+
+          <div class="result" id="result" aria-live="polite"></div>
+          <details class="details">
+            <summary>Examples</summary>
+            <div class="examples">
+              <button class="example" type="button" data-f="forall x. P(x) -> exists y. E(x,y)">Every P has an outgoing edge</button>
+              <button class="example" type="button" data-f="exists x. exists y. E(x,y) and E(y,x) and x = a">a is in a 2-cycle</button>
+              <button class="example" type="button" data-f="forall x. (P(x) or Q(x) or R(x))">All nodes are colored</button>
+              <button class="example" type="button" data-f="exists x. P(x) and not E(x,x)">A P node with no loop</button>
+            </div>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      Tip: In Edges mode, click one node, then another. Hold Shift to toggle both directions.
+    </footer>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

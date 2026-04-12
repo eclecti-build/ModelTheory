@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;750&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Back-and-Forth</div>
+          <div class="subtitle">A small pebble game on two graphs</div>
+        </div>
+        <div class="status" id="status" aria-live="polite"></div>
+      </header>
+
+      <main class="main">
+        <section class="panel" aria-label="Controls">
+          <div class="group">
+            <div class="groupTitle">Graphs</div>
+            <label class="row">
+              <span class="label">Nodes</span>
+              <input id="nodes" type="range" min="4" max="14" step="1" value="8" />
+              <span class="value" id="nodesVal">8</span>
+            </label>
+            <label class="row">
+              <span class="label">Edge density</span>
+              <input id="density" type="range" min="0" max="100" step="1" value="28" />
+              <span class="value" id="densityVal">28%</span>
+            </label>
+            <label class="row">
+              <span class="label">Seed</span>
+              <input id="seed" class="text" type="text" inputmode="numeric" value="20260412" />
+            </label>
+            <div class="buttons">
+              <button id="regen" class="btn primary" type="button">Regenerate</button>
+              <button id="swap" class="btn" type="button" title="Swap the two graphs">Swap sides</button>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="groupTitle">Game</div>
+            <label class="row">
+              <span class="label">Rounds (k)</span>
+              <input id="rounds" type="range" min="1" max="8" step="1" value="5" />
+              <span class="value" id="roundsVal">5</span>
+            </label>
+            <label class="row">
+              <span class="label">Duplicator</span>
+              <select id="dupMode" class="select">
+                <option value="auto" selected>Auto (greedy)</option>
+                <option value="human">Human</option>
+              </select>
+            </label>
+            <div class="buttons">
+              <button id="newGame" class="btn primary" type="button">New game</button>
+              <button id="undo" class="btn" type="button">Undo</button>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="groupTitle">How to play</div>
+            <div class="help">
+              <p>
+                You are Spoiler. Click a node in either graph. Duplicator must answer in the other
+                graph. Each answer adds a pebble pair.
+              </p>
+              <p>
+                Duplicator loses when the pebbles stop being a partial isomorphism. For graphs, that
+                means pebble equality and adjacency among pebbled nodes must match across sides.
+              </p>
+              <p class="hint">
+                Try to force a mismatch in a small pattern, like a triangle versus a path.
+              </p>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="groupTitle">Notes</div>
+            <div class="help small">
+              This is a toy. The auto Duplicator is not optimal. It just tries to survive this move.
+            </div>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Graphs">
+          <div class="board">
+            <div class="boardHeader">
+              <div class="sideTitle">Left graph</div>
+              <div class="sideMeta" id="leftMeta"></div>
+            </div>
+            <canvas id="left" class="canvas" width="640" height="640"></canvas>
+          </div>
+          <div class="board">
+            <div class="boardHeader">
+              <div class="sideTitle">Right graph</div>
+              <div class="sideMeta" id="rightMeta"></div>
+            </div>
+            <canvas id="right" class="canvas" width="640" height="640"></canvas>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="footerLeft" id="mapping"></div>
+        <div class="footerRight">
+          <button id="copyState" class="btn tiny" type="button" title="Copy a short state string">
+            Copy state
+          </button>
+        </div>
+      </footer>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

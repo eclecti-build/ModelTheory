@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What the Wind Remembers</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #1a1714;
+    cursor: none;
+  }
+  #field {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-family: 'Courier New', monospace;
+    line-height: 1;
+    white-space: pre;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #cursor-glow {
+    position: fixed;
+    width: 120px; height: 120px;
+    border-radius: 50%;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, rgba(210,190,160,0.08) 0%, transparent 70%);
+    z-index: 10;
+    mix-blend-mode: screen;
+  }
+  #phase-label {
+    position: fixed;
+    bottom: 14px;
+    right: 18px;
+    color: rgba(180,165,140,0.25);
+    font: 11px/1.4 'Courier New', monospace;
+    pointer-events: none;
+    letter-spacing: 0.05em;
+  }
+</style>
+</head>
+<body>
+<div id="field"></div>
+<div id="cursor-glow"></div>
+<div id="phase-label"></div>
+<script>
+(() => {
+  const field = document.getElementById('field');
+  const cursorGlow = document.getElementById('cursor-glow');
+  const phaseLabel = document.getElementById('phase-label');
+
+  const POEMS = [
+    "i kept your letters in a drawer that swelled shut with rain",
+    "the house forgot us first then the road then the hills",
+    "some mornings the fog holds the shape of what was here",
+    "you said stay and i heard the wind say the same thing",
+    "the creek moved the stones and the stones forgot the creek",
+    "every wall i build has a door i can not find",
+    "the field remembers fire the way skin remembers touch",
+    "what the wind takes it does not return it scatters",
+  ];
+
+  const NOISE_CHARS = '!@#$%^&*(){}[]|;:<>,.?/~`+=_-0123456789abcdefghijklmnopqrstuvwxyz';
+  const EROSION_SEQUENCE = ['#', '@', '%', '&', '*', '+', ':', '.', ' '];
+  const DUST_CHARS = ['.', ',', "'", '`', ' ', ' '];
+
+  let cols, rows, cellW, cellH;
+  let grid = [];
+  let mouseX = -1000, mouseY = -1000;
+  let globalTime = 0;
+  let phase = 0; // 0: surface noise, 1: revealing poem, 2: poem eroding, 3: dust
+  let phaseTimer = 0;
+
+  function measureCell() {
+    const probe = document.createElement('span');
+    probe.style.font = '14px/1 "Courier New", monospace';
+    probe.style.position = 'absolute';
+    probe.style.visibility = 'hidden';
+    probe.textContent = 'M';
+    document.body.appendChild(probe);
+    const rect = probe.getBoundingClientRect();
+    document.body.removeChild(probe);
+    return { w: rect.width, h: rect.height };
+  }
+
+  function init() {
+    const size = measureCell();
+    cellW = size.w;
+    cellH = size.h;
+    cols = Math.floor(window.innerWidth / cellW);
+    rows = Math.floor(window.innerHeight / cellH);
+    if (cols < 10) cols = 10;
+    if (rows < 5) rows = 5;
+
+    const poemLines = [];
+    const poemStartRow = Math.floor(rows / 2) - Math.floor(POEMS.length / 2);
+    for (let i = 0; i < POEMS.length; i++) {
+      const line = POEMS[i];
+      const startCol = Math.floor(cols / 2) - Math.floor(line.length / 2);
+      poemLines.push({ row: poemStartRow + i * 2, startCol, text: line });
+    }
+
+    grid = [];
+    for (let r = 0; r < rows; r++) {
+      const row = [];
+      for (let c = 0; c < cols; c++) {
+        let poemChar = null;
+        for (const pl of poemLines) {
+          if (r === pl.row && c >= pl.startCol && c < pl.startCol + pl.text.length) {
+            poemChar = pl.text[c - pl.startCol];
+            break;
+          }
+        }
+
+        row.push({
+          surface: NOISE_CHARS[Math.floor(Math.random() * NOISE_CHARS.length)],
+          poem: poemChar,
+          erosion: 0,        // 0 = fully intact surface, higher = more eroded
+          poemErosion: 0,
+          windExposure: 0,
+          revealProgress: 0, // 0-1, how much the poem character shows through
+          settled: false,
+          dustChar: DUST_CHARS[Math.floor(Math.random() * DUST_CHARS.length)],
+          noisePhase: Math.random() * Math.PI * 2,
+          erodeResistance: 0.3 + Math.random() * 0.7,
+        });
+      }
+      grid.push(row);
+    }
+
+    phase = 0;
+    phaseTimer = 0;
+    globalTime = 0;
+  }
+
+  function getColor(cell) {
+    if (phase >= 3) {
+      const a = Math.max(0, 0.15 - cell.poemErosion * 0.02);
+      return `rgba(180,165,140,${a.toFixed(3)})`;
+    }
+
+    if (cell.revealProgress > 0.8 && cell.poem) {
+      const poemAlpha = Math.min(1, cell.revealProgress) * Math.max(0, 1 - cell.poemErosion * 0.12);
+      const warmth = 140 + Math.floor(poemAlpha * 50);
+      return `rgba(${warmth + 30},${warmth + 10},${warmth - 30},${(poemAlpha * 0.85).toFixed(3)})`;
+    }
+
+    const surfaceAlpha = Math.max(0, 1 - cell.erosion * 0.11);
+    const shade = 80 + Math.floor(surfaceAlpha * 40);
+    return `rgba(${shade + 10},${shade},${shade - 10},${(surfaceAlpha * 0.5).toFixed(3)})`;
+  }
+
+  function getChar(cell) {
+    if (phase >= 3) {
+      return cell.poemErosion > 6 ? ' ' : cell.dustChar;
+    }
+
+    if (cell.revealProgress > 0.8 && cell.poem) {
+      if (cell.poemErosion > 7) return ' ';
+      if (cell.poemErosion > 5) return cell.dustChar;
+      return cell.poem;
+    }
+
+    const eIdx = Math.min(Math.floor(cell.erosion), EROSION_SEQUENCE.length - 1);
+    return EROSION_SEQUENCE[eIdx];
+  }
+
+  function render() {
+    let html = '';
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cell = grid[r][c];
+        const ch = getChar(cell);
+        const color = getColor(cell);
+        html += `<span style="color:${color}">${ch === ' ' ? '&nbsp;' : ch.replace(/</g, '&lt;')}</span>`;
+      }
+      html += '\n';
+    }
+    field.style.font = '14px/1 "Courier New", monospace';
+    field.innerHTML = html;
+  }
+
+  function windAt(r, c) {
+    const px = c * cellW + cellW / 2;
+    const py = r * cellH + cellH / 2;
+    const dx = px - mouseX;
+    const dy = py - mouseY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const radius = 100;
+    if (dist > radius) return 0;
+    return (1 - dist / radius) * (1 - dist / radius);
+  }
+
+  function tick() {
+    globalTime++;
+    phaseTimer++;
+
+    const naturalErosionRate = 0.003;
+    const windErosionRate = 0.15;
+
+    // Phase transitions
+    if (phase === 0 && phaseTimer > 180) {
+      phase = 1;
+      phaseTimer = 0;
+    }
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cell = grid[r][c];
+        const wind = windAt(r, c);
+
+        if (phase <= 1) {
+          const erodeAmount = naturalErosionRate / cell.erodeResistance + wind * windErosionRate;
+          cell.erosion += erodeAmount;
+
+          if (cell.erosion > 5 && cell.poem) {
+            cell.revealProgress = Math.min(1, cell.revealProgress + 0.008 + wind * 0.05);
+          }
+        }
+
+        if (phase === 1 && cell.revealProgress > 0.95 && cell.poem) {
+          let allRevealed = true;
+          for (let rr = 0; rr < rows && allRevealed; rr++) {
+            for (let cc = 0; cc < cols && allRevealed; cc++) {
+              if (grid[rr][cc].poem && grid[rr][cc].revealProgress < 0.8) {
+                allRevealed = false;
+              }
+            }
+          }
+          if (allRevealed && phase === 1) {
+            phase = 2;
+            phaseTimer = 0;
+          }
+        }
+
+        if (phase === 2) {
+          if (phaseTimer > 300) {
+            const poemErodeRate = 0.002 / cell.erodeResistance + wind * 0.08;
+            cell.poemErosion += poemErodeRate;
+          }
+
+          let allGone = true;
+          if (phaseTimer > 600) {
+            for (let rr = 0; rr < rows && allGone; rr++) {
+              for (let cc = 0; cc < cols && allGone; cc++) {
+                if (grid[rr][cc].poem && grid[rr][cc].poemErosion < 5) {
+                  allGone = false;
+                }
+              }
+            }
+            if (allGone) {
+              phase = 3;
+              phaseTimer = 0;
+            }
+          }
+        }
+
+        if (phase >= 3) {
+          cell.poemErosion += 0.005 + wind * 0.03;
+        }
+      }
+    }
+
+    // Flicker for surface noise chars
+    if (phase <= 1 && globalTime % 4 === 0) {
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cell = grid[r][c];
+          if (cell.erosion < 3 && Math.random() < 0.02) {
+            cell.surface = NOISE_CHARS[Math.floor(Math.random() * NOISE_CHARS.length)];
+          }
+        }
+      }
+    }
+  }
+
+  function updatePhaseLabel() {
+    const labels = [
+      'surface',
+      'eroding',
+      'reading',
+      'forgetting',
+    ];
+    phaseLabel.textContent = labels[Math.min(phase, labels.length - 1)] || '';
+  }
+
+  document.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    cursorGlow.style.left = mouseX + 'px';
+    cursorGlow.style.top = mouseY + 'px';
+  });
+
+  document.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouseX = t.clientX;
+    mouseY = t.clientY;
+    cursorGlow.style.left = mouseX + 'px';
+    cursorGlow.style.top = mouseY + 'px';
+  }, { passive: false });
+
+  document.addEventListener('mouseleave', () => {
+    mouseX = -1000;
+    mouseY = -1000;
+  });
+
+  // Restart on phase 3 completion
+  function checkRestart() {
+    if (phase === 3 && phaseTimer > 400) {
+      let anyVisible = false;
+      for (let r = 0; r < rows && !anyVisible; r++) {
+        for (let c = 0; c < cols && !anyVisible; c++) {
+          if (grid[r][c].poemErosion < 8) anyVisible = true;
+        }
+      }
+      if (!anyVisible) {
+        setTimeout(init, 2000);
+      }
+    }
+  }
+
+  let lastRender = 0;
+  function loop(ts) {
+    tick();
+    if (ts - lastRender > 50) {
+      render();
+      updatePhaseLabel();
+      lastRender = ts;
+      checkRestart();
+    }
+    requestAnimationFrame(loop);
+  }
+
+  init();
+  render();
+
+  window.addEventListener('resize', () => {
+    init();
+    render();
+  });
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

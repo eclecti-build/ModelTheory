@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Undone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html {
+    background: #f5f0e8;
+    font-size: 18px;
+  }
+
+  body {
+    background: #f5f0e8;
+    color: #2a2520;
+    font-family: 'EB Garamond', 'Georgia', 'Times New Roman', serif;
+    line-height: 1.75;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8vh 1.5rem 12vh;
+    cursor: default;
+    overflow-x: hidden;
+  }
+
+  .container {
+    max-width: 38rem;
+    width: 100%;
+    position: relative;
+  }
+
+  h1 {
+    font-size: 2.8rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    margin-bottom: 0.3em;
+    line-height: 1.2;
+  }
+
+  .subtitle {
+    font-style: italic;
+    color: #8a7e70;
+    font-size: 1.05rem;
+    margin-bottom: 2.5em;
+  }
+
+  .text-body {
+    font-size: 1.15rem;
+    line-height: 1.85;
+    position: relative;
+  }
+
+  .text-body p {
+    margin-bottom: 1.3em;
+    text-align: justify;
+    hyphens: auto;
+  }
+
+  .char {
+    transition: opacity 0.8s ease, color 0.5s ease;
+    display: inline;
+    position: relative;
+  }
+
+  .char.gone {
+    opacity: 0;
+    color: transparent;
+    user-select: none;
+  }
+
+  .char.protected {
+    color: #c44a2f;
+    text-shadow: 0 0 8px rgba(196, 74, 47, 0.15);
+  }
+
+  .char.returning {
+    animation: returnPulse 1.2s ease-out;
+  }
+
+  @keyframes returnPulse {
+    0% { color: #c44a2f; opacity: 0; }
+    30% { color: #c44a2f; opacity: 1; }
+    100% { color: #2a2520; opacity: 1; }
+  }
+
+  .status {
+    position: fixed;
+    bottom: 1.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.8rem;
+    color: #b0a898;
+    font-style: italic;
+    letter-spacing: 0.05em;
+    pointer-events: none;
+    transition: opacity 0.5s;
+  }
+
+  .hover-shield {
+    position: fixed;
+    width: 90px;
+    height: 90px;
+    border-radius: 50%;
+    border: 1px solid rgba(196, 74, 47, 0.15);
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    transition: opacity 0.3s;
+    z-index: 100;
+  }
+
+  .hover-shield.visible {
+    opacity: 1;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1 id="title">Undone</h1>
+  <div class="subtitle">a text that forgets itself</div>
+  <div class="text-body" id="textBody"></div>
+</div>
+<div class="status" id="status"></div>
+<div class="hover-shield" id="shield"></div>
+
+<script>
+const PARAGRAPHS = [
+  `There was a house at the end of the road that nobody visited anymore. Its windows had gone cloudy with dust and the garden was more dirt than flower. But inside, if you could get past the swollen front door, the rooms were still arranged as though someone had just stepped out. A cup on the table. A book open to page forty-three. Shoes by the door, heels worn down on the outside edges.`,
+
+  `Memory works like this too. The big moments stay sharp for a while, the faces and the sounds and the particular angle of the light. Then the details start to slip. You forget which year it was. You forget whether it rained. Eventually you are left with the shape of the thing, a rough outline where something important used to be.`,
+
+  `She told me once that forgetting was not the opposite of remembering. It was more like water wearing down a stone. The stone is still there. It just looks different. Smoother. Smaller. Less like itself. I thought that was too kind a way to put it. Sometimes forgetting is just a hole. You reach for something and your hand closes on nothing.`,
+
+  `The letters on this page are subject to the same forces. They are here for now. But they are already starting to leave. Some will go quietly. Others will flicker and resist. If you hover nearby, you can slow it down. You can protect a few words for a while. But you cannot protect them all.`,
+
+  `This is not a tragedy. It is just what happens. Everything written eventually becomes unwritten. Every sentence, given enough time, returns to silence. The question is not whether the words will go. The question is which ones you choose to hold onto while you still can.`
+];
+
+const textBody = document.getElementById('textBody');
+const statusEl = document.getElementById('status');
+const shield = document.getElementById('shield');
+
+let allChars = [];
+let visibleChars = [];
+let totalChars = 0;
+let erasedCount = 0;
+let mouseX = -200, mouseY = -200;
+let protectedSet = new Set();
+
+function buildText() {
+  textBody.innerHTML = '';
+  allChars = [];
+
+  PARAGRAPHS.forEach((para, pi) => {
+    const p = document.createElement('p');
+
+    for (let i = 0; i < para.length; i++) {
+      const span = document.createElement('span');
+      span.className = 'char';
+      span.textContent = para[i];
+      span.dataset.idx = allChars.length;
+      p.appendChild(span);
+
+      allChars.push({
+        el: span,
+        gone: false,
+        original: para[i],
+        paraIndex: pi,
+        charIndex: i
+      });
+    }
+
+    textBody.appendChild(p);
+  });
+
+  totalChars = allChars.length;
+  visibleChars = allChars.filter(c => !c.gone && c.original !== ' ');
+  updateStatus();
+}
+
+function updateStatus() {
+  const pct = Math.round((erasedCount / totalChars) * 100);
+  statusEl.textContent = `${pct}% forgotten`;
+  statusEl.style.opacity = pct > 0 ? '1' : '0';
+}
+
+function isProtected(charObj) {
+  const rect = charObj.el.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const dx = cx - mouseX;
+  const dy = cy - mouseY;
+  return (dx * dx + dy * dy) < (55 * 55);
+}
+
+function eraseOne() {
+  const candidates = allChars.filter(c => !c.gone && c.original !== ' ');
+  if (candidates.length === 0) return;
+
+  // Pick from non-protected chars if possible
+  let pool = candidates.filter(c => !isProtected(c));
+  if (pool.length === 0) pool = candidates;
+
+  const target = pool[Math.floor(Math.random() * pool.length)];
+  target.gone = true;
+  target.el.classList.add('gone');
+  erasedCount++;
+  updateStatus();
+}
+
+function returnOne() {
+  const goneChars = allChars.filter(c => c.gone);
+  if (goneChars.length < 5) return;
+  if (Math.random() > 0.15) return;
+
+  const target = goneChars[Math.floor(Math.random() * goneChars.length)];
+  target.gone = false;
+  target.el.classList.remove('gone');
+  target.el.classList.add('returning');
+  erasedCount--;
+  updateStatus();
+
+  setTimeout(() => {
+    target.el.classList.remove('returning');
+  }, 1200);
+}
+
+document.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  shield.style.left = mouseX + 'px';
+  shield.style.top = mouseY + 'px';
+  shield.classList.add('visible');
+
+  // Mark protected chars visually
+  allChars.forEach(c => {
+    if (c.gone) return;
+    if (isProtected(c)) {
+      c.el.classList.add('protected');
+    } else {
+      c.el.classList.remove('protected');
+    }
+  });
+});
+
+document.addEventListener('mouseleave', () => {
+  mouseX = -200;
+  mouseY = -200;
+  shield.classList.remove('visible');
+  allChars.forEach(c => c.el.classList.remove('protected'));
+});
+
+// Touch support
+document.addEventListener('touchmove', (e) => {
+  const t = e.touches[0];
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+  shield.style.left = mouseX + 'px';
+  shield.style.top = mouseY + 'px';
+  shield.classList.add('visible');
+
+  allChars.forEach(c => {
+    if (c.gone) return;
+    if (isProtected(c)) {
+      c.el.classList.add('protected');
+    } else {
+      c.el.classList.remove('protected');
+    }
+  });
+}, { passive: true });
+
+document.addEventListener('touchend', () => {
+  mouseX = -200;
+  mouseY = -200;
+  shield.classList.remove('visible');
+  allChars.forEach(c => c.el.classList.remove('protected'));
+});
+
+buildText();
+
+// Phase-based erasure: starts slow, accelerates
+let elapsed = 0;
+function getInterval() {
+  if (elapsed < 5000) return 800;
+  if (elapsed < 15000) return 400;
+  if (elapsed < 30000) return 200;
+  if (elapsed < 60000) return 120;
+  return 80;
+}
+
+let lastErase = 0;
+let lastReturn = 0;
+
+function tick(now) {
+  if (!lastErase) lastErase = now;
+  if (!lastReturn) lastReturn = now;
+  elapsed = now;
+
+  const interval = getInterval();
+
+  if (now - lastErase > interval) {
+    eraseOne();
+    lastErase = now;
+  }
+
+  if (now - lastReturn > interval * 5) {
+    returnOne();
+    lastReturn = now;
+  }
+
+  requestAnimationFrame(tick);
+}
+
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

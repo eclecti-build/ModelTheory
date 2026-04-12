@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Type Fall</title>
+<style>
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #f4efe6;
+  font-family: Georgia, 'Times New Roman', serif;
+  cursor: text;
+  user-select: none;
+  -webkit-user-select: none;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: #c4b9a8;
+  font-size: clamp(14px, 2.5vw, 22px);
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  transition: opacity 1.5s ease;
+  text-align: center;
+  line-height: 1.6;
+}
+#hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<div id="hint">start typing</div>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+function resize() {
+  canvas.width = window.innerWidth * DPR;
+  canvas.height = window.innerHeight * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+const W = () => window.innerWidth;
+const H = () => window.innerHeight;
+
+const GRAVITY = 0.35;
+const FRICTION = 0.4;
+const BOUNCE = 0.45;
+const AIR_DRAG = 0.998;
+const ROT_DRAG = 0.96;
+
+const COLORS = [
+  '#2b2320', '#3d322a', '#5c4a3d', '#7a5f4e',
+  '#944e3c', '#a63d2f', '#6b3a2e', '#4a3728',
+  '#2e4a3d', '#3d5c52', '#1a1a2e', '#333355',
+];
+
+const PHRASES = [
+  'the weight of letters',
+  'falling through silence',
+  'words pile up',
+  'gravity pulls meaning down',
+  'a heap of language',
+  'the shape of accumulation',
+  'letters lose their order',
+  'every glyph a small stone',
+  'collapse into texture',
+  'the alphabet forgets itself',
+  'readable from below',
+  'sediment of thought',
+  'pressed into layers',
+  'what falls stays fallen',
+  'ink settles like dust',
+  'the floor of language',
+  'stacked without grammar',
+  'type as rubble',
+  'broken sentences rest here',
+  'punctuation rolls away',
+];
+
+let phraseIndex = 0;
+let charIndex = 0;
+
+function nextChar() {
+  const phrase = PHRASES[phraseIndex];
+  const ch = phrase[charIndex];
+  charIndex++;
+  if (charIndex >= phrase.length) {
+    charIndex = 0;
+    phraseIndex = (phraseIndex + 1) % PHRASES.length;
+  }
+  return ch;
+}
+
+class Glyph {
+  constructor(char, x, fontSize) {
+    this.char = char;
+    this.x = x;
+    this.y = -fontSize;
+    this.vx = (Math.random() - 0.5) * 2;
+    this.vy = Math.random() * 1.5;
+    this.angle = (Math.random() - 0.5) * 0.3;
+    this.va = (Math.random() - 0.5) * 0.08;
+    this.fontSize = fontSize;
+    this.color = COLORS[Math.floor(Math.random() * COLORS.length)];
+    this.settled = false;
+    this.settleTimer = 0;
+    this.w = fontSize * 0.6;
+    this.h = fontSize;
+    this.opacity = 1;
+  }
+
+  update(floor, glyphs, idx) {
+    if (this.settled) return;
+
+    this.vy += GRAVITY;
+    this.vx *= AIR_DRAG;
+    this.vy *= AIR_DRAG;
+    this.va *= ROT_DRAG;
+
+    this.x += this.vx;
+    this.y += this.vy;
+    this.angle += this.va;
+
+    const ground = floor - this.h * 0.5;
+
+    // floor collision
+    if (this.y > ground) {
+      this.y = ground;
+      this.vy *= -BOUNCE;
+      this.vx *= FRICTION;
+      this.va *= 0.5;
+      if (Math.abs(this.vy) < 0.8) {
+        this.vy = 0;
+      }
+    }
+
+    // wall bounce
+    if (this.x < this.w * 0.5) {
+      this.x = this.w * 0.5;
+      this.vx *= -0.5;
+    }
+    if (this.x > W() - this.w * 0.5) {
+      this.x = W() - this.w * 0.5;
+      this.vx *= -0.5;
+    }
+
+    // simple glyph-on-glyph collision (only check settled ones below us)
+    for (let i = 0; i < idx; i++) {
+      const o = glyphs[i];
+      if (!o.settled && Math.abs(o.vy) > 2) continue;
+      const dx = this.x - o.x;
+      const dy = this.y - o.y;
+      const minDx = (this.w + o.w) * 0.45;
+      const minDy = (this.h + o.h) * 0.45;
+      if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
+        // push up and to side
+        if (dy < 0 && this.vy > 0) {
+          this.y = o.y - minDy;
+          this.vy *= -BOUNCE * 0.7;
+          this.vx += dx * 0.05;
+          this.va += (Math.random() - 0.5) * 0.02;
+          if (Math.abs(this.vy) < 0.8) this.vy = 0;
+        }
+      }
+    }
+
+    // settle detection
+    if (Math.abs(this.vx) < 0.1 && Math.abs(this.vy) < 0.1) {
+      this.settleTimer++;
+      if (this.settleTimer > 30) {
+        this.settled = true;
+        this.vx = 0;
+        this.vy = 0;
+        this.va = 0;
+      }
+    } else {
+      this.settleTimer = 0;
+    }
+  }
+
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+    ctx.font = `${this.fontSize}px Georgia, 'Times New Roman', serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = this.color;
+    ctx.globalAlpha = this.opacity;
+    ctx.fillText(this.char, 0, 0);
+    ctx.restore();
+  }
+
+  unsettle(strength) {
+    this.settled = false;
+    this.settleTimer = 0;
+    this.vx += (Math.random() - 0.5) * strength;
+    this.vy -= Math.random() * strength * 1.5;
+    this.va += (Math.random() - 0.5) * strength * 0.05;
+  }
+}
+
+const glyphs = [];
+let hintVisible = true;
+
+function spawnGlyph(char) {
+  if (hintVisible) {
+    hint.classList.add('hidden');
+    hintVisible = false;
+  }
+  const fontSize = 18 + Math.random() * 36;
+  const x = W() * 0.15 + Math.random() * W() * 0.7;
+  glyphs.push(new Glyph(char, x, fontSize));
+
+  // cap at ~400 glyphs, fade oldest
+  if (glyphs.length > 400) {
+    glyphs.splice(0, 1);
+  }
+}
+
+// Audio context for keystroke sounds
+let audioCtx = null;
+
+function playKeySound() {
+  if (!audioCtx) {
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    } catch(e) { return; }
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  const filter = audioCtx.createBiquadFilter();
+
+  // wooden clack sound
+  osc.type = 'square';
+  osc.frequency.value = 200 + Math.random() * 400;
+  filter.type = 'bandpass';
+  filter.frequency.value = 800 + Math.random() * 600;
+  filter.Q.value = 2;
+
+  gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.06);
+
+  osc.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(audioCtx.currentTime);
+  osc.stop(audioCtx.currentTime + 0.07);
+}
+
+function playLandSound(velocity) {
+  if (!audioCtx || velocity < 3) return;
+  const vol = Math.min(velocity / 15, 1) * 0.04;
+
+  const bufferSize = audioCtx.sampleRate * 0.03;
+  const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+  }
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = buffer;
+  const gain = audioCtx.createGain();
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 500;
+  gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  noise.start();
+}
+
+// keyboard input
+window.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Escape') return;
+
+  if (e.key === 'Backspace') {
+    // shake everything
+    for (const g of glyphs) {
+      g.unsettle(8);
+    }
+    return;
+  }
+
+  if (e.key.length > 1) return; // skip modifiers etc
+
+  e.preventDefault();
+  const ch = nextChar();
+  spawnGlyph(ch);
+  playKeySound();
+});
+
+// click/tap to shake
+canvas.addEventListener('mousedown', e => {
+  const mx = e.clientX;
+  const my = e.clientY;
+  for (const g of glyphs) {
+    const dx = g.x - mx;
+    const dy = g.y - my;
+    const d = Math.sqrt(dx * dx + dy * dy) || 1;
+    const force = Math.max(0, 1 - d / 300) * 12;
+    if (force > 0) {
+      g.unsettle(force);
+      g.vx += (dx / d) * force;
+      g.vy += (dy / d) * force * 0.5;
+    }
+  }
+});
+
+canvas.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  const mx = t.clientX;
+  const my = t.clientY;
+  for (const g of glyphs) {
+    const dx = g.x - mx;
+    const dy = g.y - my;
+    const d = Math.sqrt(dx * dx + dy * dy) || 1;
+    const force = Math.max(0, 1 - d / 300) * 12;
+    if (force > 0) {
+      g.unsettle(force);
+      g.vx += (dx / d) * force;
+      g.vy += (dy / d) * force * 0.5;
+    }
+  }
+  // also spawn a glyph on tap
+  spawnGlyph(nextChar());
+  playKeySound();
+});
+
+// subtle paper texture via noise overlay
+function drawPaperTexture() {
+  ctx.save();
+  ctx.globalAlpha = 0.03;
+  const size = 4;
+  for (let x = 0; x < W(); x += size) {
+    for (let y = 0; y < H(); y += size) {
+      const v = Math.random();
+      if (v > 0.5) {
+        ctx.fillStyle = v > 0.75 ? '#d4c9b5' : '#ebe3d4';
+        ctx.fillRect(x, y, size, size);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+// pre-render paper texture to offscreen canvas
+let paperCanvas = null;
+function ensurePaperTexture() {
+  if (paperCanvas && paperCanvas.width === canvas.width && paperCanvas.height === canvas.height) return;
+  paperCanvas = document.createElement('canvas');
+  paperCanvas.width = canvas.width;
+  paperCanvas.height = canvas.height;
+  const pctx = paperCanvas.getContext('2d');
+  pctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  pctx.globalAlpha = 0.035;
+  const size = 3;
+  for (let x = 0; x < W(); x += size) {
+    for (let y = 0; y < H(); y += size) {
+      const v = Math.random();
+      if (v > 0.45) {
+        const g = Math.floor(180 + Math.random() * 40);
+        pctx.fillStyle = `rgb(${g},${g-10},${g-20})`;
+        pctx.fillRect(x, y, size, size);
+      }
+    }
+  }
+}
+
+// shadow on the floor like a shelf
+function drawFloorShadow() {
+  const floorY = H() - 2;
+  const grad = ctx.createLinearGradient(0, floorY - 30, 0, floorY);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.06)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, floorY - 30, W(), 32);
+
+  ctx.fillStyle = '#d8d0c3';
+  ctx.fillRect(0, floorY, W(), 2);
+}
+
+function frame() {
+  ensurePaperTexture();
+
+  ctx.clearRect(0, 0, W(), H());
+  ctx.fillStyle = '#f4efe6';
+  ctx.fillRect(0, 0, W(), H());
+
+  // paper texture
+  if (paperCanvas) {
+    ctx.drawImage(paperCanvas, 0, 0, canvas.width, canvas.height, 0, 0, W(), H());
+  }
+
+  drawFloorShadow();
+
+  const floor = H() - 2;
+
+  // update and draw, back to front so newest are on top visually
+  for (let i = 0; i < glyphs.length; i++) {
+    const g = glyphs[i];
+    const prevVy = g.vy;
+    g.update(floor, glyphs, i);
+    // landing sound
+    if (prevVy > 4 && Math.abs(g.vy) < 1) {
+      playLandSound(prevVy);
+    }
+  }
+
+  for (let i = 0; i < glyphs.length; i++) {
+    glyphs[i].draw(ctx);
+  }
+
+  // letter count in corner
+  if (glyphs.length > 0) {
+    ctx.save();
+    ctx.font = '11px monospace';
+    ctx.fillStyle = '#c4b9a8';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${glyphs.length} glyphs`, W() - 12, 20);
+    ctx.restore();
+  }
+
+  requestAnimationFrame(frame);
+}
+
+frame();
+</script>
+</body>
+</html>

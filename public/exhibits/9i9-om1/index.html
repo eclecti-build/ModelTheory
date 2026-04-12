@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Witness Finder</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="brand">
+          <div class="mark" aria-hidden="true"></div>
+          <div class="titles">
+            <div class="title">Witness Finder</div>
+            <div class="subtitle">Build a tiny world. Ask it a question. Get a witness.</div>
+          </div>
+        </div>
+        <div class="top-actions">
+          <button class="btn" id="randomizeBtn" type="button">Randomize</button>
+          <button class="btn btn-quiet" id="resetBtn" type="button" title="Reset to defaults">
+            Reset
+          </button>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="panel">
+          <h2 class="h2">World</h2>
+
+          <div class="control">
+            <label class="label" for="sizeRange">Size</label>
+            <div class="row">
+              <input id="sizeRange" class="range" type="range" min="1" max="12" step="1" value="7" />
+              <output class="pill" id="sizeOut" for="sizeRange">7</output>
+            </div>
+          </div>
+
+          <div class="control">
+            <label class="label" for="edgeRange">Edge density</label>
+            <div class="row">
+              <input
+                id="edgeRange"
+                class="range"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value="28"
+              />
+              <output class="pill" id="edgeOut" for="edgeRange">28%</output>
+            </div>
+          </div>
+
+          <div class="control">
+            <label class="label" for="pRange">P density</label>
+            <div class="row">
+              <input id="pRange" class="range" type="range" min="0" max="100" step="1" value="42" />
+              <output class="pill" id="pOut" for="pRange">42%</output>
+            </div>
+          </div>
+
+          <div class="control">
+            <div class="row wrap">
+              <label class="check">
+                <input id="directedChk" type="checkbox" checked />
+                <span>Directed R</span>
+              </label>
+              <label class="check">
+                <input id="loopsChk" type="checkbox" />
+                <span>Allow loops</span>
+              </label>
+              <label class="check">
+                <input id="symmetricChk" type="checkbox" />
+                <span>Force symmetry</span>
+              </label>
+            </div>
+            <div class="hint">
+              R is a relation (edges). P is a property (highlighted nodes).
+            </div>
+          </div>
+
+          <div class="legend" aria-label="Legend">
+            <div class="legend-item">
+              <span class="swatch swatch-p" aria-hidden="true"></span>
+              <span>P(x) holds</span>
+            </div>
+            <div class="legend-item">
+              <span class="swatch swatch-w" aria-hidden="true"></span>
+              <span>Witness highlight</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="stage" aria-label="Visualization">
+          <div class="canvas-wrap">
+            <canvas id="worldCanvas"></canvas>
+          </div>
+          <div class="stage-foot">
+            <div class="stage-note" id="stageNote">
+              Click a node to pin it. Shift-click to clear the pin.
+            </div>
+            <div class="stage-pills" id="stagePills" aria-label="Status"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2 class="h2">Sentences</h2>
+          <div class="hint">
+            These are small first-order sentences. The checker brute forces all assignments, so the world stays small on
+            purpose.
+          </div>
+
+          <div class="sentences" id="sentenceList" role="listbox" aria-label="Sentences"></div>
+
+          <div class="result" aria-live="polite">
+            <div class="result-top">
+              <div class="badge" id="truthBadge">?</div>
+              <div class="result-title" id="resultTitle">Pick a sentence</div>
+            </div>
+            <div class="result-body" id="resultBody">
+              The checker will show a witness when the sentence is true, or a counterexample when it is false.
+            </div>
+            <div class="result-foot">
+              <button class="btn btn-quiet" id="nextWitnessBtn" type="button" disabled>
+                Next witness
+              </button>
+              <button class="btn btn-quiet" id="clearHighlightBtn" type="button">Clear highlight</button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="footer-left">
+          Tip: try making the world tiny (3 to 5). It is easier to see why something is true.
+        </div>
+        <div class="footer-right">
+          Local only. No network needed.
+        </div>
+      </footer>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

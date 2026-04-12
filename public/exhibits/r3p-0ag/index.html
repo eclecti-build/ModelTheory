@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Finite Worlds: the EF game</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div class="titleBlock">
+          <div class="kicker">Finite Worlds</div>
+          <h1 class="title">The Ehrenfeucht-Fraisse game for graphs</h1>
+          <p class="subtitle">
+            Click a node on the left or right. Try to keep the picked nodes consistent with edges and colors. Small rules, real
+            ideas.
+          </p>
+        </div>
+
+        <section class="controls" aria-label="controls">
+          <div class="row">
+            <label class="field">
+              <span class="label">Mode</span>
+              <select id="mode">
+                <option value="spoiler">You play Spoiler</option>
+                <option value="duplicator">You play Duplicator</option>
+                <option value="two">Two-player</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span class="label">Rounds</span>
+              <input id="rounds" type="range" min="1" max="10" step="1" value="5" />
+              <span class="value" id="roundsVal">5</span>
+            </label>
+          </div>
+
+          <div class="row">
+            <label class="field">
+              <span class="label">Nodes</span>
+              <input id="nodes" type="range" min="6" max="22" step="1" value="14" />
+              <span class="value" id="nodesVal">14</span>
+            </label>
+
+            <label class="field">
+              <span class="label">Edge chance</span>
+              <input id="density" type="range" min="0.05" max="0.65" step="0.01" value="0.24" />
+              <span class="value" id="densityVal">0.24</span>
+            </label>
+          </div>
+
+          <div class="row actions">
+            <button id="newGraphs" type="button">New graphs</button>
+            <button id="resetGame" type="button" class="ghost">Reset game</button>
+            <button id="undo" type="button" class="ghost">Undo</button>
+          </div>
+        </section>
+      </header>
+
+      <main class="main">
+        <section class="board" aria-label="graphs">
+          <div class="panel">
+            <div class="panelTop">
+              <div class="panelTitle">Structure A</div>
+              <div class="panelHint" id="hintA">Click nodes</div>
+            </div>
+            <div class="canvasWrap">
+              <canvas id="canvasA"></canvas>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panelTop">
+              <div class="panelTitle">Structure B</div>
+              <div class="panelHint" id="hintB">Click nodes</div>
+            </div>
+            <div class="canvasWrap">
+              <canvas id="canvasB"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <aside class="side" aria-label="status">
+          <div class="card status">
+            <div class="statusTop">
+              <div class="pill" id="pill">Round 1</div>
+              <div class="pill secondary" id="turn">Spoiler to move</div>
+            </div>
+            <div class="msg" id="msg">
+              In each round, Spoiler picks a node in one graph. Duplicator answers with a node in the other graph. If the picked
+              nodes stop matching edges and colors, Spoiler wins.
+            </div>
+            <div class="fineprint" id="fineprint">
+              Tip: When you are Duplicator, the other graph shows a soft green glow on good replies.
+            </div>
+          </div>
+
+          <div class="card mapping">
+            <div class="cardTitle">Picked pairs</div>
+            <ol class="pairs" id="pairs"></ol>
+          </div>
+
+          <div class="card help">
+            <div class="cardTitle">What counts as a mistake</div>
+            <ul class="bullets">
+              <li>Color: paired nodes must have the same color.</li>
+              <li>Edges: among paired nodes, an edge must exist in A iff it exists in B.</li>
+            </ul>
+            <div class="small">
+              This is the EF game for simple graphs with a unary color predicate. If Duplicator survives \(k\) rounds, the graphs
+              look the same to any first-order sentence of quantifier depth at most \(k\).
+            </div>
+          </div>
+        </aside>
+      </main>
+
+      <footer class="foot">
+        <div class="footLeft">
+          No data leaves this page. It is all in-memory and local.
+        </div>
+        <div class="footRight" id="seedInfo"></div>
+      </footer>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Malleable Word</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #0a0a0c;
+            color: #d4d0c8;
+            font-family: "Georgia", serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        #container {
+            width: 80%;
+            max-width: 800px;
+            font-size: clamp(2rem, 5vw, 4rem);
+            line-height: 1.4;
+            text-align: justify;
+            filter: url(#liquid);
+            position: relative;
+            z-index: 10;
+        }
+
+        .word {
+            display: inline-block;
+            transition: color 0.5s ease;
+        }
+
+        /* The SVG itself is hidden */
+        svg.filters {
+            position: absolute;
+            width: 0;
+            height: 0;
+        }
+
+        #cursor-glow {
+            position: absolute;
+            width: 40vw;
+            height: 40vw;
+            background: radial-gradient(circle, rgba(100,50,150,0.15) 0%, rgba(0,0,0,0) 70%);
+            border-radius: 50%;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            z-index: 1;
+            mix-blend-mode: screen;
+        }
+        
+        .instruction {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 1rem;
+            color: #555;
+            font-family: sans-serif;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            opacity: 0.5;
+            z-index: 20;
+        }
+    </style>
+</head>
+<body>
+
+    <svg class="filters" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+            <filter id="liquid" color-interpolation-filters="sRGB">
+                <feTurbulence type="fractalNoise" baseFrequency="0.01 0.01" numOctaves="3" result="noise" id="turb"/>
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="0" xChannelSelector="R" yChannelSelector="G" id="disp"/>
+                <feColorMatrix type="matrix" values="
+                    1 0 0 0 0
+                    0 1 0 0 0
+                    0 0 1 0 0
+                    0 0 0 1 0" id="colorMat"/>
+            </filter>
+        </defs>
+    </svg>
+
+    <div id="cursor-glow"></div>
+
+    <div id="container"></div>
+    <div class="instruction">Move the cursor</div>
+
+    <script>
+        const text = "Meaning is a fragile architecture. It only exists in the brief moment before scrutiny. When you stare too long, the shape of the word collapses into ink, into pixels, into pure frequency. Do not look directly at the structure. It will melt.";
+        const container = document.getElementById('container');
+        
+        // Wrap words in spans for individual manipulation
+        const words = text.split(' ');
+        words.forEach(w => {
+            const span = document.createElement('span');
+            span.className = 'word';
+            span.innerText = w + ' ';
+            container.appendChild(span);
+        });
+
+        const turb = document.getElementById('turb');
+        const disp = document.getElementById('disp');
+        const glow = document.getElementById('cursor-glow');
+
+        let targetScale = 0;
+        let currentScale = 0;
+        
+        let targetFreqX = 0.01;
+        let currentFreqX = 0.01;
+        
+        let targetFreqY = 0.01;
+        let currentFreqY = 0.01;
+
+        let mouseX = window.innerWidth / 2;
+        let mouseY = window.innerHeight / 2;
+
+        window.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            
+            // Move glow
+            glow.style.left = mouseX + 'px';
+            glow.style.top = mouseY + 'px';
+
+            // Calculate distance from center to determine global distortion
+            const dx = mouseX - window.innerWidth / 2;
+            const dy = mouseY - window.innerHeight / 2;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const maxDist = Math.sqrt(Math.pow(window.innerWidth/2, 2) + Math.pow(window.innerHeight/2, 2));
+            
+            const intensity = dist / maxDist;
+            
+            // The further from center, the more the text melts
+            targetScale = intensity * 150;
+            targetFreqX = 0.01 + (intensity * 0.05);
+            targetFreqY = 0.01 + (intensity * 0.08);
+        });
+        
+        window.addEventListener('mouseleave', () => {
+            targetScale = 0;
+            targetFreqX = 0.01;
+            targetFreqY = 0.01;
+        });
+
+        // Lexical hallucination: occasionally swap words when highly distorted
+        const dictionary = ["memory", "vibration", "silence", "echo", "ruin", "phantom", "void", "static", "obsidian", "glass", "entropy", "abyss"];
+        
+        function hallucinate() {
+            if (currentScale > 50 && Math.random() > 0.5) {
+                const wordSpans = document.querySelectorAll('.word');
+                const randomIdx = Math.floor(Math.random() * wordSpans.length);
+                const span = wordSpans[randomIdx];
+                
+                // Only replace if it's long enough
+                if (span.innerText.length > 4) {
+                    const newWord = dictionary[Math.floor(Math.random() * dictionary.length)];
+                    // preserve trailing space
+                    span.innerText = newWord + ' ';
+                    span.style.color = `hsl(${Math.random() * 60 + 20}, 50%, 60%)`;
+                    
+                    setTimeout(() => {
+                        span.style.color = '';
+                    }, 2000);
+                }
+            }
+            setTimeout(hallucinate, 100 + Math.random() * 400);
+        }
+        
+        hallucinate();
+
+        function animate() {
+            // Lerp values
+            currentScale += (targetScale - currentScale) * 0.05;
+            currentFreqX += (targetFreqX - currentFreqX) * 0.05;
+            currentFreqY += (targetFreqY - currentFreqY) * 0.05;
+
+            disp.setAttribute('scale', currentScale);
+            turb.setAttribute('baseFrequency', `${currentFreqX} ${currentFreqY}`);
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>

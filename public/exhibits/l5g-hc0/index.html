@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Isomorphism Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="top__title">
+        <div class="brand">Isomorphism Lab</div>
+        <div class="subtitle">Match nodes so edges line up.</div>
+      </div>
+
+      <div class="top__controls" aria-label="Puzzle controls">
+        <button id="newIso" class="btn" type="button">New (isomorphic)</button>
+        <button id="newHard" class="btn" type="button">New (maybe not)</button>
+        <button id="hint" class="btn btn--ghost" type="button">Hint</button>
+        <button id="clear" class="btn btn--ghost" type="button">Clear</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage" aria-label="Graph stage">
+        <svg id="svg" viewBox="0 0 1000 620" role="img" aria-label="Two graphs with mapping lines">
+          <defs>
+            <filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="3" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <linearGradient id="panelFade" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="rgba(255,255,255,0.10)" />
+              <stop offset="100%" stop-color="rgba(255,255,255,0.02)" />
+            </linearGradient>
+          </defs>
+
+          <rect x="18" y="18" width="964" height="584" rx="18" fill="url(#panelFade)" stroke="rgba(255,255,255,0.10)" />
+          <line x1="500" y1="42" x2="500" y2="578" class="divider" />
+
+          <g id="edgesA" class="edges"></g>
+          <g id="edgesB" class="edges"></g>
+
+          <g id="mapLines" class="map"></g>
+
+          <g id="nodesA" class="nodes"></g>
+          <g id="nodesB" class="nodes"></g>
+
+          <g class="labels">
+            <text x="250" y="62" text-anchor="middle" class="labelTitle">Structure A</text>
+            <text x="750" y="62" text-anchor="middle" class="labelTitle">Structure B</text>
+          </g>
+        </svg>
+
+        <div class="stage__help">
+          <div class="helpRow">
+            <span class="kbd">Click</span> a node in A, then <span class="kbd">click</span> a node in B.
+          </div>
+          <div class="helpRow">
+            Mapping must be one-to-one. When all nodes are mapped, we check edges.
+          </div>
+        </div>
+      </section>
+
+      <aside class="side" aria-label="Status panel">
+        <div class="card">
+          <div class="card__title">Status</div>
+          <div id="status" class="status" role="status" aria-live="polite"></div>
+          <div class="tiny" id="mode"></div>
+        </div>
+
+        <div class="card">
+          <div class="card__title">Your mapping</div>
+          <div id="mapping" class="mapping" aria-label="Current mapping list"></div>
+          <div class="tiny">
+            Tip: click an already-mapped node in A to change it.
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card__title">What is being checked</div>
+          <div class="tiny">
+            Two graphs are isomorphic if you can rename the nodes so every edge matches. That is what we test when your mapping is complete.
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="foot">
+      Built to be self-contained. No network needed.
+    </footer>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

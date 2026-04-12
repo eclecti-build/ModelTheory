@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voronoi Tides</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #0a0a12;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255,255,255,0.35);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 2s ease;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move your cursor to shape the tide</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  let W, H;
+  let mouse = { x: -1000, y: -1000, active: false };
+  let time = 0;
+  let seeds = [];
+  const SEED_COUNT = 40;
+  const INFLUENCE_RADIUS = 220;
+
+  const palette = [
+    [22, 160, 220],
+    [120, 60, 200],
+    [255, 80, 120],
+    [20, 200, 160],
+    [255, 180, 40],
+    [60, 220, 255],
+    [200, 40, 200],
+    [100, 255, 160],
+  ];
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+
+  function initSeeds() {
+    seeds = [];
+    for (let i = 0; i < SEED_COUNT; i++) {
+      seeds.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: (Math.random() - 0.5) * 0.6,
+        vy: (Math.random() - 0.5) * 0.6,
+        baseVx: (Math.random() - 0.5) * 0.6,
+        baseVy: (Math.random() - 0.5) * 0.6,
+        color: palette[i % palette.length],
+        phase: Math.random() * Math.PI * 2,
+        freq: 0.3 + Math.random() * 0.4,
+        radius: 2 + Math.random() * 2,
+      });
+    }
+  }
+
+  function updateSeeds(dt) {
+    for (const s of seeds) {
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+
+      const wobbleX = Math.sin(time * s.freq + s.phase) * 0.15;
+      const wobbleY = Math.cos(time * s.freq * 0.7 + s.phase + 1) * 0.15;
+      s.vx = s.baseVx + wobbleX;
+      s.vy = s.baseVy + wobbleY;
+
+      if (mouse.active) {
+        const dx = s.x - mouse.x;
+        const dy = s.y - mouse.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < INFLUENCE_RADIUS && dist > 1) {
+          const force = (1 - dist / INFLUENCE_RADIUS) * 0.8;
+          s.vx += (dx / dist) * force;
+          s.vy += (dy / dist) * force;
+        }
+      }
+
+      if (s.x < 0) { s.x = 0; s.baseVx = Math.abs(s.baseVx); }
+      if (s.x > W) { s.x = W; s.baseVx = -Math.abs(s.baseVx); }
+      if (s.y < 0) { s.y = 0; s.baseVy = Math.abs(s.baseVy); }
+      if (s.y > H) { s.y = H; s.baseVy = -Math.abs(s.baseVy); }
+    }
+  }
+
+  // Pixel-level Voronoi with smooth color blending
+  const CELL_SIZE = 6;
+
+  function renderVoronoi() {
+    const cols = Math.ceil(W / CELL_SIZE);
+    const rows = Math.ceil(H / CELL_SIZE);
+
+    for (let gy = 0; gy < rows; gy++) {
+      for (let gx = 0; gx < cols; gx++) {
+        const px = gx * CELL_SIZE + CELL_SIZE / 2;
+        const py = gy * CELL_SIZE + CELL_SIZE / 2;
+
+        let minDist = Infinity;
+        let secondDist = Infinity;
+        let closest = 0;
+
+        for (let i = 0; i < seeds.length; i++) {
+          const dx = px - seeds[i].x;
+          const dy = py - seeds[i].y;
+          const d = dx * dx + dy * dy;
+          if (d < minDist) {
+            secondDist = minDist;
+            minDist = d;
+            closest = i;
+          } else if (d < secondDist) {
+            secondDist = d;
+          }
+        }
+
+        minDist = Math.sqrt(minDist);
+        secondDist = Math.sqrt(secondDist);
+
+        const edgeDist = (secondDist - minDist);
+        const edgeSharpness = 1 - Math.exp(-edgeDist * 0.06);
+
+        const s = seeds[closest];
+        const [r, g, b] = s.color;
+
+        const breathe = 0.6 + 0.4 * Math.sin(time * 0.5 + s.phase);
+        const alpha = edgeSharpness * breathe * 0.75;
+
+        const glow = Math.exp(-minDist * 0.008) * 0.4;
+
+        const finalR = Math.min(255, r + glow * 80);
+        const finalG = Math.min(255, g + glow * 80);
+        const finalB = Math.min(255, b + glow * 80);
+
+        ctx.fillStyle = `rgba(${finalR|0},${finalG|0},${finalB|0},${alpha + glow})`;
+        ctx.fillRect(gx * CELL_SIZE, gy * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+      }
+    }
+  }
+
+  function renderEdges() {
+    const edgeRes = 3;
+    const cols = Math.ceil(W / edgeRes);
+    const rows = Math.ceil(H / edgeRes);
+
+    const imgData = ctx.createImageData(cols, rows);
+    const data = imgData.data;
+
+    for (let gy = 0; gy < rows; gy++) {
+      for (let gx = 0; gx < cols; gx++) {
+        const px = gx * edgeRes + edgeRes / 2;
+        const py = gy * edgeRes + edgeRes / 2;
+
+        let minDist = Infinity;
+        let secondDist = Infinity;
+
+        for (let i = 0; i < seeds.length; i++) {
+          const dx = px - seeds[i].x;
+          const dy = py - seeds[i].y;
+          const d = dx * dx + dy * dy;
+          if (d < minDist) {
+            secondDist = minDist;
+            minDist = d;
+          } else if (d < secondDist) {
+            secondDist = d;
+          }
+        }
+
+        minDist = Math.sqrt(minDist);
+        secondDist = Math.sqrt(secondDist);
+        const edge = secondDist - minDist;
+
+        const brightness = Math.exp(-edge * 0.25) * 255;
+        const pulse = 0.5 + 0.5 * Math.sin(time * 0.8 + edge * 0.05);
+
+        const idx = (gy * cols + gx) * 4;
+        data[idx]     = brightness * 0.7;
+        data[idx + 1] = brightness * 0.85;
+        data[idx + 2] = brightness;
+        data[idx + 3] = brightness * pulse * 0.6;
+      }
+    }
+
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = cols;
+    tempCanvas.height = rows;
+    tempCanvas.getContext('2d').putImageData(imgData, 0, 0);
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalCompositeOperation = 'screen';
+    ctx.drawImage(tempCanvas, 0, 0, W, H);
+    ctx.restore();
+  }
+
+  function renderSeedGlow() {
+    for (const s of seeds) {
+      const pulse = 0.6 + 0.4 * Math.sin(time * 1.2 + s.phase);
+      const r = s.radius * (2 + pulse * 2);
+      const grad = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r * 6);
+      const [cr, cg, cb] = s.color;
+      grad.addColorStop(0, `rgba(${cr},${cg},${cb},${0.5 * pulse})`);
+      grad.addColorStop(0.4, `rgba(${cr},${cg},${cb},${0.15 * pulse})`);
+      grad.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, r * 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function renderMouseGlow() {
+    if (!mouse.active) return;
+    const grad = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, INFLUENCE_RADIUS);
+    grad.addColorStop(0, 'rgba(255,255,255,0.06)');
+    grad.addColorStop(0.5, 'rgba(180,200,255,0.02)');
+    grad.addColorStop(1, 'rgba(180,200,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, INFLUENCE_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  let lastTime = performance.now();
+
+  function frame(now) {
+    const dt = Math.min((now - lastTime) / 16.667, 3);
+    lastTime = now;
+    time += 0.016 * dt;
+
+    ctx.fillStyle = '#0a0a12';
+    ctx.fillRect(0, 0, W, H);
+
+    updateSeeds(dt);
+    renderVoronoi();
+    renderEdges();
+    renderSeedGlow();
+    renderMouseGlow();
+
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', () => { resize(); });
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+    const info = document.getElementById('info');
+    if (info) info.style.opacity = '0';
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    mouse.active = false;
+  });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.active = true;
+    const info = document.getElementById('info');
+    if (info) info.style.opacity = '0';
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => {
+    mouse.active = false;
+  });
+
+  resize();
+  initSeeds();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidal Drift</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #0a0a12;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #info {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(255,255,255,0.35);
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+    transition: opacity 2s ease;
+    text-align: center;
+  }
+  #info.faded { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move your cursor to shape the current</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H, dpr;
+  let mouse = { x: 0, y: 0, active: false };
+  let time = 0;
+  let hasInteracted = false;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  const PARTICLE_COUNT = 600;
+  const TRAIL_LENGTH = 18;
+
+  class Particle {
+    constructor() {
+      this.reset(true);
+    }
+
+    reset(initial) {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.vx = (Math.random() - 0.5) * 0.5;
+      this.vy = (Math.random() - 0.5) * 0.5;
+      this.trail = [];
+      this.hue = Math.random() * 60 + 180;
+      this.baseHue = this.hue;
+      this.size = Math.random() * 1.5 + 0.5;
+      this.life = initial ? Math.random() * 400 + 200 : 400 + Math.random() * 300;
+      this.maxLife = this.life;
+      this.speed = Math.random() * 0.4 + 0.3;
+    }
+
+    update(t) {
+      this.life--;
+      if (this.life <= 0) {
+        this.reset(false);
+        return;
+      }
+
+      // Perlin-like flow field using sine combinations
+      const scale = 0.003;
+      const angle = noise(this.x * scale, this.y * scale, t * 0.0004) * Math.PI * 4;
+
+      this.vx += Math.cos(angle) * this.speed * 0.15;
+      this.vy += Math.sin(angle) * this.speed * 0.15;
+
+      // Mouse attraction / disturbance
+      if (mouse.active) {
+        const dx = mouse.x - this.x;
+        const dy = mouse.y - this.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const radius = 200;
+        if (dist < radius) {
+          const force = (1 - dist / radius) * 0.8;
+          // Swirl around cursor instead of direct attraction
+          const swirlAngle = Math.atan2(dy, dx) + Math.PI * 0.5;
+          this.vx += Math.cos(swirlAngle) * force * 0.5;
+          this.vy += Math.sin(swirlAngle) * force * 0.5;
+          this.hue = this.baseHue + (1 - dist / radius) * 40;
+        }
+      }
+
+      // Damping
+      this.vx *= 0.96;
+      this.vy *= 0.96;
+
+      this.x += this.vx;
+      this.y += this.vy;
+
+      // Wrap around edges
+      if (this.x < -20) this.x = W + 20;
+      if (this.x > W + 20) this.x = -20;
+      if (this.y < -20) this.y = H + 20;
+      if (this.y > H + 20) this.y = -20;
+
+      // Store trail
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > TRAIL_LENGTH) this.trail.shift();
+    }
+
+    draw(ctx) {
+      if (this.trail.length < 2) return;
+      const lifeRatio = this.life / this.maxLife;
+      const alpha = Math.min(lifeRatio * 2, 1) * 0.6;
+
+      ctx.beginPath();
+      ctx.moveTo(this.trail[0].x, this.trail[0].y);
+
+      for (let i = 1; i < this.trail.length; i++) {
+        const prev = this.trail[i - 1];
+        const curr = this.trail[i];
+        const mx = (prev.x + curr.x) / 2;
+        const my = (prev.y + curr.y) / 2;
+        ctx.quadraticCurveTo(prev.x, prev.y, mx, my);
+      }
+
+      const trailAlpha = alpha * 0.7;
+      ctx.strokeStyle = `hsla(${this.hue}, 65%, 60%, ${trailAlpha})`;
+      ctx.lineWidth = this.size;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Head glow
+      const last = this.trail[this.trail.length - 1];
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, this.size * 1.2, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${this.hue}, 70%, 72%, ${alpha * 0.8})`;
+      ctx.fill();
+    }
+  }
+
+  // Simple value noise for the flow field
+  const PERM = new Uint8Array(512);
+  const GRAD = new Float32Array(512);
+  (function initNoise() {
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) {
+      PERM[i] = p[i & 255];
+      GRAD[i] = (PERM[i] / 255) * 2 - 1;
+    }
+  })();
+
+  function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+  function lerp(a, b, t) { return a + t * (b - a); }
+
+  function noise(x, y, z) {
+    const X = Math.floor(x) & 255;
+    const Y = Math.floor(y) & 255;
+    const Z = Math.floor(z) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const zf = z - Math.floor(z);
+    const u = fade(xf);
+    const v = fade(yf);
+    const w = fade(zf);
+
+    const a0 = PERM[X] + Y;
+    const a1 = PERM[a0 & 511] + Z;
+    const a2 = PERM[(a0 + 1) & 511] + Z;
+    const b0 = PERM[(X + 1) & 255] + Y;
+    const b1 = PERM[b0 & 511] + Z;
+    const b2 = PERM[(b0 + 1) & 511] + Z;
+
+    return lerp(
+      lerp(
+        lerp(GRAD[a1 & 511], GRAD[b1 & 511], u),
+        lerp(GRAD[a2 & 511], GRAD[b2 & 511], u),
+        v
+      ),
+      lerp(
+        lerp(GRAD[(a1 + 1) & 511], GRAD[(b1 + 1) & 511], u),
+        lerp(GRAD[(a2 + 1) & 511], GRAD[(b2 + 1) & 511], u),
+        v
+      ),
+      w
+    );
+  }
+
+  // Create particles
+  const particles = [];
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    particles.push(new Particle());
+  }
+
+  // Occasional color drift zones
+  let colorShiftTime = 0;
+
+  function animate() {
+    time++;
+    colorShiftTime += 0.002;
+
+    // Slowly fade the background for trail persistence
+    ctx.fillStyle = 'rgba(10, 10, 18, 0.08)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Global hue drift
+    const globalHueShift = Math.sin(colorShiftTime) * 30;
+
+    for (const p of particles) {
+      p.hue = p.baseHue + globalHueShift;
+      p.update(time);
+      p.draw(ctx);
+    }
+
+    // Subtle vignette
+    if (time === 1) drawVignette();
+
+    requestAnimationFrame(animate);
+  }
+
+  function drawVignette() {
+    const gradient = ctx.createRadialGradient(W/2, H/2, W*0.2, W/2, H/2, W*0.8);
+    gradient.addColorStop(0, 'rgba(10, 10, 18, 0)');
+    gradient.addColorStop(1, 'rgba(10, 10, 18, 0.4)');
+    // We draw vignette once and let the fade overlay handle the rest
+  }
+
+  // Mouse handling
+  function onMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    mouse.x = clientX - rect.left;
+    mouse.y = clientY - rect.top;
+    mouse.active = true;
+
+    if (!hasInteracted) {
+      hasInteracted = true;
+      info.classList.add('faded');
+    }
+  }
+
+  function onLeave() {
+    mouse.active = false;
+  }
+
+  canvas.addEventListener('mousemove', onMove);
+  canvas.addEventListener('touchmove', (e) => { e.preventDefault(); onMove(e); }, { passive: false });
+  canvas.addEventListener('mouseleave', onLeave);
+  canvas.addEventListener('touchend', onLeave);
+
+  // Fade hint after some time even without interaction
+  setTimeout(() => {
+    if (!hasInteracted) info.classList.add('faded');
+  }, 6000);
+
+  animate();
+})();
+</script>
+</body>
+</html>

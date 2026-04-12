@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #0a0a12;
+  font-family: 'Courier New', monospace;
+  color: #c8c8d4;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+#ui {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  z-index: 10;
+  opacity: 0.7;
+  transition: opacity 0.3s;
+}
+
+#ui:hover { opacity: 1; }
+
+#ui button {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: #c8c8d4;
+  padding: 8px 16px;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.2s, border-color 0.2s;
+  letter-spacing: 0.5px;
+}
+
+#ui button:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.25);
+}
+
+#ui button.active {
+  background: rgba(120,140,255,0.15);
+  border-color: rgba(120,140,255,0.4);
+  color: #a0aaff;
+}
+
+#info {
+  position: fixed;
+  top: 20px;
+  left: 24px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+#info h1 {
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: rgba(200, 200, 212, 0.5);
+  margin-bottom: 6px;
+}
+
+#info p {
+  font-size: 11px;
+  color: rgba(200, 200, 212, 0.3);
+  line-height: 1.5;
+  max-width: 280px;
+}
+
+#stats {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  z-index: 10;
+  font-size: 11px;
+  color: rgba(200, 200, 212, 0.3);
+  text-align: right;
+  pointer-events: none;
+  line-height: 1.7;
+}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="info">
+  <h1>Drift</h1>
+  <p>Particles form bonds based on proximity. Click to add new clusters. Watch structures emerge and dissolve.</p>
+</div>
+
+<div id="stats">
+  <div id="stat-particles">particles: 0</div>
+  <div id="stat-bonds">bonds: 0</div>
+  <div id="stat-clusters">clusters: 0</div>
+</div>
+
+<div id="ui">
+  <button id="btn-scatter">scatter</button>
+  <button id="btn-pulse">pulse</button>
+  <button id="btn-clear">clear</button>
+  <button id="btn-mode" class="active">attract</button>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let W, H, dpr;
+let particles = [];
+let mouse = { x: -9999, y: -9999, down: false };
+let mode = 'attract';
+let time = 0;
+
+const PALETTES = [
+  ['#6366f1', '#818cf8', '#a5b4fc', '#c7d2fe'],
+  ['#f472b6', '#fb7185', '#fda4af', '#fecdd3'],
+  ['#34d399', '#6ee7b7', '#a7f3d0', '#d1fae5'],
+  ['#fbbf24', '#fcd34d', '#fde68a', '#fef3c7'],
+  ['#60a5fa', '#93c5fd', '#bfdbfe', '#dbeafe'],
+  ['#a78bfa', '#c4b5fd', '#ddd6fe', '#ede9fe'],
+];
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+class Particle {
+  constructor(x, y, palette) {
+    this.x = x;
+    this.y = y;
+    this.vx = (Math.random() - 0.5) * 2;
+    this.vy = (Math.random() - 0.5) * 2;
+    this.r = 2 + Math.random() * 2.5;
+    this.palette = palette || PALETTES[Math.floor(Math.random() * PALETTES.length)];
+    this.color = this.palette[Math.floor(Math.random() * this.palette.length)];
+    this.life = 1;
+    this.maxLife = 600 + Math.random() * 1200;
+    this.age = 0;
+    this.mass = this.r * 0.5;
+    this.bonds = [];
+  }
+
+  update() {
+    this.age++;
+    if (this.age > this.maxLife * 0.8) {
+      this.life = Math.max(0, 1 - (this.age - this.maxLife * 0.8) / (this.maxLife * 0.2));
+    }
+
+    if (mouse.down) {
+      const dx = mouse.x - this.x;
+      const dy = mouse.y - this.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 250 && dist > 1) {
+        const force = (mode === 'attract' ? 1 : -1) * 0.3 / (dist * 0.1);
+        this.vx += (dx / dist) * force;
+        this.vy += (dy / dist) * force;
+      }
+    }
+
+    this.vx *= 0.985;
+    this.vy *= 0.985;
+    this.x += this.vx;
+    this.y += this.vy;
+
+    const margin = 50;
+    if (this.x < -margin) this.x = W + margin;
+    if (this.x > W + margin) this.x = -margin;
+    if (this.y < -margin) this.y = H + margin;
+    if (this.y > H + margin) this.y = -margin;
+
+    return this.age < this.maxLife;
+  }
+
+  draw() {
+    const alpha = this.life * 0.8;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+    ctx.fillStyle = this.color + hexAlpha(alpha);
+    ctx.fill();
+
+    const glowR = this.r * 3;
+    const grad = ctx.createRadialGradient(this.x, this.y, this.r * 0.5, this.x, this.y, glowR);
+    grad.addColorStop(0, this.color + hexAlpha(alpha * 0.3));
+    grad.addColorStop(1, this.color + '00');
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, glowR, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+}
+
+function hexAlpha(a) {
+  return Math.round(Math.min(1, Math.max(0, a)) * 255).toString(16).padStart(2, '0');
+}
+
+function spawnCluster(cx, cy, count) {
+  const palette = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = Math.random() * 60;
+    particles.push(new Particle(
+      cx + Math.cos(angle) * dist,
+      cy + Math.sin(angle) * dist,
+      palette
+    ));
+  }
+}
+
+function init() {
+  const clusters = 5 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < clusters; i++) {
+    spawnCluster(
+      100 + Math.random() * (W - 200),
+      100 + Math.random() * (H - 200),
+      12 + Math.floor(Math.random() * 20)
+    );
+  }
+}
+
+function findBonds() {
+  const bondDist = 80;
+  const bonds = [];
+  for (let i = 0; i < particles.length; i++) {
+    for (let j = i + 1; j < particles.length; j++) {
+      const dx = particles[j].x - particles[i].x;
+      const dy = particles[j].y - particles[i].y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < bondDist) {
+        bonds.push({
+          a: particles[i],
+          b: particles[j],
+          dist,
+          strength: 1 - dist / bondDist
+        });
+
+        const force = (bondDist - dist) * 0.0003;
+        const fx = (dx / dist) * force;
+        const fy = (dy / dist) * force;
+        particles[i].vx += fx;
+        particles[i].vy += fy;
+        particles[j].vx -= fx;
+        particles[j].vy -= fy;
+      }
+    }
+  }
+  return bonds;
+}
+
+function findClusters() {
+  const visited = new Set();
+  let count = 0;
+  const bondDist = 80;
+
+  for (let i = 0; i < particles.length; i++) {
+    if (visited.has(i)) continue;
+    count++;
+    const stack = [i];
+    while (stack.length > 0) {
+      const idx = stack.pop();
+      if (visited.has(idx)) continue;
+      visited.add(idx);
+      for (let j = 0; j < particles.length; j++) {
+        if (visited.has(j)) continue;
+        const dx = particles[j].x - particles[idx].x;
+        const dy = particles[j].y - particles[idx].y;
+        if (dx * dx + dy * dy < bondDist * bondDist) {
+          stack.push(j);
+        }
+      }
+    }
+  }
+  return count;
+}
+
+function drawBonds(bonds) {
+  for (const bond of bonds) {
+    const alpha = bond.strength * Math.min(bond.a.life, bond.b.life) * 0.35;
+    ctx.beginPath();
+    ctx.moveTo(bond.a.x, bond.a.y);
+    ctx.lineTo(bond.b.x, bond.b.y);
+    ctx.strokeStyle = bond.a.color + hexAlpha(alpha);
+    ctx.lineWidth = bond.strength * 1.5;
+    ctx.stroke();
+  }
+}
+
+function animate() {
+  time++;
+  ctx.fillStyle = 'rgba(10, 10, 18, 0.15)';
+  ctx.fillRect(0, 0, W, H);
+
+  particles = particles.filter(p => p.update());
+  const bonds = findBonds();
+  drawBonds(bonds);
+  for (const p of particles) p.draw();
+
+  if (time % 120 === 0 && particles.length < 500) {
+    spawnCluster(
+      Math.random() * W,
+      Math.random() * H,
+      3 + Math.floor(Math.random() * 6)
+    );
+  }
+
+  if (time % 30 === 0) {
+    const clusterCount = findClusters();
+    document.getElementById('stat-particles').textContent = 'particles: ' + particles.length;
+    document.getElementById('stat-bonds').textContent = 'bonds: ' + bonds.length;
+    document.getElementById('stat-clusters').textContent = 'clusters: ' + clusterCount;
+  }
+
+  requestAnimationFrame(animate);
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  mouse.down = true;
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+
+canvas.addEventListener('mouseup', () => { mouse.down = false; });
+
+canvas.addEventListener('click', (e) => {
+  spawnCluster(e.clientX, e.clientY, 8 + Math.floor(Math.random() * 10));
+});
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.down = true;
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+  spawnCluster(t.clientX, t.clientY, 8 + Math.floor(Math.random() * 10));
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.x = t.clientX;
+  mouse.y = t.clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { mouse.down = false; });
+
+document.getElementById('btn-scatter').addEventListener('click', (e) => {
+  e.stopPropagation();
+  for (const p of particles) {
+    p.vx += (Math.random() - 0.5) * 12;
+    p.vy += (Math.random() - 0.5) * 12;
+  }
+});
+
+document.getElementById('btn-pulse').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const cx = W / 2, cy = H / 2;
+  for (const p of particles) {
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+    const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+    const force = 4;
+    p.vx += (dx / dist) * force;
+    p.vy += (dy / dist) * force;
+  }
+});
+
+document.getElementById('btn-clear').addEventListener('click', (e) => {
+  e.stopPropagation();
+  particles = [];
+});
+
+document.getElementById('btn-mode').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const btn = e.target;
+  mode = mode === 'attract' ? 'repel' : 'attract';
+  btn.textContent = mode;
+});
+
+init();
+animate();
+</script>
+</body>
+</html>

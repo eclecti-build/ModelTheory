@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #06060f;
+  font-family: 'Helvetica Neue', Arial, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 200, 255, 0.4);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 2s ease;
+}
+
+#info.hidden {
+  opacity: 0;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="info">move your cursor to disturb the stars</div>
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H, dpr;
+  let mouse = { x: -9999, y: -9999, active: false };
+  let stars = [];
+  let shootingStars = [];
+  let time = 0;
+  let interacted = false;
+
+  const STAR_COUNT_BASE = 220;
+  const CONNECTION_DIST = 120;
+  const MOUSE_RADIUS = 180;
+  const MOUSE_PUSH = 0.6;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  class Star {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.baseX = this.x;
+      this.baseY = this.y;
+      this.vx = (Math.random() - 0.5) * 0.15;
+      this.vy = (Math.random() - 0.5) * 0.15;
+      this.radius = Math.random() * 1.8 + 0.3;
+      this.twinkleSpeed = Math.random() * 0.02 + 0.005;
+      this.twinkleOffset = Math.random() * Math.PI * 2;
+      this.hue = 200 + Math.random() * 60;
+      this.saturation = 10 + Math.random() * 30;
+      this.brightness = 70 + Math.random() * 30;
+    }
+
+    update(t) {
+      this.x += this.vx;
+      this.y += this.vy;
+
+      // Gentle drift back toward base position
+      const dxBase = this.baseX - this.x;
+      const dyBase = this.baseY - this.y;
+      this.vx += dxBase * 0.0001;
+      this.vy += dyBase * 0.0001;
+
+      // Damping
+      this.vx *= 0.999;
+      this.vy *= 0.999;
+
+      // Mouse interaction
+      if (mouse.active) {
+        const dx = this.x - mouse.x;
+        const dy = this.y - mouse.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < MOUSE_RADIUS && dist > 0) {
+          const force = (1 - dist / MOUSE_RADIUS) * MOUSE_PUSH;
+          this.vx += (dx / dist) * force;
+          this.vy += (dy / dist) * force;
+        }
+      }
+
+      // Wrap around edges with margin
+      const margin = 20;
+      if (this.x < -margin) { this.x = W + margin; this.baseX = this.x; }
+      if (this.x > W + margin) { this.x = -margin; this.baseX = this.x; }
+      if (this.y < -margin) { this.y = H + margin; this.baseY = this.y; }
+      if (this.y > H + margin) { this.y = -margin; this.baseY = this.y; }
+
+      this.alpha = 0.5 + 0.5 * Math.sin(t * this.twinkleSpeed + this.twinkleOffset);
+    }
+
+    draw() {
+      const r = this.radius * (0.8 + 0.2 * this.alpha);
+
+      // Glow
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, r * 3, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${this.hue}, ${this.saturation}%, ${this.brightness}%, ${this.alpha * 0.08})`;
+      ctx.fill();
+
+      // Core
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${this.hue}, ${this.saturation}%, ${this.brightness}%, ${this.alpha * 0.9})`;
+      ctx.fill();
+    }
+  }
+
+  class ShootingStar {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.active = false;
+      this.x = 0;
+      this.y = 0;
+      this.vx = 0;
+      this.vy = 0;
+      this.life = 0;
+      this.maxLife = 0;
+      this.trail = [];
+    }
+
+    launch() {
+      this.active = true;
+      const side = Math.random();
+      if (side < 0.5) {
+        this.x = Math.random() * W;
+        this.y = -10;
+      } else {
+        this.x = W + 10;
+        this.y = Math.random() * H * 0.5;
+      }
+      const speed = 4 + Math.random() * 6;
+      const angle = Math.PI * 0.5 + (Math.random() - 0.3) * 0.8;
+      this.vx = Math.cos(angle) * speed * (side < 0.5 ? 1 : -1);
+      this.vy = Math.sin(angle) * speed * 0.6;
+      this.life = 0;
+      this.maxLife = 40 + Math.random() * 40;
+      this.trail = [];
+    }
+
+    update() {
+      if (!this.active) return;
+      this.x += this.vx;
+      this.y += this.vy;
+      this.life++;
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > 20) this.trail.shift();
+      if (this.life > this.maxLife || this.x < -50 || this.x > W + 50 || this.y > H + 50) {
+        this.reset();
+      }
+    }
+
+    draw() {
+      if (!this.active || this.trail.length < 2) return;
+      const progress = this.life / this.maxLife;
+      const fadeOut = progress > 0.7 ? 1 - (progress - 0.7) / 0.3 : 1;
+
+      for (let i = 1; i < this.trail.length; i++) {
+        const t = i / this.trail.length;
+        ctx.beginPath();
+        ctx.moveTo(this.trail[i - 1].x, this.trail[i - 1].y);
+        ctx.lineTo(this.trail[i].x, this.trail[i].y);
+        ctx.strokeStyle = `rgba(220, 240, 255, ${t * 0.6 * fadeOut})`;
+        ctx.lineWidth = t * 2;
+        ctx.stroke();
+      }
+
+      // Head glow
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.8 * fadeOut})`;
+      ctx.fill();
+    }
+  }
+
+  function init() {
+    resize();
+    stars = [];
+    const count = Math.min(STAR_COUNT_BASE, Math.floor((W * H) / 4000));
+    for (let i = 0; i < count; i++) {
+      stars.push(new Star());
+    }
+    shootingStars = [];
+    for (let i = 0; i < 3; i++) {
+      shootingStars.push(new ShootingStar());
+    }
+  }
+
+  function drawConnections() {
+    for (let i = 0; i < stars.length; i++) {
+      for (let j = i + 1; j < stars.length; j++) {
+        const dx = stars[i].x - stars[j].x;
+        const dy = stars[i].y - stars[j].y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < CONNECTION_DIST) {
+          const alpha = (1 - dist / CONNECTION_DIST) * 0.12;
+          const combinedAlpha = alpha * Math.min(stars[i].alpha, stars[j].alpha);
+          ctx.beginPath();
+          ctx.moveTo(stars[i].x, stars[i].y);
+          ctx.lineTo(stars[j].x, stars[j].y);
+          ctx.strokeStyle = `rgba(140, 170, 220, ${combinedAlpha})`;
+          ctx.lineWidth = 0.5;
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  function drawNebula(t) {
+    const grd1 = ctx.createRadialGradient(
+      W * 0.3 + Math.sin(t * 0.0003) * 40, 
+      H * 0.4 + Math.cos(t * 0.0002) * 30,
+      0,
+      W * 0.3, H * 0.4, W * 0.4
+    );
+    grd1.addColorStop(0, 'rgba(40, 20, 80, 0.03)');
+    grd1.addColorStop(0.5, 'rgba(20, 10, 60, 0.02)');
+    grd1.addColorStop(1, 'rgba(6, 6, 15, 0)');
+    ctx.fillStyle = grd1;
+    ctx.fillRect(0, 0, W, H);
+
+    const grd2 = ctx.createRadialGradient(
+      W * 0.7 + Math.cos(t * 0.0004) * 50,
+      H * 0.6 + Math.sin(t * 0.0003) * 40,
+      0,
+      W * 0.7, H * 0.6, W * 0.35
+    );
+    grd2.addColorStop(0, 'rgba(20, 40, 80, 0.03)');
+    grd2.addColorStop(0.5, 'rgba(10, 20, 50, 0.02)');
+    grd2.addColorStop(1, 'rgba(6, 6, 15, 0)');
+    ctx.fillStyle = grd2;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawMouseGlow() {
+    if (!mouse.active) return;
+    const grd = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, MOUSE_RADIUS);
+    grd.addColorStop(0, 'rgba(100, 140, 255, 0.04)');
+    grd.addColorStop(0.5, 'rgba(80, 120, 200, 0.02)');
+    grd.addColorStop(1, 'rgba(6, 6, 15, 0)');
+    ctx.fillStyle = grd;
+    ctx.fillRect(mouse.x - MOUSE_RADIUS, mouse.y - MOUSE_RADIUS, MOUSE_RADIUS * 2, MOUSE_RADIUS * 2);
+  }
+
+  function loop() {
+    time++;
+    ctx.clearRect(0, 0, W, H);
+
+    // Background
+    ctx.fillStyle = '#06060f';
+    ctx.fillRect(0, 0, W, H);
+
+    drawNebula(time);
+    drawMouseGlow();
+
+    for (const star of stars) {
+      star.update(time);
+    }
+
+    drawConnections();
+
+    for (const star of stars) {
+      star.draw();
+    }
+
+    // Shooting stars
+    if (Math.random() < 0.004) {
+      const idle = shootingStars.find(s => !s.active);
+      if (idle) idle.launch();
+    }
+    for (const ss of shootingStars) {
+      ss.update();
+      ss.draw();
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // Events
+  window.addEventListener('resize', () => {
+    resize();
+    // Redistribute stars that are now off-screen
+    for (const star of stars) {
+      if (star.x > W || star.y > H) {
+        star.x = Math.random() * W;
+        star.y = Math.random() * H;
+        star.baseX = star.x;
+        star.baseY = star.y;
+      }
+    }
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+    if (!interacted) {
+      interacted = true;
+      info.classList.add('hidden');
+    }
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    mouse.active = false;
+  });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouse.x = touch.clientX;
+    mouse.y = touch.clientY;
+    mouse.active = true;
+    if (!interacted) {
+      interacted = true;
+      info.classList.add('hidden');
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => {
+    mouse.active = false;
+  });
+
+  // Fade hint after a few seconds regardless
+  setTimeout(() => {
+    if (!interacted) info.classList.add('hidden');
+  }, 8000);
+
+  init();
+  loop();
+})();
+</script>
+</body>
+</html>

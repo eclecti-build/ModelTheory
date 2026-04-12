@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Particle Life</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #0a0a0f;
+      overflow: hidden;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: #ccc;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #controls {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      background: rgba(10, 10, 15, 0.8);
+      backdrop-filter: blur(8px);
+      padding: 8px 16px;
+      border-radius: 24px;
+      border: 1px solid rgba(255,255,255,0.08);
+      z-index: 10;
+      user-select: none;
+    }
+
+    #controls button {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #aaa;
+      padding: 6px 14px;
+      border-radius: 14px;
+      cursor: pointer;
+      font-size: 13px;
+      transition: all 0.2s;
+    }
+
+    #controls button:hover {
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+    }
+
+    #info {
+      font-size: 12px;
+      color: #666;
+      letter-spacing: 0.3px;
+    }
+
+    #title-overlay {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 13px;
+      color: rgba(255,255,255,0.25);
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      pointer-events: none;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="title-overlay">Particle Life</div>
+  <canvas id="canvas"></canvas>
+  <div id="controls">
+    <button id="btn-reset">Shuffle Rules</button>
+    <button id="btn-clear">Reset Particles</button>
+    <span id="info">600 particles, 4 species</span>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const NUM_SPECIES = 4;
+    const PARTICLES_PER_SPECIES = 150;
+    const TOTAL = NUM_SPECIES * PARTICLES_PER_SPECIES;
+    const FRICTION = 0.05;
+    const MAX_RADIUS = 120;
+    const FORCE_SCALE = 0.4;
+    const DT = 0.02;
+
+    const COLORS = [
+      [255, 90, 120],
+      [80, 200, 255],
+      [120, 255, 140],
+      [255, 200, 60],
+    ];
+
+    let W, H;
+    let particles = [];
+    let rules = [];
+
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function randomRules() {
+      rules = [];
+      for (let i = 0; i < NUM_SPECIES; i++) {
+        rules[i] = [];
+        for (let j = 0; j < NUM_SPECIES; j++) {
+          rules[i][j] = (Math.random() * 2 - 1);
+        }
+      }
+    }
+
+    function initParticles() {
+      particles = [];
+      for (let s = 0; s < NUM_SPECIES; s++) {
+        for (let i = 0; i < PARTICLES_PER_SPECIES; i++) {
+          particles.push({
+            x: Math.random() * W,
+            y: Math.random() * H,
+            vx: 0,
+            vy: 0,
+            species: s,
+          });
+        }
+      }
+    }
+
+    function force(r, attraction) {
+      const beta = 0.3;
+      if (r < beta) {
+        return r / beta - 1;
+      } else if (r < 1) {
+        return attraction * (1 - Math.abs(2 * r - 1 - beta) / (1 - beta));
+      } else {
+        return 0;
+      }
+    }
+
+    function step() {
+      for (let i = 0; i < TOTAL; i++) {
+        let fx = 0, fy = 0;
+        const a = particles[i];
+
+        for (let j = 0; j < TOTAL; j++) {
+          if (i === j) continue;
+          const b = particles[j];
+
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
+
+          // Wrap around
+          if (dx > W / 2) dx -= W;
+          if (dx < -W / 2) dx += W;
+          if (dy > H / 2) dy -= H;
+          if (dy < -H / 2) dy += H;
+
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist > 0 && dist < MAX_RADIUS) {
+            const r = dist / MAX_RADIUS;
+            const f = force(r, rules[a.species][b.species]);
+            fx += (dx / dist) * f;
+            fy += (dy / dist) * f;
+          }
+        }
+
+        const totalForce = FORCE_SCALE * MAX_RADIUS;
+        a.vx = a.vx * (1 - FRICTION) + fx * totalForce * DT;
+        a.vy = a.vy * (1 - FRICTION) + fy * totalForce * DT;
+      }
+
+      for (let i = 0; i < TOTAL; i++) {
+        const p = particles[i];
+        p.x += p.vx * DT;
+        p.y += p.vy * DT;
+
+        // Wrap
+        if (p.x < 0) p.x += W;
+        if (p.x >= W) p.x -= W;
+        if (p.y < 0) p.y += H;
+        if (p.y >= H) p.y -= H;
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = 'rgba(10, 10, 15, 0.25)';
+      ctx.fillRect(0, 0, W, H);
+
+      for (let i = 0; i < TOTAL; i++) {
+        const p = particles[i];
+        const c = COLORS[p.species];
+
+        const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+        const alpha = Math.min(1, 0.5 + speed * 0.05);
+        const size = Math.min(3.5, 1.8 + speed * 0.02);
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${alpha})`;
+        ctx.fill();
+      }
+    }
+
+    function loop() {
+      step();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      randomRules();
+    });
+
+    document.getElementById('btn-clear').addEventListener('click', () => {
+      initParticles();
+    });
+
+    randomRules();
+    initParticles();
+    loop();
+  </script>
+</body>
+</html>

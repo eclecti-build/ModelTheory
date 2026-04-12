@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Watcher</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #1a0f14;
+            overflow: hidden;
+            font-family: sans-serif;
+            cursor: crosshair;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            filter: drop-shadow(0 0 30px rgba(255, 50, 50, 0.2)) contrast(1.1);
+        }
+        #ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #885555;
+            font-size: 12px;
+            letter-spacing: 2px;
+            pointer-events: none;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="eye"></canvas>
+    <div id="ui">SUBJECT_TRACKING: ACTIVE</div>
+    <script>
+        const canvas = document.getElementById('eye');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height, cx, cy;
+        let mouseX = 0, mouseY = 0;
+        let targetX = 0, targetY = 0;
+        let blinkPhase = 0; // 0 = open, 1 = closing, 2 = closed, 3 = opening
+        let blinkProgress = 0;
+        let nextBlinkTime = 0;
+        let time = 0;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            cx = width / 2;
+            cy = height / 2;
+            if (mouseX === 0 && mouseY === 0) {
+                mouseX = cx;
+                mouseY = cy;
+                targetX = cx;
+                targetY = cy;
+            }
+        }
+        
+        window.addEventListener('resize', resize);
+        resize();
+
+        window.addEventListener('mousemove', (e) => {
+            targetX = e.clientX;
+            targetY = e.clientY;
+        });
+        
+        // Simple noise function using stacked sines
+        function noise(x, t) {
+            return Math.sin(x * 1.5 + t) * 0.5 + Math.sin(x * 3.1 + t * 0.8) * 0.25 + Math.sin(x * 5.4 - t * 1.2) * 0.125;
+        }
+
+        function drawEye() {
+            ctx.fillStyle = '#1a0f14';
+            ctx.fillRect(0, 0, width, height);
+
+            time += 0.02;
+
+            // Interpolate mouse movement for smooth tracking
+            mouseX += (targetX - mouseX) * 0.1;
+            mouseY += (targetY - mouseY) * 0.1;
+
+            // Blink logic
+            if (Date.now() > nextBlinkTime && blinkPhase === 0) {
+                blinkPhase = 1;
+            }
+
+            if (blinkPhase === 1) { // closing
+                blinkProgress += 0.15;
+                if (blinkProgress >= 1) {
+                    blinkProgress = 1;
+                    blinkPhase = 2;
+                    setTimeout(() => blinkPhase = 3, 50);
+                }
+            } else if (blinkPhase === 3) { // opening
+                blinkProgress -= 0.1;
+                if (blinkProgress <= 0) {
+                    blinkProgress = 0;
+                    blinkPhase = 0;
+                    nextBlinkTime = Date.now() + 2000 + Math.random() * 4000;
+                }
+            }
+
+            const eyeWidth = Math.min(width * 0.6, 600);
+            const eyeHeightOpen = eyeWidth * 0.4;
+            const eyeHeight = eyeHeightOpen * (1 - blinkProgress);
+
+            // Eye tracking bounds
+            const maxLookX = eyeWidth * 0.2;
+            const maxLookY = eyeHeightOpen * 0.2;
+            
+            let lookX = (mouseX - cx) / (width / 2) * maxLookX;
+            let lookY = (mouseY - cy) / (height / 2) * maxLookY;
+            
+            // Constrain look to an ellipse
+            const lookRadius = Math.sqrt(lookX * lookX + lookY * lookY);
+            const maxRadius = Math.min(maxLookX, maxLookY);
+            if (lookRadius > maxRadius) {
+                lookX = (lookX / lookRadius) * maxRadius;
+                lookY = (lookY / lookRadius) * maxRadius;
+            }
+
+            ctx.save();
+            ctx.translate(cx, cy);
+
+            // Draw sclera (white of eye)
+            ctx.beginPath();
+            ctx.moveTo(-eyeWidth / 2, 0);
+            ctx.quadraticCurveTo(0, -eyeHeight, eyeWidth / 2, 0);
+            ctx.quadraticCurveTo(0, eyeHeight, -eyeWidth / 2, 0);
+            ctx.closePath();
+            
+            const scleraGradient = ctx.createRadialGradient(lookX, lookY, 0, 0, 0, eyeWidth / 2);
+            scleraGradient.addColorStop(0, '#f2ece4');
+            scleraGradient.addColorStop(0.7, '#d8b8b8');
+            scleraGradient.addColorStop(1, '#8a3a3a');
+            
+            ctx.fillStyle = scleraGradient;
+            ctx.fill();
+
+            // Draw blood vessels
+            ctx.save();
+            ctx.clip(); // clip to sclera
+            ctx.strokeStyle = 'rgba(200, 50, 50, 0.3)';
+            ctx.lineWidth = 1.5;
+            for(let i = 0; i < 40; i++) {
+                ctx.beginPath();
+                const angle = (i / 40) * Math.PI * 2;
+                let vx = Math.cos(angle) * (eyeWidth / 2);
+                let vy = Math.sin(angle) * (eyeHeightOpen);
+                ctx.moveTo(vx, vy);
+                
+                for(let j = 0; j < 5; j++) {
+                    vx -= Math.cos(angle) * 30 + (Math.random() - 0.5) * 20;
+                    vy -= Math.sin(angle) * 30 + (Math.random() - 0.5) * 20;
+                    ctx.lineTo(vx, vy);
+                }
+                ctx.stroke();
+            }
+            ctx.restore();
+
+            // Draw Iris
+            ctx.save();
+            ctx.clip(); // Ensure iris doesn't bleed out of sclera
+            ctx.translate(lookX, lookY);
+
+            const irisRadius = eyeHeightOpen * 0.45;
+            
+            // Iris base
+            ctx.beginPath();
+            ctx.arc(0, 0, irisRadius, 0, Math.PI * 2);
+            
+            const irisGradient = ctx.createRadialGradient(0, 0, irisRadius * 0.2, 0, 0, irisRadius);
+            irisGradient.addColorStop(0, '#8a9a5b'); // hazel green inner
+            irisGradient.addColorStop(0.7, '#5b6b3a');
+            irisGradient.addColorStop(1, '#2a3a1a'); // dark outer ring
+            
+            ctx.fillStyle = irisGradient;
+            ctx.fill();
+
+            // Iris texture (spokes)
+            ctx.lineWidth = 1;
+            for (let i = 0; i < 120; i++) {
+                const angle = (i / 120) * Math.PI * 2;
+                const n = noise(i * 0.1, time * 0.5);
+                const r1 = irisRadius * 0.2;
+                const r2 = irisRadius * (0.8 + n * 0.2);
+                
+                ctx.strokeStyle = `rgba(200, 220, 150, ${0.1 + n * 0.1})`;
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(angle) * r1, Math.sin(angle) * r1);
+                ctx.lineTo(Math.cos(angle) * r2, Math.sin(angle) * r2);
+                ctx.stroke();
+            }
+
+            // Pupil
+            const mouseSpeed = Math.sqrt(Math.pow(mouseX - targetX, 2) + Math.pow(mouseY - targetY, 2));
+            const dilation = Math.min(mouseSpeed * 0.005, 0.4);
+            const pupilRadius = irisRadius * (0.25 + dilation - blinkProgress * 0.1);
+            
+            ctx.beginPath();
+            // Organic pupil using noise
+            for (let a = 0; a < Math.PI * 2; a += 0.1) {
+                const n = noise(a * 4, time * 2);
+                const r = pupilRadius + n * 3;
+                const px = Math.cos(a) * r;
+                const py = Math.sin(a) * r;
+                if (a === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fill();
+
+            // Specular reflection (catchlight)
+            ctx.beginPath();
+            ctx.arc(-irisRadius * 0.3, -irisRadius * 0.3, irisRadius * 0.15, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+            ctx.fill();
+            
+            ctx.beginPath();
+            ctx.arc(irisRadius * 0.4, irisRadius * 0.2, irisRadius * 0.05, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.fill();
+
+            ctx.restore(); // Undo translate for iris
+
+            // Draw Eyelids / Skin fold shadows
+            ctx.lineWidth = 12;
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            
+            // Top lid shadow
+            ctx.beginPath();
+            ctx.moveTo(-eyeWidth / 2 - 10, 0);
+            ctx.quadraticCurveTo(0, -eyeHeight - 20, eyeWidth / 2 + 10, 0);
+            ctx.strokeStyle = 'rgba(20, 5, 10, 0.8)';
+            ctx.stroke();
+
+            // Bottom lid shadow
+            ctx.beginPath();
+            ctx.moveTo(-eyeWidth / 2 - 10, 0);
+            ctx.quadraticCurveTo(0, eyeHeight + 20, eyeWidth / 2 + 10, 0);
+            ctx.strokeStyle = 'rgba(20, 5, 10, 0.6)';
+            ctx.stroke();
+
+            ctx.restore(); // Undo center translation
+
+            requestAnimationFrame(drawEye);
+        }
+
+        nextBlinkTime = Date.now() + 2000;
+        drawEye();
+    </script>
+</body>
+</html>

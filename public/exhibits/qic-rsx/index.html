@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Quantum Ink</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html {
+    background-color: #06070d;
+  }
+
+  body {
+    background-color: #06070d;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+    cursor: crosshair;
+    position: relative;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #info {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(140, 160, 200, 0.5);
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    pointer-events: none;
+    user-select: none;
+    transition: opacity 2s ease;
+  }
+
+  #title-overlay {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: rgba(140, 180, 255, 0.08);
+    font-size: clamp(32px, 8vw, 100px);
+    font-weight: 100;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="title-overlay">Quantum Ink</div>
+<div id="info">move to disturb the field</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H, dpr;
+  let mouse = { x: -9999, y: -9999, active: false };
+  let particles = [];
+  let drops = [];
+  let time = 0;
+  let interacted = false;
+
+  const CONFIG = {
+    particleCount: 180,
+    connectionDist: 120,
+    mouseRadius: 160,
+    dropLifespan: 300,
+    fieldStrength: 0.3,
+    dampening: 0.97,
+    baseSpeed: 0.15,
+    colors: [
+      [80, 140, 255],
+      [140, 80, 255],
+      [60, 200, 220],
+      [180, 100, 240],
+      [100, 180, 255],
+    ]
+  };
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function rand(min, max) {
+    return Math.random() * (max - min) + min;
+  }
+
+  function pickColor() {
+    return CONFIG.colors[Math.floor(Math.random() * CONFIG.colors.length)];
+  }
+
+  class Particle {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.x = rand(0, W);
+      this.y = rand(0, H);
+      this.vx = rand(-CONFIG.baseSpeed, CONFIG.baseSpeed);
+      this.vy = rand(-CONFIG.baseSpeed, CONFIG.baseSpeed);
+      this.radius = rand(1, 2.5);
+      this.color = pickColor();
+      this.phase = rand(0, Math.PI * 2);
+      this.freq = rand(0.005, 0.02);
+      this.fieldSensitivity = rand(0.5, 1.5);
+    }
+
+    update() {
+      const noiseX = Math.sin(this.y * 0.003 + time * 0.01 + this.phase) * CONFIG.fieldStrength;
+      const noiseY = Math.cos(this.x * 0.003 + time * 0.01 + this.phase) * CONFIG.fieldStrength;
+
+      this.vx += noiseX * 0.01;
+      this.vy += noiseY * 0.01;
+
+      if (mouse.active) {
+        const dx = this.x - mouse.x;
+        const dy = this.y - mouse.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < CONFIG.mouseRadius && dist > 1) {
+          const force = (CONFIG.mouseRadius - dist) / CONFIG.mouseRadius;
+          const angle = Math.atan2(dy, dx);
+          const perpX = Math.cos(angle + Math.PI * 0.5);
+          const perpY = Math.sin(angle + Math.PI * 0.5);
+          this.vx += (dx / dist * force * 0.8 + perpX * force * 0.4) * this.fieldSensitivity;
+          this.vy += (dy / dist * force * 0.8 + perpY * force * 0.4) * this.fieldSensitivity;
+        }
+      }
+
+      this.vx *= CONFIG.dampening;
+      this.vy *= CONFIG.dampening;
+
+      this.x += this.vx;
+      this.y += this.vy;
+
+      const margin = 50;
+      if (this.x < -margin) this.x = W + margin;
+      if (this.x > W + margin) this.x = -margin;
+      if (this.y < -margin) this.y = H + margin;
+      if (this.y > H + margin) this.y = -margin;
+    }
+
+    draw() {
+      const pulse = 0.6 + 0.4 * Math.sin(time * this.freq + this.phase);
+      const [r, g, b] = this.color;
+      const alpha = 0.3 + 0.4 * pulse;
+
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+      ctx.fill();
+
+      const glowSize = this.radius * 3 * pulse;
+      const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, glowSize);
+      grad.addColorStop(0, `rgba(${r},${g},${b},${alpha * 0.3})`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, glowSize, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+  }
+
+  class InkDrop {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.life = CONFIG.dropLifespan;
+      this.maxLife = CONFIG.dropLifespan;
+      this.color = pickColor();
+      this.maxRadius = rand(30, 80);
+      this.rings = Math.floor(rand(2, 5));
+    }
+
+    update() {
+      this.life--;
+      return this.life > 0;
+    }
+
+    draw() {
+      const progress = 1 - this.life / this.maxLife;
+      const [r, g, b] = this.color;
+      const eased = 1 - Math.pow(1 - progress, 3);
+
+      for (let i = 0; i < this.rings; i++) {
+        const ringProgress = (eased + i * 0.1) % 1;
+        const radius = this.maxRadius * ringProgress;
+        const alpha = (1 - ringProgress) * 0.15 * (this.life / this.maxLife);
+
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
+        ctx.lineWidth = 1 + (1 - ringProgress) * 2;
+        ctx.stroke();
+      }
+    }
+  }
+
+  function init() {
+    resize();
+    particles = [];
+    for (let i = 0; i < CONFIG.particleCount; i++) {
+      particles.push(new Particle());
+    }
+  }
+
+  function drawConnections() {
+    const dist = CONFIG.connectionDist;
+    const distSq = dist * dist;
+
+    for (let i = 0; i < particles.length; i++) {
+      for (let j = i + 1; j < particles.length; j++) {
+        const a = particles[i];
+        const b = particles[j];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const d2 = dx * dx + dy * dy;
+
+        if (d2 < distSq) {
+          const d = Math.sqrt(d2);
+          const alpha = (1 - d / dist) * 0.12;
+          const cr = Math.round((a.color[0] + b.color[0]) / 2);
+          const cg = Math.round((a.color[1] + b.color[1]) / 2);
+          const cb = Math.round((a.color[2] + b.color[2]) / 2);
+
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = `rgba(${cr},${cg},${cb},${alpha})`;
+          ctx.lineWidth = 0.5;
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  function drawMouseField() {
+    if (!mouse.active) return;
+    const grad = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, CONFIG.mouseRadius);
+    grad.addColorStop(0, 'rgba(100, 140, 255, 0.03)');
+    grad.addColorStop(0.5, 'rgba(120, 80, 255, 0.015)');
+    grad.addColorStop(1, 'rgba(100, 140, 255, 0)');
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, CONFIG.mouseRadius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+
+  function animate() {
+    time++;
+
+    ctx.fillStyle = 'rgba(6, 7, 13, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    drawMouseField();
+    drawConnections();
+
+    for (const p of particles) {
+      p.update();
+      p.draw();
+    }
+
+    for (let i = drops.length - 1; i >= 0; i--) {
+      if (!drops[i].update()) {
+        drops.splice(i, 1);
+      } else {
+        drops[i].draw();
+      }
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+
+    if (!interacted) {
+      interacted = true;
+      info.style.opacity = '0';
+    }
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    mouse.active = false;
+  });
+
+  canvas.addEventListener('click', (e) => {
+    drops.push(new InkDrop(e.clientX, e.clientY));
+
+    for (const p of particles) {
+      const dx = p.x - e.clientX;
+      const dy = p.y - e.clientY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < CONFIG.mouseRadius * 1.5 && dist > 1) {
+        const force = (CONFIG.mouseRadius * 1.5 - dist) / (CONFIG.mouseRadius * 1.5);
+        p.vx += (dx / dist) * force * 4;
+        p.vy += (dy / dist) * force * 4;
+      }
+    }
+  });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.active = true;
+    if (!interacted) {
+      interacted = true;
+      info.style.opacity = '0';
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.active = true;
+    drops.push(new InkDrop(t.clientX, t.clientY));
+  });
+
+  canvas.addEventListener('touchend', () => {
+    mouse.active = false;
+  });
+
+  window.addEventListener('resize', () => {
+    resize();
+  });
+
+  init();
+  animate();
+})();
+</script>
+</body>
+</html>

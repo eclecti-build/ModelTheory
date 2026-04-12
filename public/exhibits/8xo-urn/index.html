@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What the Urn Holds</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #111113;
+    overflow: hidden;
+    font-family: 'IBM Plex Mono', 'Courier New', monospace;
+    cursor: crosshair;
+    user-select: none;
+  }
+
+  #stage {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #grid {
+    position: relative;
+    line-height: 1.15;
+    font-size: min(1.4vw, 14px);
+    letter-spacing: 0.05em;
+    white-space: pre;
+  }
+
+  .cell {
+    display: inline-block;
+    width: 1ch;
+    text-align: center;
+    transition: color 1.2s ease, opacity 0.8s ease;
+  }
+
+  .cell.urn {
+    color: #b8a080;
+  }
+
+  .cell.urn.cracked {
+    color: #7a6a55;
+  }
+
+  .cell.urn.eroded {
+    color: transparent;
+    opacity: 0;
+  }
+
+  .cell.poem {
+    color: transparent;
+  }
+
+  .cell.poem.revealed {
+    color: #d4c4a8;
+    transition: color 3s ease;
+  }
+
+  .cell.empty {
+    color: transparent;
+  }
+
+  .falling-char {
+    position: absolute;
+    color: #9a8a6a;
+    pointer-events: none;
+    font-family: 'IBM Plex Mono', 'Courier New', monospace;
+    will-change: transform, opacity;
+  }
+
+  #hint {
+    position: fixed;
+    bottom: 24px;
+    left: 0; right: 0;
+    text-align: center;
+    color: #555;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    opacity: 1;
+    transition: opacity 4s ease;
+    pointer-events: none;
+  }
+
+  #hint.hidden { opacity: 0; }
+
+  #progress {
+    position: fixed;
+    top: 0; left: 0;
+    height: 1px;
+    background: #7a6a55;
+    transition: width 0.3s ease;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="grid"></div>
+</div>
+<div id="progress"></div>
+<div id="hint">hover to preserve. click to erode.</div>
+
+<script>
+const COLS = 60;
+const ROWS = 50;
+
+const URN_CHARS = '░▒▓█▓▒░╬╫╪┼┤├│║╣╠╗╝╚╔╩╦'.split('');
+const CRACK_CHARS = '·:;,.\'`'.split('');
+
+const poemLines = [
+  "what the urn holds",
+  "is not ash",
+  "but the shape",
+  "of what burned",
+  "",
+  "every vessel",
+  "is a promise",
+  "to keep nothing",
+  "forever",
+  "",
+  "the crack",
+  "lets the light in",
+  "lets the dust out",
+  "",
+  "hold your hand here",
+  "feel it going",
+  "this is what",
+  "time does",
+  "",
+  "not destruction",
+  "just return",
+];
+
+function urnSDF(col, row, cols, rows) {
+  const nx = (col - cols / 2) / (cols / 2);
+  const ny = (row - rows * 0.45) / (rows * 0.5);
+
+  // Urn profile: wide belly, narrow neck, flared lip
+  let targetWidth;
+  if (ny < -0.7) {
+    // Lip (flared)
+    const t = (ny + 1) / 0.3;
+    targetWidth = 0.2 + 0.08 * (1 - t * t);
+  } else if (ny < -0.4) {
+    // Neck
+    const t = (ny + 0.55) / 0.15;
+    targetWidth = 0.15 + 0.05 * Math.cos(t * Math.PI);
+  } else if (ny < 0.5) {
+    // Belly
+    const t = (ny - 0.05) / 0.45;
+    targetWidth = 0.45 * Math.sqrt(1 - t * t * 0.7);
+  } else if (ny < 0.75) {
+    // Lower taper
+    const t = (ny - 0.5) / 0.25;
+    targetWidth = 0.35 * (1 - t * 0.6);
+  } else if (ny <= 1.0) {
+    // Base
+    const t = (ny - 0.75) / 0.25;
+    targetWidth = 0.14 + 0.06 * t;
+  } else {
+    return 999;
+  }
+
+  if (ny < -1.0 || ny > 1.0) return 999;
+
+  const dist = Math.abs(nx) - targetWidth;
+  return dist;
+}
+
+function buildGrid() {
+  const cells = [];
+
+  // Center the poem vertically within the urn
+  const poemText = [];
+  for (const line of poemLines) {
+    poemText.push(line);
+  }
+
+  // Build a map of poem characters placed inside the urn
+  const poemMap = new Map();
+  let poemRow = Math.floor(ROWS * 0.15);
+  for (const line of poemText) {
+    const startCol = Math.floor((COLS - line.length) / 2);
+    for (let c = 0; c < line.length; c++) {
+      const key = `${poemRow},${startCol + c}`;
+      poemMap.set(key, line[c]);
+    }
+    poemRow += 2;
+  }
+
+  for (let r = 0; r < ROWS; r++) {
+    const row = [];
+    for (let c = 0; c < COLS; c++) {
+      const d = urnSDF(c, r, COLS, ROWS);
+      const key = `${r},${c}`;
+
+      if (d < -0.05) {
+        // Inside the urn
+        const poemChar = poemMap.get(key);
+        if (poemChar && poemChar !== ' ') {
+          row.push({
+            type: 'poem',
+            urnChar: URN_CHARS[Math.floor(Math.random() * URN_CHARS.length)],
+            poemChar: poemChar,
+            eroded: false,
+            erosionProgress: 0,
+            erosionDelay: Math.random() * 400 + (r / ROWS) * 200,
+            revealed: false,
+            col: c,
+            row: r,
+            depth: -d,
+          });
+        } else {
+          row.push({
+            type: 'urn',
+            urnChar: URN_CHARS[Math.floor(Math.random() * URN_CHARS.length)],
+            eroded: false,
+            erosionProgress: 0,
+            erosionDelay: Math.random() * 300 + (r / ROWS) * 150,
+            col: c,
+            row: r,
+            depth: -d,
+          });
+        }
+      } else if (d < 0.08) {
+        // Edge of urn
+        row.push({
+          type: 'urn',
+          urnChar: '│',
+          eroded: false,
+          erosionProgress: 0,
+          erosionDelay: Math.random() * 200,
+          col: c,
+          row: r,
+          depth: 0.01,
+        });
+      } else {
+        row.push({
+          type: 'empty',
+          col: c,
+          row: r,
+        });
+      }
+    }
+    cells.push(row);
+  }
+
+  return cells;
+}
+
+const grid = buildGrid();
+const gridEl = document.getElementById('grid');
+const stageEl = document.getElementById('stage');
+const hintEl = document.getElementById('hint');
+const progressEl = document.getElementById('progress');
+
+// Create DOM elements
+const cellEls = [];
+for (let r = 0; r < ROWS; r++) {
+  const rowEls = [];
+  for (let c = 0; c < COLS; c++) {
+    const cell = grid[r][c];
+    const span = document.createElement('span');
+    span.className = `cell ${cell.type}`;
+
+    if (cell.type === 'urn') {
+      span.textContent = cell.urnChar;
+    } else if (cell.type === 'poem') {
+      span.textContent = cell.urnChar;
+    } else {
+      span.textContent = ' ';
+    }
+
+    rowEls.push(span);
+    gridEl.appendChild(span);
+  }
+  cellEls.push(rowEls);
+  if (r < ROWS - 1) gridEl.appendChild(document.createTextNode('\n'));
+}
+
+// Interaction state
+let mouseX = -1, mouseY = -1;
+let mouseDown = false;
+let globalErosion = 0;
+const EROSION_RATE = 0.15;
+const CLICK_BOOST = 3;
+const PRESERVE_RADIUS = 6;
+
+document.addEventListener('mousemove', (e) => {
+  const rect = gridEl.getBoundingClientRect();
+  const charW = rect.width / COLS;
+  const charH = rect.height / ROWS;
+  mouseX = Math.floor((e.clientX - rect.left) / charW);
+  mouseY = Math.floor((e.clientY - rect.top) / charH);
+});
+
+document.addEventListener('mousedown', () => { mouseDown = true; });
+document.addEventListener('mouseup', () => { mouseDown = false; });
+document.addEventListener('mouseleave', () => { mouseX = -1; mouseY = -1; });
+
+// Touch support
+document.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const touch = e.touches[0];
+  const rect = gridEl.getBoundingClientRect();
+  const charW = rect.width / COLS;
+  const charH = rect.height / ROWS;
+  mouseX = Math.floor((touch.clientX - rect.left) / charW);
+  mouseY = Math.floor((touch.clientY - rect.top) / charH);
+}, { passive: false });
+
+document.addEventListener('touchstart', (e) => {
+  mouseDown = true;
+  const touch = e.touches[0];
+  const rect = gridEl.getBoundingClientRect();
+  const charW = rect.width / COLS;
+  const charH = rect.height / ROWS;
+  mouseX = Math.floor((touch.clientX - rect.left) / charW);
+  mouseY = Math.floor((touch.clientY - rect.top) / charH);
+});
+document.addEventListener('touchend', () => { mouseDown = false; });
+
+// Falling character pool
+const fallingPool = [];
+const MAX_FALLING = 80;
+
+function spawnFalling(x, y, char) {
+  if (fallingPool.length >= MAX_FALLING) return;
+  const el = document.createElement('div');
+  el.className = 'falling-char';
+  el.textContent = char;
+  el.style.fontSize = getComputedStyle(gridEl).fontSize;
+
+  const rect = gridEl.getBoundingClientRect();
+  const charW = rect.width / COLS;
+  const charH = rect.height / ROWS;
+
+  const startX = rect.left + x * charW;
+  const startY = rect.top + y * charH;
+
+  el.style.left = startX + 'px';
+  el.style.top = startY + 'px';
+  el.style.opacity = '0.7';
+
+  stageEl.appendChild(el);
+
+  const drift = (Math.random() - 0.5) * 40;
+  const duration = 1500 + Math.random() * 2000;
+  const startTime = performance.now();
+
+  const obj = { el, startX, startY, drift, duration, startTime };
+  fallingPool.push(obj);
+}
+
+function updateFalling(now) {
+  for (let i = fallingPool.length - 1; i >= 0; i--) {
+    const f = fallingPool[i];
+    const t = (now - f.startTime) / f.duration;
+    if (t >= 1) {
+      f.el.remove();
+      fallingPool.splice(i, 1);
+      continue;
+    }
+    const ease = t * t;
+    const y = f.startY + ease * 200;
+    const x = f.startX + Math.sin(t * 4) * f.drift;
+    const opacity = 0.7 * (1 - t);
+    f.el.style.transform = `translate(${x - f.startX}px, ${y - f.startY}px)`;
+    f.el.style.opacity = opacity;
+  }
+}
+
+// Main loop
+let totalUrnCells = 0;
+let erodedCount = 0;
+
+for (let r = 0; r < ROWS; r++) {
+  for (let c = 0; c < COLS; c++) {
+    if (grid[r][c].type === 'urn' || grid[r][c].type === 'poem') {
+      totalUrnCells++;
+    }
+  }
+}
+
+let hintHidden = false;
+let frame = 0;
+
+function tick(now) {
+  frame++;
+  const rate = mouseDown ? EROSION_RATE * CLICK_BOOST : EROSION_RATE;
+  globalErosion += rate;
+
+  if (!hintHidden && globalErosion > 30) {
+    hintEl.classList.add('hidden');
+    hintHidden = true;
+  }
+
+  // Process erosion
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = grid[r][c];
+      if (cell.type === 'empty' || cell.eroded) continue;
+
+      // Check if mouse is preserving this area
+      const dx = c - mouseX;
+      const dy = r - mouseY;
+      const mouseDist = Math.sqrt(dx * dx + dy * dy);
+      const isPreserved = mouseX >= 0 && mouseDist < PRESERVE_RADIUS && !mouseDown;
+
+      if (isPreserved) {
+        cell.erosionProgress = Math.max(0, cell.erosionProgress - 0.3);
+      } else {
+        // Erosion depends on depth (shallow parts erode first) and random delay
+        const depthFactor = cell.depth ? (1 / (cell.depth + 0.5)) : 2;
+        const readiness = Math.max(0, globalErosion - cell.erosionDelay);
+        const erosionChance = readiness * depthFactor * 0.003;
+
+        if (Math.random() < erosionChance && cell.erosionProgress < 100) {
+          cell.erosionProgress += 1 + Math.random() * 2;
+        }
+      }
+
+      const el = cellEls[r][c];
+
+      if (cell.erosionProgress > 30 && cell.erosionProgress < 80) {
+        // Cracking phase
+        if (!el.classList.contains('cracked')) {
+          el.classList.add('cracked');
+          el.textContent = CRACK_CHARS[Math.floor(Math.random() * CRACK_CHARS.length)];
+        }
+      } else if (cell.erosionProgress >= 80) {
+        // Eroded
+        if (!cell.eroded) {
+          cell.eroded = true;
+          erodedCount++;
+
+          if (Math.random() < 0.3) {
+            spawnFalling(c, r, cell.urnChar);
+          }
+
+          el.classList.add('eroded');
+
+          if (cell.type === 'poem') {
+            el.textContent = cell.poemChar;
+            // Delay the reveal for a gentle appearance
+            setTimeout(() => {
+              el.classList.remove('urn');
+              el.classList.add('revealed');
+              el.style.color = '';
+              el.style.opacity = '';
+            }, 200 + Math.random() * 800);
+          } else {
+            el.textContent = ' ';
+          }
+        }
+      }
+    }
+  }
+
+  // Update progress bar
+  const pct = (erodedCount / totalUrnCells) * 100;
+  progressEl.style.width = pct + '%';
+
+  updateFalling(now);
+  requestAnimationFrame(tick);
+}
+
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

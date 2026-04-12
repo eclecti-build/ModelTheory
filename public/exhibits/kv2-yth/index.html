@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hold What You Can</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html {
+  background: #111;
+}
+body {
+  width: 100%; min-height: 100vh;
+  background: #111;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#field {
+  position: relative;
+  width: 90%;
+  max-width: 720px;
+  min-height: 60vh;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  padding: 2rem 0;
+}
+
+.glyph {
+  display: inline-block;
+  font-size: clamp(18px, 2.5vw, 26px);
+  line-height: 1.65;
+  color: #ddd;
+  transition: color 0.3s;
+  position: relative;
+  cursor: pointer;
+}
+
+.glyph.space {
+  width: 0.35em;
+}
+
+.glyph.held {
+  color: #f0e6c0;
+  text-shadow: 0 0 6px rgba(240, 220, 160, 0.4);
+}
+
+.glyph.decayed {
+  color: #444;
+}
+
+.glyph.dead {
+  color: #222;
+}
+
+.glyph.ghost {
+  color: transparent;
+  text-shadow: 0 0 8px rgba(200, 180, 140, 0.25);
+}
+
+#hud {
+  position: fixed;
+  bottom: 16px;
+  left: 0; right: 0;
+  text-align: center;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  color: #555;
+  pointer-events: none;
+  letter-spacing: 0.05em;
+}
+
+#entropy-bar {
+  position: fixed;
+  top: 0; left: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #f0e6c0, #aa4422);
+  transition: width 0.5s ease;
+  z-index: 10;
+}
+
+#title-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #111;
+  z-index: 100;
+  transition: opacity 1.5s ease;
+  cursor: pointer;
+}
+#title-overlay h1 {
+  font-family: Georgia, serif;
+  font-weight: normal;
+  font-size: clamp(22px, 4vw, 38px);
+  color: #ccc;
+  letter-spacing: 0.08em;
+  margin-bottom: 1rem;
+}
+#title-overlay p {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  color: #666;
+}
+</style>
+</head>
+<body>
+
+<div id="title-overlay">
+  <h1>hold what you can</h1>
+  <p>click to begin</p>
+</div>
+
+<div id="entropy-bar"></div>
+<div id="field"></div>
+<div id="hud">
+  <span id="held-count">0</span> held &middot;
+  <span id="entropy-pct">0</span>% lost
+</div>
+
+<script>
+const TEXTS = [
+  "I used to remember what the kitchen smelled like in winter. Something with cinnamon, maybe cloves. My mother standing at the counter with the radio on, not really listening. The window fogged from the stove. I pressed my hand to the glass and watched the print fade. That was years ago. The house is gone now. Sold to someone who painted the door red. I drove past once and didn't stop. You can't walk into a place that doesn't know you anymore.",
+  "There's a photograph somewhere of the two of us on the porch. We're laughing at something I can't recall. Your shirt is too big. The light is that golden late-afternoon kind that makes everything look like it mattered more than it did. Maybe it did matter that much. I just couldn't hold onto it. The photo is probably in a box in the closet. I don't look at it. I don't need to. The feeling is still there, folded up, getting smaller.",
+  "The dog waited by the door every afternoon at four. She didn't know about schedules or commutes. She just knew the sound of the car. When he stopped coming home she waited anyway. For weeks. Then she moved to the rug by the window and watched the street instead. Animals grieve in straight lines. No stories about it, no sense made after the fact. Just the door, and the absence, and the slow turning away."
+];
+
+const DECAY_CHARS = 'abcdefghijklmnopqrstuvwxyz.,;:\'"!? ';
+
+const text = TEXTS[Math.floor(Math.random() * TEXTS.length)];
+const field = document.getElementById('field');
+const hudHeld = document.getElementById('held-count');
+const hudEntropy = document.getElementById('entropy-pct');
+const entropyBar = document.getElementById('entropy-bar');
+const titleOverlay = document.getElementById('title-overlay');
+
+let started = false;
+let gameStart = 0;
+let glyphs = [];
+let totalOriginal = 0;
+let mouseX = -1000, mouseY = -1000;
+let mouseDown = false;
+let holdRadius = 70;
+let positionsDirty = true;
+
+titleOverlay.addEventListener('click', () => {
+  titleOverlay.style.opacity = '0';
+  gameStart = performance.now();
+  setTimeout(() => {
+    titleOverlay.style.display = 'none';
+    started = true;
+    cachePositions();
+  }, 1500);
+});
+
+function init() {
+  field.innerHTML = '';
+  glyphs = [];
+  totalOriginal = 0;
+
+  const words = text.split(' ');
+  for (let wi = 0; wi < words.length; wi++) {
+    const word = words[wi];
+    for (let ci = 0; ci < word.length; ci++) {
+      const ch = word[ci];
+      const el = document.createElement('span');
+      el.className = 'glyph';
+      el.textContent = ch;
+      field.appendChild(el);
+
+      glyphs.push({
+        el,
+        original: ch,
+        current: ch,
+        entropy: 0,
+        held: false,
+        holdStrength: 0,
+        decayRate: 0.0005 + Math.random() * 0.001,
+        ghostTimer: 0,
+        cx: 0, cy: 0
+      });
+      totalOriginal++;
+    }
+
+    if (wi < words.length - 1) {
+      const sp = document.createElement('span');
+      sp.className = 'glyph space';
+      sp.innerHTML = '&nbsp;';
+      field.appendChild(sp);
+      glyphs.push({
+        el: sp,
+        original: ' ',
+        current: ' ',
+        entropy: 0,
+        held: false,
+        holdStrength: 0,
+        decayRate: 0,
+        isSpace: true,
+        ghostTimer: 0,
+        cx: 0, cy: 0
+      });
+    }
+  }
+  positionsDirty = true;
+}
+
+function cachePositions() {
+  for (const g of glyphs) {
+    const r = g.el.getBoundingClientRect();
+    g.cx = r.left + r.width / 2;
+    g.cy = r.top + r.height / 2;
+  }
+  positionsDirty = false;
+}
+
+window.addEventListener('resize', () => { positionsDirty = true; });
+
+document.addEventListener('mousemove', e => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+document.addEventListener('mousedown', () => { mouseDown = true; });
+document.addEventListener('mouseup', () => { mouseDown = false; });
+document.addEventListener('touchstart', e => {
+  mouseDown = true;
+  const t = e.touches[0];
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  const t = e.touches[0];
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+}, { passive: true });
+document.addEventListener('touchend', () => {
+  mouseDown = false;
+  mouseX = -1000;
+  mouseY = -1000;
+});
+
+function mutateChar(original) {
+  if (original === ' ') return ' ';
+  if (Math.random() < 0.3) return DECAY_CHARS[Math.floor(Math.random() * DECAY_CHARS.length)];
+  const code = original.charCodeAt(0);
+  const shift = Math.floor(Math.random() * 5) - 2;
+  return String.fromCharCode(Math.max(33, Math.min(126, code + shift)));
+}
+
+let lastTime = 0;
+let frameSinceCache = 0;
+
+function tick(now) {
+  if (!lastTime) lastTime = now;
+  const dt = Math.min(now - lastTime, 50);
+  lastTime = now;
+
+  if (!started) {
+    requestAnimationFrame(tick);
+    return;
+  }
+
+  frameSinceCache++;
+  if (positionsDirty || frameSinceCache > 120) {
+    cachePositions();
+    frameSinceCache = 0;
+  }
+
+  let heldCount = 0;
+  let lostCount = 0;
+  const holdRadiusSq = holdRadius * holdRadius;
+
+  for (const g of glyphs) {
+    if (g.isSpace) continue;
+
+    const dx = g.cx - mouseX;
+    const dy = g.cy - mouseY;
+    const distSq = dx * dx + dy * dy;
+    const inRange = distSq < holdRadiusSq;
+
+    g.held = inRange && mouseDown;
+
+    if (g.held) {
+      g.holdStrength = Math.min(1, g.holdStrength + dt * 0.003);
+      g.entropy = Math.max(0, g.entropy - dt * 0.0008);
+    } else {
+      g.holdStrength = Math.max(0, g.holdStrength - dt * 0.001);
+      g.entropy = Math.min(1, g.entropy + g.decayRate * dt);
+    }
+
+    if (inRange && !mouseDown) {
+      const dist = Math.sqrt(distSq);
+      const factor = 1 - (dist / holdRadius);
+      g.entropy = Math.max(0, g.entropy - dt * 0.0002 * factor);
+    }
+
+    g.ghostTimer -= dt;
+
+    if (g.entropy < 0.1) {
+      g.current = g.original;
+      g.el.className = g.held ? 'glyph held' : 'glyph';
+      g.el.textContent = g.original;
+      g.el.style.color = '';
+    } else if (g.entropy < 0.5) {
+      if (Math.random() < 0.01 * dt) {
+        g.current = mutateChar(g.original);
+      }
+      g.el.textContent = g.current;
+      g.el.style.color = `hsl(30, 10%, ${Math.floor(100 - g.entropy * 120)}%)`;
+      g.el.className = 'glyph decayed';
+    } else if (g.entropy < 0.85) {
+      if (Math.random() < 0.02 * dt) {
+        g.current = mutateChar(g.current);
+      }
+      g.el.textContent = g.current;
+      g.el.className = 'glyph decayed';
+      g.el.style.color = `hsl(0, 0%, ${Math.floor(30 - g.entropy * 15)}%)`;
+
+      if (g.ghostTimer <= 0 && Math.random() < 0.001) {
+        g.ghostTimer = 150 + Math.random() * 400;
+        g.el.textContent = g.original;
+        g.el.className = 'glyph ghost';
+        g.el.style.color = '';
+      }
+    } else {
+      if (Math.random() < 0.03 * dt) {
+        g.current = DECAY_CHARS[Math.floor(Math.random() * DECAY_CHARS.length)];
+      }
+      g.el.textContent = g.current;
+      g.el.className = 'glyph dead';
+      g.el.style.color = '';
+
+      if (g.ghostTimer <= 0 && Math.random() < 0.0003) {
+        g.ghostTimer = 80 + Math.random() * 200;
+        g.el.textContent = g.original;
+        g.el.className = 'glyph ghost';
+        g.el.style.color = '';
+      }
+    }
+
+    if (g.held || g.holdStrength > 0.3) heldCount++;
+    if (g.entropy > 0.5) lostCount++;
+  }
+
+  const entropyPct = Math.round((lostCount / totalOriginal) * 100);
+  hudHeld.textContent = heldCount;
+  hudEntropy.textContent = entropyPct;
+  entropyBar.style.width = entropyPct + '%';
+
+  const elapsed = (now - gameStart) / 1000;
+  const acceleration = 1 + elapsed * 0.003;
+  for (const g of glyphs) {
+    if (!g.isSpace && !g.held) {
+      g.decayRate = (0.0005 + Math.random() * 0.0003) * acceleration;
+    }
+  }
+
+  requestAnimationFrame(tick);
+}
+
+init();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

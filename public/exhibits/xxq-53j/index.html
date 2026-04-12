@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Finite Model Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" id="app">
+      <section class="viz" aria-label="Model view">
+        <canvas id="viz" aria-label="Canvas visualization"></canvas>
+        <div class="vizHint">
+          Click a dot to toggle <span class="chip">P</span>. Drag from a dot to another to toggle <span class="chip">R</span>.
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Controls and formulas">
+        <header class="panelHeader">
+          <div>
+            <div class="title">Finite Model Lab</div>
+            <div class="subtitle">Build a tiny structure. Ask it questions. It answers in plain true or false.</div>
+          </div>
+          <div class="actions">
+            <button class="btn" id="randomBtn" type="button">Randomize</button>
+            <button class="btn" id="resetBtn" type="button">Reset</button>
+          </div>
+        </header>
+
+        <section class="card">
+          <div class="row">
+            <label class="label" for="nRange">Universe size</label>
+            <div class="rowRight">
+              <output id="nOut" for="nRange" class="mono">4</output>
+            </div>
+          </div>
+          <input id="nRange" type="range" min="2" max="8" step="1" value="4" />
+          <div class="hint">Keep it small. Quantifiers try every element.</div>
+        </section>
+
+        <section class="card">
+          <div class="row">
+            <div class="label">Predicate P</div>
+            <div class="rowRight">
+              <button class="btn small" id="clearPBtn" type="button">Clear P</button>
+            </div>
+          </div>
+          <div id="pRow" class="chips" role="group" aria-label="Toggle predicate P for each element"></div>
+        </section>
+
+        <section class="card">
+          <div class="row">
+            <div class="label">Relation R</div>
+            <div class="rowRight">
+              <button class="btn small" id="clearRBtn" type="button">Clear R</button>
+            </div>
+          </div>
+          <div id="rGridWrap" class="gridWrap" aria-label="Toggle relation R matrix"></div>
+          <div class="hint">Rows are sources. Columns are targets.</div>
+        </section>
+
+        <section class="card">
+          <div class="row">
+            <label class="label" for="formulas">Formulas (one per line)</label>
+            <div class="rowRight">
+              <button class="btn small" id="examplesBtn" type="button">Examples</button>
+            </div>
+          </div>
+          <textarea
+            id="formulas"
+            spellcheck="false"
+            class="mono"
+            rows="8"
+            placeholder="Try: forall x. exists y. R(x,y)"
+          ></textarea>
+          <div class="hint">
+            Syntax: <span class="mono">forall</span>, <span class="mono">exists</span>, <span class="mono">not</span>,
+            <span class="mono">and</span>, <span class="mono">or</span>, <span class="mono">-&gt;</span>, parentheses.
+            Atoms: <span class="mono">P(x)</span>, <span class="mono">R(x,y)</span>, <span class="mono">x=y</span>.
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="row">
+            <div class="label">Results</div>
+            <div class="rowRight">
+              <div class="mono" id="score">0/0 true</div>
+            </div>
+          </div>
+          <ol id="results" class="results" aria-live="polite"></ol>
+        </section>
+
+        <footer class="footer">
+          <div class="footerLine">
+            Everything runs in your browser. No network calls.
+          </div>
+        </footer>
+      </section>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>

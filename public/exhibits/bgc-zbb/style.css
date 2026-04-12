@@ -1,0 +1,149 @@
+:root {
+  --bg0: #060611;
+  --bg1: #070a18;
+  --fg: rgba(248, 246, 255, 0.92);
+  --muted: rgba(248, 246, 255, 0.7);
+  --glass: rgba(12, 14, 30, 0.62);
+  --glass2: rgba(12, 14, 30, 0.42);
+  --stroke: rgba(255, 255, 255, 0.14);
+  --shadow: rgba(0, 0, 0, 0.45);
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: radial-gradient(1200px 900px at 20% 10%, var(--bg1), var(--bg0));
+  color: var(--fg);
+  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto,
+    Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.stage {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+canvas#c {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hud {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  max-width: min(520px, calc(100% - 32px));
+  padding: 14px 14px 12px 14px;
+  background: linear-gradient(180deg, var(--glass), var(--glass2));
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px var(--shadow);
+  backdrop-filter: blur(10px);
+}
+
+.hud__header {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.hud__title {
+  font-family: "Fraunces", ui-serif, Georgia, Cambria, "Times New Roman", Times,
+    serif;
+  letter-spacing: 0.2px;
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1.1;
+}
+
+.hud__sub {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.hud__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.hud__row--small {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  min-height: 16px;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fg);
+  padding: 9px 10px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn:focus-visible {
+  outline: 2px solid rgba(160, 210, 255, 0.7);
+  outline-offset: 2px;
+}
+
+.hint {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  padding: 10px 12px;
+  max-width: min(340px, calc(100% - 32px));
+  color: rgba(248, 246, 255, 0.78);
+  background: rgba(12, 14, 30, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(10px);
+  font-size: 12px;
+  line-height: 1.25;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 240ms ease, transform 240ms ease;
+  pointer-events: none;
+}
+
+.hint.is-on {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (max-width: 520px) {
+  .hud {
+    left: 12px;
+    top: 12px;
+    padding: 12px;
+  }
+}

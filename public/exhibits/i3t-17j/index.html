@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Input Ocean</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #0b0b10;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        
+        #scene {
+            perspective: 1200px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+        }
+
+        #container {
+            display: grid;
+            gap: 6px;
+            transform: rotateX(55deg) rotateZ(-45deg);
+            transform-style: preserve-3d;
+            padding: 40px;
+            background: rgba(255, 255, 255, 0.01);
+            border-radius: 20px;
+            box-shadow: 0 0 100px rgba(0, 255, 200, 0.03);
+        }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 45px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.05);
+            outline: none;
+            border-radius: 2px;
+            margin: 0;
+            padding: 0;
+            --val: 50;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: hsl(calc(var(--val) * 1.5 + 160), 100%, 65%);
+            cursor: pointer;
+            box-shadow: 0 0 10px hsl(calc(var(--val) * 1.5 + 160), 100%, 65%, 0.4);
+            transition: transform 0.05s linear;
+        }
+
+        input[type=range]::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: hsl(calc(var(--val) * 1.5 + 160), 100%, 65%);
+            cursor: pointer;
+            border: none;
+            box-shadow: 0 0 10px hsl(calc(var(--val) * 1.5 + 160), 100%, 65%, 0.4);
+            transition: transform 0.05s linear;
+        }
+
+        .header {
+            position: absolute;
+            top: 30px;
+            left: 30px;
+            color: rgba(255, 255, 255, 0.7);
+            pointer-events: none;
+            font-weight: 300;
+            letter-spacing: 0.5px;
+            z-index: 10;
+        }
+
+        h1 {
+            margin: 0 0 5px 0;
+            font-size: 1.4rem;
+            color: #fff;
+        }
+
+        p {
+            margin: 0;
+            font-size: 0.95rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Input Ocean</h1>
+        <p>A fluid simulation made of 900 range sliders.</p>
+    </div>
+    
+    <div id="scene">
+        <div id="container"></div>
+    </div>
+
+    <script>
+        const cols = 30;
+        const rows = 30;
+        const container = document.getElementById('container');
+        container.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+
+        let current = Array(cols).fill(0).map(() => Array(rows).fill(50));
+        let previous = Array(cols).fill(0).map(() => Array(rows).fill(50));
+        const inputs = [];
+
+        for (let y = 0; y < rows; y++) {
+            const rowInputs = [];
+            for (let x = 0; x < cols; x++) {
+                const input = document.createElement('input');
+                input.type = 'range';
+                input.min = '0';
+                input.max = '100';
+                input.value = '50';
+                
+                const triggerRipple = (e) => {
+                    const val = parseInt(e.target.value);
+                    current[x][y] = val;
+                };
+
+                input.addEventListener('input', triggerRipple);
+                
+                input.addEventListener('mouseenter', (e) => {
+                    if (e.buttons > 0) {
+                        current[x][y] = 100;
+                    } else {
+                        current[x][y] = 85;
+                    }
+                });
+
+                container.appendChild(input);
+                rowInputs.push(input);
+            }
+            inputs.push(rowInputs);
+        }
+
+        const damping = 0.95;
+        let isSimulating = true;
+
+        function update() {
+            if (!isSimulating) return;
+
+            let next = Array(cols).fill(0).map(() => Array(rows).fill(50));
+
+            for (let x = 1; x < cols - 1; x++) {
+                for (let y = 1; y < rows - 1; y++) {
+                    next[x][y] = (
+                        current[x-1][y] + 
+                        current[x+1][y] + 
+                        current[x][y-1] + 
+                        current[x][y+1]
+                    ) / 2 - previous[x][y];
+                    
+                    next[x][y] = 50 + (next[x][y] - 50) * damping;
+                }
+            }
+
+            for (let x = 1; x < cols - 1; x++) {
+                for (let y = 1; y < rows - 1; y++) {
+                    let val = next[x][y];
+                    if (val > 100) val = 100;
+                    if (val < 0) val = 0;
+                    
+                    let intVal = Math.round(val);
+                    const el = inputs[y][x];
+                    
+                    if (Math.abs(el.value - intVal) > 0) {
+                        el.value = intVal;
+                        el.style.setProperty('--val', intVal);
+                    }
+                }
+            }
+
+            previous = current;
+            current = next;
+
+            requestAnimationFrame(update);
+        }
+
+        setInterval(() => {
+            current[3][3] = 75 + Math.sin(Date.now() / 400) * 25;
+            current[cols-4][rows-4] = 75 + Math.cos(Date.now() / 500) * 25;
+        }, 100);
+
+        setTimeout(() => {
+            const cx = Math.floor(cols/2);
+            const cy = Math.floor(rows/2);
+            current[cx][cy] = 100;
+            current[cx+1][cy] = 100;
+            current[cx][cy+1] = 100;
+            current[cx+1][cy+1] = 100;
+        }, 600);
+
+        update();
+
+        document.addEventListener('visibilitychange', () => {
+            isSimulating = document.visibilityState === 'visible';
+            if (isSimulating) update();
+        });
+    </script>
+</body>
+</html>

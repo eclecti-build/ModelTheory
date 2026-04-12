@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html { background: #0a0a12; }
+body {
+  background: #0a0a12;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+  color: #c8c8d8;
+}
+canvas { display: block; width: 100%; height: 100%; }
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  font-size: 11px;
+  opacity: 0.4;
+  pointer-events: none;
+  line-height: 1.5;
+  transition: opacity 0.6s;
+}
+#info.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move your cursor to shape the field<br>click to scatter</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H;
+  let mouse = { x: -9999, y: -9999, down: false };
+  let time = 0;
+  let hideInfoTimer;
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  canvas.addEventListener('mousemove', e => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    if (!info.classList.contains('hidden')) {
+      info.classList.add('hidden');
+    }
+  });
+  canvas.addEventListener('mouseleave', () => {
+    mouse.x = -9999;
+    mouse.y = -9999;
+  });
+  canvas.addEventListener('mousedown', () => { mouse.down = true; });
+  canvas.addEventListener('mouseup', () => { mouse.down = false; });
+  canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.down = true;
+    info.classList.add('hidden');
+  }, { passive: false });
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => {
+    mouse.down = false;
+    mouse.x = -9999;
+    mouse.y = -9999;
+  });
+
+  // Particles
+  const COUNT = 1800;
+  const particles = [];
+
+  function hslToString(h, s, l, a) {
+    return `hsla(${h},${s}%,${l}%,${a})`;
+  }
+
+  function createParticle() {
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: 0,
+      vy: 0,
+      size: 1 + Math.random() * 2,
+      hue: 200 + Math.random() * 60,
+      life: 0.3 + Math.random() * 0.7,
+      baseSpeed: 0.2 + Math.random() * 0.6,
+      phase: Math.random() * Math.PI * 2,
+      freq: 0.3 + Math.random() * 0.7,
+    };
+  }
+
+  for (let i = 0; i < COUNT; i++) {
+    particles.push(createParticle());
+  }
+
+  // Simple 2D noise approximation using layered sine waves
+  function flowX(x, y, t) {
+    return Math.sin(x * 0.003 + t * 0.4) * Math.cos(y * 0.005 + t * 0.3)
+         + Math.sin((x + y) * 0.002 + t * 0.2) * 0.5
+         + Math.cos(x * 0.008 - t * 0.15) * 0.3;
+  }
+
+  function flowY(x, y, t) {
+    return Math.cos(y * 0.004 + t * 0.35) * Math.sin(x * 0.003 - t * 0.25)
+         + Math.cos((x - y) * 0.0025 + t * 0.18) * 0.5
+         + Math.sin(y * 0.007 + t * 0.12) * 0.3;
+  }
+
+  function update(dt) {
+    time += dt;
+
+    for (let i = 0; i < COUNT; i++) {
+      const p = particles[i];
+
+      // Flow field
+      let fx = flowX(p.x, p.y, time) * p.baseSpeed;
+      let fy = flowY(p.x, p.y, time) * p.baseSpeed;
+
+      // Gentle oscillation
+      fx += Math.sin(time * p.freq + p.phase) * 0.15;
+      fy += Math.cos(time * p.freq * 0.8 + p.phase) * 0.15;
+
+      // Mouse attraction / repulsion
+      const dx = mouse.x - p.x;
+      const dy = mouse.y - p.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const radius = 200;
+
+      if (dist < radius && dist > 0) {
+        const force = (1 - dist / radius);
+        if (mouse.down) {
+          // Repel on click
+          fx -= (dx / dist) * force * 4;
+          fy -= (dy / dist) * force * 4;
+          p.hue = 340 + Math.random() * 40; // shift toward warm
+        } else {
+          // Attract gently
+          fx += (dx / dist) * force * 1.2;
+          fy += (dy / dist) * force * 1.2;
+          p.hue = 200 + (1 - force) * 60; // cool palette near cursor
+        }
+      } else {
+        // Slowly drift hue back
+        p.hue += (220 - p.hue) * 0.002;
+      }
+
+      p.vx = p.vx * 0.92 + fx * 0.08;
+      p.vy = p.vy * 0.92 + fy * 0.08;
+
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Wrap around edges with margin
+      const margin = 20;
+      if (p.x < -margin) p.x = W + margin;
+      if (p.x > W + margin) p.x = -margin;
+      if (p.y < -margin) p.y = H + margin;
+      if (p.y > H + margin) p.y = -margin;
+    }
+  }
+
+  function draw() {
+    // Fade trail
+    ctx.fillStyle = 'rgba(10, 10, 18, 0.12)';
+    ctx.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < COUNT; i++) {
+      const p = particles[i];
+      const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      const alpha = Math.min(0.9, 0.15 + speed * 0.3) * p.life;
+      const lightness = 50 + speed * 15;
+      const size = p.size * (0.8 + speed * 0.3);
+
+      ctx.fillStyle = hslToString(p.hue % 360, 60, Math.min(80, lightness), alpha);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Draw a faint connecting line to nearby particles (only some, for perf)
+      if (i % 6 === 0) {
+        for (let j = i + 1; j < Math.min(i + 12, COUNT); j++) {
+          const q = particles[j];
+          const ddx = p.x - q.x;
+          const ddy = p.y - q.y;
+          const d2 = ddx * ddx + ddy * ddy;
+          if (d2 < 3600) { // 60px
+            const lineAlpha = (1 - d2 / 3600) * 0.08;
+            ctx.strokeStyle = hslToString(p.hue % 360, 40, 60, lineAlpha);
+            ctx.lineWidth = 0.5;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(q.x, q.y);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+  }
+
+  // Render loop
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // Clear canvas fully once at start
+  ctx.fillStyle = '#0a0a12';
+  ctx.fillRect(0, 0, W, H);
+
+  requestAnimationFrame(loop);
+
+  // Hide info after 6 seconds if no interaction
+  hideInfoTimer = setTimeout(() => {
+    info.classList.add('hidden');
+  }, 6000);
+})();
+</script>
+</body>
+</html>

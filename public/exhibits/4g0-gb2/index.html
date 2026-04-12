@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Model Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="Tiny Model Lab">
+      <header class="top">
+        <div class="brand">
+          <div class="title">Tiny Model Lab</div>
+          <div class="subtitle">Build a finite structure. Check which sentences are true.</div>
+        </div>
+        <div class="controls" role="group" aria-label="Controls">
+          <label class="control">
+            <span class="label">Size</span>
+            <input id="size" type="range" min="2" max="7" step="1" value="4" />
+            <span id="sizeValue" class="value" aria-hidden="true">4</span>
+          </label>
+          <button id="clear" class="btn" type="button">Clear</button>
+          <button id="random" class="btn" type="button">Random</button>
+        </div>
+      </header>
+
+      <section class="grid">
+        <section class="panel canvasPanel" aria-label="Graph">
+          <div class="hint">
+            Click a node, then click another node to toggle an arrow.
+            Click a cell in the matrix to toggle the same arrow.
+          </div>
+          <div class="stage" id="stage" aria-label="Structure view">
+            <svg id="svg" class="svg" role="img" aria-label="Directed graph"></svg>
+          </div>
+          <div class="status" id="status" aria-live="polite"></div>
+        </section>
+
+        <section class="panel rightPanel" aria-label="Sentences and matrix">
+          <section class="block">
+            <div class="blockTitle">Sentences</div>
+            <div class="blockBody">
+              <ul id="sentences" class="sentences" aria-label="Sentence list"></ul>
+            </div>
+          </section>
+
+          <section class="block">
+            <div class="blockTitle">Matrix</div>
+            <div class="blockBody">
+              <div class="matrixWrap">
+                <table class="matrix" aria-label="Adjacency matrix">
+                  <thead id="matrixHead"></thead>
+                  <tbody id="matrixBody"></tbody>
+                </table>
+              </div>
+              <div class="matrixLegend">
+                Rows are sources. Columns are targets. Cell (i, j) toggles R(i, j).
+              </div>
+            </div>
+          </section>
+        </section>
+      </section>
+
+      <footer class="foot">
+        <div class="footLeft">
+          A model here is a set with one binary relation R. That is it.
+        </div>
+        <div class="footRight">
+          Tip: try to make a structure where exactly half the sentences turn true.
+        </div>
+      </footer>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #0a0a12;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #info {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(180, 190, 220, 0.5);
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    pointer-events: none;
+    transition: opacity 1.5s ease;
+    text-align: center;
+  }
+
+  #info.hidden {
+    opacity: 0;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move your mouse or touch to interact</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  let W, H, dpr;
+  let mouse = { x: -9999, y: -9999, active: false };
+  let particles = [];
+  let time = 0;
+  let infoTimeout;
+
+  const PARTICLE_COUNT_BASE = 180;
+  const CONNECTION_DIST = 130;
+  const MOUSE_RADIUS = 200;
+  const MOUSE_PUSH = 0.6;
+
+  const palette = [
+    [100, 140, 255],
+    [160, 100, 255],
+    [80, 200, 255],
+    [200, 120, 255],
+    [120, 220, 200],
+    [255, 160, 120],
+  ];
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.clientWidth;
+    H = canvas.clientHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function getParticleCount() {
+    const area = W * H;
+    const ref = 1920 * 1080;
+    return Math.floor(PARTICLE_COUNT_BASE * Math.sqrt(area / ref));
+  }
+
+  class Particle {
+    constructor() {
+      this.reset(true);
+    }
+
+    reset(initial) {
+      this.x = Math.random() * W;
+      this.y = Math.random() * H;
+      this.vx = (Math.random() - 0.5) * 0.4;
+      this.vy = (Math.random() - 0.5) * 0.4;
+      this.baseRadius = 1 + Math.random() * 2;
+      this.radius = this.baseRadius;
+      this.color = palette[Math.floor(Math.random() * palette.length)];
+      this.phase = Math.random() * Math.PI * 2;
+      this.pulseSpeed = 0.005 + Math.random() * 0.015;
+      this.drift = 0.02 + Math.random() * 0.04;
+      this.driftAngle = Math.random() * Math.PI * 2;
+      this.driftSpeed = 0.001 + Math.random() * 0.003;
+      if (initial) {
+        this.alpha = 0;
+        this.fadeIn = 0.005 + Math.random() * 0.01;
+      } else {
+        this.alpha = 1;
+        this.fadeIn = 0;
+      }
+    }
+
+    update() {
+      if (this.alpha < 1) {
+        this.alpha = Math.min(1, this.alpha + this.fadeIn);
+      }
+
+      this.driftAngle += this.driftSpeed;
+      this.vx += Math.cos(this.driftAngle) * this.drift * 0.05;
+      this.vy += Math.sin(this.driftAngle) * this.drift * 0.05;
+
+      this.vx *= 0.98;
+      this.vy *= 0.98;
+
+      if (mouse.active) {
+        const dx = this.x - mouse.x;
+        const dy = this.y - mouse.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < MOUSE_RADIUS && dist > 0) {
+          const force = (1 - dist / MOUSE_RADIUS) * MOUSE_PUSH;
+          this.vx += (dx / dist) * force;
+          this.vy += (dy / dist) * force;
+        }
+      }
+
+      this.x += this.vx;
+      this.y += this.vy;
+
+      const margin = 50;
+      if (this.x < -margin) this.x = W + margin;
+      if (this.x > W + margin) this.x = -margin;
+      if (this.y < -margin) this.y = H + margin;
+      if (this.y > H + margin) this.y = -margin;
+
+      this.phase += this.pulseSpeed;
+      this.radius = this.baseRadius + Math.sin(this.phase) * 0.5;
+    }
+
+    draw() {
+      const glow = this.radius * 3;
+      const [r, g, b] = this.color;
+      const a = this.alpha;
+
+      const grad = ctx.createRadialGradient(
+        this.x, this.y, 0,
+        this.x, this.y, glow
+      );
+      grad.addColorStop(0, `rgba(${r},${g},${b},${0.8 * a})`);
+      grad.addColorStop(0.3, `rgba(${r},${g},${b},${0.2 * a})`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, glow, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${r},${g},${b},${a})`;
+      ctx.fill();
+    }
+  }
+
+  function init() {
+    resize();
+    particles = [];
+    const count = getParticleCount();
+    for (let i = 0; i < count; i++) {
+      particles.push(new Particle());
+    }
+  }
+
+  function drawConnections() {
+    const len = particles.length;
+    for (let i = 0; i < len; i++) {
+      for (let j = i + 1; j < len; j++) {
+        const a = particles[i];
+        const b = particles[j];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist < CONNECTION_DIST) {
+          const t = 1 - dist / CONNECTION_DIST;
+          const alpha = t * t * 0.25 * Math.min(a.alpha, b.alpha);
+
+          const cr = Math.floor((a.color[0] + b.color[0]) / 2);
+          const cg = Math.floor((a.color[1] + b.color[1]) / 2);
+          const cb = Math.floor((a.color[2] + b.color[2]) / 2);
+
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = `rgba(${cr},${cg},${cb},${alpha})`;
+          ctx.lineWidth = t * 1.2;
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  function drawMouseGlow() {
+    if (!mouse.active) return;
+
+    const grad = ctx.createRadialGradient(
+      mouse.x, mouse.y, 0,
+      mouse.x, mouse.y, MOUSE_RADIUS * 0.6
+    );
+    grad.addColorStop(0, 'rgba(140, 160, 255, 0.04)');
+    grad.addColorStop(1, 'rgba(140, 160, 255, 0)');
+
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, MOUSE_RADIUS * 0.6, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+
+  function animate() {
+    time++;
+
+    ctx.clearRect(0, 0, W, H);
+
+    ctx.fillStyle = '#0a0a12';
+    ctx.fillRect(0, 0, W, H);
+
+    drawMouseGlow();
+    drawConnections();
+
+    for (const p of particles) {
+      p.update();
+      p.draw();
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    let x, y;
+    if (e.touches) {
+      x = e.touches[0].clientX - rect.left;
+      y = e.touches[0].clientY - rect.top;
+    } else {
+      x = e.clientX - rect.left;
+      y = e.clientY - rect.top;
+    }
+    mouse.x = x;
+    mouse.y = y;
+    mouse.active = true;
+
+    if (!infoTimeout) {
+      infoTimeout = setTimeout(() => {
+        info.classList.add('hidden');
+      }, 2000);
+    }
+  }
+
+  function onPointerLeave() {
+    mouse.active = false;
+  }
+
+  canvas.addEventListener('mousemove', onPointerMove);
+  canvas.addEventListener('mouseleave', onPointerLeave);
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    onPointerMove(e);
+  }, { passive: false });
+  canvas.addEventListener('touchend', onPointerLeave);
+
+  window.addEventListener('resize', () => {
+    resize();
+    const target = getParticleCount();
+    while (particles.length < target) particles.push(new Particle());
+    while (particles.length > target) particles.pop();
+  });
+
+  init();
+  animate();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lost Channel</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <div id="bg" aria-hidden="true">
+        <svg id="spec" viewBox="0 0 1000 600" preserveAspectRatio="none">
+          <defs>
+            <filter id="glow">
+              <feGaussianBlur stdDeviation="6" result="blur" />
+              <feColorMatrix
+                in="blur"
+                type="matrix"
+                values="
+                  1 0 0 0 0
+                  0 1 0 0 0
+                  0 0 1 0 0
+                  0 0 0 14 -6"
+                result="boost"
+              />
+              <feMerge>
+                <feMergeNode in="boost" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <linearGradient id="barGrad" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0%" stop-color="rgba(140,255,226,0.0)" />
+              <stop offset="40%" stop-color="rgba(140,255,226,0.35)" />
+              <stop offset="100%" stop-color="rgba(255,220,170,0.55)" />
+            </linearGradient>
+          </defs>
+          <rect id="wash" x="0" y="0" width="1000" height="600" />
+          <g id="bars" filter="url(#glow)"></g>
+          <g id="scan" opacity="0.7"></g>
+        </svg>
+      </div>
+
+      <section id="panel" aria-label="Radio controls">
+        <header id="top">
+          <div>
+            <div id="title">Lost Channel</div>
+            <div id="subtitle">A radio that mostly receives itself.</div>
+          </div>
+          <div id="status" aria-live="polite">
+            <span id="sPower" class="pill">off</span>
+            <span class="dot">·</span>
+            <span id="sFreq">0.0</span>
+            <span class="unit">kHz</span>
+          </div>
+        </header>
+
+        <div id="controls">
+          <button id="power" type="button">Power</button>
+          <button id="seek" type="button">Seek</button>
+          <button id="clear" type="button">Clear</button>
+
+          <div class="row">
+            <label class="lab" for="freq">Tuning</label>
+            <input id="freq" type="range" min="120" max="980" value="510" />
+          </div>
+          <div class="row">
+            <label class="lab" for="width">Width</label>
+            <input id="width" type="range" min="1" max="100" value="18" />
+          </div>
+          <div class="row">
+            <label class="lab" for="drift">Drift</label>
+            <input id="drift" type="range" min="0" max="100" value="12" />
+          </div>
+
+          <label class="check">
+            <input id="captions" type="checkbox" checked />
+            <span>Captions</span>
+          </label>
+        </div>
+
+        <div id="captionBox" aria-live="polite" aria-atomic="true">
+          <div id="caption">Press Power. Then tune slowly.</div>
+        </div>
+
+        <footer id="hint">
+          <span>Tip: press S to seek, C to clear, Space to power.</span>
+        </footer>
+      </section>
+    </main>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

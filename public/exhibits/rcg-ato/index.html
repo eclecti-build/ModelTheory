@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { background: #1a1a1a; }
+body {
+  width: 100%; min-height: 100vh; overflow: hidden;
+  background: #1a1a1a; cursor: crosshair;
+  font-family: 'Courier New', Courier, monospace;
+}
+#grid {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  display: flex; flex-wrap: wrap; align-content: flex-start;
+  line-height: 1.15; letter-spacing: 0.05em;
+  user-select: none; -webkit-user-select: none;
+}
+.cell {
+  display: inline-block;
+  text-align: center;
+  transition: opacity 0.6s ease-out, color 0.4s ease;
+}
+#info {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+  color: rgba(255,255,255,0.3); font-family: sans-serif; font-size: 12px;
+  pointer-events: none; z-index: 10; text-align: center;
+  transition: opacity 2s;
+}
+#depth-label {
+  position: fixed; top: 16px; right: 20px;
+  color: rgba(255,255,255,0.25); font-family: sans-serif; font-size: 11px;
+  pointer-events: none; z-index: 10;
+}
+</style>
+</head>
+<body>
+<div id="grid"></div>
+<div id="info">move to erode. click to rebuild. scroll to go deeper.</div>
+<div id="depth-label">stratum 0</div>
+<script>
+const gridEl = document.getElementById('grid');
+const infoEl = document.getElementById('info');
+const depthLabel = document.getElementById('depth-label');
+
+const STRATA = [
+  { chars: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&*', bg: '#1a1a1a', fg: '#8a8a7a', name: 'surface' },
+  { chars: '.:;|!~-=+<>{}[]()/', bg: '#1a1a1a', fg: '#b5654a', name: 'sediment' },
+  { chars: '░▒▓█▄▀▐▌╔╗╚╝═║╠╣╩╦', bg: '#1a1a1a', fg: '#5a8a6a', name: 'bedrock' },
+  { chars: '·∙•◦○◎●◐◑◒◓◔◕◖◗', bg: '#1a1a1a', fg: '#7a6a9a', name: 'fossils' },
+  { chars: '✦✧★☆✩✪✫✬✭✮✯✰⊹', bg: '#1a1a1a', fg: '#c4a44a', name: 'core' },
+  { chars: ' ', bg: '#1a1a1a', fg: '#1a1a1a', name: 'void' }
+];
+
+let cols, rows, cells, cellEls;
+let currentDepth = 0;
+let mouseX = -1, mouseY = -1;
+let mouseDown = false;
+let erodeRadius = 5;
+let autoErodeTimer = 0;
+let infoShown = true;
+
+function pickChar(stratum) {
+  const s = STRATA[stratum];
+  return s.chars[Math.floor(Math.random() * s.chars.length)];
+}
+
+function buildGrid() {
+  const fontSize = Math.max(10, Math.min(16, Math.floor(window.innerWidth / 80)));
+  const charW = fontSize * 0.62;
+  const charH = fontSize * 1.15;
+
+  cols = Math.floor(window.innerWidth / charW);
+  rows = Math.floor(window.innerHeight / charH);
+  const total = cols * rows;
+
+  cells = new Array(total);
+  cellEls = new Array(total);
+
+  gridEl.innerHTML = '';
+  gridEl.style.fontSize = fontSize + 'px';
+
+  const frag = document.createDocumentFragment();
+
+  for (let i = 0; i < total; i++) {
+    cells[i] = {
+      depth: 0,
+      maxDepth: STRATA.length - 1,
+      eroding: false,
+      rebuilding: false,
+    };
+
+    const span = document.createElement('span');
+    span.className = 'cell';
+    span.style.width = charW + 'px';
+    span.style.height = charH + 'px';
+    span.style.fontSize = fontSize + 'px';
+    span.style.color = STRATA[0].fg;
+    span.textContent = pickChar(0);
+    span.style.opacity = '1';
+
+    cellEls[i] = span;
+    frag.appendChild(span);
+  }
+
+  gridEl.appendChild(frag);
+}
+
+function getCellIndex(px, py) {
+  const fontSize = Math.max(10, Math.min(16, Math.floor(window.innerWidth / 80)));
+  const charW = fontSize * 0.62;
+  const charH = fontSize * 1.15;
+  const col = Math.floor(px / charW);
+  const row = Math.floor(py / charH);
+  if (col < 0 || col >= cols || row < 0 || row >= rows) return -1;
+  return row * cols + col;
+}
+
+function getNeighborIndices(centerIdx, radius) {
+  const centerRow = Math.floor(centerIdx / cols);
+  const centerCol = centerIdx % cols;
+  const indices = [];
+
+  for (let dr = -radius; dr <= radius; dr++) {
+    for (let dc = -radius; dc <= radius; dc++) {
+      const dist = Math.sqrt(dr * dr + dc * dc);
+      if (dist > radius) continue;
+      const r = centerRow + dr;
+      const c = centerCol + dc;
+      if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
+      indices.push({ idx: r * cols + c, dist });
+    }
+  }
+  return indices;
+}
+
+function erodeCell(idx, force) {
+  const cell = cells[idx];
+  if (!cell || cell.depth >= cell.maxDepth) return;
+
+  const prob = force ? 1 : 0.15;
+  if (Math.random() > prob) return;
+
+  cell.depth++;
+  const stratum = STRATA[cell.depth];
+  const el = cellEls[idx];
+
+  if (cell.depth >= STRATA.length - 1) {
+    el.style.opacity = '0';
+  } else {
+    el.textContent = pickChar(cell.depth);
+    el.style.color = stratum.fg;
+
+    const jitter = (Math.random() - 0.5) * 20;
+    el.style.color = adjustColor(stratum.fg, jitter);
+  }
+}
+
+function rebuildCell(idx) {
+  const cell = cells[idx];
+  if (!cell || cell.depth <= 0) return;
+  if (Math.random() > 0.3) return;
+
+  cell.depth--;
+  const stratum = STRATA[cell.depth];
+  const el = cellEls[idx];
+  el.style.opacity = '1';
+  el.textContent = pickChar(cell.depth);
+  el.style.color = stratum.fg;
+}
+
+function adjustColor(hex, amount) {
+  let r = parseInt(hex.slice(1, 3), 16);
+  let g = parseInt(hex.slice(3, 5), 16);
+  let b = parseInt(hex.slice(5, 7), 16);
+  r = Math.max(0, Math.min(255, r + Math.round(amount)));
+  g = Math.max(0, Math.min(255, g + Math.round(amount)));
+  b = Math.max(0, Math.min(255, b + Math.round(amount)));
+  return `rgb(${r},${g},${b})`;
+}
+
+function handleMove(x, y) {
+  if (infoShown) {
+    infoEl.style.opacity = '0';
+    infoShown = false;
+  }
+  mouseX = x;
+  mouseY = y;
+}
+
+document.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+document.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  handleMove(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+
+document.addEventListener('mousedown', () => { mouseDown = true; });
+document.addEventListener('mouseup', () => { mouseDown = false; });
+document.addEventListener('touchstart', () => { mouseDown = true; });
+document.addEventListener('touchend', () => { mouseDown = false; });
+
+document.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  erodeRadius = Math.max(2, Math.min(20, erodeRadius + (e.deltaY > 0 ? 1 : -1)));
+}, { passive: false });
+
+function tick() {
+  if (mouseX >= 0 && mouseY >= 0) {
+    const centerIdx = getCellIndex(mouseX, mouseY);
+    if (centerIdx >= 0) {
+      const neighbors = getNeighborIndices(centerIdx, erodeRadius);
+      for (const { idx, dist } of neighbors) {
+        const falloff = 1 - (dist / erodeRadius);
+        if (Math.random() < falloff * 0.5) {
+          if (mouseDown) {
+            rebuildCell(idx);
+          } else {
+            erodeCell(idx, false);
+          }
+        }
+      }
+    }
+  }
+
+  autoErodeTimer++;
+  if (autoErodeTimer % 60 === 0) {
+    for (let i = 0; i < 3; i++) {
+      const randIdx = Math.floor(Math.random() * cells.length);
+      erodeCell(randIdx, false);
+    }
+  }
+
+  let depthSum = 0;
+  let count = 0;
+  for (const c of cells) {
+    depthSum += c.depth;
+    count++;
+  }
+  const avgDepth = depthSum / count;
+  const stratumIdx = Math.min(STRATA.length - 1, Math.floor(avgDepth));
+  depthLabel.textContent = STRATA[stratumIdx].name + ' (' + (avgDepth).toFixed(2) + ')';
+
+  requestAnimationFrame(tick);
+}
+
+function init() {
+  buildGrid();
+
+  const seedCount = Math.floor(cols * rows * 0.03);
+  for (let i = 0; i < seedCount; i++) {
+    const idx = Math.floor(Math.random() * cells.length);
+    const depth = 1 + Math.floor(Math.random() * 2);
+    for (let d = 0; d < depth; d++) {
+      erodeCell(idx, true);
+    }
+  }
+
+  tick();
+}
+
+let resizeTimeout;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimeout);
+  resizeTimeout = setTimeout(init, 200);
+});
+
+init();
+</script>
+</body>
+</html>

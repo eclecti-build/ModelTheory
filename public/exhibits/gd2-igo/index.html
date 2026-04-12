@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Tiny Model Garden</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app" aria-label="The Tiny Model Garden">
+      <header class="hdr">
+        <div class="hdrLeft">
+          <h1>The tiny model garden</h1>
+          <p class="sub">
+            Click dots to paint properties. Click one dot, then another, to weave an arrow. The
+            sentence machine keeps asking questions.
+          </p>
+        </div>
+        <div class="hdrRight" role="group" aria-label="Controls">
+          <button id="newBtn" class="btn" type="button">New universe</button>
+          <button id="wipeBtn" class="btn" type="button">Wipe</button>
+          <button id="pauseBtn" class="btn" type="button" aria-pressed="false">Feed running</button>
+        </div>
+      </header>
+
+      <section class="grid" aria-label="Main">
+        <section class="left" aria-label="Universe">
+          <div class="card">
+            <div class="legend" aria-label="Legend">
+              <div class="chip"><span class="sw p"></span> P</div>
+              <div class="chip"><span class="sw q"></span> Q</div>
+              <div class="chip"><span class="sw r"></span> R</div>
+              <div class="help">
+                Click: toggle P. Shift-click: toggle Q. Click-dot then click-dot: toggle R.
+              </div>
+            </div>
+
+            <div class="vizWrap">
+              <svg id="viz" class="viz" viewBox="0 0 1000 700" role="img" aria-label="Universe graph">
+                <defs>
+                  <marker
+                    id="arrow"
+                    viewBox="0 0 10 10"
+                    refX="9.2"
+                    refY="5"
+                    markerWidth="7.5"
+                    markerHeight="7.5"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 0 L 10 5 L 0 10 z" />
+                  </marker>
+                  <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+                    <feGaussianBlur stdDeviation="4" result="b" />
+                    <feColorMatrix
+                      in="b"
+                      type="matrix"
+                      values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.9 0"
+                      result="c"
+                    />
+                    <feMerge>
+                      <feMergeNode in="c" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
+                <g id="edges" aria-hidden="true"></g>
+                <g id="nodes" aria-hidden="true"></g>
+                <g id="ui" aria-hidden="true"></g>
+              </svg>
+              <div class="status" id="status" aria-live="polite"></div>
+            </div>
+
+            <noscript>
+              <p class="noscript">This needs JavaScript.</p>
+            </noscript>
+          </div>
+        </section>
+
+        <section class="right" aria-label="Sentence machine">
+          <div class="card feedCard">
+            <div class="feedTop">
+              <div class="feedTitle">
+                <h2>Sentence machine</h2>
+                <p class="sub2">It only knows P, Q, and R. It keeps checking your universe.</p>
+              </div>
+              <div class="meter" aria-label="Truth meter">
+                <div class="meterLabel">truth</div>
+                <div class="bar">
+                  <div id="barFill" class="fill"></div>
+                </div>
+                <div id="barText" class="meterText">0%</div>
+              </div>
+            </div>
+
+            <div id="feed" class="feed" role="log" aria-label="Sentences"></div>
+
+            <div class="foot">
+              <div class="note">
+                Nothing is sent anywhere. State is saved in your browser so the garden can remember.
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

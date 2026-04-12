@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Strata</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #1a1a1a;
+    font-family: 'Courier New', monospace;
+    cursor: crosshair;
+    user-select: none;
+  }
+  canvas { display: block; position: absolute; top: 0; left: 0; }
+  #overlay {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 2;
+  }
+  #hint {
+    position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+    color: rgba(255,255,255,0.3); font-size: 13px; z-index: 3;
+    letter-spacing: 0.5px; pointer-events: none;
+    transition: opacity 2s;
+  }
+  #depth-indicator {
+    position: absolute; top: 16px; right: 20px;
+    color: rgba(255,255,255,0.2); font-size: 11px; z-index: 3;
+    pointer-events: none; text-align: right; line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<canvas id="ground"></canvas>
+<canvas id="overlay"></canvas>
+<div id="hint">click to excavate</div>
+<div id="depth-indicator"></div>
+<script>
+(() => {
+const ground = document.getElementById('ground');
+const overlay = document.getElementById('overlay');
+const gctx = ground.getContext('2d');
+const octx = overlay.getContext('2d');
+const hint = document.getElementById('hint');
+const depthEl = document.getElementById('depth-indicator');
+
+let W, H;
+const LAYERS = 12;
+const CELL = 6;
+let cols, rows;
+let grid; // each cell: { layer: current exposed layer (0 = surface) }
+let layerData; // precomputed color/pattern per layer per cell
+let totalExcavated = 0;
+let totalCells = 0;
+let hintVisible = true;
+
+// seeded random for reproducibility within a session
+let seed = Math.floor(Math.random() * 999999);
+function rng() {
+  seed = (seed * 16807 + 0) % 2147483647;
+  return (seed - 1) / 2147483646;
+}
+
+function hsl(h, s, l, a) {
+  return `hsla(${h}, ${s}%, ${l}%, ${a !== undefined ? a : 1})`;
+}
+
+const layerPalettes = [
+  // Layer 0: surface noise (grey static)
+  (col, row) => {
+    const v = rng() * 30 + 15;
+    return `rgb(${v},${v},${v})`;
+  },
+  // Layer 1: faint grid lines
+  (col, row) => {
+    const onGrid = (col % 8 === 0 || row % 8 === 0);
+    return onGrid ? hsl(0, 0, 25) : hsl(0, 0, 12);
+  },
+  // Layer 2: warm static
+  (col, row) => {
+    const v = rng();
+    return hsl(20 + v * 20, 40, 15 + v * 15);
+  },
+  // Layer 3: text fragments
+  (col, row) => {
+    const isText = rng() < 0.08;
+    if (isText) return hsl(45, 60, 65);
+    return hsl(30, 10, 10 + rng() * 8);
+  },
+  // Layer 4: cyan circuit traces
+  (col, row) => {
+    const cx = Math.floor(col / 5);
+    const cy = Math.floor(row / 5);
+    const trace = ((cx + cy) % 3 === 0) || (rng() < 0.02);
+    return trace ? hsl(185, 70, 45 + rng() * 15) : hsl(190, 20, 8);
+  },
+  // Layer 5: organic blobs (purple/magenta)
+  (col, row) => {
+    const bx = col / cols * 6.0;
+    const by = row / rows * 6.0;
+    const n = Math.sin(bx * 2.1) * Math.cos(by * 1.7) + Math.sin(bx * 0.7 + by * 1.3);
+    const v = (n + 2) / 4;
+    return hsl(280 + v * 40, 50 + v * 30, 10 + v * 35);
+  },
+  // Layer 6: amber data blocks
+  (col, row) => {
+    const blockX = Math.floor(col / 12);
+    const blockY = Math.floor(row / 12);
+    const inBlock = (col % 12 > 1 && col % 12 < 11 && row % 12 > 1 && row % 12 < 11);
+    if (!inBlock) return hsl(40, 60, 6);
+    const h = ((blockX * 7 + blockY * 13) % 30) + 30;
+    return hsl(h, 70, 20 + rng() * 30);
+  },
+  // Layer 7: deep red veins
+  (col, row) => {
+    const vein = Math.sin(col * 0.15 + row * 0.08) + Math.sin(col * 0.05 - row * 0.12);
+    const isVein = Math.abs(vein) < 0.3;
+    return isVein ? hsl(0, 70, 35 + rng() * 15) : hsl(355, 30, 6);
+  },
+  // Layer 8: green glyph field
+  (col, row) => {
+    const gx = col % 10;
+    const gy = row % 10;
+    const inGlyph = (gx >= 2 && gx <= 7 && gy >= 2 && gy <= 7);
+    if (inGlyph) {
+      const pattern = ((col + row * 3) ^ (col * 7)) % 5;
+      return pattern < 2 ? hsl(140, 70, 40 + rng() * 20) : hsl(120, 40, 10);
+    }
+    return hsl(130, 15, 5);
+  },
+  // Layer 9: white geometry on void
+  (col, row) => {
+    const cx = col - cols / 2;
+    const cy = row - rows / 2;
+    const dist = Math.sqrt(cx * cx + cy * cy);
+    const ring = Math.sin(dist * 0.12) > 0.7;
+    const spoke = Math.abs(Math.atan2(cy, cx) * 8 % 1) < 0.1;
+    if (ring || spoke) return hsl(0, 0, 80 + rng() * 20);
+    return hsl(240, 10, 3);
+  },
+  // Layer 10: iridescent shimmer
+  (col, row) => {
+    const t = (col + row) * 0.5;
+    const h = (t * 7 + col * 3) % 360;
+    return hsl(h, 60, 30 + rng() * 25);
+  },
+  // Layer 11: the bottom. Gold on black.
+  (col, row) => {
+    const cx = col - cols / 2;
+    const cy = row - rows / 2;
+    const dist = Math.sqrt(cx * cx + cy * cy);
+    const maxDist = Math.sqrt((cols/2)*(cols/2) + (rows/2)*(rows/2));
+    const t = dist / maxDist;
+    if (t < 0.15) return hsl(50, 90, 65 + rng() * 20);
+    if (t < 0.2) return hsl(45, 70, 40);
+    const v = rng();
+    return v < 0.01 ? hsl(50, 80, 50) : hsl(0, 0, 2);
+  }
+];
+
+const layerNames = [
+  'surface',
+  'grid substrate',
+  'thermal residue',
+  'text fragments',
+  'circuit traces',
+  'organic growth',
+  'data blocks',
+  'vein network',
+  'glyph field',
+  'radial geometry',
+  'chromatic layer',
+  'core'
+];
+
+function init() {
+  W = ground.width = overlay.width = window.innerWidth;
+  H = ground.height = overlay.height = window.innerHeight;
+  cols = Math.ceil(W / CELL);
+  rows = Math.ceil(H / CELL);
+  totalCells = cols * rows;
+  totalExcavated = 0;
+
+  seed = Math.floor(Math.random() * 999999);
+
+  grid = new Array(cols * rows).fill(0);
+
+  layerData = [];
+  for (let layer = 0; layer < LAYERS; layer++) {
+    const colors = new Array(cols * rows);
+    const fn = layerPalettes[layer];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        colors[r * cols + c] = fn(c, r);
+      }
+    }
+    layerData.push(colors);
+  }
+
+  drawAll();
+}
+
+function drawAll() {
+  gctx.clearRect(0, 0, W, H);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c;
+      const layer = grid[idx];
+      gctx.fillStyle = layerData[layer][idx];
+      gctx.fillRect(c * CELL, r * CELL, CELL, CELL);
+    }
+  }
+}
+
+function drawRegion(centerCol, centerRow, radius) {
+  const r1 = Math.max(0, centerRow - radius);
+  const r2 = Math.min(rows - 1, centerRow + radius);
+  const c1 = Math.max(0, centerCol - radius);
+  const c2 = Math.min(cols - 1, centerCol + radius);
+  for (let r = r1; r <= r2; r++) {
+    for (let c = c1; c <= c2; c++) {
+      const idx = r * cols + c;
+      const layer = grid[idx];
+      gctx.fillStyle = layerData[layer][idx];
+      gctx.fillRect(c * CELL, r * CELL, CELL, CELL);
+    }
+  }
+}
+
+function excavate(px, py) {
+  const col = Math.floor(px / CELL);
+  const row = Math.floor(py / CELL);
+  const brushSize = 5 + Math.floor(rng() * 4);
+  let changed = false;
+
+  for (let dr = -brushSize; dr <= brushSize; dr++) {
+    for (let dc = -brushSize; dc <= brushSize; dc++) {
+      const dist = Math.sqrt(dr * dr + dc * dc);
+      if (dist > brushSize) continue;
+
+      const falloff = 1 - (dist / brushSize);
+      if (rng() > falloff * 0.8 + 0.1) continue;
+
+      const c = col + dc;
+      const r = row + dr;
+      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+
+      const idx = r * cols + c;
+      if (grid[idx] < LAYERS - 1) {
+        grid[idx]++;
+        totalExcavated++;
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) {
+    drawRegion(col, row, brushSize + 1);
+    flashOverlay(px, py, brushSize * CELL);
+    updateDepth(col, row);
+  }
+}
+
+function flashOverlay(x, y, size) {
+  const grad = octx.createRadialGradient(x, y, 0, x, y, size);
+  grad.addColorStop(0, 'rgba(255,255,255,0.12)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  octx.fillStyle = grad;
+  octx.fillRect(x - size, y - size, size * 2, size * 2);
+
+  setTimeout(() => {
+    octx.clearRect(x - size - 1, y - size - 1, size * 2 + 2, size * 2 + 2);
+  }, 120);
+}
+
+function updateDepth(col, row) {
+  const idx = row * cols + col;
+  const currentLayer = grid[idx];
+  const pct = ((totalExcavated / (totalCells * (LAYERS - 1))) * 100).toFixed(1);
+  depthEl.innerHTML =
+    `layer: ${layerNames[currentLayer]}<br>` +
+    `depth: ${currentLayer}/${LAYERS - 1}<br>` +
+    `exposed: ${pct}%`;
+}
+
+let isDown = false;
+
+function handleStart(x, y) {
+  isDown = true;
+  if (hintVisible) {
+    hint.style.opacity = '0';
+    hintVisible = false;
+  }
+  excavate(x, y);
+}
+
+function handleMove(x, y) {
+  if (!isDown) return;
+  excavate(x, y);
+}
+
+function handleEnd() {
+  isDown = false;
+}
+
+ground.addEventListener('mousedown', e => handleStart(e.clientX, e.clientY));
+ground.addEventListener('mousemove', e => handleMove(e.clientX, e.clientY));
+window.addEventListener('mouseup', handleEnd);
+
+ground.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  handleStart(t.clientX, t.clientY);
+}, { passive: false });
+ground.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  handleMove(t.clientX, t.clientY);
+}, { passive: false });
+ground.addEventListener('touchend', e => {
+  e.preventDefault();
+  handleEnd();
+}, { passive: false });
+
+window.addEventListener('resize', init);
+init();
+})();
+</script>
+</body>
+</html>

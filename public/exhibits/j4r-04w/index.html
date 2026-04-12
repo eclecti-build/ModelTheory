@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generative Flora</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #f0f4f8;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+        }
+        #info {
+            position: absolute;
+            bottom: 24px;
+            left: 24px;
+            color: #5a6b7c;
+            pointer-events: none;
+            user-select: none;
+            opacity: 0.8;
+            font-size: 14px;
+            background: rgba(240, 244, 248, 0.7);
+            padding: 8px 12px;
+            border-radius: 6px;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">Click anywhere to plant a seed.</div>
+    <canvas id="canvas"></canvas>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let branches = [];
+        
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        
+        window.addEventListener('resize', resize);
+        
+        class Branch {
+            constructor(x, y, angle, length, depth) {
+                this.x = x;
+                this.y = y;
+                this.angle = angle;
+                this.length = length;
+                this.depth = depth;
+                this.progress = 0;
+                this.speed = Math.random() * 0.04 + 0.02;
+                this.children = [];
+                this.done = false;
+                
+                // Determine color based on depth
+                const hue = 140 + (8 - depth) * 10;
+                this.color = `hsla(${hue}, 40%, ${30 + (8 - depth) * 5}%, ${depth / 8 + 0.4})`;
+            }
+            
+            update() {
+                if (this.done) {
+                    this.children.forEach(c => c.update());
+                    return;
+                }
+                
+                this.progress += this.speed;
+                if (this.progress >= 1) {
+                    this.progress = 1;
+                    this.done = true;
+                    this.spawn();
+                }
+            }
+            
+            spawn() {
+                if (this.depth <= 0) return;
+                
+                const endX = this.x + Math.cos(this.angle) * this.length;
+                const endY = this.y + Math.sin(this.angle) * this.length;
+                
+                const numChildren = Math.floor(Math.random() * 3) + 1;
+                for (let i = 0; i < numChildren; i++) {
+                    const newAngle = this.angle + (Math.random() * 1.2 - 0.6);
+                    const newLength = this.length * (Math.random() * 0.3 + 0.55);
+                    this.children.push(new Branch(endX, endY, newAngle, newLength, this.depth - 1));
+                }
+            }
+            
+            draw() {
+                const currentLength = this.length * this.progress;
+                const endX = this.x + Math.cos(this.angle) * currentLength;
+                const endY = this.y + Math.sin(this.angle) * currentLength;
+                
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.lineTo(endX, endY);
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = Math.max(0.5, this.depth * 1.2);
+                ctx.lineCap = 'round';
+                ctx.stroke();
+                
+                // Draw leaves at the end of final branches
+                if (this.depth === 0 && this.progress >= 1) {
+                    ctx.beginPath();
+                    ctx.arc(endX, endY, 2.5, 0, Math.PI * 2);
+                    const leafHue = Math.random() > 0.8 ? Math.random() * 40 + 320 : Math.random() * 40 + 80;
+                    ctx.fillStyle = `hsla(${leafHue}, 70%, 60%, 0.8)`;
+                    ctx.fill();
+                }
+                
+                this.children.forEach(c => c.draw());
+            }
+        }
+        
+        canvas.addEventListener('click', (e) => {
+            const startLength = Math.random() * 30 + 50;
+            // Add a slight random angle to the root
+            const startAngle = -Math.PI / 2 + (Math.random() * 0.4 - 0.2);
+            branches.push(new Branch(e.clientX, e.clientY, startAngle, startLength, 8));
+        });
+        
+        function animate() {
+            // Fade effect for trails
+            ctx.fillStyle = 'rgba(240, 244, 248, 0.05)';
+            ctx.fillRect(0, 0, width, height);
+            
+            branches.forEach(b => {
+                b.update();
+                b.draw();
+            });
+            
+            requestAnimationFrame(animate);
+        }
+        
+        resize();
+        // Initial seed at the bottom center
+        setTimeout(() => {
+            branches.push(new Branch(width / 2, height, -Math.PI / 2, 70, 9));
+        }, 300);
+        
+        animate();
+    </script>
+</body>
+</html>

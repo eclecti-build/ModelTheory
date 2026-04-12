@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tidepool</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { background: #08090c; }
+body {
+  width: 100vw; height: 100vh; overflow: hidden;
+  background: #08090c;
+  cursor: none;
+  font-family: monospace;
+}
+canvas { display: block; position: absolute; top: 0; left: 0; }
+#ui {
+  position: fixed; bottom: 16px; left: 16px;
+  color: rgba(180,200,210,0.35);
+  font-size: 11px; letter-spacing: 0.5px;
+  pointer-events: none; z-index: 10;
+  line-height: 1.6;
+  user-select: none;
+}
+#cursor-ring {
+  position: fixed; pointer-events: none; z-index: 20;
+  width: 28px; height: 28px;
+  border: 1px solid rgba(180,220,255,0.3);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  transition: width 0.3s, height 0.3s, border-color 0.15s;
+}
+#cursor-ring.active {
+  width: 60px; height: 60px;
+  border-color: rgba(255,180,120,0.5);
+}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<canvas id="fg"></canvas>
+<div id="cursor-ring"></div>
+<div id="ui">
+  <div>tidepool</div>
+  <div id="count"></div>
+</div>
+<script>
+// Two-layer canvas: bg for trails/memory, fg for live particles
+const bgCanvas = document.getElementById('bg');
+const fgCanvas = document.getElementById('fg');
+const bgCtx = bgCanvas.getContext('2d');
+const fgCtx = fgCanvas.getContext('2d');
+const ring = document.getElementById('cursor-ring');
+const countEl = document.getElementById('count');
+
+let W, H;
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  // Preserve bg content on resize
+  const imgData = bgCanvas.width > 0 ? bgCtx.getImageData(0, 0, bgCanvas.width, bgCanvas.height) : null;
+  bgCanvas.width = fgCanvas.width = W;
+  bgCanvas.height = fgCanvas.height = H;
+  if (imgData) bgCtx.putImageData(imgData, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- Configuration ---
+const NUM_PARTICLES = 4000;
+const GRID_CELL = 12;
+const ATTRACT_RADIUS = 80;
+const ATTRACT_STRENGTH = 0.012;
+const REPEL_RADIUS = 4;
+const REPEL_STRENGTH = 0.15;
+const MOUSE_RADIUS = 70;
+const MOUSE_FORCE = 2.5;
+const FRICTION = 0.94;
+const WANDER = 0.08;
+const BOND_DIST = 18;
+
+// --- State ---
+let mouse = { x: -1000, y: -1000, px: -1000, py: -1000, down: false, vx: 0, vy: 0 };
+let particles = [];
+let settled = 0;
+
+// Spatial grid for neighbor lookups
+let gridCols, gridRows, grid;
+function initGrid() {
+  gridCols = Math.ceil(W / GRID_CELL);
+  gridRows = Math.ceil(H / GRID_CELL);
+  grid = new Array(gridCols * gridRows);
+}
+function clearGrid() {
+  for (let i = 0; i < grid.length; i++) grid[i] = null;
+}
+function gridKey(x, y) {
+  const c = Math.floor(x / GRID_CELL);
+  const r = Math.floor(y / GRID_CELL);
+  if (c < 0 || c >= gridCols || r < 0 || r >= gridRows) return -1;
+  return r * gridCols + c;
+}
+function insertGrid(p) {
+  const k = gridKey(p.x, p.y);
+  if (k >= 0) { p.next = grid[k]; grid[k] = p; }
+}
+
+// Color palette: deep ocean to bioluminescent
+function particleColor(seed, energy) {
+  const hues = [190, 200, 170, 160, 210, 30, 350];
+  const h = hues[seed % hues.length];
+  const s = 40 + energy * 30;
+  const l = 25 + energy * 35 + (seed % 13) * 1.5;
+  return { h, s, l };
+}
+
+function createParticle(x, y, i) {
+  return {
+    x, y,
+    vx: (Math.random() - 0.5) * 0.5,
+    vy: (Math.random() - 0.5) * 0.5,
+    seed: i,
+    energy: 0.5 + Math.random() * 0.5,
+    neighbors: 0,
+    age: 0,
+    next: null
+  };
+}
+
+function init() {
+  initGrid();
+  particles = [];
+  // Scatter particles in organic clusters
+  const clusterCount = 8 + Math.floor(Math.random() * 6);
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    const ci = i % clusterCount;
+    const cx = (W * 0.15) + (ci % 4) * (W * 0.2) + Math.random() * W * 0.1;
+    const cy = (H * 0.15) + Math.floor(ci / 4) * (H * 0.3) + Math.random() * H * 0.1;
+    const spread = 30 + Math.random() * 60;
+    const angle = Math.random() * Math.PI * 2;
+    const r = Math.random() * spread;
+    particles.push(createParticle(
+      cx + Math.cos(angle) * r,
+      cy + Math.sin(angle) * r,
+      i
+    ));
+  }
+  // Initial bg fill
+  bgCtx.fillStyle = '#08090c';
+  bgCtx.fillRect(0, 0, W, H);
+}
+
+// Mouse tracking
+document.addEventListener('mousemove', e => {
+  mouse.px = mouse.x; mouse.py = mouse.y;
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  mouse.vx = mouse.x - mouse.px;
+  mouse.vy = mouse.y - mouse.py;
+  ring.style.left = mouse.x + 'px';
+  ring.style.top = mouse.y + 'px';
+});
+document.addEventListener('mousedown', () => { mouse.down = true; ring.classList.add('active'); });
+document.addEventListener('mouseup', () => { mouse.down = false; ring.classList.remove('active'); });
+document.addEventListener('mouseleave', () => { mouse.x = -1000; mouse.y = -1000; });
+
+// Touch support
+document.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  mouse.x = t.clientX; mouse.y = t.clientY;
+  mouse.px = mouse.x; mouse.py = mouse.y;
+  mouse.down = true;
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  const t = e.touches[0];
+  mouse.px = mouse.x; mouse.py = mouse.y;
+  mouse.x = t.clientX; mouse.y = t.clientY;
+  mouse.vx = mouse.x - mouse.px;
+  mouse.vy = mouse.y - mouse.py;
+}, { passive: true });
+document.addEventListener('touchend', () => { mouse.down = false; mouse.x = -1000; });
+
+function update() {
+  clearGrid();
+  for (let i = 0; i < particles.length; i++) {
+    particles[i].next = null;
+    insertGrid(particles[i]);
+  }
+
+  const mRadius = mouse.down ? MOUSE_RADIUS * 1.8 : MOUSE_RADIUS;
+  const mForce = mouse.down ? MOUSE_FORCE * 2.2 : MOUSE_FORCE;
+  settled = 0;
+
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    p.age++;
+    p.neighbors = 0;
+
+    // Neighbor interactions via spatial grid
+    const cx = Math.floor(p.x / GRID_CELL);
+    const cy = Math.floor(p.y / GRID_CELL);
+    const searchRadius = Math.ceil(ATTRACT_RADIUS / GRID_CELL);
+
+    let ax = 0, ay = 0;
+    for (let gx = cx - searchRadius; gx <= cx + searchRadius; gx++) {
+      for (let gy = cy - searchRadius; gy <= cy + searchRadius; gy++) {
+        if (gx < 0 || gx >= gridCols || gy < 0 || gy >= gridRows) continue;
+        let q = grid[gy * gridCols + gx];
+        while (q) {
+          if (q !== p) {
+            const dx = q.x - p.x;
+            const dy = q.y - p.y;
+            const d2 = dx * dx + dy * dy;
+
+            if (d2 < ATTRACT_RADIUS * ATTRACT_RADIUS && d2 > 0.01) {
+              const d = Math.sqrt(d2);
+              const nx = dx / d;
+              const ny = dy / d;
+
+              if (d < REPEL_RADIUS) {
+                // Hard repulsion at very close range
+                const f = REPEL_STRENGTH * (1 - d / REPEL_RADIUS);
+                ax -= nx * f;
+                ay -= ny * f;
+              } else if (d < BOND_DIST) {
+                // Gentle attraction to form clusters
+                const f = ATTRACT_STRENGTH * (d - REPEL_RADIUS) / (BOND_DIST - REPEL_RADIUS);
+                ax += nx * f;
+                ay += ny * f;
+                p.neighbors++;
+              } else if (d < ATTRACT_RADIUS) {
+                // Weak long-range attraction
+                const f = ATTRACT_STRENGTH * 0.15 * (1 - (d - BOND_DIST) / (ATTRACT_RADIUS - BOND_DIST));
+                ax += nx * f;
+                ay += ny * f;
+              }
+            }
+          }
+          q = q.next;
+        }
+      }
+    }
+
+    p.vx += ax;
+    p.vy += ay;
+
+    // Mouse interaction: push particles away
+    const mdx = p.x - mouse.x;
+    const mdy = p.y - mouse.y;
+    const md2 = mdx * mdx + mdy * mdy;
+    if (md2 < mRadius * mRadius && md2 > 1) {
+      const md = Math.sqrt(md2);
+      const mf = mForce * (1 - md / mRadius);
+      p.vx += (mdx / md) * mf + mouse.vx * 0.15;
+      p.vy += (mdy / md) * mf + mouse.vy * 0.15;
+      p.energy = Math.min(1, p.energy + 0.05);
+    }
+
+    // Wander force (Brownian)
+    p.vx += (Math.random() - 0.5) * WANDER * (1 - p.neighbors * 0.05);
+    p.vy += (Math.random() - 0.5) * WANDER * (1 - p.neighbors * 0.05);
+
+    // Friction
+    p.vx *= FRICTION;
+    p.vy *= FRICTION;
+
+    p.x += p.vx;
+    p.y += p.vy;
+
+    // Soft boundary wrap
+    const margin = 20;
+    if (p.x < -margin) p.x = W + margin;
+    if (p.x > W + margin) p.x = -margin;
+    if (p.y < -margin) p.y = H + margin;
+    if (p.y > H + margin) p.y = -margin;
+
+    // Energy decay toward rest
+    p.energy *= 0.997;
+    p.energy = Math.max(0.15, p.energy);
+
+    const speed = Math.abs(p.vx) + Math.abs(p.vy);
+    if (speed < 0.3 && p.neighbors > 2) settled++;
+  }
+}
+
+let frame = 0;
+function draw() {
+  frame++;
+
+  // Slowly fade the bg canvas to create trails/memory
+  if (frame % 3 === 0) {
+    bgCtx.fillStyle = 'rgba(8, 9, 12, 0.025)';
+    bgCtx.fillRect(0, 0, W, H);
+  }
+
+  // Draw persistent faint marks on bg where clusters form
+  if (frame % 8 === 0) {
+    for (let i = 0; i < particles.length; i += 6) {
+      const p = particles[i];
+      if (p.neighbors > 4) {
+        const c = particleColor(p.seed, p.energy * 0.3);
+        bgCtx.fillStyle = `hsla(${c.h}, ${c.s}%, ${c.l * 0.4}%, 0.015)`;
+        bgCtx.beginPath();
+        bgCtx.arc(p.x, p.y, 3 + p.neighbors * 0.5, 0, Math.PI * 2);
+        bgCtx.fill();
+      }
+    }
+  }
+
+  // Clear fg for live particles
+  fgCtx.clearRect(0, 0, W, H);
+
+  // Draw bonds between close neighbors
+  fgCtx.lineWidth = 0.5;
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    if (p.neighbors < 2) continue;
+    const cx = Math.floor(p.x / GRID_CELL);
+    const cy = Math.floor(p.y / GRID_CELL);
+    for (let gx = cx - 1; gx <= cx + 1; gx++) {
+      for (let gy = cy - 1; gy <= cy + 1; gy++) {
+        if (gx < 0 || gx >= gridCols || gy < 0 || gy >= gridRows) continue;
+        let q = grid[gy * gridCols + gx];
+        while (q) {
+          if (q !== p && q.seed > p.seed) {
+            const dx = q.x - p.x;
+            const dy = q.y - p.y;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d < BOND_DIST && d > REPEL_RADIUS) {
+              const alpha = (1 - d / BOND_DIST) * 0.12 * Math.min(p.energy, q.energy);
+              const c = particleColor(p.seed, (p.energy + q.energy) * 0.5);
+              fgCtx.strokeStyle = `hsla(${c.h}, ${c.s * 0.6}%, ${c.l * 0.7}%, ${alpha})`;
+              fgCtx.beginPath();
+              fgCtx.moveTo(p.x, p.y);
+              fgCtx.lineTo(q.x, q.y);
+              fgCtx.stroke();
+            }
+          }
+          q = q.next;
+        }
+      }
+    }
+  }
+
+  // Draw particles
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    const c = particleColor(p.seed, p.energy);
+    const size = 1.0 + p.neighbors * 0.12 + p.energy * 0.6;
+    const alpha = 0.3 + p.energy * 0.5 + p.neighbors * 0.02;
+    fgCtx.fillStyle = `hsla(${c.h}, ${c.s}%, ${c.l}%, ${Math.min(0.9, alpha)})`;
+    fgCtx.beginPath();
+    fgCtx.arc(p.x, p.y, size, 0, Math.PI * 2);
+    fgCtx.fill();
+
+    // Glow for high-energy or well-connected particles
+    if (p.neighbors > 5 || p.energy > 0.7) {
+      fgCtx.fillStyle = `hsla(${c.h}, ${c.s * 1.2}%, ${c.l + 15}%, ${0.04 + p.energy * 0.06})`;
+      fgCtx.beginPath();
+      fgCtx.arc(p.x, p.y, size * 3, 0, Math.PI * 2);
+      fgCtx.fill();
+    }
+  }
+
+  // Update UI
+  if (frame % 30 === 0) {
+    const pct = Math.round(settled / particles.length * 100);
+    countEl.textContent = `${settled} settled (${pct}%)`;
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+init();
+loop();
+</script>
+</body>
+</html>

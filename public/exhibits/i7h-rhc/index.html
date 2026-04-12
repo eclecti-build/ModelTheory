@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pocket Model Finder</title>
+    <style>
+      :root {
+        --bg: #0b0f17;
+        --panel: rgba(255, 255, 255, 0.06);
+        --panel2: rgba(255, 255, 255, 0.09);
+        --stroke: rgba(255, 255, 255, 0.12);
+        --fg: rgba(245, 248, 255, 0.92);
+        --muted: rgba(245, 248, 255, 0.62);
+        --bad: #ff5a7a;
+        --ok: #7cf7c4;
+        --accent: #a78bfa;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      .app {
+        min-height: 100%;
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 14px;
+        padding: 14px;
+      }
+      .card {
+        background: linear-gradient(180deg, var(--panel), rgba(255, 255, 255, 0.03));
+        border: 1px solid var(--stroke);
+        border-radius: 16px;
+        box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
+        overflow: hidden;
+        min-width: 0;
+      }
+      header {
+        padding: 14px 14px 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+      }
+      header h1 {
+        margin: 0;
+        font-size: 14px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header h1 .hint {
+        font-size: 12px;
+        letter-spacing: 0.02em;
+        text-transform: none;
+        color: var(--muted);
+        padding: 4px 8px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.05);
+        white-space: nowrap;
+      }
+      header p {
+        margin: 8px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.35;
+      }
+      .body {
+        padding: 14px;
+        display: grid;
+        gap: 12px;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      label {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        color: rgba(245, 248, 255, 0.78);
+        font-size: 12px;
+      }
+      input[type="range"] {
+        width: 160px;
+      }
+      .chip {
+        font-family: var(--mono);
+        font-size: 12px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.05);
+        color: rgba(245, 248, 255, 0.84);
+      }
+      textarea {
+        width: 100%;
+        min-height: 150px;
+        resize: vertical;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(0, 0, 0, 0.24);
+        color: rgba(245, 248, 255, 0.93);
+        padding: 12px 12px;
+        font-family: var(--mono);
+        font-size: 13px;
+        line-height: 1.35;
+        outline: none;
+      }
+      textarea:focus {
+        border-color: rgba(167, 139, 250, 0.55);
+        box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.12);
+      }
+      button {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.06);
+        color: rgba(245, 248, 255, 0.9);
+        border-radius: 12px;
+        padding: 9px 11px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: rgba(255, 255, 255, 0.09);
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      button.primary {
+        background: rgba(124, 247, 196, 0.12);
+        border-color: rgba(124, 247, 196, 0.25);
+      }
+      button.primary:hover {
+        background: rgba(124, 247, 196, 0.16);
+      }
+      button[disabled] {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .msg {
+        font-size: 12px;
+        color: rgba(245, 248, 255, 0.7);
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .badge {
+        font-family: var(--mono);
+        font-size: 12px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.05);
+      }
+      .badge.ok {
+        border-color: rgba(124, 247, 196, 0.35);
+        color: rgba(124, 247, 196, 0.95);
+      }
+      .badge.bad {
+        border-color: rgba(255, 90, 122, 0.35);
+        color: rgba(255, 90, 122, 0.95);
+      }
+      .split {
+        display: grid;
+        grid-template-rows: auto auto 1fr;
+        gap: 12px;
+      }
+      .viz {
+        padding: 14px;
+      }
+      .viz h2 {
+        margin: 0 0 8px;
+        font-size: 13px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: rgba(245, 248, 255, 0.82);
+      }
+      .grid {
+        display: grid;
+        gap: 8px;
+      }
+      .matrix {
+        display: grid;
+        gap: 6px;
+        overflow: auto;
+        padding: 10px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(0, 0, 0, 0.2);
+      }
+      .mrow {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 24px;
+        gap: 6px;
+        align-items: center;
+      }
+      .cell {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.04);
+        display: grid;
+        place-items: center;
+        font-family: var(--mono);
+        font-size: 12px;
+        color: rgba(245, 248, 255, 0.66);
+      }
+      .cell.on {
+        background: rgba(167, 139, 250, 0.2);
+        border-color: rgba(167, 139, 250, 0.38);
+        color: rgba(245, 248, 255, 0.92);
+      }
+      .legend {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        color: rgba(245, 248, 255, 0.72);
+        font-size: 12px;
+      }
+      svg {
+        width: 100%;
+        height: min(320px, 38vh);
+        display: block;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(0, 0, 0, 0.2);
+      }
+      .small {
+        font-size: 12px;
+        color: rgba(245, 248, 255, 0.66);
+        line-height: 1.35;
+      }
+      .examples {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .examples button {
+        padding: 7px 10px;
+      }
+      .foot {
+        padding: 12px 14px;
+        border-top: 1px solid rgba(255, 255, 255, 0.09);
+        color: rgba(245, 248, 255, 0.55);
+        font-size: 12px;
+      }
+      @media (max-width: 920px) {
+        .app {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="app">
+      <section class="card">
+        <header>
+          <h1>
+            <span>Pocket Model Finder</span>
+            <span class="hint">signature: R(·,·), P(·)</span>
+          </h1>
+          <p>
+            Write a sentence. I will search small finite structures until I find a model. Domain size is 1 to 4.
+          </p>
+        </header>
+
+        <div class="body">
+          <div class="row">
+            <label>
+              Domain size
+              <input id="n" type="range" min="1" max="4" step="1" value="3" />
+              <span class="chip" id="nLabel">3</span>
+            </label>
+            <span class="chip">Variables: x y z w</span>
+            <span class="chip">Connectives: not and or -> <-></span>
+          </div>
+
+          <textarea id="src" spellcheck="false" aria-label="Formula input"></textarea>
+
+          <div class="examples" aria-label="Examples">
+            <button type="button" data-ex="0">Example: serial</button>
+            <button type="button" data-ex="1">Example: fixed point</button>
+            <button type="button" data-ex="2">Example: P is nonempty</button>
+            <button type="button" data-ex="3">Example: P is closed under R</button>
+          </div>
+
+          <div class="row">
+            <button class="primary" id="findBtn" type="button">Find a model</button>
+            <button id="nextBtn" type="button" disabled>Next model</button>
+            <button id="stopBtn" type="button" disabled>Stop</button>
+            <button id="randBtn" type="button">Random model</button>
+            <button id="clearBtn" type="button">Clear</button>
+          </div>
+
+          <div class="msg" id="msg" aria-live="polite"></div>
+          <div class="small">
+            Syntax tips: use <span class="chip">forall x. ...</span> and <span class="chip">exists y. ...</span>.
+            Predicates are <span class="chip">R(x,y)</span> and <span class="chip">P(x)</span>. Equality is
+            <span class="chip">x = y</span>.
+          </div>
+        </div>
+
+        <div class="foot">
+          This is brute force. For size 4, there are 1,048,576 structures in this signature. It still finishes, but it
+          can take a moment.
+        </div>
+      </section>
+
+      <section class="card split">
+        <header>
+          <h1>
+            <span>Model</span>
+            <span class="hint" id="sigHint">waiting</span>
+          </h1>
+          <p id="modelBlurb">When a model is found, you will see it as a graph and as a matrix.</p>
+        </header>
+
+        <div class="viz">
+          <div class="grid">
+            <div>
+              <h2>Graph view</h2>
+              <svg id="graph" viewBox="0 0 600 360" role="img" aria-label="Graph view"></svg>
+            </div>
+            <div>
+              <h2>R matrix</h2>
+              <div class="matrix" id="matrix" aria-label="Adjacency matrix"></div>
+            </div>
+            <div class="legend" id="legend"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      (() => {
+        const nEl = document.getElementById("n");
+        const nLabel = document.getElementById("nLabel");
+        const srcEl = document.getElementById("src");
+        const msgEl = document.getElementById("msg");
+        const findBtn = document.getElementById("findBtn");
+        const nextBtn = document.getElementById("nextBtn");
+        const stopBtn = document.getElementById("stopBtn");
+        const randBtn = document.getElementById("randBtn");
+        const clearBtn = document.getElementById("clearBtn");
+
+        const graphEl = document.getElementById("graph");
+        const matrixEl = document.getElementById("matrix");
+        const legendEl = document.getElementById("legend");
+        const sigHint = document.getElementById("sigHint");
+
+        const EXAMPLES = [
+          "forall x. exists y. R(x,y)",
+          "exists x. R(x,x)",
+          "exists x. P(x)",
+          "forall x. (P(x) -> exists y. (R(x,y) and P(y)))",
+        ];
+
+        srcEl.value = EXAMPLES[0];
+
+        function setMsg(kind, text, extra = "") {
+          msgEl.innerHTML = "";
+          if (text) {
+            const b = document.createElement("span");
+            b.className = "badge " + (kind === "ok" ? "ok" : kind === "bad" ? "bad" : "");
+            b.textContent = kind === "ok" ? "ok" : kind === "bad" ? "error" : "info";
+            msgEl.appendChild(b);
+            const t = document.createElement("span");
+            t.textContent = " " + text;
+            msgEl.appendChild(t);
+          }
+          if (extra) {
+            const e = document.createElement("span");
+            e.className = "chip";
+            e.textContent = extra;
+            msgEl.appendChild(e);
+          }
+        }
+
+        function clamp(v, a, b) {
+          return Math.max(a, Math.min(b, v));
+        }
+
+        // -------- Lexer --------
+        function lex(input) {
+          const s = input.replace(/\u2200/g, "forall").replace(/\u2203/g, "exists");
+          const tokens = [];
+          let i = 0;
+          const isSpace = (c) => /\s/.test(c);
+          const isAlpha = (c) => /[A-Za-z_]/.test(c);
+          const isAlnum = (c) => /[A-Za-z0-9_]/.test(c);
+
+          const push = (type, value = null) => tokens.push({ type, value, at: i });
+
+          while (i < s.length) {
+            const c = s[i];
+            if (isSpace(c)) {
+              i++;
+              continue;
+            }
+            if (c === "(" || c === ")" || c === "," || c === ".") {
+              push(c);
+              i++;
+              continue;
+            }
+            if (c === "=") {
+              push("=");
+              i++;
+              continue;
+            }
+            if (c === "-" && s[i + 1] === ">") {
+              push("->");
+              i += 2;
+              continue;
+            }
+            if (c === "<" && s.slice(i, i + 3) === "<->") {
+              push("<->");
+              i += 3;
+              continue;
+            }
+            if (isAlpha(c)) {
+              let j = i + 1;
+              while (j < s.length && isAlnum(s[j])) j++;
+              const w = s.slice(i, j);
+              const lw = w.toLowerCase();
+              if (lw === "forall" || lw === "exists" || lw === "and" || lw === "or" || lw === "not") {
+                tokens.push({ type: lw, value: lw, at: i });
+              } else {
+                tokens.push({ type: "id", value: w, at: i });
+              }
+              i = j;
+              continue;
+            }
+            throw new Error(`Unexpected character "${c}" at ${i + 1}`);
+          }
+          tokens.push({ type: "eof", value: null, at: i });
+          return tokens;
+        }
+
+        // -------- Parser (Pratt) --------
+        function parse(tokens) {
+          let p = 0;
+          const peek = () => tokens[p];
+          const take = (t) => {
+            const cur = tokens[p];
+            if (cur.type !== t) throw new Error(`Expected "${t}" at ${cur.at + 1}`);
+            p++;
+            return cur;
+          };
+
+          const PREC = {
+            "<->": 1,
+            "->": 2,
+            or: 3,
+            and: 4,
+          };
+
+          function parseAtom() {
+            const cur = peek();
+            if (cur.type === "(") {
+              take("(");
+              const e = parseExpr(0);
+              take(")");
+              return e;
+            }
+            if (cur.type === "forall" || cur.type === "exists") {
+              const q = take(cur.type).type;
+              const v = take("id").value;
+              if (!["x", "y", "z", "w"].includes(v)) throw new Error(`Only variables x y z w are allowed (got "${v}")`);
+              take(".");
+              const body = parseExpr(0);
+              return { k: "q", q, v, body };
+            }
+            if (cur.type === "not") {
+              take("not");
+              return { k: "not", a: parseExpr(PREC.and + 1) };
+            }
+            if (cur.type === "id") {
+              const name = take("id").value;
+              const next = peek();
+              if (next.type === "(") {
+                take("(");
+                const args = [];
+                if (peek().type !== ")") {
+                  args.push(take("id").value);
+                  while (peek().type === ",") {
+                    take(",");
+                    args.push(take("id").value);
+                  }
+                }
+                take(")");
+                if (name !== "R" && name !== "P") throw new Error(`Only predicates R and P are allowed (got "${name}")`);
+                if (name === "R" && args.length !== 2) throw new Error("R needs two arguments");
+                if (name === "P" && args.length !== 1) throw new Error("P needs one argument");
+                for (const a of args) {
+                  if (!["x", "y", "z", "w"].includes(a))
+                    throw new Error(`Only variables x y z w are allowed (got "${a}")`);
+                }
+                return { k: "pred", name, args };
+              }
+              if (next.type === "=") {
+                take("=");
+                const rhs = take("id").value;
+                if (!["x", "y", "z", "w"].includes(name)) {
+                  throw new Error(`Only variables x y z w are allowed (got "${name}")`);
+                }
+                if (!["x", "y", "z", "w"].includes(rhs)) {
+                  throw new Error(`Only variables x y z w are allowed (got "${rhs}")`);
+                }
+                return { k: "eq", a: name, b: rhs };
+              }
+              throw new Error(`Expected predicate call or equality after "${name}" at ${cur.at + 1}`);
+            }
+            throw new Error(`Unexpected token "${cur.type}" at ${cur.at + 1}`);
+          }
+
+          function parseExpr(minPrec) {
+            let left = parseAtom();
+            while (true) {
+              const op = peek().type;
+              const prec = PREC[op];
+              if (!prec || prec < minPrec) break;
+              take(op);
+              const right = parseExpr(op === "->" ? prec + 1 : prec + 1);
+              left = { k: "bin", op, a: left, b: right };
+            }
+            return left;
+          }
+
+          const ast = parseExpr(0);
+          if (peek().type !== "eof") throw new Error(`Unexpected token "${peek().type}" at ${peek().at + 1}`);
+          return ast;
+        }
+
+        // -------- Evaluation --------
+        function evalAst(ast, n, Rmask, Pmask, env) {
+          switch (ast.k) {
+            case "pred": {
+              if (ast.name === "P") {
+                const x = env[ast.args[0]];
+                return ((Pmask >> x) & 1) === 1;
+              }
+              const x = env[ast.args[0]];
+              const y = env[ast.args[1]];
+              const bit = x * n + y;
+              return ((Rmask >> bit) & 1) === 1;
+            }
+            case "eq":
+              return env[ast.a] === env[ast.b];
+            case "not":
+              return !evalAst(ast.a, n, Rmask, Pmask, env);
+            case "bin": {
+              const op = ast.op;
+              if (op === "and") {
+                const a = evalAst(ast.a, n, Rmask, Pmask, env);
+                return a && evalAst(ast.b, n, Rmask, Pmask, env);
+              }
+              if (op === "or") {
+                const a = evalAst(ast.a, n, Rmask, Pmask, env);
+                return a || evalAst(ast.b, n, Rmask, Pmask, env);
+              }
+              if (op === "->") {
+                const a = evalAst(ast.a, n, Rmask, Pmask, env);
+                return !a || evalAst(ast.b, n, Rmask, Pmask, env);
+              }
+              if (op === "<->") {
+                const a = evalAst(ast.a, n, Rmask, Pmask, env);
+                const b = evalAst(ast.b, n, Rmask, Pmask, env);
+                return a === b;
+              }
+              throw new Error("Unknown op");
+            }
+            case "q": {
+              const old = env[ast.v];
+              if (ast.q === "forall") {
+                for (let i = 0; i < n; i++) {
+                  env[ast.v] = i;
+                  if (!evalAst(ast.body, n, Rmask, Pmask, env)) {
+                    env[ast.v] = old;
+                    return false;
+                  }
+                }
+                env[ast.v] = old;
+                return true;
+              }
+              for (let i = 0; i < n; i++) {
+                env[ast.v] = i;
+                if (evalAst(ast.body, n, Rmask, Pmask, env)) {
+                  env[ast.v] = old;
+                  return true;
+                }
+              }
+              env[ast.v] = old;
+              return false;
+            }
+            default:
+              throw new Error("Bad AST");
+          }
+        }
+
+        function maskBits(n) {
+          return n * n + n;
+        }
+
+        function splitMask(n, packed) {
+          const rBits = n * n;
+          const rMask = packed & ((1 << rBits) - 1);
+          const pMask = packed >> rBits;
+          return { Rmask: rMask, Pmask: pMask };
+        }
+
+        // -------- Rendering --------
+        function renderModel(n, Rmask, Pmask) {
+          sigHint.textContent = `|A|=${n}`;
+
+          // Matrix
+          matrixEl.innerHTML = "";
+          for (let y = 0; y < n; y++) {
+            const row = document.createElement("div");
+            row.className = "mrow";
+            for (let x = 0; x < n; x++) {
+              const bit = x * n + y;
+              const on = ((Rmask >> bit) & 1) === 1;
+              const c = document.createElement("div");
+              c.className = "cell" + (on ? " on" : "");
+              c.title = `R(${x},${y})`;
+              c.textContent = on ? "1" : "0";
+              row.appendChild(c);
+            }
+            matrixEl.appendChild(row);
+          }
+
+          // Legend
+          const p = [];
+          for (let i = 0; i < n; i++) if (((Pmask >> i) & 1) === 1) p.push(i);
+          legendEl.innerHTML = "";
+          const a = document.createElement("span");
+          a.className = "chip";
+          a.textContent = `P = {${p.join(", ")}}`;
+          legendEl.appendChild(a);
+
+          // Graph
+          const W = 600,
+            H = 360;
+          const cx = W / 2,
+            cy = H / 2;
+          const rad = Math.min(W, H) * 0.33;
+
+          const nodes = [];
+          for (let i = 0; i < n; i++) {
+            const ang = (i / n) * Math.PI * 2 - Math.PI / 2;
+            nodes.push({ i, x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad });
+          }
+
+          const ns = "http://www.w3.org/2000/svg";
+          graphEl.innerHTML = "";
+          const defs = document.createElementNS(ns, "defs");
+          const marker = document.createElementNS(ns, "marker");
+          marker.setAttribute("id", "arrow");
+          marker.setAttribute("viewBox", "0 0 10 10");
+          marker.setAttribute("refX", "9");
+          marker.setAttribute("refY", "5");
+          marker.setAttribute("markerWidth", "6");
+          marker.setAttribute("markerHeight", "6");
+          marker.setAttribute("orient", "auto-start-reverse");
+          const path = document.createElementNS(ns, "path");
+          path.setAttribute("d", "M 0 0 L 10 5 L 0 10 z");
+          path.setAttribute("fill", "rgba(167,139,250,0.8)");
+          marker.appendChild(path);
+          defs.appendChild(marker);
+          graphEl.appendChild(defs);
+
+          for (let x = 0; x < n; x++) {
+            for (let y = 0; y < n; y++) {
+              const bit = x * n + y;
+              if (((Rmask >> bit) & 1) !== 1) continue;
+              const aN = nodes[x];
+              const bN = nodes[y];
+              const line = document.createElementNS(ns, "line");
+              line.setAttribute("x1", aN.x.toFixed(2));
+              line.setAttribute("y1", aN.y.toFixed(2));
+              line.setAttribute("x2", bN.x.toFixed(2));
+              line.setAttribute("y2", bN.y.toFixed(2));
+              line.setAttribute("stroke", "rgba(167,139,250,0.55)");
+              line.setAttribute("stroke-width", x === y ? "2.2" : "1.6");
+              line.setAttribute("marker-end", "url(#arrow)");
+              line.setAttribute("stroke-linecap", "round");
+              graphEl.appendChild(line);
+            }
+          }
+
+          for (const node of nodes) {
+            const g = document.createElementNS(ns, "g");
+            const circle = document.createElementNS(ns, "circle");
+            circle.setAttribute("cx", node.x.toFixed(2));
+            circle.setAttribute("cy", node.y.toFixed(2));
+            circle.setAttribute("r", "18");
+            const inP = ((Pmask >> node.i) & 1) === 1;
+            circle.setAttribute("fill", inP ? "rgba(124,247,196,0.18)" : "rgba(255,255,255,0.05)");
+            circle.setAttribute("stroke", inP ? "rgba(124,247,196,0.55)" : "rgba(255,255,255,0.16)");
+            circle.setAttribute("stroke-width", "1.5");
+            const text = document.createElementNS(ns, "text");
+            text.setAttribute("x", node.x.toFixed(2));
+            text.setAttribute("y", (node.y + 5).toFixed(2));
+            text.setAttribute("text-anchor", "middle");
+            text.setAttribute("font-family", "ui-monospace, Menlo, Consolas, monospace");
+            text.setAttribute("font-size", "14");
+            text.setAttribute("fill", "rgba(245,248,255,0.9)");
+            text.textContent = String(node.i);
+            g.appendChild(circle);
+            g.appendChild(text);
+            graphEl.appendChild(g);
+          }
+        }
+
+        // -------- Search loop --------
+        let searching = false;
+        let lastPacked = 0;
+        let lastN = 3;
+        let ast = null;
+        let tokens = null;
+
+        function totalStructures(n) {
+          const bits = maskBits(n);
+          return 1 << bits;
+        }
+
+        function updateNLabel() {
+          nLabel.textContent = nEl.value;
+        }
+
+        function parseCurrent() {
+          const text = srcEl.value.trim();
+          if (!text) throw new Error("Formula is empty");
+          tokens = lex(text);
+          ast = parse(tokens);
+          return ast;
+        }
+
+        function setSearching(on) {
+          searching = on;
+          findBtn.disabled = on;
+          nextBtn.disabled = on || !ast;
+          stopBtn.disabled = !on;
+        }
+
+        function findFrom(startPacked, n, wantNext = false) {
+          if (!ast) return;
+          const bits = maskBits(n);
+          const total = 1 << bits;
+          let packed = clamp(startPacked, 0, total - 1);
+          const env = { x: 0, y: 0, z: 0, w: 0 };
+
+          let tried = 0;
+          const chunk = n === 4 ? 2400 : 4200;
+
+          setSearching(true);
+          const startTime = performance.now();
+          setMsg("info", wantNext ? "Searching for another model" : "Searching", `0 / ${total}`);
+
+          function frame() {
+            if (!searching) return;
+            const t0 = performance.now();
+            let steps = 0;
+            while (packed < total && steps < chunk) {
+              const { Rmask, Pmask } = splitMask(n, packed);
+              if (evalAst(ast, n, Rmask, Pmask, env)) {
+                lastPacked = packed + 1;
+                lastN = n;
+                renderModel(n, Rmask, Pmask);
+                const dt = (performance.now() - startTime) / 1000;
+                setMsg("ok", "Model found", `time ${dt.toFixed(2)}s`);
+                setSearching(false);
+                nextBtn.disabled = false;
+                return;
+              }
+              packed++;
+              tried++;
+              steps++;
+            }
+            const dt = performance.now() - t0;
+            const pct = Math.round((packed / total) * 100);
+            setMsg("info", "Searching", `${pct}%`);
+            if (packed >= total) {
+              const dt2 = (performance.now() - startTime) / 1000;
+              setMsg("bad", "No model in this domain size", `time ${dt2.toFixed(2)}s`);
+              setSearching(false);
+              nextBtn.disabled = true;
+              return;
+            }
+            if (dt > 10) {
+              requestAnimationFrame(frame);
+            } else {
+              requestAnimationFrame(frame);
+            }
+          }
+          requestAnimationFrame(frame);
+        }
+
+        function stop() {
+          if (!searching) return;
+          searching = false;
+          setSearching(false);
+          setMsg("info", "Stopped");
+        }
+
+        function randomModel() {
+          const n = Number(nEl.value);
+          const bits = maskBits(n);
+          const total = 1 << bits;
+          const packed = Math.floor(Math.random() * total);
+          const { Rmask, Pmask } = splitMask(n, packed);
+          renderModel(n, Rmask, Pmask);
+          lastPacked = packed + 1;
+          lastN = n;
+          setMsg("info", "Random structure shown", `seed ${packed}`);
+          nextBtn.disabled = !ast;
+        }
+
+        // -------- Wiring --------
+        updateNLabel();
+        try {
+          parseCurrent();
+          setMsg("info", "Ready");
+        } catch (e) {
+          setMsg("bad", e.message);
+        }
+        randomModel();
+
+        nEl.addEventListener("input", () => {
+          updateNLabel();
+          setMsg("info", "Domain size changed");
+        });
+
+        document.querySelectorAll("button[data-ex]").forEach((b) => {
+          b.addEventListener("click", () => {
+            const idx = Number(b.getAttribute("data-ex"));
+            srcEl.value = EXAMPLES[idx] || EXAMPLES[0];
+            try {
+              parseCurrent();
+              setMsg("info", "Example loaded");
+              nextBtn.disabled = false;
+            } catch (e) {
+              setMsg("bad", e.message);
+              nextBtn.disabled = true;
+            }
+          });
+        });
+
+        srcEl.addEventListener("input", () => {
+          try {
+            parseCurrent();
+            setMsg("info", "Parsed");
+            nextBtn.disabled = false;
+          } catch (e) {
+            ast = null;
+            setMsg("bad", e.message);
+            nextBtn.disabled = true;
+          }
+        });
+
+        findBtn.addEventListener("click", () => {
+          try {
+            parseCurrent();
+          } catch (e) {
+            setMsg("bad", e.message);
+            return;
+          }
+          const n = Number(nEl.value);
+          lastPacked = 0;
+          lastN = n;
+          findFrom(0, n, false);
+        });
+
+        nextBtn.addEventListener("click", () => {
+          if (!ast) return;
+          const n = Number(nEl.value);
+          const start = n === lastN ? lastPacked : 0;
+          lastPacked = start;
+          lastN = n;
+          findFrom(start, n, true);
+        });
+
+        stopBtn.addEventListener("click", () => stop());
+
+        randBtn.addEventListener("click", () => randomModel());
+
+        clearBtn.addEventListener("click", () => {
+          srcEl.value = "";
+          ast = null;
+          tokens = null;
+          matrixEl.innerHTML = "";
+          graphEl.innerHTML = "";
+          legendEl.innerHTML = "";
+          sigHint.textContent = "waiting";
+          setMsg("info", "Cleared");
+          nextBtn.disabled = true;
+        });
+
+        window.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") stop();
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "enter") {
+            e.preventDefault();
+            findBtn.click();
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

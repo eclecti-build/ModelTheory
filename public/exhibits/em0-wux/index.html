@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Membrane</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #05050a;
+  overflow: hidden;
+  cursor: none;
+}
+canvas { display: block; width: 100%; height: 100%; }
+#info {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 180, 200, 0.35);
+  font: 11px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  letter-spacing: 0.5px;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">move to disturb / click to strike</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+const SPACING = 18;
+const DAMPING = 0.94;
+const SPRING_K = 0.12;
+const REST_SPRING = 0.03;
+const MOUSE_RADIUS = 90;
+const MOUSE_FORCE = 4.5;
+const CLICK_FORCE = 22;
+
+let gridW, gridH;
+let points = [];
+
+class Point {
+  constructor(x, y, ix, iy) {
+    this.homeX = x;
+    this.homeY = y;
+    this.x = x;
+    this.y = y;
+    this.vx = 0;
+    this.vy = 0;
+    this.ix = ix;
+    this.iy = iy;
+    this.pinned = false;
+  }
+}
+
+function init() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+
+  const marginX = SPACING;
+  const marginY = SPACING;
+  gridW = Math.floor((W - marginX * 2) / SPACING) + 1;
+  gridH = Math.floor((H - marginY * 2) / SPACING) + 1;
+  const offsetX = (W - (gridW - 1) * SPACING) / 2;
+  const offsetY = (H - (gridH - 1) * SPACING) / 2;
+
+  points = [];
+  for (let iy = 0; iy < gridH; iy++) {
+    for (let ix = 0; ix < gridW; ix++) {
+      const p = new Point(
+        offsetX + ix * SPACING,
+        offsetY + iy * SPACING,
+        ix, iy
+      );
+      if (ix === 0 || ix === gridW - 1 || iy === 0 || iy === gridH - 1) {
+        p.pinned = true;
+      }
+      points.push(p);
+    }
+  }
+}
+
+function getPoint(ix, iy) {
+  if (ix < 0 || ix >= gridW || iy < 0 || iy >= gridH) return null;
+  return points[iy * gridW + ix];
+}
+
+let mouseX = -9999, mouseY = -9999;
+let mouseDown = false;
+let prevMouseX = -9999, prevMouseY = -9999;
+
+canvas.addEventListener('mousemove', e => {
+  prevMouseX = mouseX;
+  prevMouseY = mouseY;
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  prevMouseX = mouseX;
+  prevMouseY = mouseY;
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+}, { passive: false });
+canvas.addEventListener('mousedown', () => { mouseDown = true; });
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  mouseDown = true;
+  const t = e.touches[0];
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+  prevMouseX = mouseX;
+  prevMouseY = mouseY;
+}, { passive: false });
+canvas.addEventListener('touchend', () => { mouseDown = false; });
+canvas.addEventListener('mouseleave', () => {
+  mouseX = -9999; mouseY = -9999;
+});
+
+function physics() {
+  // Mouse interaction
+  const mvx = mouseX - prevMouseX;
+  const mvy = mouseY - prevMouseY;
+
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (p.pinned) continue;
+
+    const dx = p.x - mouseX;
+    const dy = p.y - mouseY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (dist < MOUSE_RADIUS && dist > 0.1) {
+      const force = mouseDown ? CLICK_FORCE : MOUSE_FORCE;
+      const falloff = 1 - dist / MOUSE_RADIUS;
+      const strength = falloff * falloff * force;
+      p.vx += (dx / dist) * strength + mvx * falloff * 0.3;
+      p.vy += (dy / dist) * strength + mvy * falloff * 0.3;
+    }
+
+    // Spring to home
+    p.vx += (p.homeX - p.x) * REST_SPRING;
+    p.vy += (p.homeY - p.y) * REST_SPRING;
+
+    // Springs to neighbors
+    const neighbors = [
+      getPoint(p.ix - 1, p.iy),
+      getPoint(p.ix + 1, p.iy),
+      getPoint(p.ix, p.iy - 1),
+      getPoint(p.ix, p.iy + 1),
+    ];
+
+    for (const n of neighbors) {
+      if (!n) continue;
+      const ex = n.x - p.x;
+      const ey = n.y - p.y;
+      const eDist = Math.sqrt(ex * ex + ey * ey);
+      if (eDist < 0.01) continue;
+      const displacement = eDist - SPACING;
+      const fx = (ex / eDist) * displacement * SPRING_K;
+      const fy = (ey / eDist) * displacement * SPRING_K;
+      p.vx += fx;
+      p.vy += fy;
+    }
+
+    p.vx *= DAMPING;
+    p.vy *= DAMPING;
+    p.x += p.vx;
+    p.y += p.vy;
+  }
+}
+
+function colorFromTension(tension, velocity) {
+  // Resting: deep blue-violet. Tension adds warmth. Velocity adds brightness.
+  const t = Math.min(tension / 12, 1);
+  const v = Math.min(velocity / 5, 1);
+
+  const r = Math.floor(20 + t * 140 + v * 60);
+  const g = Math.floor(15 + t * 30 + v * 80);
+  const b = Math.floor(50 + (1 - t) * 60 + v * 40);
+  const a = 0.25 + t * 0.35 + v * 0.15;
+  return `rgba(${r},${g},${b},${a.toFixed(3)})`;
+}
+
+function draw() {
+  ctx.fillStyle = 'rgba(5, 5, 10, 0.45)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw triangulated mesh
+  for (let iy = 0; iy < gridH - 1; iy++) {
+    for (let ix = 0; ix < gridW - 1; ix++) {
+      const tl = getPoint(ix, iy);
+      const tr = getPoint(ix + 1, iy);
+      const bl = getPoint(ix, iy + 1);
+      const br = getPoint(ix + 1, iy + 1);
+
+      // Triangle 1: tl, tr, bl
+      drawTriangle(tl, tr, bl);
+      // Triangle 2: tr, br, bl
+      drawTriangle(tr, br, bl);
+    }
+  }
+
+  // Draw subtle vertex highlights for high-velocity points
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const vel = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    if (vel > 1.5) {
+      const alpha = Math.min((vel - 1.5) / 6, 0.6);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2 + vel * 0.5, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(220, 200, 255, ${alpha.toFixed(3)})`;
+      ctx.fill();
+    }
+  }
+
+  // Cursor glow
+  if (mouseX > 0 && mouseY > 0) {
+    const grad = ctx.createRadialGradient(mouseX, mouseY, 0, mouseX, mouseY, MOUSE_RADIUS);
+    const intensity = mouseDown ? 0.15 : 0.06;
+    grad.addColorStop(0, `rgba(200, 180, 255, ${intensity})`);
+    grad.addColorStop(1, 'rgba(200, 180, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(mouseX - MOUSE_RADIUS, mouseY - MOUSE_RADIUS, MOUSE_RADIUS * 2, MOUSE_RADIUS * 2);
+  }
+}
+
+function drawTriangle(a, b, c) {
+  const tension = triTension(a, b, c);
+  const vel = triVelocity(a, b, c);
+
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.lineTo(c.x, c.y);
+  ctx.closePath();
+
+  ctx.fillStyle = colorFromTension(tension, vel);
+  ctx.fill();
+
+  // Subtle edge lines
+  if (tension > 2) {
+    const lineAlpha = Math.min(tension / 20, 0.25);
+    ctx.strokeStyle = `rgba(140, 130, 180, ${lineAlpha.toFixed(3)})`;
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+  }
+}
+
+function triTension(a, b, c) {
+  const d1 = dist(a, b) - SPACING;
+  const d2 = dist(b, c) - SPACING;
+  const d3 = dist(a, c) - SPACING;
+  return (Math.abs(d1) + Math.abs(d2) + Math.abs(d3)) / 3;
+}
+
+function triVelocity(a, b, c) {
+  return (vel(a) + vel(b) + vel(c)) / 3;
+}
+
+function dist(a, b) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function vel(p) {
+  return Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+}
+
+function loop() {
+  physics();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', init);
+init();
+
+// Seed some initial ripples so it's not static on load
+setTimeout(() => {
+  const cx = W / 2, cy = H / 2;
+  for (const p of points) {
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 200 && d > 0.1 && !p.pinned) {
+      const falloff = 1 - d / 200;
+      p.vx += (dx / d) * falloff * 8;
+      p.vy += (dy / d) * falloff * 8;
+    }
+  }
+}, 100);
+
+// Second ripple from a corner
+setTimeout(() => {
+  const cx = W * 0.2, cy = H * 0.3;
+  for (const p of points) {
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 160 && d > 0.1 && !p.pinned) {
+      const falloff = 1 - d / 160;
+      p.vx += (dx / d) * falloff * 6;
+      p.vy += (dy / d) * falloff * 6;
+    }
+  }
+}, 600);
+
+// Fade out the info text
+setTimeout(() => {
+  const info = document.getElementById('info');
+  info.style.transition = 'opacity 3s';
+  info.style.opacity = '0';
+}, 6000);
+</script>
+</body>
+</html>

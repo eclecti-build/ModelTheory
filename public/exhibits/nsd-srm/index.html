@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anomalous Entity</title>
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <div class="noise"></div>
+    
+    <svg style="display: none;">
+        <defs>
+            <filter id="distortion">
+                <feTurbulence type="fractalNoise" baseFrequency="0.01" numOctaves="3" result="noise" id="turb" />
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="0" xChannelSelector="R" yChannelSelector="G" id="disp" />
+            </filter>
+            
+            <filter id="liquid">
+                <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="blur" />
+                <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7" result="liquid" />
+                <feBlend in="SourceGraphic" in2="liquid" />
+            </filter>
+        </defs>
+    </svg>
+
+    <div class="container" id="container">
+        <div class="entity-wrapper">
+            <h1 class="entity" id="entity">DO NOT OBSERVE.</h1>
+        </div>
+        <div class="cursor-echo" id="cursor-echo"></div>
+    </div>
+
+    <div class="log" id="log">
+        <p>System nominal.</p>
+    </div>
+
+    <script src="./script.js"></script>
+</body>
+</html>

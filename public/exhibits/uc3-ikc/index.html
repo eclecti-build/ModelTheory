@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Back-and-Forth</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="titleRow">
+          <div class="title">Back-and-Forth</div>
+          <div class="subtitle">A pebble game between two tiny worlds.</div>
+        </div>
+
+        <div class="bar">
+          <label class="ctl">
+            <span>Rounds</span>
+            <input id="rounds" type="range" min="1" max="8" value="4" />
+            <span class="mono" id="roundsLabel">4</span>
+          </label>
+
+          <label class="ctl">
+            <span>Left size</span>
+            <input id="sizeA" type="range" min="2" max="10" value="6" />
+            <span class="mono" id="sizeALabel">6</span>
+          </label>
+
+          <label class="ctl">
+            <span>Right size</span>
+            <input id="sizeB" type="range" min="2" max="10" value="6" />
+            <span class="mono" id="sizeBLabel">6</span>
+          </label>
+
+          <button class="btn" id="newWorlds" type="button">New worlds</button>
+          <button class="btn" id="newGame" type="button">Restart game</button>
+          <button class="btn" id="mode" type="button" aria-pressed="false">Edit off</button>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="boards" aria-label="Two structures">
+          <div class="board">
+            <div class="boardTop">
+              <div class="boardName">Left world</div>
+              <div class="boardHint mono" id="hintA"></div>
+            </div>
+            <canvas id="canvasA" aria-label="Left world canvas"></canvas>
+          </div>
+
+          <div class="board">
+            <div class="boardTop">
+              <div class="boardName">Right world</div>
+              <div class="boardHint mono" id="hintB"></div>
+            </div>
+            <canvas id="canvasB" aria-label="Right world canvas"></canvas>
+          </div>
+        </section>
+
+        <aside class="side">
+          <div class="card">
+            <div class="cardTitle">How to play</div>
+            <div class="text">
+              In play mode, you are Spoiler. Each round, click a node in either world.
+              The computer replies in the other world.
+              If the pebbles stop matching the pattern of colors and edges, Spoiler wins.
+              If you survive all rounds, Duplicator wins.
+            </div>
+            <div class="text">
+              In edit mode, click a node to toggle <span class="mono">P</span>.
+              Drag between nodes to toggle <span class="mono">R</span>.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="cardTitle">Status</div>
+            <div class="statusRow">
+              <div class="pill" id="statusPill">Loading</div>
+              <div class="mono" id="roundPill"></div>
+            </div>
+            <pre class="log mono" id="log" aria-label="Move log"></pre>
+          </div>
+
+          <div class="card">
+            <div class="cardTitle">What matches</div>
+            <div class="text">
+              A pebble map must respect <span class="mono">P(x)</span> and <span class="mono">R(x,y)</span>.
+              That is it. It is a tiny version of back-and-forth.
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
+

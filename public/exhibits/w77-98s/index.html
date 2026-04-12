@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Quotient Machine</title>
+    <meta
+      name="description"
+      content="Make a set, paint a partition, and watch the quotient appear."
+    />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <main class="app" aria-label="Quotient Machine">
+      <header class="top">
+        <div class="top__title">
+          <h1>Quotient Machine</h1>
+          <p class="lede">
+            Click to add points. Assign colors to group them. The right side is the quotient set.
+          </p>
+        </div>
+        <div class="top__stats" aria-live="polite">
+          <div class="stat">
+            <div class="stat__k">Elements</div>
+            <div class="stat__v" id="statElements">0</div>
+          </div>
+          <div class="stat">
+            <div class="stat__k">Classes</div>
+            <div class="stat__v" id="statClasses">0</div>
+          </div>
+          <div class="stat">
+            <div class="stat__k">Largest class</div>
+            <div class="stat__v" id="statLargest">0</div>
+          </div>
+        </div>
+      </header>
+
+      <section class="layout">
+        <aside class="panel" aria-label="Controls">
+          <div class="panel__block">
+            <h2>Tools</h2>
+            <div class="buttons">
+              <button class="btn" id="btnMode" type="button">
+                Mode: drag
+              </button>
+              <button class="btn" id="btnResetView" type="button">
+                Center view
+              </button>
+              <button class="btn btn--danger" id="btnClear" type="button">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div class="panel__block">
+            <h2>Colors</h2>
+            <p class="hint">
+              In paint mode, click a point to set its class color. Shift-click a point to delete it.
+            </p>
+            <div class="palette" id="palette" role="list"></div>
+          </div>
+
+          <div class="panel__block">
+            <h2>Quick start</h2>
+            <ul class="list">
+              <li><b>Click</b> empty space to add a point.</li>
+              <li><b>Drag</b> points in drag mode.</li>
+              <li><b>Paint</b> points in paint mode.</li>
+              <li><b>Scroll</b> to zoom. <b>Drag</b> the background to pan.</li>
+            </ul>
+            <div class="buttons buttons--row">
+              <button class="btn" id="btnRandom" type="button">
+                Random
+              </button>
+              <button class="btn" id="btnShuffleColors" type="button">
+                Shuffle colors
+              </button>
+            </div>
+          </div>
+
+          <div class="panel__block">
+            <h2>What you are seeing</h2>
+            <p class="hint">
+              Left is a finite set <span class="mono">X</span>. A color is a partition of
+              <span class="mono">X</span>. Each color becomes one point in the quotient set
+              <span class="mono">X/∼</span>.
+            </p>
+            <p class="hint">
+              The thin lines are the projection map. Uncolored points go to the unknown class.
+            </p>
+          </div>
+
+          <footer class="panel__footer">
+            <div class="small">
+              Saves locally in this browser. No network needed.
+            </div>
+          </footer>
+        </aside>
+
+        <section class="stage" aria-label="Canvas stage">
+          <div class="stage__bar" aria-hidden="true">
+            <div class="pill">Left: set</div>
+            <div class="pill">Right: quotient</div>
+          </div>
+          <div class="canvasWrap">
+            <canvas id="scene" aria-label="Interactive canvas"></canvas>
+          </div>
+          <div class="stage__note" id="stageNote" aria-live="polite"></div>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

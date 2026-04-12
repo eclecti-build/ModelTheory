@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What the Wind Reads</title>
+<style>
+  html, body {
+    margin: 0; padding: 0;
+    width: 100%; height: 100%;
+    background: #1a1714;
+    overflow: hidden;
+    cursor: none;
+  }
+
+  #field {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 5vh 5vw;
+  }
+
+  .line {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: center;
+    line-height: 1;
+    white-space: pre;
+  }
+
+  .ch {
+    display: inline-block;
+    font-family: 'Georgia', 'Times New Roman', serif;
+    font-size: clamp(11px, 1.6vw, 18px);
+    color: #c4b69c;
+    transition: opacity 1.8s ease-out, transform 2.5s ease-out, filter 1.5s ease-out;
+    will-change: opacity, transform;
+    letter-spacing: 0.04em;
+    padding: 0.12em 0;
+  }
+
+  .ch.touched {
+    opacity: 0 !important;
+    transform: translateY(-8px) scale(0.7);
+    filter: blur(2px);
+  }
+
+  .ch.fading {
+    opacity: 0.3;
+    color: #8a7d6a;
+  }
+
+  .ch.deep-fade {
+    opacity: 0.12;
+    color: #6b6050;
+  }
+
+  #cursor-wind {
+    position: fixed;
+    pointer-events: none;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 100;
+    background: radial-gradient(circle, rgba(194,178,150,0.06) 0%, transparent 70%);
+  }
+
+  #counter {
+    position: fixed;
+    bottom: 16px;
+    right: 20px;
+    font-family: 'Georgia', serif;
+    font-size: 12px;
+    color: rgba(140,125,106,0.4);
+    user-select: none;
+    pointer-events: none;
+  }
+
+  #whisper {
+    position: fixed;
+    top: 16px;
+    left: 20px;
+    font-family: 'Georgia', serif;
+    font-size: 11px;
+    color: rgba(140,125,106,0.0);
+    user-select: none;
+    pointer-events: none;
+    transition: color 8s ease;
+    max-width: 280px;
+    line-height: 1.5;
+  }
+
+  #whisper.visible {
+    color: rgba(140,125,106,0.35);
+  }
+
+  #whisper.gone {
+    color: rgba(140,125,106,0.0);
+  }
+</style>
+</head>
+<body>
+
+<div id="field"></div>
+<div id="cursor-wind"></div>
+<div id="counter"></div>
+<div id="whisper"></div>
+
+<script>
+const phrases = [
+  "the field remembers what the river forgot",
+  "a stone holds its name longer than a person does",
+  "wind is just air that decided to leave",
+  "every wall was once someone's idea of forever",
+  "the oldest sound is water finding a way down",
+  "dust was a mountain once and will be again",
+  "what you call silence the grass calls tuesday",
+  "a bird does not land where it planned to land",
+  "the tree does not reach  it just never stopped",
+  "patience is not a virtue  it is a geology",
+  "your shadow has touched more ground than your hands",
+  "the horizon is not a line  it is a question",
+  "rain does not fall  it returns",
+  "a fossil is a rumor the earth decided to keep",
+  "the moon pulls the ocean like a thought pulls a sleeper",
+  "there are more ways to be still than to move",
+  "a crack in the wall is just the building remembering",
+  "the only thing faster than light is forgetting",
+  "snow does not cover the ground  it replaces it",
+  "every fire is a conversation between air and memory",
+  "the lake does not reflect  it listens",
+  "a seed is a very slow explosion",
+  "what lasts longest is what nobody thought to save",
+  "the earth spins but it never says it is dizzy",
+  "between two mountains there is always an argument",
+  "the sand does not miss being a cliff",
+  "an echo is a sound trying to come home",
+  "you cannot step in the same river  the river agrees",
+  "gravity is the ground being honest about what it wants",
+  "a wave is the ocean shrugging",
+];
+
+function buildPoem() {
+  const count = Math.floor(8 + Math.random() * 6);
+  const selected = [];
+  const copy = [...phrases];
+  for (let i = 0; i < count && copy.length > 0; i++) {
+    const idx = Math.floor(Math.random() * copy.length);
+    selected.push(copy.splice(idx, 1)[0]);
+  }
+  return selected;
+}
+
+const field = document.getElementById('field');
+const cursorEl = document.getElementById('cursor-wind');
+const counterEl = document.getElementById('counter');
+const whisperEl = document.getElementById('whisper');
+
+let allChars = [];
+let totalChars = 0;
+let erasedCount = 0;
+
+function render() {
+  field.innerHTML = '';
+  allChars = [];
+  erasedCount = 0;
+
+  const lines = buildPoem();
+
+  lines.forEach((text, li) => {
+    const lineEl = document.createElement('div');
+    lineEl.className = 'line';
+
+    const padding = '   ';
+    const fullText = padding + text + padding;
+
+    for (let i = 0; i < fullText.length; i++) {
+      const span = document.createElement('span');
+      span.className = 'ch';
+      span.textContent = fullText[i];
+      span.dataset.eroded = '0';
+      lineEl.appendChild(span);
+      allChars.push(span);
+    }
+
+    field.appendChild(lineEl);
+
+    if (li < lines.length - 1) {
+      const spacer = document.createElement('div');
+      spacer.style.height = 'clamp(6px, 1.2vh, 14px)';
+      field.appendChild(spacer);
+    }
+  });
+
+  totalChars = allChars.length;
+  updateCounter();
+}
+
+function updateCounter() {
+  const pct = totalChars > 0 ? ((erasedCount / totalChars) * 100).toFixed(1) : '0.0';
+  counterEl.textContent = `${pct}% eroded`;
+}
+
+let mouseX = -200, mouseY = -200;
+const RADIUS = 80;
+const INNER_RADIUS = 30;
+
+document.addEventListener('mousemove', e => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  cursorEl.style.left = mouseX + 'px';
+  cursorEl.style.top = mouseY + 'px';
+});
+
+document.addEventListener('mouseleave', () => {
+  mouseX = -200;
+  mouseY = -200;
+});
+
+// Touch support
+document.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouseX = t.clientX;
+  mouseY = t.clientY;
+  cursorEl.style.left = mouseX + 'px';
+  cursorEl.style.top = mouseY + 'px';
+}, { passive: false });
+
+document.addEventListener('touchend', () => {
+  mouseX = -200;
+  mouseY = -200;
+});
+
+let whisperShown = false;
+let whisperTimeout = null;
+
+function showWhisper() {
+  if (whisperShown) return;
+  const pct = erasedCount / totalChars;
+  if (pct > 0.4 && !whisperShown) {
+    whisperShown = true;
+    whisperEl.textContent = "you can't read it without unwriting it.";
+    whisperEl.classList.add('visible');
+    whisperTimeout = setTimeout(() => {
+      whisperEl.classList.remove('visible');
+      whisperEl.classList.add('gone');
+    }, 12000);
+  }
+}
+
+function erodePass() {
+  if (mouseX < -100) {
+    requestAnimationFrame(erodePass);
+    return;
+  }
+
+  for (const ch of allChars) {
+    const level = parseInt(ch.dataset.eroded);
+    if (level >= 3) continue;
+
+    const rect = ch.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = cx - mouseX;
+    const dy = cy - mouseY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (dist > RADIUS) continue;
+
+    const intensity = 1 - (dist / RADIUS);
+    const chance = intensity * 0.15 + (dist < INNER_RADIUS ? 0.2 : 0);
+
+    if (Math.random() < chance) {
+      if (level === 0) {
+        ch.classList.add('fading');
+        ch.dataset.eroded = '1';
+      } else if (level === 1) {
+        ch.classList.remove('fading');
+        ch.classList.add('deep-fade');
+        ch.dataset.eroded = '2';
+      } else if (level === 2) {
+        ch.classList.remove('deep-fade');
+        ch.classList.add('touched');
+        ch.dataset.eroded = '3';
+        erasedCount++;
+        updateCounter();
+        showWhisper();
+      }
+    }
+  }
+
+  requestAnimationFrame(erodePass);
+}
+
+// Ambient drift: very slowly, random characters fade on their own
+function ambientDecay() {
+  if (allChars.length === 0) return;
+
+  for (let i = 0; i < 2; i++) {
+    const idx = Math.floor(Math.random() * allChars.length);
+    const ch = allChars[idx];
+    const level = parseInt(ch.dataset.eroded);
+
+    if (level === 0 && Math.random() < 0.02) {
+      ch.classList.add('fading');
+      ch.dataset.eroded = '1';
+    }
+  }
+
+  setTimeout(ambientDecay, 500);
+}
+
+render();
+requestAnimationFrame(erodePass);
+setTimeout(ambientDecay, 5000);
+</script>
+</body>
+</html>

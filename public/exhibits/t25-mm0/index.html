@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Finite Model Kit</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="brand">
+          <div class="name">Finite Model Kit</div>
+          <div class="sub">Build a tiny structure. Ask it a sentence. Get a witness or a counterexample.</div>
+        </div>
+        <div class="topRight">
+          <button id="reset" class="btn" type="button">Reset</button>
+          <button id="helpBtn" class="btn" type="button" aria-pressed="false">Help</button>
+        </div>
+      </header>
+
+      <main class="grid">
+        <section class="card" aria-label="Structure editor">
+          <div class="cardHead">
+            <div class="cardTitle">Structure</div>
+            <div class="tools" role="toolbar" aria-label="Tools">
+              <button class="tool" type="button" data-tool="add" aria-pressed="true">Add</button>
+              <button class="tool" type="button" data-tool="move" aria-pressed="false">Move</button>
+              <button class="tool" type="button" data-tool="p" aria-pressed="false">Toggle P</button>
+              <button class="tool" type="button" data-tool="q" aria-pressed="false">Toggle Q</button>
+              <button class="tool" type="button" data-tool="r" aria-pressed="false">Edge R</button>
+              <button class="tool" type="button" data-tool="del" aria-pressed="false">Delete</button>
+            </div>
+          </div>
+
+          <div class="stage" id="stage" aria-label="Drawing area">
+            <svg id="svg" class="svg" viewBox="0 0 1000 700" role="img" aria-label="Finite structure">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" />
+                </marker>
+                <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="3" result="blur" />
+                  <feColorMatrix
+                    in="blur"
+                    type="matrix"
+                    values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.55 0"
+                    result="glow"
+                  />
+                  <feMerge>
+                    <feMergeNode in="glow" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+
+              <g id="edges" class="edges"></g>
+              <g id="nodes" class="nodes"></g>
+              <g id="labels" class="labels"></g>
+            </svg>
+
+            <div class="status" id="status" aria-live="polite"></div>
+          </div>
+
+          <div class="legend">
+            <div class="dot p"></div>
+            <div class="legendText">P is a fill. Q is a ring. R is an arrow.</div>
+          </div>
+        </section>
+
+        <section class="card" aria-label="Sentence checker">
+          <div class="cardHead">
+            <div class="cardTitle">Sentence</div>
+            <div class="chipRow">
+              <button class="chip" type="button" data-insert="forall x. ">forall</button>
+              <button class="chip" type="button" data-insert="exists x. ">exists</button>
+              <button class="chip" type="button" data-insert="!">!</button>
+              <button class="chip" type="button" data-insert=" & ">and</button>
+              <button class="chip" type="button" data-insert=" | ">or</button>
+              <button class="chip" type="button" data-insert=" -> ">implies</button>
+              <button class="chip" type="button" data-insert="P(x)">P(x)</button>
+              <button class="chip" type="button" data-insert="Q(x)">Q(x)</button>
+              <button class="chip" type="button" data-insert="R(x,y)">R(x,y)</button>
+              <button class="chip" type="button" data-insert="( )">( )</button>
+            </div>
+          </div>
+
+          <div class="pad">
+            <label class="lbl" for="input">Write a closed sentence (no free variables).</label>
+            <textarea id="input" class="ta" spellcheck="false">forall x. exists y. R(x,y)</textarea>
+
+            <div class="row">
+              <button id="check" class="btn primary" type="button">Check</button>
+              <div class="mini" id="mini"></div>
+            </div>
+
+            <div class="out" id="out" aria-live="polite"></div>
+
+            <div class="examples">
+              <div class="exTitle">Examples</div>
+              <button class="ex" type="button" data-example="exists x. P(x)">exists x. P(x)</button>
+              <button class="ex" type="button" data-example="forall x. (P(x) -> exists y. (R(x,y) & Q(y)))">
+                forall x. (P(x) -> exists y. (R(x,y) & Q(y)))
+              </button>
+              <button class="ex" type="button" data-example="exists x. exists y. (R(x,y) & !R(y,x) & !(x = y))">
+                exists x. exists y. (R(x,y) & !R(y,x) & !(x = y))
+              </button>
+              <button class="ex" type="button" data-example="forall x. forall y. (R(x,y) -> !R(y,x))">
+                forall x. forall y. (R(x,y) -> !R(y,x))
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <section id="help" class="help" hidden aria-label="Help">
+        <div class="helpCard">
+          <div class="helpTitle">How to use it</div>
+          <p>
+            Make a finite structure on the left. Then check a sentence on the right.
+            If it is true, you may see a witness assignment. If it is false, you may see a counterexample.
+          </p>
+          <ul>
+            <li><b>Add</b> click empty space to add an element.</li>
+            <li><b>Move</b> drag elements.</li>
+            <li><b>Toggle P</b> or <b>Toggle Q</b> click an element.</li>
+            <li><b>Edge R</b> click a source, then a target.</li>
+            <li><b>Delete</b> click an element to remove it.</li>
+          </ul>
+          <p class="muted">
+            Syntax: <code>forall x. ...</code>, <code>exists x. ...</code>, <code>!</code>, <code>&</code>, <code>|</code>, <code>-></code>.
+            Predicates: <code>P(x)</code>, <code>Q(x)</code>, <code>R(x,y)</code>, equality: <code>x = y</code>.
+          </p>
+          <div class="row">
+            <button id="closeHelp" class="btn" type="button">Close</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

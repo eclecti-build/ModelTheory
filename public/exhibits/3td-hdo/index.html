@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Erosion Clock</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #1a1a2e;
+    font-family: 'Courier New', monospace;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+  #info {
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    color: rgba(180, 200, 220, 0.5);
+    font-size: 11px;
+    line-height: 1.5;
+    pointer-events: none;
+    user-select: none;
+  }
+  #age {
+    position: fixed;
+    top: 12px;
+    right: 14px;
+    color: rgba(180, 200, 220, 0.4);
+    font-size: 11px;
+    pointer-events: none;
+    user-select: none;
+    text-align: right;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">click to raise terrain. hold to build mountains.</div>
+<div id="age">age: 0</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const ageEl = document.getElementById('age');
+
+const GRID = 200;
+let W, H, cellW, cellH;
+const heightmap = new Float64Array(GRID * GRID);
+const sediment = new Float64Array(GRID * GRID);
+const waterDepth = new Float64Array(GRID * GRID);
+const flux = new Float64Array(GRID * GRID);
+
+let age = 0;
+let totalErosion = 0;
+let mouseDown = false;
+let mouseGX = -1, mouseGY = -1;
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cellW = W / GRID;
+  cellH = H / GRID;
+}
+
+// Simple value noise
+function hash(x, y) {
+  let h = x * 374761393 + y * 668265263;
+  h = (h ^ (h >> 13)) * 1274126177;
+  return ((h ^ (h >> 16)) & 0x7fffffff) / 0x7fffffff;
+}
+
+function smoothNoise(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const a = hash(ix, iy);
+  const b = hash(ix + 1, iy);
+  const c = hash(ix, iy + 1);
+  const d = hash(ix + 1, iy + 1);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+
+function fbm(x, y, octaves) {
+  let val = 0, amp = 1, freq = 1, total = 0;
+  for (let i = 0; i < octaves; i++) {
+    val += smoothNoise(x * freq, y * freq) * amp;
+    total += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return val / total;
+}
+
+function initTerrain() {
+  const seed = Math.random() * 1000;
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const nx = (x + seed) / GRID * 4;
+      const ny = (y + seed) / GRID * 4;
+      let h = fbm(nx, ny, 6);
+
+      // Add ridge noise for more interesting features
+      const ridge = 1 - Math.abs(fbm(nx * 1.5 + 100, ny * 1.5 + 100, 4) * 2 - 1);
+      h = h * 0.7 + ridge * ridge * 0.3;
+
+      // Edge falloff
+      const ex = (x / GRID - 0.5) * 2;
+      const ey = (y / GRID - 0.5) * 2;
+      const edgeDist = 1 - Math.max(Math.abs(ex), Math.abs(ey));
+      const edgeFalloff = Math.max(0, edgeDist) ** 1.5;
+
+      heightmap[y * GRID + x] = h * edgeFalloff;
+      sediment[y * GRID + x] = 0;
+    }
+  }
+}
+
+function idx(x, y) {
+  return Math.max(0, Math.min(GRID - 1, y)) * GRID + Math.max(0, Math.min(GRID - 1, x));
+}
+
+function getHeight(x, y) {
+  return heightmap[idx(x, y)] + sediment[idx(x, y)];
+}
+
+// Hydraulic erosion: drop a water particle, let it flow downhill
+function erode() {
+  const DROPS = 80;
+  const INERTIA = 0.3;
+  const CAPACITY = 8;
+  const DEPOSITION = 0.02;
+  const EROSION_RATE = 0.01;
+  const EVAPORATION = 0.01;
+  const MIN_SLOPE = 0.001;
+  const MAX_STEPS = 120;
+
+  for (let d = 0; d < DROPS; d++) {
+    let px = Math.random() * (GRID - 2) + 1;
+    let py = Math.random() * (GRID - 2) + 1;
+    let dx = 0, dy = 0;
+    let speed = 0.5;
+    let water = 1;
+    let carried = 0;
+
+    for (let step = 0; step < MAX_STEPS; step++) {
+      const ix = Math.floor(px), iy = Math.floor(py);
+      if (ix < 1 || ix >= GRID - 1 || iy < 1 || iy >= GRID - 1) break;
+
+      // Gradient
+      const i = iy * GRID + ix;
+      const gx = getHeight(ix + 1, iy) - getHeight(ix - 1, iy);
+      const gy = getHeight(ix, iy + 1) - getHeight(ix, iy - 1);
+
+      // Update direction with inertia
+      dx = dx * INERTIA - gx * (1 - INERTIA);
+      dy = dy * INERTIA - gy * (1 - INERTIA);
+      const len = Math.sqrt(dx * dx + dy * dy);
+      if (len > 0) { dx /= len; dy /= len; }
+      else { dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
+
+      const npx = px + dx;
+      const npy = py + dy;
+
+      const oldH = getHeight(ix, iy);
+      const nix = Math.floor(npx), niy = Math.floor(npy);
+      if (nix < 0 || nix >= GRID || niy < 0 || niy >= GRID) break;
+      const newH = getHeight(nix, niy);
+      const slope = Math.max(oldH - newH, MIN_SLOPE);
+
+      const cap = Math.max(slope * speed * water * CAPACITY, 0.001);
+
+      if (carried > cap) {
+        const deposit = (carried - cap) * DEPOSITION;
+        sediment[i] += deposit;
+        carried -= deposit;
+      } else {
+        const erodeAmt = Math.min((cap - carried) * EROSION_RATE, heightmap[i] * 0.5);
+        heightmap[i] -= erodeAmt;
+        carried += erodeAmt;
+        totalErosion += erodeAmt;
+      }
+
+      // Track water accumulation for visualization
+      flux[i] += water * 0.1;
+
+      speed = Math.sqrt(Math.max(speed * speed + slope * 2, 0.01));
+      water *= (1 - EVAPORATION);
+      px = npx;
+      py = npy;
+
+      if (water < 0.01) break;
+    }
+  }
+}
+
+// Thermal erosion: material slides from steep slopes
+function thermalErode() {
+  const TALUS = 0.04;
+  const TRANSFER = 0.25;
+  for (let y = 1; y < GRID - 1; y++) {
+    for (let x = 1; x < GRID - 1; x++) {
+      const h = getHeight(x, y);
+      const neighbors = [
+        [x-1, y], [x+1, y], [x, y-1], [x, y+1]
+      ];
+      let maxDiff = 0, lowest = null;
+      for (const [nx, ny] of neighbors) {
+        const nh = getHeight(nx, ny);
+        const diff = h - nh;
+        if (diff > maxDiff) {
+          maxDiff = diff;
+          lowest = [nx, ny];
+        }
+      }
+      if (maxDiff > TALUS && lowest) {
+        const amount = maxDiff * TRANSFER * 0.5;
+        const i = y * GRID + x;
+        const ni = lowest[1] * GRID + lowest[0];
+        heightmap[i] -= amount * 0.5;
+        sediment[ni] += amount * 0.5;
+      }
+    }
+  }
+}
+
+// Raise terrain at mouse position
+function raiseTerrain(gx, gy, radius, amount) {
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const x = Math.round(gx + dx);
+      const y = Math.round(gy + dy);
+      if (x < 0 || x >= GRID || y < 0 || y >= GRID) continue;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > radius) continue;
+      const falloff = (1 - dist / radius) ** 2;
+      heightmap[y * GRID + x] += amount * falloff;
+    }
+  }
+}
+
+// Contour line rendering
+function drawContours() {
+  const levels = 20;
+  const minH = -0.05, maxH = 0.95;
+
+  // Color palette: deep water to snow
+  function terrainColor(h, hasFlux) {
+    if (h < 0.08) return { r: 30, g: 45, b: 80 };
+    if (h < 0.15) return { r: 40, g: 75, b: 90 };
+    if (h < 0.3) return { r: 55, g: 100, b: 75 };
+    if (h < 0.5) return { r: 90, g: 120, b: 65 };
+    if (h < 0.65) return { r: 140, g: 130, b: 80 };
+    if (h < 0.8) return { r: 150, g: 120, b: 100 };
+    return { r: 190, g: 185, b: 180 };
+  }
+
+  // Draw filled regions
+  for (let y = 0; y < GRID - 1; y++) {
+    for (let x = 0; x < GRID - 1; x++) {
+      const h = getHeight(x, y);
+      const f = flux[y * GRID + x];
+      const col = terrainColor(h, f > 0.5);
+
+      // Blend with blue where water flows
+      let r = col.r, g = col.g, b = col.b;
+      if (f > 0.3) {
+        const waterBlend = Math.min(f * 0.4, 0.7);
+        r = r * (1 - waterBlend) + 40 * waterBlend;
+        g = g * (1 - waterBlend) + 80 * waterBlend;
+        b = b * (1 - waterBlend) + 160 * waterBlend;
+      }
+
+      // Sediment shows as slightly warmer
+      const s = sediment[y * GRID + x];
+      if (s > 0.01) {
+        const sedBlend = Math.min(s * 5, 0.3);
+        r = r * (1 - sedBlend) + 160 * sedBlend;
+        g = g * (1 - sedBlend) + 140 * sedBlend;
+        b = b * (1 - sedBlend) + 90 * sedBlend;
+      }
+
+      ctx.fillStyle = `rgb(${r|0},${g|0},${b|0})`;
+      ctx.fillRect(x * cellW, y * cellH, cellW + 1, cellH + 1);
+    }
+  }
+
+  // Draw contour lines using marching squares (simplified)
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.2)';
+  ctx.lineWidth = 0.6;
+
+  for (let l = 0; l < levels; l++) {
+    const threshold = minH + (maxH - minH) * l / levels;
+    const isMajor = l % 5 === 0;
+
+    if (isMajor) {
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.lineWidth = 1.0;
+    } else {
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.15)';
+      ctx.lineWidth = 0.5;
+    }
+
+    ctx.beginPath();
+    for (let y = 0; y < GRID - 1; y++) {
+      for (let x = 0; x < GRID - 1; x++) {
+        const h00 = getHeight(x, y) - threshold;
+        const h10 = getHeight(x + 1, y) - threshold;
+        const h01 = getHeight(x, y + 1) - threshold;
+        const h11 = getHeight(x + 1, y + 1) - threshold;
+
+        const config = (h00 > 0 ? 8 : 0) | (h10 > 0 ? 4 : 0) | (h11 > 0 ? 2 : 0) | (h01 > 0 ? 1 : 0);
+
+        if (config === 0 || config === 15) continue;
+
+        const px = x * cellW, py = y * cellH;
+        const cw = cellW, ch = cellH;
+
+        // Interpolation helpers
+        const interpT = h00 / (h00 - h10); // top edge
+        const interpR = h10 / (h10 - h11); // right edge
+        const interpB = h01 / (h01 - h11); // bottom edge
+        const interpL = h00 / (h00 - h01); // left edge
+
+        const top = [px + interpT * cw, py];
+        const right = [px + cw, py + interpR * ch];
+        const bottom = [px + interpB * cw, py + ch];
+        const left = [px, py + interpL * ch];
+
+        // Draw line segments based on marching squares case
+        const segments = [];
+        switch (config) {
+          case 1: case 14: segments.push([left, bottom]); break;
+          case 2: case 13: segments.push([bottom, right]); break;
+          case 3: case 12: segments.push([left, right]); break;
+          case 4: case 11: segments.push([top, right]); break;
+          case 5: segments.push([left, top], [bottom, right]); break;
+          case 6: case 9: segments.push([top, bottom]); break;
+          case 7: case 8: segments.push([left, top]); break;
+          case 10: segments.push([left, bottom], [top, right]); break;
+        }
+
+        for (const [a, b] of segments) {
+          if (!isFinite(a[0]) || !isFinite(a[1]) || !isFinite(b[0]) || !isFinite(b[1])) continue;
+          ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(b[0], b[1]);
+        }
+      }
+    }
+    ctx.stroke();
+  }
+}
+
+// Water particle visualization
+const waterParticles = [];
+const MAX_WATER_PARTICLES = 400;
+
+function spawnWaterParticles() {
+  while (waterParticles.length < MAX_WATER_PARTICLES) {
+    waterParticles.push({
+      x: Math.random() * (GRID - 2) + 1,
+      y: Math.random() * (GRID - 2) + 1,
+      life: 100 + Math.random() * 200,
+      age: 0,
+      trail: []
+    });
+  }
+}
+
+function updateWaterParticles() {
+  for (let i = waterParticles.length - 1; i >= 0; i--) {
+    const p = waterParticles[i];
+    const ix = Math.floor(p.x), iy = Math.floor(p.y);
+    if (ix < 1 || ix >= GRID - 1 || iy < 1 || iy >= GRID - 1 || p.age > p.life) {
+      waterParticles.splice(i, 1);
+      continue;
+    }
+
+    const gx = getHeight(ix + 1, iy) - getHeight(ix - 1, iy);
+    const gy = getHeight(ix, iy + 1) - getHeight(ix, iy - 1);
+    const len = Math.sqrt(gx * gx + gy * gy) || 1;
+
+    p.x -= (gx / len) * 0.8;
+    p.y -= (gy / len) * 0.8;
+    p.age++;
+
+    p.trail.push({ x: p.x, y: p.y });
+    if (p.trail.length > 12) p.trail.shift();
+  }
+}
+
+function drawWaterParticles() {
+  for (const p of waterParticles) {
+    if (p.trail.length < 2) continue;
+    const alpha = Math.max(0, 0.6 * (1 - p.age / p.life));
+    ctx.strokeStyle = `rgba(100, 180, 255, ${alpha})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(p.trail[0].x * cellW, p.trail[0].y * cellH);
+    for (let i = 1; i < p.trail.length; i++) {
+      ctx.lineTo(p.trail[i].x * cellW, p.trail[i].y * cellH);
+    }
+    ctx.stroke();
+  }
+}
+
+// Decay flux over time
+function decayFlux() {
+  for (let i = 0; i < flux.length; i++) {
+    flux[i] *= 0.995;
+  }
+}
+
+// Mouse handling
+canvas.addEventListener('mousedown', e => {
+  mouseDown = true;
+  mouseGX = (e.clientX / W) * GRID;
+  mouseGY = (e.clientY / H) * GRID;
+});
+canvas.addEventListener('mousemove', e => {
+  mouseGX = (e.clientX / W) * GRID;
+  mouseGY = (e.clientY / H) * GRID;
+});
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+
+// Touch support
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  mouseDown = true;
+  const t = e.touches[0];
+  mouseGX = (t.clientX / W) * GRID;
+  mouseGY = (t.clientY / H) * GRID;
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouseGX = (t.clientX / W) * GRID;
+  mouseGY = (t.clientY / H) * GRID;
+}, { passive: false });
+canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+// Init
+resize();
+window.addEventListener('resize', resize);
+initTerrain();
+spawnWaterParticles();
+
+let frame = 0;
+function loop() {
+  frame++;
+
+  // Erosion simulation
+  erode();
+  if (frame % 3 === 0) thermalErode();
+  decayFlux();
+
+  // Mouse uplift
+  if (mouseDown && mouseGX >= 0) {
+    raiseTerrain(mouseGX, mouseGY, 12, 0.008);
+  }
+
+  // Water particles
+  spawnWaterParticles();
+  updateWaterParticles();
+
+  // Render
+  drawContours();
+  drawWaterParticles();
+
+  age++;
+  if (age % 30 === 0) {
+    const years = (age / 30) | 0;
+    const eroded = totalErosion.toFixed(1);
+    ageEl.textContent = `age: ${years} | eroded: ${eroded}`;
+  }
+
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>

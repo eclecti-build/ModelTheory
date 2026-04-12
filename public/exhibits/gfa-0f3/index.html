@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Resonance Field</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #0a0a0f;
+    font-family: system-ui, -apple-system, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%; height: 100%;
+    cursor: crosshair;
+  }
+  #hint {
+    position: fixed;
+    bottom: 20px;
+    left: 0; right: 0;
+    text-align: center;
+    color: rgba(255,255,255,0.3);
+    font-size: 13px;
+    letter-spacing: 0.5px;
+    pointer-events: none;
+    transition: opacity 1.5s;
+  }
+  #hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">click to place a tone. position shapes the sound.</div>
+<script>
+(() => {
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+let W, H;
+let audioCtx = null;
+let masterGain = null;
+
+const nodes = [];
+const MAX_NODES = 12;
+const RIPPLE_SPEED = 1.8;
+const RIPPLE_LIFETIME = 220;
+const INTERFERENCE_RES = 6;
+
+const SCALES = [
+  [0, 2, 4, 7, 9],        // pentatonic major
+  [0, 3, 5, 7, 10],       // pentatonic minor
+  [0, 2, 3, 5, 7, 8, 10], // natural minor
+];
+let currentScale = SCALES[0];
+const BASE_FREQ = 110;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.3;
+
+  const compressor = audioCtx.createDynamicsCompressor();
+  compressor.threshold.value = -24;
+  compressor.knee.value = 12;
+  compressor.ratio.value = 4;
+
+  const reverb = createReverb();
+
+  masterGain.connect(compressor);
+  compressor.connect(reverb);
+  reverb.connect(audioCtx.destination);
+  compressor.connect(audioCtx.destination);
+}
+
+function createReverb() {
+  const convolver = audioCtx.createConvolver();
+  const rate = audioCtx.sampleRate;
+  const length = rate * 2.5;
+  const impulse = audioCtx.createBuffer(2, length, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 2.2);
+    }
+  }
+  convolver.buffer = impulse;
+
+  const wet = audioCtx.createGain();
+  wet.gain.value = 0.25;
+  convolver.connect(wet);
+  return wet;
+}
+
+function freqFromPosition(x, y) {
+  const nx = x / W;
+  const octaveRange = 3;
+  const noteIndex = Math.floor(nx * currentScale.length * octaveRange);
+  const octave = Math.floor(noteIndex / currentScale.length);
+  const degree = noteIndex % currentScale.length;
+  const semitone = currentScale[degree] + octave * 12;
+  return BASE_FREQ * Math.pow(2, semitone / 12);
+}
+
+function createToneNode(x, y) {
+  if (!audioCtx) return null;
+
+  const freq = freqFromPosition(x, y);
+  const ny = 1 - (y / H);
+
+  const osc1 = audioCtx.createOscillator();
+  const osc2 = audioCtx.createOscillator();
+  osc1.type = 'sine';
+  osc2.type = 'triangle';
+  osc1.frequency.value = freq;
+  osc2.frequency.value = freq * 1.002; // slight detune for richness
+
+  const oscGain = audioCtx.createGain();
+  const volume = 0.08 + ny * 0.12;
+  oscGain.gain.value = 0;
+  oscGain.gain.linearRampToValueAtTime(volume, audioCtx.currentTime + 0.8);
+
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 400 + ny * 3500;
+  filter.Q.value = 1 + ny * 4;
+
+  osc1.connect(filter);
+  osc2.connect(filter);
+  filter.connect(oscGain);
+  oscGain.connect(masterGain);
+
+  osc1.start();
+  osc2.start();
+
+  return { osc1, osc2, oscGain, filter, freq, volume };
+}
+
+function killToneNode(tone) {
+  if (!tone) return;
+  const now = audioCtx.currentTime;
+  tone.oscGain.gain.linearRampToValueAtTime(0, now + 1.5);
+  setTimeout(() => {
+    try { tone.osc1.stop(); } catch(e) {}
+    try { tone.osc2.stop(); } catch(e) {}
+  }, 1600);
+}
+
+function addNode(x, y) {
+  initAudio();
+
+  if (nodes.length >= MAX_NODES) {
+    const oldest = nodes.shift();
+    killToneNode(oldest.tone);
+  }
+
+  const hue = (x / W) * 280 + 200;
+  const tone = createToneNode(x, y);
+
+  nodes.push({
+    x, y,
+    hue: hue % 360,
+    born: performance.now(),
+    tone,
+    pulsePhase: 0,
+    ripples: [{ born: performance.now(), radius: 0 }]
+  });
+
+  if (hint && !hint.classList.contains('hidden')) {
+    hint.classList.add('hidden');
+  }
+}
+
+function spawnRipple(node) {
+  node.ripples.push({ born: performance.now(), radius: 0 });
+}
+
+// Pixel-level interference is too expensive. Instead, draw ripple rings
+// and use compositing to get additive blending for a light-interference feel.
+function draw(now) {
+  ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.globalCompositeOperation = 'lighter';
+
+  for (const node of nodes) {
+    const age = (now - node.born) / 1000;
+    const pulseScale = 1 + 0.15 * Math.sin(age * 2.5);
+
+    // Spawn new ripple every ~2.5 seconds
+    if (node.ripples.length === 0 || (now - node.ripples[node.ripples.length - 1].born) > 2500) {
+      spawnRipple(node);
+    }
+
+    // Draw ripples
+    for (let i = node.ripples.length - 1; i >= 0; i--) {
+      const ripple = node.ripples[i];
+      const rippleAge = (now - ripple.born) / 1000;
+      ripple.radius = rippleAge * RIPPLE_SPEED * 60;
+      const maxRadius = Math.max(W, H) * 0.8;
+
+      if (ripple.radius > maxRadius) {
+        node.ripples.splice(i, 1);
+        continue;
+      }
+
+      const life = ripple.radius / maxRadius;
+      const alpha = (1 - life) * 0.25;
+
+      if (alpha < 0.005) continue;
+
+      const h = node.hue;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, ripple.radius, 0, Math.PI * 2);
+      ctx.strokeStyle = `hsla(${h}, 70%, 55%, ${alpha})`;
+      ctx.lineWidth = 2 + (1 - life) * 3;
+      ctx.stroke();
+
+      // Inner glow ring
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, ripple.radius, 0, Math.PI * 2);
+      ctx.strokeStyle = `hsla(${h}, 90%, 75%, ${alpha * 0.4})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Draw node core
+    const coreR = 4 * pulseScale;
+    const h = node.hue;
+    const grad = ctx.createRadialGradient(node.x, node.y, 0, node.x, node.y, 30 * pulseScale);
+    grad.addColorStop(0, `hsla(${h}, 80%, 70%, 0.9)`);
+    grad.addColorStop(0.3, `hsla(${h}, 70%, 50%, 0.3)`);
+    grad.addColorStop(1, `hsla(${h}, 60%, 40%, 0)`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(node.x - 30 * pulseScale, node.y - 30 * pulseScale, 60 * pulseScale, 60 * pulseScale);
+
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, coreR, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${h}, 60%, 85%, 0.95)`;
+    ctx.fill();
+  }
+
+  // Draw interference bright spots where ripples from different nodes overlap
+  drawInterference(now);
+
+  ctx.globalCompositeOperation = 'source-over';
+
+  requestAnimationFrame(draw);
+}
+
+function drawInterference(now) {
+  if (nodes.length < 2) return;
+
+  // Sample a grid of points and check if multiple ripples pass through
+  const step = INTERFERENCE_RES * 8;
+  for (let gx = 0; gx < W; gx += step) {
+    for (let gy = 0; gy < H; gy += step) {
+      let waveSum = 0;
+      let contributors = 0;
+
+      for (const node of nodes) {
+        const dx = gx - node.x;
+        const dy = gy - node.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        for (const ripple of node.ripples) {
+          const ringDist = Math.abs(dist - ripple.radius);
+          const ringWidth = 25;
+          if (ringDist < ringWidth) {
+            const maxRadius = Math.max(W, H) * 0.8;
+            const life = ripple.radius / maxRadius;
+            const proximity = 1 - ringDist / ringWidth;
+            const amplitude = proximity * (1 - life);
+            waveSum += amplitude;
+            contributors++;
+          }
+        }
+      }
+
+      if (contributors >= 2 && waveSum > 0.8) {
+        const intensity = Math.min((waveSum - 0.8) * 0.6, 0.4);
+        const avgHue = nodes.reduce((s, n) => s + n.hue, 0) / nodes.length;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 3 + intensity * 4, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${avgHue}, 50%, 80%, ${intensity})`;
+        ctx.fill();
+      }
+    }
+  }
+}
+
+// Slowly shift scale over time for variety
+let scaleTimer = 0;
+setInterval(() => {
+  scaleTimer++;
+  currentScale = SCALES[scaleTimer % SCALES.length];
+}, 30000);
+
+// LFO modulation on existing nodes
+function modulateNodes(now) {
+  for (const node of nodes) {
+    if (!node.tone || !audioCtx) continue;
+    const age = (now - node.born) / 1000;
+    const lfo = Math.sin(age * 0.4) * 0.3;
+    const filterMod = 1 + lfo * 0.5;
+    const ny = 1 - (node.y / H);
+    node.tone.filter.frequency.value = (400 + ny * 3500) * filterMod;
+  }
+  requestAnimationFrame(modulateNodes);
+}
+
+canvas.addEventListener('click', e => {
+  addNode(e.clientX, e.clientY);
+});
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const touch = e.touches[0];
+  addNode(touch.clientX, touch.clientY);
+}, { passive: false });
+
+window.addEventListener('resize', resize);
+
+resize();
+requestAnimationFrame(draw);
+requestAnimationFrame(modulateNodes);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Model Checker</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="hero">
+        <div class="kicker">Tiny Model Checker</div>
+        <div class="sub">
+          Build a small structure. Type a formula. See if it is true.
+        </div>
+      </header>
+
+      <section class="grid" aria-label="Model editor and formula tester">
+        <div class="panel">
+          <div class="panelTitle">Structure</div>
+
+          <div class="row">
+            <label class="label" for="n">Universe size</label>
+            <div class="rowRight">
+              <input id="n" type="range" min="1" max="8" step="1" value="4" />
+              <div class="pill" id="nVal" aria-live="polite">4</div>
+            </div>
+          </div>
+
+          <div class="row buttons">
+            <button id="randomize" type="button">Randomize</button>
+            <button id="clear" type="button">Clear</button>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Unary predicate P</div>
+            <div id="predP" class="chips" aria-label="Predicate P toggle"></div>
+          </div>
+
+          <div class="block">
+            <div class="blockTitle">Binary relation R</div>
+            <div class="note">
+              Toggle entries in the matrix. This is R(x,y).
+            </div>
+            <div id="matrix" class="matrix" aria-label="Relation matrix"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panelTitle">Formula</div>
+          <div class="note">
+            Syntax: <span class="mono">forall x: ...</span>,
+            <span class="mono">exists y: ...</span>,
+            <span class="mono">and</span>, <span class="mono">or</span>,
+            <span class="mono">not</span>, <span class="mono">-&gt;</span>,
+            <span class="mono">P(x)</span>, <span class="mono">R(x,y)</span>,
+            <span class="mono">x=y</span>.
+          </div>
+
+          <div class="examples" aria-label="Example formulas">
+            <button class="ex" type="button" data-ex="exists x: P(x)">
+              exists x: P(x)
+            </button>
+            <button
+              class="ex"
+              type="button"
+              data-ex="forall x: exists y: R(x,y)"
+            >
+              forall x: exists y: R(x,y)
+            </button>
+            <button class="ex" type="button" data-ex="exists x: R(x,x)">
+              exists x: R(x,x)
+            </button>
+            <button
+              class="ex"
+              type="button"
+              data-ex="forall x: forall y: (x=y) -> (P(x) and P(y))"
+            >
+              forall x: forall y: (x=y) -&gt; (P(x) and P(y))
+            </button>
+          </div>
+
+          <textarea
+            id="formula"
+            class="formula"
+            rows="6"
+            spellcheck="false"
+            autocapitalize="none"
+            autocomplete="off"
+            autocorrect="off"
+          >exists x: P(x)</textarea>
+
+          <div class="row buttons">
+            <button id="check" type="button">Check</button>
+            <button id="format" type="button">Format</button>
+          </div>
+
+          <div id="status" class="status" aria-live="polite"></div>
+          <pre id="detail" class="detail" aria-label="Evaluation details"></pre>
+        </div>
+      </section>
+
+      <footer class="foot">
+        Nothing here phones home. It is just you and a small universe.
+      </footer>
+    </main>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

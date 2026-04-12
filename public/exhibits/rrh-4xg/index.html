@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Gravitational Swarm</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050510;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: rgba(255, 255, 255, 0.7);
+            font-family: system-ui, -apple-system, sans-serif;
+            pointer-events: none;
+            user-select: none;
+            z-index: 10;
+        }
+        h1 {
+            margin: 0 0 5px 0;
+            font-size: 1.2rem;
+            font-weight: 600;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+        p {
+            margin: 0;
+            font-size: 0.9rem;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <h1>Neon Swarm</h1>
+        <p>Move cursor to attract particles</p>
+    </div>
+    <canvas id="sim"></canvas>
+    <script>
+        const canvas = document.getElementById('sim');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let particles = [];
+        const particleCount = 800;
+        const colors = ['#ff0055', '#00ffaa', '#5500ff', '#00aaff', '#ffaa00'];
+        
+        let mouse = { x: -1000, y: -1000, active: false };
+        let autoAttractor = { x: 0, y: 0, angle: 0 };
+        
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            autoAttractor.x = width / 2;
+            autoAttractor.y = height / 2;
+        }
+        
+        window.addEventListener('resize', resize);
+        
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+        });
+        
+        window.addEventListener('touchmove', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.active = true;
+        });
+        
+        window.addEventListener('mouseout', () => {
+            mouse.active = false;
+        });
+        
+        window.addEventListener('touchend', () => {
+            mouse.active = false;
+        });
+        
+        class Particle {
+            constructor() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.baseSize = Math.random() * 2 + 1;
+                this.size = this.baseSize;
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+                this.friction = 0.98;
+                this.maxSpeed = 6;
+            }
+            
+            update(targetX, targetY) {
+                const dx = targetX - this.x;
+                const dy = targetY - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist > 0) {
+                    const force = 500 / (dist * dist + 100);
+                    this.vx += (dx / dist) * force;
+                    this.vy += (dy / dist) * force;
+                }
+                
+                this.vx *= this.friction;
+                this.vy *= this.friction;
+                
+                const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                if (speed > this.maxSpeed) {
+                    this.vx = (this.vx / speed) * this.maxSpeed;
+                    this.vy = (this.vy / speed) * this.maxSpeed;
+                }
+                
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                this.size = this.baseSize + (speed * 0.5);
+                
+                if (this.x < 0) this.x += width;
+                if (this.x > width) this.x -= width;
+                if (this.y < 0) this.y += height;
+                if (this.y > height) this.y -= height;
+            }
+            
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+        }
+        
+        function init() {
+            resize();
+            particles = [];
+            for (let i = 0; i < particleCount; i++) {
+                particles.push(new Particle());
+            }
+        }
+        
+        function loop() {
+            ctx.fillStyle = 'rgba(5, 5, 16, 0.15)';
+            ctx.fillRect(0, 0, width, height);
+            
+            ctx.globalCompositeOperation = 'lighter';
+            
+            let targetX, targetY;
+            if (mouse.active) {
+                targetX = mouse.x;
+                targetY = mouse.y;
+            } else {
+                autoAttractor.angle += 0.02;
+                targetX = width / 2 + Math.cos(autoAttractor.angle) * (width * 0.25);
+                targetY = height / 2 + Math.sin(autoAttractor.angle * 1.5) * (height * 0.25);
+            }
+            
+            for (let i = 0; i < particleCount; i++) {
+                particles[i].update(targetX, targetY);
+                particles[i].draw();
+            }
+            
+            ctx.globalCompositeOperation = 'source-over';
+            
+            requestAnimationFrame(loop);
+        }
+        
+        init();
+        loop();
+    </script>
+</body>
+</html>

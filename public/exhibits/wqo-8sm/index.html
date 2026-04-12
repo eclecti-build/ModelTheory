@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Infinite Descent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html {
+  background-color: #0a0a0f;
+}
+
+body {
+  background-color: #0a0a0f;
+  color: #c8c8d0;
+  font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  overflow: hidden;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+canvas {
+  display: block;
+  flex: 1;
+  width: 100%;
+  cursor: crosshair;
+}
+
+#ui-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#title-block {
+  position: absolute;
+  top: 24px;
+  left: 28px;
+  pointer-events: auto;
+}
+
+#title-block h1 {
+  font-family: 'IBM Plex Mono', 'Consolas', monospace;
+  font-size: clamp(18px, 3vw, 28px);
+  font-weight: 500;
+  color: #e0e0ea;
+  letter-spacing: -0.5px;
+  margin-bottom: 4px;
+}
+
+#title-block p {
+  font-size: clamp(11px, 1.5vw, 13px);
+  color: #6a6a7a;
+  font-weight: 300;
+  line-height: 1.5;
+  max-width: 340px;
+}
+
+#stats {
+  position: absolute;
+  bottom: 20px;
+  left: 28px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: #44445a;
+  line-height: 1.6;
+  pointer-events: auto;
+}
+
+#stats span { color: #6e6e88; }
+
+#controls {
+  position: absolute;
+  bottom: 20px;
+  right: 28px;
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+#controls button {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  color: #7a7a90;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+#controls button:hover {
+  background: rgba(255,255,255,0.08);
+  color: #b0b0c0;
+  border-color: rgba(255,255,255,0.15);
+}
+
+#controls button.active {
+  background: rgba(120, 140, 255, 0.12);
+  border-color: rgba(120, 140, 255, 0.3);
+  color: #a0a8ff;
+}
+
+#info-panel {
+  position: absolute;
+  top: 24px;
+  right: 28px;
+  max-width: 260px;
+  font-size: 12px;
+  color: #55556a;
+  line-height: 1.55;
+  pointer-events: auto;
+  text-align: right;
+}
+
+#info-panel .hint {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  color: #3a3a50;
+  margin-top: 8px;
+}
+
+.fade-in {
+  animation: fadeIn 1.2s ease-out forwards;
+  opacity: 0;
+}
+
+@keyframes fadeIn {
+  to { opacity: 1; }
+}
+
+@media (max-width: 600px) {
+  #info-panel { display: none; }
+  #title-block p { max-width: 200px; }
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="ui-overlay">
+  <div id="title-block" class="fade-in">
+    <h1>Infinite Descent</h1>
+    <p>A well-quasi-ordering has no infinite descending chains and no infinite antichains. Click to drop elements and watch order emerge.</p>
+  </div>
+
+  <div id="info-panel" class="fade-in" style="animation-delay: 0.3s">
+    Every element eventually finds its place. Comparable pairs link. Incomparable ones drift apart.
+    <div class="hint">click to add / drag to scatter / [r] reset</div>
+  </div>
+
+  <div id="stats" class="fade-in" style="animation-delay: 0.5s">
+    elements: <span id="stat-count">0</span><br>
+    chains: <span id="stat-chains">0</span><br>
+    antichains: <span id="stat-anti">0</span><br>
+    comparisons: <span id="stat-comp">0</span>
+  </div>
+
+  <div id="controls" class="fade-in" style="animation-delay: 0.6s">
+    <button id="btn-mode" class="active" data-mode="natural">natural</button>
+    <button id="btn-mode-pairs" data-mode="pairs">pairs</button>
+    <button id="btn-mode-seq" data-mode="sequences">sequences</button>
+    <button id="btn-reset">reset</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let W, H, dpr;
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+let mode = 'natural';
+let elements = [];
+let edges = [];
+let comparisons = 0;
+let nextId = 0;
+let mouse = { x: -1000, y: -1000, down: false };
+let time = 0;
+
+// WQO modes: natural numbers, pairs (product order), finite sequences (subsequence)
+function genValue() {
+  if (mode === 'natural') {
+    return { type: 'nat', val: Math.floor(Math.random() * 40) + 1 };
+  } else if (mode === 'pairs') {
+    return { type: 'pair', a: Math.floor(Math.random() * 12), b: Math.floor(Math.random() * 12) };
+  } else {
+    const len = Math.floor(Math.random() * 4) + 1;
+    const seq = [];
+    for (let i = 0; i < len; i++) seq.push(Math.floor(Math.random() * 6));
+    return { type: 'seq', val: seq };
+  }
+}
+
+function label(v) {
+  if (v.type === 'nat') return '' + v.val;
+  if (v.type === 'pair') return '(' + v.a + ',' + v.b + ')';
+  return '[' + v.val.join(',') + ']';
+}
+
+// Check if a <= b in the WQO
+function leq(a, b) {
+  comparisons++;
+  if (a.type === 'nat') return a.val <= b.val;
+  if (a.type === 'pair') return a.a <= b.a && a.b <= b.b;
+  // subsequence embedding for sequences
+  if (a.type === 'seq') {
+    let j = 0;
+    for (let i = 0; i < b.val.length && j < a.val.length; i++) {
+      if (a.val[j] <= b.val[i]) j++;
+    }
+    return j === a.val.length;
+  }
+  return false;
+}
+
+function eq(a, b) {
+  if (a.type === 'nat') return a.val === b.val;
+  if (a.type === 'pair') return a.a === b.a && a.b === b.b;
+  if (a.type === 'seq') return a.val.length === b.val.length && a.val.every((v, i) => v === b.val[i]);
+  return false;
+}
+
+function comparable(a, b) {
+  return leq(a, b) || leq(b, a);
+}
+
+const palette = [
+  '#5b7fff', '#7c5bff', '#5bccff', '#ff5b8a', '#ffaa5b',
+  '#5bffc4', '#c45bff', '#ff5b5b', '#5bff7c', '#ffdd5b'
+];
+
+function hueFromValue(v) {
+  if (v.type === 'nat') return palette[v.val % palette.length];
+  if (v.type === 'pair') return palette[(v.a + v.b) % palette.length];
+  if (v.type === 'seq') return palette[v.val.reduce((s, x) => s + x, 0) % palette.length];
+  return palette[0];
+}
+
+function createElement(x, y) {
+  const val = genValue();
+  const el = {
+    id: nextId++,
+    val,
+    label: label(val),
+    color: hueFromValue(val),
+    x, y,
+    vx: (Math.random() - 0.5) * 0.5,
+    vy: -1 - Math.random() * 0.5,
+    radius: mode === 'seq' ? 20 : (mode === 'pairs' ? 18 : 16),
+    alpha: 0,
+    born: time,
+  };
+  elements.push(el);
+  rebuildEdges();
+  return el;
+}
+
+function rebuildEdges() {
+  edges = [];
+  for (let i = 0; i < elements.length; i++) {
+    for (let j = i + 1; j < elements.length; j++) {
+      const a = elements[i], b = elements[j];
+      const ab = leq(a.val, b.val);
+      const ba = leq(b.val, a.val);
+      if (ab || ba) {
+        edges.push({
+          from: ab ? a : b,
+          to: ab ? b : a,
+          strength: eq(a.val, b.val) ? 0.8 : 0.4,
+        });
+      }
+    }
+  }
+}
+
+function countChains() {
+  let chains = 0;
+  const visited = new Set();
+  for (const el of elements) {
+    if (!visited.has(el.id)) {
+      let chain = [el];
+      visited.add(el.id);
+      let found = true;
+      while (found) {
+        found = false;
+        for (const other of elements) {
+          if (!visited.has(other.id) && leq(chain[chain.length - 1].val, other.val)) {
+            chain.push(other);
+            visited.add(other.id);
+            found = true;
+            break;
+          }
+        }
+      }
+      if (chain.length > 1) chains++;
+    }
+  }
+  return chains;
+}
+
+function countAntichains() {
+  let anti = 0;
+  for (let i = 0; i < elements.length; i++) {
+    let isAntichain = true;
+    for (let j = 0; j < elements.length; j++) {
+      if (i !== j && comparable(elements[i].val, elements[j].val) && !eq(elements[i].val, elements[j].val)) {
+        isAntichain = false;
+        break;
+      }
+    }
+    if (isAntichain) anti++;
+  }
+  return anti;
+}
+
+// Physics
+function physics(dt) {
+  const gravity = 0.02;
+  const friction = 0.985;
+  const repulse = 800;
+  const attract = 0.0004;
+  const edgePull = 0.002;
+
+  for (const el of elements) {
+    // fade in
+    if (el.alpha < 1) el.alpha = Math.min(1, el.alpha + dt * 2);
+
+    // gravity toward center-bottom
+    el.vy += gravity;
+
+    // mouse repulsion
+    if (mouse.down) {
+      const dx = el.x - mouse.x;
+      const dy = el.y - mouse.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 40000 && d2 > 1) {
+        const f = 200 / d2;
+        el.vx += dx * f;
+        el.vy += dy * f;
+      }
+    }
+
+    // repulsion between nodes
+    for (const other of elements) {
+      if (other.id === el.id) continue;
+      const dx = el.x - other.x;
+      const dy = el.y - other.y;
+      const d2 = dx * dx + dy * dy + 1;
+      if (d2 < repulse * 4) {
+        const f = repulse / (d2 * Math.sqrt(d2));
+        el.vx += dx * f;
+        el.vy += dy * f;
+      }
+    }
+
+    // gentle pull toward center
+    el.vx += (W / 2 - el.x) * attract;
+    el.vy += (H / 2 - el.y) * attract;
+  }
+
+  // edge forces: pull connected nodes, with ordering (smaller above larger)
+  for (const edge of edges) {
+    const dx = edge.to.x - edge.from.x;
+    const dy = edge.to.y - edge.from.y;
+    const d = Math.sqrt(dx * dx + dy * dy) + 0.1;
+    const targetDist = 100;
+    const f = (d - targetDist) * edgePull;
+    edge.from.vx += (dx / d) * f;
+    edge.from.vy += (dy / d) * f;
+    edge.to.vx -= (dx / d) * f;
+    edge.to.vy -= (dy / d) * f;
+
+    // ordering force: from (smaller) should be above to (larger)
+    if (edge.from.y > edge.to.y) {
+      edge.from.vy -= 0.05;
+      edge.to.vy += 0.05;
+    }
+  }
+
+  for (const el of elements) {
+    el.vx *= friction;
+    el.vy *= friction;
+    el.x += el.vx;
+    el.y += el.vy;
+
+    // bounds
+    const margin = el.radius + 4;
+    if (el.x < margin) { el.x = margin; el.vx *= -0.5; }
+    if (el.x > W - margin) { el.x = W - margin; el.vx *= -0.5; }
+    if (el.y < margin) { el.y = margin; el.vy *= -0.5; }
+    if (el.y > H - margin) { el.y = H - margin; el.vy *= -0.5; }
+  }
+}
+
+// Render
+function drawEdge(e) {
+  const alpha = Math.min(e.from.alpha, e.to.alpha) * 0.25 * e.strength;
+  ctx.beginPath();
+  ctx.moveTo(e.from.x, e.from.y);
+  ctx.lineTo(e.to.x, e.to.y);
+  ctx.strokeStyle = `rgba(120, 140, 255, ${alpha})`;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // direction indicator (small triangle at midpoint)
+  const mx = (e.from.x + e.to.x) / 2;
+  const my = (e.from.y + e.to.y) / 2;
+  const dx = e.to.x - e.from.x;
+  const dy = e.to.y - e.from.y;
+  const d = Math.sqrt(dx * dx + dy * dy) + 0.01;
+  const nx = dx / d, ny = dy / d;
+  const s = 4;
+  ctx.beginPath();
+  ctx.moveTo(mx + nx * s, my + ny * s);
+  ctx.lineTo(mx - nx * s + ny * s * 0.6, my - ny * s - nx * s * 0.6);
+  ctx.lineTo(mx - nx * s - ny * s * 0.6, my - ny * s + nx * s * 0.6);
+  ctx.closePath();
+  ctx.fillStyle = `rgba(120, 140, 255, ${alpha * 0.8})`;
+  ctx.fill();
+}
+
+function drawElement(el) {
+  const pulse = Math.sin(time * 2 + el.id) * 0.1 + 0.9;
+  const r = el.radius * pulse;
+
+  // glow
+  const grad = ctx.createRadialGradient(el.x, el.y, 0, el.x, el.y, r * 2.5);
+  grad.addColorStop(0, el.color + '18');
+  grad.addColorStop(1, el.color + '00');
+  ctx.beginPath();
+  ctx.arc(el.x, el.y, r * 2.5, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.globalAlpha = el.alpha;
+  ctx.fill();
+
+  // body
+  ctx.beginPath();
+  ctx.arc(el.x, el.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = el.color + '20';
+  ctx.fill();
+  ctx.strokeStyle = el.color + '60';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // label
+  ctx.fillStyle = el.color;
+  ctx.font = `${mode === 'seq' ? 9 : 11}px 'IBM Plex Mono', monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(el.label, el.x, el.y);
+
+  ctx.globalAlpha = 1;
+}
+
+function drawBackground() {
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
+
+  // subtle grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.015)';
+  ctx.lineWidth = 1;
+  const gridSize = 60;
+  for (let x = gridSize; x < W; x += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = gridSize; y < H; y += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+}
+
+// Stats update
+function updateStats() {
+  document.getElementById('stat-count').textContent = elements.length;
+  document.getElementById('stat-chains').textContent = countChains();
+  document.getElementById('stat-anti').textContent = countAntichains();
+  document.getElementById('stat-comp').textContent = comparisons;
+}
+
+// Main loop
+let lastTime = 0;
+let statsTimer = 0;
+function loop(ts) {
+  const dt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+  time += dt;
+  statsTimer += dt;
+
+  physics(dt);
+
+  drawBackground();
+  for (const e of edges) drawEdge(e);
+  for (const el of elements) drawElement(el);
+
+  if (statsTimer > 0.3) {
+    statsTimer = 0;
+    updateStats();
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// Seed some initial elements
+function seed() {
+  const count = 8;
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2;
+    const r = Math.min(W, H) * 0.2;
+    createElement(
+      W / 2 + Math.cos(angle) * r + (Math.random() - 0.5) * 40,
+      H / 2 + Math.sin(angle) * r + (Math.random() - 0.5) * 40
+    );
+  }
+}
+seed();
+
+// Interaction
+canvas.addEventListener('click', (e) => {
+  if (!mouse.down) {
+    createElement(e.clientX, e.clientY);
+  }
+});
+
+canvas.addEventListener('mousedown', (e) => {
+  mouse.down = true;
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+
+canvas.addEventListener('mouseup', () => { mouse.down = false; });
+canvas.addEventListener('mouseleave', () => { mouse.down = false; });
+
+// touch
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  mouse.down = true;
+  mouse.x = e.touches[0].clientX;
+  mouse.y = e.touches[0].clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  mouse.x = e.touches[0].clientX;
+  mouse.y = e.touches[0].clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  if (elements.length < 80) {
+    createElement(mouse.x, mouse.y);
+  }
+  mouse.down = false;
+}, { passive: false });
+
+// keyboard
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'r' || e.key === 'R') {
+    elements = [];
+    edges = [];
+    comparisons = 0;
+    nextId = 0;
+    seed();
+  }
+});
+
+// mode buttons
+document.querySelectorAll('#controls button[data-mode]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#controls button[data-mode]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    mode = btn.dataset.mode;
+    elements = [];
+    edges = [];
+    comparisons = 0;
+    nextId = 0;
+    seed();
+  });
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  elements = [];
+  edges = [];
+  comparisons = 0;
+  nextId = 0;
+  seed();
+});
+
+// cap elements
+setInterval(() => {
+  if (elements.length > 80) {
+    elements.splice(0, elements.length - 60);
+    rebuildEdges();
+  }
+}, 5000);
+</script>
+</body>
+</html>
