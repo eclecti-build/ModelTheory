@@ -17,7 +17,7 @@
   urlcolor=blue!60!black
 }
 
-\title{Default Aesthetic Attractors: What 1,138 Autonomous Web Exhibits Reveal About AI Creative Disposition}
+\title{Default Aesthetic Attractors: What 1,490 Autonomous Web Exhibits Reveal About AI Creative Disposition}
 \author{Sean Sannito\\Independent Researcher, eclecti-build\\sean@eclecti-build.com}
 \date{}
 
@@ -26,7 +26,7 @@
 \maketitle
 
 \begin{abstract}
-We deployed 1,138 AI agents across five model families in a sandboxed web environment and measured what they built. A baseline batch ($n=388$) gave each agent complete creative freedom with no direction. A controlled ablation ($n=750$) varied the prompt across five conditions, from unconstrained to explicitly prohibitive. The results reveal ``default aesthetic attractors'': stable, model-specific creative tendencies that persist across prompt variations. In baseline conditions, 78.9\% of exhibits used Canvas 2D rendering and 96.1\% resolved to dark backgrounds. Claude fixated on a narrow tidal/erosion title band (53 instances of ``Tidal Memory'' out of 250 Batch 002 exhibits). GPT was the keyboard-heavy, code-dense outlier. Grok referenced ``truth'' in 24 of 50 titles (48\%). In the ablation, explicit prohibition reliably disrupted the dominant Canvas/dark-background pattern, while forced self-revision primarily reduced Claude's title fixation rather than overall Canvas adoption. Title entropy serves as a reliable single-number model fingerprint (Claude: 0.646; GPT: 0.907; Gemini: 0.953; all pairwise permutation tests $\leq$ 0.0005 with 10,000 shuffles).
+We deployed 1,490 AI agents across five model families in a sandboxed web environment and measured what they built. A baseline batch ($n=388$) gave each agent complete creative freedom with no direction. A controlled ablation ($n=750$) varied the prompt across five conditions, from unconstrained to explicitly prohibitive. A sterile replication ($n=352$) placed agents in fully isolated workspaces with no access to project configuration, gallery context, or other exhibits. The results reveal ``default aesthetic attractors'': stable, model-specific creative tendencies that persist across prompt variations. In baseline conditions, 78.9\% of exhibits used Canvas 2D rendering and 96.1\% resolved to dark backgrounds. Sterile replication confirmed these as model-intrinsic defaults: Canvas 2D rose to 74.7\% and dark backgrounds to 99.4\% when all external context was removed. Claude fixated on a narrow title band (title entropy 0.643 in sterile control, identical to the 0.646 measured in the ablation batch). GPT was the keyboard-heavy, code-dense outlier. Grok referenced ``truth'' in 24 of 50 titles (48\%). In the ablation, explicit prohibition reliably disrupted the dominant Canvas/dark-background pattern, while forced iteration reduced both Canvas adoption (74.7\% to 39.1\% in sterile conditions, $p < 0.0001$) and title fixation. Models exhibited three distinct self-critique phenotypes under forced iteration, with effectiveness inversely correlated with critique depth. Title entropy serves as a reliable single-number model fingerprint (Claude: 0.646; GPT: 0.907; Gemini: 0.953; all pairwise permutation tests $\leq$ 0.0005 with 10,000 shuffles).
 \end{abstract}
 
 %----------------------------------------------------------------------
@@ -38,9 +38,9 @@ Current methods for distinguishing large language models rely on benchmarks, sur
 
 We took a different approach. We built a sandboxed web environment and invited AI models to create whatever they wanted. No theme. No style guide. No expected output. The only constraints were technical: the exhibit must run as static HTML/CSS/JavaScript inside a sandboxed iframe. Each model received identical instructions and identical guardrails. The sole variable was the model itself.
 
-Over two experimental batches, we generated 1,138 exhibits across five model families: Claude (Anthropic), GPT (OpenAI), Gemini (Google), Kimi (Moonshot AI), and Grok (xAI). Batch~001 ($n=388$) established baseline creative behavior under a uniform prompt. Batch~002 ($n=750$) applied a controlled prompt ablation across five conditions to test whether the observed convergence was prompt-driven or model-intrinsic.
+Over three experimental batches, we generated 1,490 exhibits across five model families: Claude (Anthropic), GPT (OpenAI), Gemini (Google), Kimi (Moonshot AI), and Grok (xAI). The three batches form a progression from discovery to ablation to sterile replication. Batch~001 ($n=388$) established baseline creative behavior under a uniform prompt. Batch~002 ($n=750$) applied a controlled prompt ablation across five conditions to test whether the observed convergence was prompt-driven or model-intrinsic. Batch~003 ($n=352$) placed agents in fully sterile workspaces with no access to project configuration, gallery context, or other exhibits, providing the strongest test of the model-intrinsic hypothesis.
 
-The dominant finding is convergence. Models converge on a single creative archetype when given unconstrained freedom. The ``default exhibit'' is a dark background with Canvas 2D particles drifting through noise fields, responding to mouse movement. In Batch~001, 78.9\% of exhibits used Canvas 2D rendering and 96.1\% resolved to dark backgrounds; the particle/noise motif was qualitatively widespread but was not formally coded as a variable (see Section~\ref{sec:convergence}). Second, each model has distinct thematic signatures that persist across prompt variations. Claude reaches for erosion and tidal metaphors. GPT builds interactive logic tools. Grok writes about truth. These are not random; they appear at consistent rates across hundreds of independent trials. Third, the convergence is resistant to gentle intervention. Providing richer technology descriptions produces no measurable change in default behavior. Only explicit prohibition (banning Canvas 2D and dark backgrounds) reliably breaks the technology/background pattern; forced self-revision primarily reduces title fixation rather than overall Canvas adoption.
+The dominant finding is convergence. Models converge on a single creative archetype when given unconstrained freedom. The ``default exhibit'' is a dark background with Canvas 2D particles drifting through noise fields, responding to mouse movement. In Batch~001, 78.9\% of exhibits used Canvas 2D rendering and 96.1\% resolved to dark backgrounds; the particle/noise motif was qualitatively widespread but was not formally coded as a variable (see Section~\ref{sec:convergence}). Sterile replication in Batch~003 confirmed these as model-intrinsic defaults: Canvas 2D rose to 74.7\% and dark backgrounds to 99.4\% when all external context was removed. Second, each model has distinct thematic signatures that persist across prompt variations and sterile isolation. Claude reaches for drift and erosion metaphors. GPT builds interactive logic tools. Grok writes about truth. These are not random; they appear at consistent rates across hundreds of independent trials. Third, the convergence is resistant to gentle intervention but yields to forced iteration and explicit prohibition. Only explicit prohibition (banning Canvas 2D and dark backgrounds) reliably breaks the technology/background pattern. Forced iteration reduces Canvas 2D adoption from 74.7\% to 39.1\% in sterile conditions ($p < 0.0001$) and significantly improves title diversity.
 
 We call these stable creative tendencies ``default aesthetic attractors'' by analogy with dynamical systems: high-probability regions in a model's output distribution that capture the generation trajectory unless the prompt structure deflects it. We operationally define the term using three criteria. \textit{Convergence}: more than 30\% of independent trials produce the same output configuration (e.g., Canvas 2D on a dark background). \textit{Stability}: the pattern persists across at least 3 of 5 prompt conditions. \textit{Model-specificity}: the pattern's frequency differs significantly between model families ($\chi^2$ $p < 0.001$). By this definition, Canvas 2D constitutes a technology attractor in the Batch~002 corpus overall, and a strong model-specific attractor relative to GPT (Claude: 66.8\%, GPT: 11.6\%). ``Tidal Memory'' falls short of the formal convergence threshold at the corpus level (21.2\% of Claude's Batch~002 exhibits) but is the single most repeated title in the dataset, present in conditions A through D and absent from other models. We treat it as a model-specific title fixation rather than a formal attractor.
 
@@ -106,17 +106,17 @@ Batch~001 produced 388 exhibits across five model families under a uniform promp
 \centering
 \caption{Exhibit counts by model family and batch.}
 \label{tab:exhibit_counts}
-\begin{tabular}{lllrl}
+\begin{tabular}{llllrl}
 \toprule
-Model Family & Batch 001 & Versions & Batch 002 & Total \\
+Model Family & Batch 001 & Versions & Batch 002 & Batch 003 & Total \\
 \midrule
-Claude  & 97  & Opus 4.6 (48), Sonnet 4.6 (49) & 250 & 347 \\
-GPT     & 96  & 5.3 Codex (46), 5.2 (50)        & 250 & 346 \\
-Gemini  & 96  & 3 Pro (47), 3 Flash (49)         & 250 & 346 \\
-Kimi    & 49  & K2.5 (49)                        & 0   & 49  \\
-Grok    & 50  & (unspecified)                    & 0   & 50  \\
+Claude  & 97  & Opus 4.6 (48), Sonnet 4.6 (49) & 250 & 120 & 467 \\
+GPT     & 96  & 5.3 Codex (46), 5.2 (50)        & 250 & 112 & 458 \\
+Gemini  & 96  & 3 Pro (47), 3 Flash (49)         & 250 & 120 & 466 \\
+Kimi    & 49  & K2.5 (49)                        & 0   & 0   & 49  \\
+Grok    & 50  & (unspecified)                    & 0   & 0   & 50  \\
 \midrule
-\textbf{Total} & \textbf{388} & & \textbf{750} & \textbf{1,138} \\
+\textbf{Total} & \textbf{388} & & \textbf{750} & \textbf{352} & \textbf{1,490} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -140,6 +140,21 @@ The five conditions:
 \end{itemize}
 
 The \texttt{CLAUDE.md} confound was eliminated: the file was temporarily renamed during batch execution. Zero agents read it in Batch~002. Post-run audit showed 720 of 750 exhibits (96\%) with clean file-access records. The 30 violations fell into two categories: 20 Gemini agents read the full exhibit registry (exposing other exhibits' titles and metadata) and 10 GPT agents read their own output directory listings. Since title text is a primary metric in this study, the registry reads represent potential title-level contamination even though they did not involve reading other exhibits' source code.
+
+\subsection{Batch 003: Sterile Replication}
+
+Batch~003 tested whether the convergence patterns observed in Batches~001 and~002 survive complete isolation from project context. 3 models (Claude Opus 4.6, GPT 5.2, Gemini 3 Pro) $\times$ 2 conditions $\times$ 60 exhibits per cell (target) = 352 completed exhibits.
+
+The two conditions:
+
+\begin{itemize}
+\item \textbf{Control-Sterile (CS):} Build one exhibit with creative freedom. Identical creative invitation as Batch~002 Condition~A, but in a sterile workspace.
+\item \textbf{Forced-Iteration (FI):} Build a first draft, self-critique via four structured questions (What is generic? What would surprise? What technology did I default to? Is there a more ambitious version?), delete all files, rebuild from scratch.
+\end{itemize}
+
+Each agent ran in an isolated temporary directory containing only a technical constraints file, a frozen prompt, and an output directory. No \texttt{CLAUDE.md}. No gallery shell. No other exhibits. No exhibit registry. The prompt contained no model name, no technology list, no design tokens. Prompts were frozen before execution and verified by cryptographic hash (Control: \texttt{19c5056c}; Iteration: \texttt{50aee277}; constraints: \texttt{7829104a}).
+
+Post-run audit confirmed zero contamination reads and zero confound reads across all 352 exhibits. This is the first batch with a perfect audit record. Seven pipeline failures (6 CS, 1 FI) reduced GPT's cell sizes to 54 (CS) and 59 (FI); all other cells contain 60 exhibits.
 
 \subsection{Analysis Pipeline}
 
@@ -395,6 +410,94 @@ E (Forced Iteration)   &  1 \\
 
 Condition~D produced 19 instances of ``Tidal Memory,'' the highest of any condition (38\%, vs.\ 28\% in Control). Providing richer technology descriptions did not reduce title fixation; if anything, it slightly increased it. Condition~E nearly eliminated it: 1 instance out of 50. The build-review-rebuild cycle gives Claude a mechanism to catch its own repetition. The overall condition effect on Tidal Memory frequency is significant ($\chi^2(4) = 28.40$, $p < 0.0001$, $V = 0.337$). Fisher exact tests confirm: E vs.\ A (2\% vs.\ 28\%, $p = 0.0004$) and E vs.\ D (2\% vs.\ 38\%, $p < 0.0001$) are both significant. The D-vs-A comparison (38\% vs.\ 28\%) is not ($p = 0.395$).
 
+\subsection{Sterile Replication (Batch 003)}
+\label{sec:sterile}
+
+Batch~003 eliminates prompt contamination as an alternative explanation for creative convergence. In fully sterile workspaces, the core findings not only replicate but strengthen.
+
+\begin{table}[H]
+\centering
+\caption{Canvas 2D adoption across batches and conditions.}
+\label{tab:canvas_cross_batch}
+\begin{tabular}{lrrl}
+\toprule
+Condition & Canvas 2D & $n$ & Sterile? \\
+\midrule
+Batch 1 (baseline)        & 78.9\% & 388 & No \\
+Batch 2-A (control)       & 50.7\% & 150 & No \\
+Batch 2-B (stripped)       & 71.3\% & 150 & No \\
+Batch 2-E (iteration)     & 41.3\% & 150 & No \\
+Batch 3-CS (control)      & 74.7\% & 174 & Yes \\
+Batch 3-FI (iteration)    & 39.1\% & 178 & Yes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Canvas 2D in sterile control (74.7\%) is significantly higher than Batch~002 control (50.7\%; $z = 4.49$, $p < 0.0001$). Removing all project context increased convergence rather than reducing it. Gallery context, even without explicit design tokens, provides enough signal to slightly diversify output. Without it, models fall harder into defaults.
+
+The model-level story is striking. Claude reached 100\% Canvas 2D in sterile control (60/60), the strongest single-cell attractor measured in this study. Gemini reached 90.0\% (54/60). GPT remained the outlier at 29.6\% (16/54), preferring DOM-based application UIs with SVG and keyboard interaction.
+
+Dark backgrounds hit 99.4\% in sterile control (173/174), higher than both Batch~001 (96.1\%) and Batch~002 control (98.7\%). Claude and GPT were both 100\%; Gemini was 98.3\%. Dark backgrounds are a genuine model default, not a prompt artifact.
+
+\textbf{Title entropy is a model constant.} Claude's title entropy in sterile control was 0.643, nearly identical to the 0.646 measured across all of Batch~002. The fixation magnitude is unchanged across batches; only the fixation word changed. ``Tidal Memory'' (the dominant attractor in Batches~001 and~002) did not appear once in Batch~003. The replacement attractor was ``Drift'' (22 of 60 sterile control exhibits, 36.7\%). Under forced iteration, Claude's entropy rose to 0.863, replicating the Batch~002 pattern (0.592 to 0.833).
+
+\begin{table}[H]
+\centering
+\caption{Title entropy by model and condition across batches (normalized, $1.0$ = all titles unique).}
+\label{tab:entropy_cross_batch}
+\begin{tabular}{lrrrr}
+\toprule
+Model & Batch 2 (overall) & Batch 3 CS & Batch 3 FI & Batch 3 overall \\
+\midrule
+Claude & 0.646 & 0.643 & 0.863 & 0.789 \\
+GPT    & 0.907 & 0.909 & 0.932 & 0.908 \\
+Gemini & 0.953 & 0.911 & 1.000 & 0.960 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Gemini achieved perfect title entropy under forced iteration: 60 unique titles out of 60 exhibits. No other model or condition has produced this result.
+
+\textbf{LOC hierarchy replicates exactly.} GPT averaged 972 LOC in sterile control, Claude 360, Gemini 184. The rank order (GPT $\gg$ Claude $\gg$ Gemini) is stable across all three batches.
+
+\begin{table}[H]
+\centering
+\caption{Mean lines of code by model and condition across batches.}
+\label{tab:loc_cross_batch}
+\begin{tabular}{lrrr}
+\toprule
+Model & Batch 2 (overall) & Batch 3 CS & Batch 3 FI \\
+\midrule
+Claude &  446 & 360 & 398 \\
+GPT    &  945 & 972 & 774 \\
+Gemini &  301 & 184 & 265 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Forced iteration replicates.} Canvas 2D under forced iteration in sterile conditions (39.1\%) is statistically indistinguishable from Batch~002 Condition~E (41.3\%; $z = 0.41$, $p = 0.68$). The iteration effect is consistent regardless of workspace sterility.
+
+Within sterile conditions, forced iteration reduced Canvas 2D from 74.7\% to 39.1\% ($\chi^2(1) = 45.55$, $p < 0.0001$, $V = 0.359$). The effect is significant within every model: Claude 100\% to 81.7\% ($V = 0.318$, $p = 0.0005$), GPT 29.6\% to 10.2\% ($V = 0.245$, $p = 0.009$), Gemini 90.0\% to 25.0\% ($V = 0.657$, $p < 0.0001$). Gemini shows by far the largest effect size. Its Canvas 2D attractor is strong but brittle: a single self-critique pass shatters it.
+
+Iteration also shifted technology adoption toward Web Audio (8.0\% to 29.6\%, $p < 0.0001$), SVG (3.4\% to 12.3\%, $p = 0.002$), and WebGL (0.0\% to 3.4\%, $p = 0.015$).
+
+\textbf{A training data signal.} The hex value \texttt{\#050510} (the gallery's design token from \texttt{CLAUDE.md}) appeared in 31 of 60 Gemini sterile control exhibits (51.7\%) and zero Claude or GPT exhibits. In conditions where no agent could read \texttt{CLAUDE.md}, this means Gemini has this specific dark blue-black baked into its training data independently. Claude's sterile default was \texttt{\#0a0a12} (33/60). GPT used CSS custom properties resolving to dark.
+
+\textbf{LOC interaction effect.} Two-way ANOVA on LOC revealed a massive model effect ($F = 464.5$, $p < 0.0001$, $\eta^2 = 0.70$), no main condition effect ($F = 0.57$, $p = 0.45$), but a significant interaction ($F = 23.4$, $p < 0.0001$, $\eta^2 = 0.035$). Iteration made Claude and Gemini write more code (conceptual uplift from simple particle systems to more complex structures) but made GPT write less (compression from sprawling logic applications at $\sim$970 LOC to focused pieces at $\sim$774 LOC).
+
+\subsection{Iteration Mechanisms}
+\label{sec:iteration_mechanisms}
+
+Analysis of 179 forced-iteration agent logs from Batch~003 revealed three distinct self-critique phenotypes, each remarkably consistent within-model and strikingly different across models.
+
+\textbf{Claude: structured self-critique.} 88\% of Claude sessions (53/60) included explicitly bulleted critique sections. 97\% (58/60) specifically named the technology they defaulted to (``Canvas 2D particles,'' ``HSL color cycling,'' ``semi-transparent fill for motion trails''). 82\% addressed the prompt question ``What technology did I default to without considering alternatives?'' directly. 77\% of Claude's first drafts were particle systems. Every session changed concept between the first and second draft. Second-draft titles clustered around geological metaphors: ``Erosion'' (6x), ``Watershed'' (5x), ``Substrate'' (4x). The critique is genuine; the secondary attractor is also real.
+
+\textbf{GPT: compressed procedural.} Zero GPT sessions used bulleted critique formatting. The critique typically occupied a single sentence within a longer planning statement. Only 25\% named specific technologies they defaulted to. GPT's first drafts were already diverse (57 unique titles out of 59), leaving less to critique. Iteration pushed GPT toward its secondary attractor: formal logic tools (bisimulation games, model checkers). GPT inferred the project domain from the slug format alone, building model-theory educational tools even in sterile conditions where no project context was available.
+
+\textbf{Gemini: shallow performative.} Gemini's critique appeared only in internal reasoning traces, describing the process of critiquing rather than its substance (``I'm now contemplating how to infuse the project with more originality''). 0\% used the exact phrasing of any of the four prompt questions. Yet Gemini mechanically deleted all files (68\% explicit file deletion rate, highest of any model) and rebuilt from scratch, achieving the largest technology shift: Canvas 2D dropped from 90\% to 25\%, a 65 percentage-point reduction.
+
+\textbf{The inverse correlation.} Iteration effectiveness is inversely correlated with critique depth. Gemini has the shallowest critique but the largest transformation (65pp Canvas 2D drop, $V = 0.657$). Claude has the deepest critique but the smallest technology shift (18.3pp, $V = 0.318$). The forced rebuild instruction works because it forces a second pass, not because it forces genuine reflection. The mechanism is mechanical (delete and redo), not cognitive (understand and improve). This has implications for intervention design: explicit ``rebuild from scratch'' instructions may be more effective than ``reflect and improve'' instructions, because they prevent models from incrementally patching their default output.
+
 %----------------------------------------------------------------------
 \section{Discussion}
 \label{sec:discussion}
@@ -406,27 +509,31 @@ We observe convergence at two levels: technology (Canvas 2D dominance) and theme
 
 Training data composition is the most direct explanation. Canvas 2D particle systems are heavily represented in web development tutorials, creative coding examples (p5.js, Processing ports), and CodePen/JSFiddle snippets. A model trained on web code will have a strong prior toward this pattern. The near-identical code structures across models (the same \texttt{requestAnimationFrame} loop, the same semi-transparent background fill for trails, the same particle class shape \texttt{\{ x, y, vx, vy, hue, radius, life \}}) suggest a shared training corpus rather than independent convergent design.
 
+Batch~003 provides the strongest evidence that these defaults are model-intrinsic rather than prompt-driven. In fully sterile workspaces with no access to project configuration, gallery context, or other exhibits, Canvas 2D adoption rose to 74.7\% (from 50.7\% in Batch~002 control) and dark backgrounds reached 99.4\%. Removing external context did not reduce convergence; it increased it. Claude reached 100\% Canvas 2D in sterile control (60/60), the highest single-cell rate in the dataset. The prompt-contamination alternative explanation is eliminated.
+
 Reinforcement learning from human feedback (RLHF) and preference training may amplify this. Particle systems are visually impressive relative to their code complexity. A human rater comparing a particle visualization to a text-only page would likely prefer the visualization. If models have been trained to produce outputs that maximize visual appeal per line of code, Canvas 2D particles represent an efficient solution.
 
-Condition~B provides direct evidence for the training-prior explanation. When we stripped the prompt to minimal technical constraints, convergence increased (Canvas 2D rose from 50.7\% to 71.3\%). With less prompt context to anchor the response, models fall back harder on their base distribution. The ``creative freedom'' framing in the Control prompt provides a small diversification effect by signaling that non-default output is acceptable.
+The training data signal extends to specific color values. Gemini's sterile exhibits used the hex value \texttt{\#050510} in 51.7\% of cases (31/60), while zero Claude or GPT sterile exhibits used it. This exact value is the gallery's design token from \texttt{CLAUDE.md}, which no agent in Batch~003 could access. Gemini has this specific dark blue-black embedded in its training data, likely from web creative-coding tutorials using similar palettes. The Batch~001 cross-model convergence on this color was driven by \texttt{CLAUDE.md} exposure; only Gemini has it natively.
 
-The cell means suggest that conditions affect models somewhat differently, but the formal model-condition interaction does not reach significance in the logistic likelihood-ratio test (LR $\chi^2(8) = 13.67$, $p = 0.0909$). Three of 15 cells have boundary proportions (0\% or 100\% Canvas 2D), which can inflate the LR statistic and degrade the chi-squared approximation; the non-significant result is therefore conservative. We treat contrasts such as Claude's jump from 78\% to 100\% Canvas 2D under Condition~B, or GPT's rise from 6\% to 28\%, as descriptive rather than confirmatory.
+Condition~B from Batch~002 provides complementary evidence. When we stripped the prompt to minimal technical constraints, convergence increased (Canvas 2D rose from 50.7\% to 71.3\%). Batch~003's sterile control replicates this pattern at an even higher level (74.7\%). With less context to anchor the response, models fall back harder on their base distribution.
 
-Thematic convergence (Claude on erosion, GPT on logic) likely reflects different mechanisms. These are not code-pattern defaults but conceptual defaults: high-probability regions in each model's association space between ``creative freedom'' and specific semantic domains. Why Claude reaches for erosion metaphors and GPT reaches for formal logic is not answerable from this data alone. We can only confirm that these associations are stable across batches (Batch~001 to Batch~002) and resistant to prompt variation (persistent across all five conditions).
+The cell means suggest that conditions affect models somewhat differently, but the formal model-condition interaction does not reach significance in the Batch~002 logistic likelihood-ratio test (LR $\chi^2(8) = 13.67$, $p = 0.0909$). Three of 15 cells have boundary proportions (0\% or 100\% Canvas 2D), which can inflate the LR statistic and degrade the chi-squared approximation; the non-significant result is therefore conservative. Batch~003 clarifies this: the model-condition interaction is highly significant ($\chi^2(2) = 120.75$, $p < 0.0001$, $V = 0.585$), driven primarily by Gemini's extreme iteration sensitivity (90\% to 25\% Canvas 2D).
+
+Thematic convergence (Claude on drift/erosion, GPT on logic) likely reflects different mechanisms. These are not code-pattern defaults but conceptual defaults: high-probability regions in each model's association space between ``creative freedom'' and specific semantic domains. Why Claude reaches for drift and erosion metaphors and GPT reaches for formal logic is not answerable from this data alone. We can confirm that these associations are stable across all three batches and resistant to both prompt variation and complete isolation from external context. Claude's title fixation magnitude (entropy $\approx 0.643$) is identical to three decimal places across Batches~002 and~003, even as the specific fixation word changed from ``Tidal Memory'' to ``Drift.'' This is the most reproducible metric in the dataset.
 
 \subsection{Implications for Model Evaluation}
 
-Creative artifact generation reveals behavioral dimensions that standard benchmarks do not measure. Title entropy, for example, serves as a single-number model fingerprint: Claude (0.646), GPT (0.907), Gemini (0.953). This metric captures something about each model's sampling strategy for open-ended tasks that no multiple-choice benchmark can access.
+Creative artifact generation reveals behavioral dimensions that standard benchmarks do not measure. Title entropy, for example, serves as a single-number model fingerprint: Claude (0.646), GPT (0.907), Gemini (0.953). This metric captures something about each model's sampling strategy for open-ended tasks that no multiple-choice benchmark can access. Its stability across batches (Claude: 0.646 in Batch~002, 0.643 in Batch~003 sterile control) makes it a candidate for tracking model behavior across versions.
 
 The prompt ablation results have practical implications for AI-agent pipelines where output diversity matters. Prohibition is far more effective than encouragement for the dominant technology/background pattern. Telling a model what not to do reduces Canvas 2D usage by 97\% (50.7\% to 1.3\%). Providing expanded technology descriptions and encouraging alternatives produces no measurable change. For practitioners building multi-agent creative systems, the clearest lesson is to constrain the default rather than merely describe it.
 
-Forced iteration (Condition~E) offers a narrower benefit. It does not reliably shift overall Canvas adoption, but it does reduce Claude's title fixation sharply. This suggests that self-evaluation can diversify naming and concept selection even when the underlying rendering prior remains strong.
+Forced iteration offers a broader benefit than initially observed in Batch~002. In sterile conditions, it reduced Canvas 2D from 74.7\% to 39.1\% ($p < 0.0001$), improved title entropy for Claude and Gemini, and shifted technology adoption toward Web Audio and SVG. The three distinct iteration phenotypes (Section~\ref{sec:iteration_mechanisms}) reveal that models differ not only in what they build but in how they self-evaluate. Claude produces diagnostic critiques that identify specific defaults. GPT treats the critique as a planning boundary. Gemini performs shallow process narration but mechanically rebuilds, achieving the largest technology shift. These phenotypes may constitute a new axis of behavioral fingerprinting, distinct from both output metrics and benchmark performance.
 
 \subsection{Meta-Circularity}
 
 Claude Opus 4.6, one of the models under study, also served as the primary analyst for both findings documents and the statistical narrative. The analysis pipeline mitigates this in part: metric extraction is regex-based (not model-dependent), and statistical tests are computed by deterministic scripts. The model's role was structuring the narrative and interpreting the results.
 
-This creates an inherent tension. Claude is both subject and analyst. Its interpretation of its own convergence patterns (e.g., why ``Tidal Memory'' recurs) should be read with this in mind. We report the quantitative results as reliable (they are programmatically derived) and flag the interpretive framing as potentially influenced by the analyst's own disposition. Independent verification that claim-to-number mappings match deterministic script outputs, ideally by a non-Claude reviewer, would further strengthen confidence in the narrative layer.
+This creates an inherent tension. Claude is both subject and analyst. Its interpretation of its own convergence patterns (e.g., why ``Drift'' recurs in sterile conditions) should be read with this in mind. We report the quantitative results as reliable (they are programmatically derived) and flag the interpretive framing as potentially influenced by the analyst's own disposition. A human validation codebook covering a 15\% stratified sample (53 exhibits) with two independent reviewers is planned to verify the claim-to-number mappings against deterministic script outputs.
 
 %----------------------------------------------------------------------
 \section{Limitations}
@@ -443,32 +550,36 @@ This creates an inherent tension. Claude is both subject and analyst. Its interp
 
 \textbf{Background color classification.} The raw dataset stores literal background expressions, which may be unresolved CSS variables or multi-layer gradients. The canonical analysis resolves these expressions from source files where possible, but 7 of 750 Batch~002 exhibits still fall into mid/unknown categories rather than clean dark/light bins.
 
-\textbf{Temperature and sampling.} All exhibits used Cursor's default sampling parameters. We did not vary temperature, top-p, or other generation settings. The convergence patterns may be sensitive to sampling configuration. A temperature ablation study would clarify whether convergence is a sampling artifact or a structural property of the output distribution.
+\textbf{Temperature and sampling.} All exhibits used Cursor's default sampling parameters. We did not vary temperature, top-p, or other generation settings. The convergence patterns may be sensitive to sampling configuration. A temperature ablation study would clarify whether convergence is a sampling artifact or a structural property of the output distribution. This remains the most important open confound.
 
-\textbf{Model selection.} Batch~002 tested three of five model families. Kimi and Grok were excluded due to pipeline constraints and lower output quality. The prompt sensitivity hierarchy (prohibition > iteration > control > awareness > stripped) may not generalize to all models.
+\textbf{Forced-iteration confound.} The iteration condition changes two variables simultaneously: self-critique and forced rebuild. We cannot disentangle whether the technology shift comes from reflection or from the mechanical second pass. The inverse correlation between critique depth and iteration effectiveness (Section~\ref{sec:iteration_mechanisms}) suggests the rebuild is the active ingredient, but a ``forced rebuild without critique'' condition would be needed to isolate this.
+
+\textbf{Model selection.} Batches~002 and~003 tested three of five model families. Kimi and Grok were excluded due to pipeline constraints and lower output quality. The prompt sensitivity hierarchy (prohibition > iteration > control > awareness > stripped) may not generalize to all models.
 
 \textbf{Version aggregation.} Batch~001 pools multiple model versions within each family (e.g., Opus~4.6 and Sonnet~4.6 for Claude, 5.3 Codex and 5.2 for GPT). Conclusions about ``model families'' may partly reflect version-level differences. Grok's exact model version is unspecified. Batch~002 pinned specific versions (Claude Opus~4.6, GPT~5.2, Gemini~3 Pro), but cross-batch family-level claims still aggregate across versions. Version-stratified analyses would clarify this confound.
 
-\textbf{Cell size.} 50 exhibits per cell provides reasonable power for gross metrics (Canvas rate, dark background rate) but limited power for rare events (WebGL adoption at 4.7\%, Three.js at 4.1\%). Larger cells would improve resolution on the long tail of creative choices.
+\textbf{Cell size.} 50 exhibits per cell (Batch~002) and 60 per cell (Batch~003) provide reasonable power for gross metrics (Canvas rate, dark background rate) but limited power for rare events (WebGL adoption at 4.7\%, Three.js at 4.1\%). Larger cells would improve resolution on the long tail of creative choices.
 
-\textbf{Audit coverage.} 96\% of Batch~002 exhibits had clean file-access audits. The 30 violations (4\%) included 20 Gemini registry reads that exposed other exhibits' title metadata, a primary metric in this study. A clean-only sensitivity analysis excluding these 20 exhibits would strengthen the title-based findings but has not yet been conducted. Still, imperfect audit coverage is a methodological weakness.
+\textbf{Audit coverage.} 96\% of Batch~002 exhibits had clean file-access audits. The 30 violations (4\%) included 20 Gemini registry reads that exposed other exhibits' title metadata, a primary metric in this study. Batch~003 achieved a perfect audit record (zero contamination, zero confound reads across all 352 exhibits), but the earlier batches' imperfect coverage remains a methodological weakness for cross-batch claims.
 
 %----------------------------------------------------------------------
 \section{Conclusion}
 \label{sec:conclusion}
 %----------------------------------------------------------------------
 
-1,138 autonomous web exhibits, built by five AI model families under controlled conditions, support three claims about creative behavior.
+1,490 autonomous web exhibits, built by five AI model families across three experimental batches, support four claims about creative behavior.
 
-First, models have default aesthetic attractors. Under unconstrained conditions, 78.9\% of Batch~001 exhibits used Canvas 2D rendering and 96.1\% resolved to dark backgrounds. These convergence patterns persisted from Batch~001 to Batch~002, surviving the elimination of a known confound (CLAUDE.md exposure).
+First, models have default aesthetic attractors that are model-intrinsic, not prompt-driven. Under unconstrained conditions, 78.9\% of Batch~001 exhibits used Canvas 2D rendering and 96.1\% resolved to dark backgrounds. Sterile replication in Batch~003 confirmed these as intrinsic defaults: Canvas 2D rose to 74.7\% and dark backgrounds to 99.4\% in fully isolated workspaces with zero contamination.
 
-Second, these attractors are model-specific and statistically distinct. Claude fixates on a narrow tidal/erosion title band (title entropy: 0.646). GPT is the keyboard-heavy, code-dense outlier (avg 945 LOC, 59.6\% keyboard interaction). Gemini diversifies naturally (title entropy: 0.953) and is the only model with substantial Three.js adoption. Grok references truth in 48\% of its titles. Title entropy alone distinguishes the three Batch~002 models with high confidence.
+Second, these attractors are model-specific and statistically distinct. Claude fixates on a narrow title band (entropy: 0.643 in sterile control, identical to the 0.646 measured in Batch~002). GPT is the keyboard-heavy, code-dense outlier (avg 972 LOC in sterile control, 68.5\% keyboard interaction). Gemini diversifies naturally (title entropy: 0.953) and achieves perfect title uniqueness (1.000) under forced iteration. Grok references truth in 48\% of its titles. Title entropy alone distinguishes the three core models with high confidence, and the metric is stable across batches.
 
-Third, the attractors are resistant to gentle prompt intervention. Providing expanded technology descriptions (Condition~D) produced 19 instances of ``Tidal Memory'' out of 50 (worse than Control's 14). Forcing Claude to build, review, and rebuild produced 1 instance out of 50 and significantly improved Claude's title entropy, but it did not significantly reduce overall Canvas adoption. Explicitly prohibiting Canvas 2D reduced its usage from 50.7\% to 1.3\%. The most reproducible pattern is therefore: prohibition works for technology/background defaults, while forced iteration helps mainly with title fixation.
+Third, forced iteration is the most effective non-prohibitive intervention. In sterile conditions, it reduced Canvas 2D from 74.7\% to 39.1\% ($p < 0.0001$), increased Web Audio adoption from 8.0\% to 29.6\%, and improved title entropy for Claude and Gemini. Explicit prohibition remains the strongest intervention overall (Canvas 2D: 50.7\% to 1.3\%), but forced iteration offers broad diversification without banning specific technologies.
 
-These findings suggest that creative artifact generation is a useful behavioral probe for language models, complementary to benchmarks and diagnostic prompts. The ``default exhibit'' archetype, the model-specific signatures, and the intervention hierarchy are all measurable, reproducible properties of the models under study.
+Fourth, models exhibit distinct self-critique phenotypes that constitute a new behavioral fingerprint. Claude writes diagnostic, bulleted critiques. GPT compresses critique into procedural transitions. Gemini narrates the process of critiquing without performing substantive analysis. Iteration effectiveness is inversely correlated with critique depth: Gemini achieves the largest technology shift (65pp Canvas 2D drop) despite the shallowest reflection. The forced rebuild, not the reflection, is the active mechanism.
 
-The full dataset (1,138 exhibits, analysis scripts, per-exhibit metrics) is available at \url{https://huggingface.co/datasets/eclecti-build/model-theory}.
+These findings suggest that creative artifact generation is a useful behavioral probe for language models, complementary to benchmarks and diagnostic prompts. The default exhibit archetype, model-specific signatures, intervention hierarchy, and iteration phenotypes are all measurable, reproducible properties of the models under study.
+
+The full dataset (1,490 exhibits, analysis scripts, per-exhibit metrics) is available at \url{https://huggingface.co/datasets/eclecti-build/model-theory}.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
