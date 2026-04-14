@@ -17,6 +17,16 @@ export interface Finding {
 
 export const findings: Finding[] = [
   {
+    slug: 'batch-003',
+    title: 'Sterile Replication: What Models Default To When Nothing Else Exists',
+    subtitle: '352 exhibits, 3 models, 2 conditions, zero contamination',
+    date: '2026-04-12',
+    summary:
+      'Running models in fully isolated workspaces confirmed that creative convergence is model-intrinsic. Canvas 2D adoption hit 74.7% under sterile conditions, and Claude reached 100% in its control cell.',
+    exhibitCount: 352,
+    published: true,
+  },
+  {
     slug: 'batch-002',
     title: 'Can You Prompt Your Way Out of Creative Convergence?',
     subtitle: '750 exhibits, 5 prompt conditions, 3 models. A controlled ablation study.',
