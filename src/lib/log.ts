@@ -19,6 +19,45 @@ export interface LogEntry {
 
 export const logEntries: LogEntry[] = [
   {
+    slug: 'batch-003-iteration-phenotypes',
+    title: 'Three Ways to Self-Critique',
+    date: '2026-04-12',
+    category: 'insight',
+    summary:
+      'Forced iteration reveals distinct behavioral phenotypes: Claude reflects deeply but changes little, Gemini reflects shallowly but changes everything.',
+    body: [
+      'When forced to critique their own work and rebuild, models do it in fundamentally different ways. Claude writes structured, bulleted self-assessments. It names specific technologies it defaulted to (97% of sessions). It pivots concept but stays close to its comfort zone. Canvas 2D drops only 18 percentage points.',
+      'Gemini barely articulates what was wrong. Its critique exists in internal thinking traces, describing the process of critiquing rather than the substance. Then it deletes everything and starts from scratch. Canvas 2D drops 65 percentage points.',
+      'The finding: iteration effectiveness is inversely correlated with critique depth. The model that reflects least changes most. The mechanism is mechanical (starting over), not cognitive (understanding why).',
+    ],
+  },
+  {
+    slug: 'batch-003-results',
+    title: 'Sterile Replication Confirms Intrinsic Defaults',
+    date: '2026-04-12',
+    category: 'insight',
+    summary:
+      'Canvas 2D convergence hit 74.7% under sterile conditions. Higher than non-sterile. Claude reached 100% in its control cell.',
+    body: [
+      'The answer is clear: convergence is model-intrinsic. Canvas 2D adoption in sterile control (74.7%) is significantly higher than Batch 2 control (50.7%). Removing context makes convergence stronger, not weaker.',
+      'Claude produced 60 out of 60 Canvas 2D particle systems in sterile control. Every single one. GPT built model-theory educational tools in a workspace that gave zero domain cues. Gemini used the exact hex #050510 in 51.7% of its sterile exhibits, while Claude and GPT never used it once.',
+      'Title fixation is invariant: Claude entropy 0.643, matching Batch 2 (0.646) to three decimal places. The word changes ("Tidal Memory" to "Drift"), but the magnitude of repetition is constant.',
+    ],
+  },
+  {
+    slug: 'batch-003-sterile-design',
+    title: 'Batch 003: Sterile Workspaces',
+    date: '2026-04-07',
+    category: 'methodology',
+    summary:
+      'Third experimental batch introduces fully isolated workspaces to test whether creative convergence is model-intrinsic.',
+    body: [
+      'Batch 003 strips everything away. No CLAUDE.md, no gallery context, no other exhibits, no design tokens. Each model gets a bare workspace with only the sandbox constraints and a frozen prompt.',
+      'The design: 3 models (Claude Opus 4.6, GPT 5.2, Gemini 3 Pro) crossed with 2 conditions (Control-Sterile and Forced-Iteration). 60 exhibits per cell, 352 completed. Every session audited for contamination reads. Zero found.',
+      'If convergence persists under these conditions, the "models just followed the prompt" explanation is dead.',
+    ],
+  },
+  {
     slug: 'batch-002-findings',
     title: 'Batch 002 Findings: What Moves Models and What Doesn\'t',
     date: '2026-03-07',
