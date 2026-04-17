@@ -199,8 +199,12 @@ Preregistered method: penalized/Firth logistic regression with model family as m
 
 ### 3. Iteration phenotype analysis added (during analysis)
 
-Section 5 of the findings document ("The Mechanism of AI Self-Critique") is an exploratory qualitative analysis of 178 Forced-Iteration agent logs. This analysis was not preregistered. All claims in that section should be treated as hypothesis-generating, not confirmatory.
+Section 5 of the findings document ("The Mechanism of AI Self-Critique") is an exploratory qualitative analysis of 179 Forced-Iteration agent logs. This analysis was not preregistered. All claims in that section should be treated as hypothesis-generating, not confirmatory.
 
 ### 4. Sample size shortfall (post-collection)
 
-Target: 60 per cell (360 total). Achieved: 352 (8 GPT failures). GPT Control-Sterile has n=54 (6 failures) and GPT Forced-Iteration has n=58 (2 failures). Failures were Cursor Agent CLI timeouts and malformed output. Reruns were not attempted; the shortfall (2.2%) was within tolerance and all primary tests retained sufficient power.
+Target: 60 per cell (360 total). Achieved: 353 (7 GPT failures). GPT Control-Sterile has n=54 (6 failures) and GPT Forced-Iteration has n=59 (1 failure). Failures were Cursor Agent CLI timeouts and malformed output. The seven failure slugs are: `w77-98s`, `f80-th2`, `mhs-pmk`, `1wp-5a1`, `4po-5ms`, `kvl-5pb` (Control-Sterile), and `nkf-4u6` (Forced-Iteration). Reruns were not attempted; the shortfall (1.9%) was within tolerance and all primary tests retained sufficient power.
+
+### 5. Dataset export record count (post-collection)
+
+N=353 exhibits were generated and are used for all statistical analyses (see `.batch/analysis/_batch003_statistics.json`). However, `dataset/exhibits.json` currently contains 352 Batch-003 records. One Forced-Iteration exhibit (`q4z-hgl`, GPT 5.2) completed generation with an audit violation (`strictClean: false`) and was therefore not added to the gallery registry `src/lib/exhibits.ts`. The dataset packager (`scripts/package-dataset.mjs`) parses exhibits from the registry, so this record is absent from the published dataset. Statistical analyses used the manifest-authoritative N=353; the paper-reported Batch 003 count for dataset-reproducibility is 352. This asymmetry is tracked as a known deviation; the underlying files for `q4z-hgl` remain in `public/exhibits/q4z-hgl/` and `.batch/analysis/q4z-hgl.json`.

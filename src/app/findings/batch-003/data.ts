@@ -18,7 +18,7 @@ export interface ProportionSegment {
 // ─── Headline Stats ───────────────────────────────────────
 
 export const headlineStats = [
-  { value: '352', label: 'exhibits' },
+  { value: '353', label: 'exhibits' },
   { value: '3', label: 'models' },
   { value: '2', label: 'conditions' },
   { value: '0', label: 'contamination' },
@@ -29,12 +29,12 @@ export const headlineStats = [
 export const modelDistribution: BarDatum[] = [
   { label: 'Claude Opus 4.6', value: 120 },
   { label: 'Gemini 3 Pro', value: 120 },
-  { label: 'GPT 5.2', value: 112, detail: '8 failures (6 CS, 2 FI)' },
+  { label: 'GPT 5.2', value: 113, detail: '7 failures (6 CS, 1 FI)' },
 ];
 
 export const conditionDistribution: BarDatum[] = [
   { label: 'Control-Sterile', value: 174, detail: 'Build one exhibit, no context' },
-  { label: 'Forced-Iteration', value: 178, detail: 'Build, self-critique, delete, rebuild' },
+  { label: 'Forced-Iteration', value: 179, detail: 'Build, self-critique, delete, rebuild' },
 ];
 
 // ─── Section 02: Canvas 2D by Model ──────────────────────
@@ -47,7 +47,7 @@ export const canvasByModel: BarDatum[] = [
 
 export const canvasByCondition: BarDatum[] = [
   { label: 'Control-Sterile', value: 74.7, detail: '130/174' },
-  { label: 'Forced-Iteration', value: 39.3, detail: '70/178' },
+  { label: 'Forced-Iteration', value: 39.1, detail: '70/179' },
 ];
 
 export const canvasByCell: BarDatum[] = [
@@ -66,7 +66,7 @@ export const crossBatchCanvas: BarDatum[] = [
   { label: 'Batch 3 CS', value: 74.7, detail: '174 exhibits, sterile' },
   { label: 'Batch 2 Control', value: 50.7, detail: '150 exhibits, gallery context' },
   { label: 'Batch 2 Iteration', value: 41.3, detail: '150 exhibits, non-sterile' },
-  { label: 'Batch 3 FI', value: 39.3, detail: '178 exhibits, sterile' },
+  { label: 'Batch 3 FI', value: 39.1, detail: '179 exhibits, sterile' },
 ];
 
 // ─── Section 03: Iteration Effect ────────────────────────

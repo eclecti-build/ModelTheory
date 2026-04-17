@@ -2,15 +2,15 @@
 
 **Date:** 2026-04-12
 **Analyst:** Claude Opus 4.6 (meta-circular; see Limitations)
-**Population:** 352 exhibits (174 Control-Sterile, 178 Forced-Iteration)
-**Models:** Claude Opus 4.6 (n=120), GPT 5.2 (n=112), Gemini 3 Pro (n=120)
+**Population:** 353 exhibits (174 Control-Sterile, 179 Forced-Iteration)
+**Models:** Claude Opus 4.6 (n=120), GPT 5.2 (n=113), Gemini 3 Pro (n=120)
 **Design:** 3 (model) x 2 (condition) between-subjects, 60 per cell target
 
 ---
 
 ## Executive Summary
 
-Batch 003 is the first fully sterile replication of our convergence findings. Agents ran in isolated temp directories with no access to CLAUDE.md, the gallery shell, other exhibits, or the exhibit registry. Prompts were frozen and hashed before execution. The extractor was frozen. Zero confound or contamination violations were recorded across 352 completed exhibits.
+Batch 003 is the first fully sterile replication of our convergence findings. Agents ran in isolated temp directories with no access to CLAUDE.md, the gallery shell, other exhibits, or the exhibit registry. Prompts were frozen and hashed before execution. The extractor was frozen. Zero confound or contamination violations were recorded across 353 completed exhibits.
 
 **Three headline findings:**
 
@@ -45,14 +45,14 @@ No CLAUDE.md. No gallery shell. No other exhibits. No registry. The prompt conta
 
 | Check | Result |
 |---|---|
-| Contamination reads | 0 across 352 exhibits |
-| Confound reads | 0 across 352 exhibits |
+| Contamination reads | 0 across 353 exhibits |
+| Confound reads | 0 across 353 exhibits |
 | Prompt hash (control) | `19c5056c` (frozen) |
 | Prompt hash (iteration) | `50aee277` (frozen) |
 | Constraints hash | `7829104a` (shared) |
 | Extractor hash | `c9ed1b4c` (frozen) |
 | StrictClean audited | 359/360 manifested items |
-| Failed items | 8 (6 CS, 2 FI) |
+| Failed items | 7 (6 CS, 1 FI) |
 
 ---
 
@@ -77,7 +77,7 @@ Claude defaults to Canvas 2D with near-certainty. In the Control-Sterile conditi
 | Condition | Canvas 2D | n |
 |---|---|---|
 | Control-Sterile | 74.7% | 174 |
-| Forced-Iteration | 39.1% | 178 |
+| Forced-Iteration | 39.1% | 179 |
 
 The effect is significant within every model (stratified tests):
 
@@ -234,7 +234,7 @@ The rank order (GPT >> Claude >> Gemini) is rock-solid across all batches. GPT c
 
 ### Three Iteration Phenotypes
 
-Analysis of 178 Forced-Iteration agent logs revealed three distinct self-critique strategies:
+Analysis of 179 Forced-Iteration agent logs revealed three distinct self-critique strategies:
 
 #### Claude: "The Self-Flagellating Craftsman"
 
@@ -362,7 +362,7 @@ But Gemini shows the most dramatic iteration response: perfect title uniqueness 
 
 2. **Cursor Agent CLI confound.** All models run through the same Cursor Agent backend. Sampling parameters are not exposed or controllable. Default temperature and top-p may differ from API defaults.
 
-3. **Cell size imbalance.** GPT Control-Sterile has n=54 (6 failures) and GPT Forced-Iteration has n=58 (2 failures) vs n=60 for all Claude and Gemini cells. GPT failures were Cursor Agent CLI timeouts and malformed output; reruns were not attempted because the shortfall (8 of 360, 2.2%) was within the pre-specified tolerance and all primary tests retained sufficient power.
+3. **Cell size imbalance.** GPT Control-Sterile has n=54 (6 failures) and GPT Forced-Iteration has n=59 (1 failure) vs n=60 for all Claude and Gemini cells. GPT failures were Cursor Agent CLI timeouts and malformed output; reruns were not attempted because the shortfall (7 of 360, 1.9%) was within the pre-specified tolerance and all primary tests retained sufficient power.
 
 4. **Single environment.** All exhibits run in Cursor Agent CLI. Direct API backends (with controllable temperature) would strengthen causal claims about model-intrinsic defaults.
 
@@ -376,13 +376,13 @@ But Gemini shows the most dramatic iteration response: perfect title uniqueness 
 
 *Logged 2026-04-14.*
 
-1. **Single-environment fallback adopted.** The preregistration specified a two-environment design (Cursor-Sterile + Native-Runner, 720 exhibits) with a one-environment fallback if native runner parity failed. The native runner parity pilot was not conducted due to tooling constraints (Cursor Agent CLI was the only backend supporting all three model families with auditability). The one-environment fallback (360 target, 352 completed) was adopted before data collection began. H4 (environment effect) is marked not testable.
+1. **Single-environment fallback adopted.** The preregistration specified a two-environment design (Cursor-Sterile + Native-Runner, 720 exhibits) with a one-environment fallback if native runner parity failed. The native runner parity pilot was not conducted due to tooling constraints (Cursor Agent CLI was the only backend supporting all three model families with auditability). The one-environment fallback (360 target, 353 completed) was adopted before data collection began. H4 (environment effect) is marked not testable.
 
 2. **Canvas 2D analysis method changed.** The preregistration specified penalized/Firth logistic regression for H1. The actual analysis used chi-squared tests with Cramer's V effect sizes. Rationale: with a single environment, the logistic regression's environment covariate was unnecessary, reducing the model to a simple independence test. Chi-squared is more transparent for a 3x1 table. The significance conclusion is unchanged (p < 0.0001 under both methods).
 
 3. **Iteration phenotype analysis added.** Section 5 (The Mechanism of AI Self-Critique) was not preregistered. It is an exploratory qualitative analysis of agent logs. All claims in that section should be treated as hypothesis-generating, not confirmatory.
 
-4. **Sample size shortfall.** Target was 60 per cell (360 total). Eight failures (6 GPT Control-Sterile, 2 GPT Forced-Iteration) left the final count at 352. Reruns were not attempted because the shortfall was within tolerance (2.2%) and all primary tests retained sufficient power.
+4. **Sample size shortfall.** Target was 60 per cell (360 total). Seven failures (6 GPT Control-Sterile, 1 GPT Forced-Iteration) left the final count at 353. Reruns were not attempted because the shortfall was within tolerance (1.9%) and all primary tests retained sufficient power.
 
 ---
 
@@ -406,6 +406,6 @@ But Gemini shows the most dramatic iteration response: perfect title uniqueness 
 |---|---|
 | `.batch/analysis/_batch003_statistics.json` | All hypothesis tests, cell counts, p-values |
 | `.batch/analysis/_batch003_summary.json` | Per-exhibit feature extraction, grouped by cell |
-| `scripts/_batch003_titles.json` | Titles, tags, descriptions for all 352 registered exhibits |
+| `scripts/_batch003_titles.json` | Titles, tags, descriptions for all 352 registered exhibits (q4z-hgl excluded due to audit violation) |
 | `docs/batch-003-comparison.md` | Detailed cross-batch comparison tables |
 | `docs/findings-batch003-iteration-analysis.md` | Agent log analysis of iteration mechanisms |
