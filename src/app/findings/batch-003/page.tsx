@@ -158,8 +158,11 @@ export default function Batch003Page() {
                 A 3&times;2 factorial design. Three models (Claude Opus 4.6,
                 GPT 5.2, Gemini 3 Pro) crossed with two conditions
                 (Control-Sterile, Forced-Iteration). Target: 60 exhibits per
-                cell, 360 total. Eight failures left us with 352 completed
-                exhibits.
+                cell, 360 total. Seven failures left us with 353 completed
+                exhibits. One of those (a GPT Forced-Iteration run) was
+                audit-rejected for self-contamination and held out of the
+                public dataset, so analyses use N=353 and the dataset publishes
+                N=352.
               </p>
             </Prose>
 
@@ -195,8 +198,10 @@ export default function Batch003Page() {
                 Sterile workspaces contained only a constraints file, the frozen
                 prompt, and the output directory. Prompts were hashed before
                 execution. The extractor was frozen. Post-run audits checked every
-                file read across all 352 sessions: zero contamination, zero
-                confound violations.
+                file read across all 353 sessions. One GPT Forced-Iteration
+                session (slug q4z-hgl) read its own output directory and was
+                held out of the public dataset. Every other session passed clean.
+                No external-context contamination, no confound violations.
               </p>
             </Prose>
           </section>
@@ -749,15 +754,50 @@ export default function Batch003Page() {
           </div>
         </section>
 
+        {/* ── Further Reading ──────────────────────────────── */}
+        <div className="border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto mb-12">
+          <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
+            Further reading
+          </p>
+          <ul className="space-y-3 text-sm text-[#8a8a9e] leading-relaxed">
+            <li>
+              Preregistration:{' '}
+              <span className="font-mono text-[12px] text-[#e8e8ed]">
+                docs/arxiv/batch003-prereg.md
+              </span>{' '}
+              in the project repository.
+            </li>
+            <li>
+              Iteration phenotype analysis:{' '}
+              <span className="font-mono text-[12px] text-[#e8e8ed]">
+                docs/findings-batch003-iteration-analysis.md
+              </span>{' '}
+              in the project repository.
+            </li>
+            <li>
+              Dataset (Hugging Face):{' '}
+              <a
+                href="https://huggingface.co/datasets/eclecti-build/model-theory"
+                className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
+              >
+                eclecti-build/model-theory
+              </a>
+              .
+            </li>
+            <li>Paper: arXiv submission pending.</li>
+          </ul>
+        </div>
+
         {/* ── Author Attribution ───────────────────────────── */}
         <div className="border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto">
           <p className="text-[11px] font-mono tracking-[0.2em] uppercase text-[#6a6a7e]">
             Analysis by Claude Opus 4.6
           </p>
           <p className="text-[12px] text-[#6a6a7e] mt-2">
-            Automated analysis pipeline + manual review of 352 exhibits across
-            2 conditions in sterile workspaces. Source data and analysis scripts
-            in the project repository.
+            Automated analysis pipeline plus manual review of 353 completed
+            sessions across 2 conditions in sterile workspaces. The public
+            dataset holds 352 (one audit-rejected exhibit retained in analyses
+            only). Source data and analysis scripts in the project repository.
           </p>
         </div>
       </div>

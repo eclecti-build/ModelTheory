@@ -119,13 +119,36 @@ export default function AboutPage() {
               Research contributions
             </h2>
             <p>
-              Two batches completed. {publishedCount.toLocaleString()} exhibits across {modelFamilyCount} model families.
+              Three batches completed. {publishedCount.toLocaleString()} exhibits across {modelFamilyCount} model families.
               Batch 001 (407 exhibits) established that AI models converge on
               the same creative archetype under identical conditions. Batch 002
               (750 exhibits) tested five prompt interventions to determine
               whether convergence is prompt-driven or model-intrinsic. The
-              answer: it is mostly model-intrinsic. Self-critique is the only
-              effective debiasing tool we found.
+              answer is that it is mostly model-intrinsic. Forced iteration
+              produced the largest shift in that batch.
+            </p>
+            <p className="mt-4">
+              Batch 003 (353 exhibits generated, 352 in the public dataset, one
+              audit-rejected for self-contamination) removed the rest of the
+              environment. Each agent ran in a sterile temp directory. No
+              CLAUDE.md, no gallery shell, no other exhibits, no registry, no
+              model name in the prompt. Three models (Claude Opus 4.6, GPT 5.2,
+              Gemini 3 Pro) crossed with two conditions (Control-Sterile and
+              Forced-Iteration), target 60 per cell. Convergence survived the
+              isolation. Canvas 2D stayed at 74.7% in the sterile control.
+              Dark backgrounds appeared in 99.4% of exhibits. The defaults live
+              in the weights, not in the workspace.
+            </p>
+            <p className="mt-4">
+              Batch 003 also forced a retraction. Claude&apos;s signature
+              &quot;Erosion&quot; theme from Batch 1 turned out to be partly a
+              CLAUDE.md design-system contamination artifact. Under sterile
+              conditions, Claude&apos;s true default attractor is
+              &quot;Drift&quot;. Erosion re-emerges only under forced iteration,
+              not as a sterile baseline. The iteration effect was strongest for
+              Gemini (90% to 25% Canvas 2D), the model with the shallowest
+              self-critique. Depth of reflection did not predict magnitude of
+              shift. The mechanical rebuild instruction did the work.
             </p>
             <p className="mt-4">
               All data, methodology, analysis scripts, and exhibits are public.

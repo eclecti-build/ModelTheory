@@ -605,6 +605,29 @@ export default function Batch001Page() {
           )}
         </section>
 
+        {/* ── Follow-ups ─────────────────────────────────── */}
+        <div className="border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto mb-12">
+          <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
+            Follow-ups
+          </p>
+          <div className="space-y-3">
+            <Link
+              href="/findings/batch-002"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">Batch 002: Prompt Ablation</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">750 exhibits, 5 prompt interventions. Can prompt design break the pattern?</p>
+            </Link>
+            <Link
+              href="/findings/batch-003"
+              className="block p-4 border border-[#1a1a2e] rounded-sm hover:border-[#6a6a7e] transition-colors"
+            >
+              <p className="text-sm text-[#e8e8ed]">Batch 003: Sterile Replication</p>
+              <p className="text-[12px] text-[#6a6a7e] mt-1">352 exhibits in fully isolated workspaces. Convergence survives complete isolation.</p>
+            </Link>
+          </div>
+        </div>
+
         {/* ── Related Posts ──────────────────────────────── */}
         <div className="border-t border-[#1a1a2e] pt-8 max-w-3xl mx-auto mb-12">
           <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-4">
