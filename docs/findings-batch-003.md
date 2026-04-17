@@ -201,7 +201,7 @@ Batch 3 Forced-Iteration (39.1%) matches Batch 2 Condition E (41.3%), p = 0.68 (
 | GPT | 0.907 | 0.909 | 0.932 |
 | Gemini | 0.953 | 0.911 | 1.000 |
 
-Claude's control entropy is identical across batches (0.646 vs 0.643). The fixation is a model constant. Only the word changes: "Tidal Memory" in Batch 2, "Drift" in Batch 3, "Erosion" post-iteration.
+Claude's control entropy is nearly identical across batches (0.646 vs 0.643, a difference of 0.003). The fixation is a model constant. Only the word changes: "Tidal Memory" in Batch 2, "Drift" in Batch 3, "Erosion" post-iteration.
 
 ### LOC Across Batches
 
@@ -219,7 +219,7 @@ The rank order (GPT >> Claude >> Gemini) is rock-solid across all batches. GPT c
 |---|---|---|
 | Canvas 2D dominance | **Yes** | Actually stronger in sterile (74.7% vs 50.7%) |
 | Dark backgrounds | **Yes** | 99.4% sterile vs 96-99% non-sterile |
-| Claude title fixation | **Yes** | Entropy 0.643 (identical to Batch 2) |
+| Claude title fixation | **Yes** | Entropy 0.643 (within 0.003 of Batch 2's 0.646) |
 | Model LOC hierarchy | **Yes** | Same rank order, similar ratios |
 | Claude erosion theme | **Partially** | Appears in FI only; CS default is "Drift" not "Erosion" |
 | `#050510` hex | **Changed** | Gemini-only in sterile; was cross-model in Batch 1 |
@@ -336,7 +336,7 @@ But Gemini shows the most dramatic iteration response: perfect title uniqueness 
 
 2. **Forced iteration is a reliable intervention.** The effect replicates across sterile (Batch 3) and non-sterile (Batch 2) environments with nearly identical magnitude (39.1% vs 41.3% Canvas 2D). It works through mechanical rebuilding, not cognitive reflection.
 
-3. **Title entropy is a stable model fingerprint.** Claude's normalized entropy (0.643) is identical across Batches 2 and 3 to three decimal places. This is the most reproducible metric in the dataset.
+3. **Title entropy is a stable model fingerprint.** Claude's normalized entropy (0.643) matches Batch 2's 0.646 to within 0.003. This is the most reproducible metric in the dataset.
 
 ### New Claims (Batch 3 Additions)
 

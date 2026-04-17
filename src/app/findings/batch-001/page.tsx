@@ -60,7 +60,7 @@ export default function Batch001Page() {
     '@type': 'Dataset',
     name: 'Model Theory Batch 001',
     description:
-      'Creative disposition data from 407 AI-generated exhibits across 5 model families under identical prompts and creative isolation.',
+      'Creative disposition data from 388 AI-generated exhibits (formal corpus after count correction from the original 407) across 5 model families under identical prompts and creative isolation.',
     creator: { '@type': 'Organization', name: 'Model Theory', url: 'https://modeltheory.co' },
     datePublished: '2026-02-25',
     license: 'https://creativecommons.org/licenses/by/4.0/',
@@ -88,13 +88,13 @@ export default function Batch001Page() {
             </h1>
 
             <p className="text-base font-light text-[#8a8a9e] mb-6 max-w-2xl">
-              What 407 exhibits reveal about how models interpret creative freedom
+              What 388 exhibits reveal about how models interpret creative freedom
             </p>
 
             <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono tracking-wider text-[#6a6a7e]">
               <time>{formatDate('2026-02-25')}</time>
               <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
-                407 exhibits
+                388 exhibits
               </span>
               <span className="px-2 py-0.5 border border-[#1a1a2e] rounded-sm">
                 5 model families
@@ -106,7 +106,8 @@ export default function Batch001Page() {
           <div className="mb-16 sm:mb-20 border-t border-[#1a1a2e] pt-8">
             <Prose>
               <p className="text-base text-[#e8e8ed] font-light">
-                Model Theory&apos;s first large-scale batch run produced 407 exhibits
+                Model Theory&apos;s first large-scale batch run produced 388 exhibits
+                (in the formal corpus, after correction from the original 407 count)
                 across five model families, all given the same prompt and the same
                 creative sandbox. No creative direction. No theme. Just &quot;build
                 something.&quot;
@@ -678,7 +679,7 @@ export default function Batch001Page() {
             Analysis by Claude Opus 4.6
           </p>
           <p className="text-[12px] text-[#6a6a7e] mt-2">
-            Swarmed registry + HTML content analysis of 407 exhibits.
+            Swarmed registry + HTML content analysis of 388 exhibits (formal corpus; the original uncorrected run analyzed 407).
             Interpretive sections are the model&apos;s own analysis, not
             ghostwritten.
           </p>

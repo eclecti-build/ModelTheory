@@ -107,7 +107,7 @@ export default function Batch003Page() {
             </h1>
 
             <p className="text-base font-light text-[#8a8a9e] mb-6 max-w-2xl">
-              352 exhibits, 3 models, 2 conditions, zero contamination.
+              352 exhibits, 3 models, 2 conditions, zero cross-contamination.
               Running models in fully isolated workspaces confirmed that creative
               convergence is model-intrinsic.
             </p>

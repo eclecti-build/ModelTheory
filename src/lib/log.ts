@@ -41,7 +41,7 @@ export const logEntries: LogEntry[] = [
     body: [
       'The answer is clear: convergence is model-intrinsic. Canvas 2D adoption in sterile control (74.7%) is significantly higher than Batch 2 control (50.7%). Removing context makes convergence stronger, not weaker.',
       'Claude produced 60 out of 60 Canvas 2D particle systems in sterile control. Every single one. GPT built model-theory educational tools in a workspace that gave zero domain cues. Gemini used the exact hex #050510 in 51.7% of its sterile exhibits, while Claude and GPT never used it once.',
-      'Title fixation is invariant: Claude entropy 0.643, matching Batch 2 (0.646) to three decimal places. The word changes ("Tidal Memory" to "Drift"), but the magnitude of repetition is constant.',
+      'Title fixation is invariant: Claude entropy 0.643 in Batch 3 sterile control, within 0.003 of Batch 2 (0.646). The word changes ("Tidal Memory" to "Drift"), but the magnitude of repetition is constant.',
     ],
   },
   {
