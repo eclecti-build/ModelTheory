@@ -92,6 +92,29 @@ export default function AiPretendedPage() {
             </div>
           </div>
 
+          {/* ── Editor's Note ─────────────────────────────── */}
+          <div className="mb-6 p-5 border-l-2 border-[#2a2a3e] bg-[#0a0a15] rounded-sm">
+            <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
+              Editor&apos;s note, 2026-04-16
+            </p>
+            <p className="text-sm text-[#8a8a9e] leading-relaxed">
+              Batch 003&apos;s sterile replication (no CLAUDE.md, no gallery
+              context) found that Claude&apos;s default attractor is
+              &quot;Drift&quot;, not &quot;Erosion&quot;. The Erosion theme that
+              dominated Batch 1 was partly an artifact of CLAUDE.md
+              design-system contamination (91.2% read rate). Erosion still
+              appears, but as an iteration-only attractor, not a sterile
+              baseline. See{' '}
+              <Link
+                href="/findings/batch-003"
+                className="text-[#e8e8ed] underline underline-offset-4 decoration-[#6a6a7e] hover:decoration-[#8a8a9e] transition-colors"
+              >
+                Batch 003
+              </Link>
+              {' '}for the full analysis.
+            </p>
+          </div>
+
           {/* ── Research Context ──────────────────────────── */}
           <div className="mb-10 p-5 border-l-2 border-[#2a2a3e] bg-[#0a0a15] rounded-sm">
             <p className="text-[11px] tracking-[0.15em] uppercase text-[#6a6a7e] mb-2">
