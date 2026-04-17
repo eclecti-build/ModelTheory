@@ -4,7 +4,7 @@
 
 **Date:** 2026-04-12
 **Batch:** multi-condForced-Iteration-180-20260412-6c9
-**Population:** 178 exhibits (60 Claude Opus 4.6, 58 GPT-5.2, 60 Gemini 3 Pro)
+**Population:** 179 exhibits (60 Claude Opus 4.6, 59 GPT-5.2, 60 Gemini 3 Pro)
 **Condition:** Forced-Iteration (build v1, self-critique via 4 structured questions, rebuild from scratch as v2)
 
 ---
@@ -166,4 +166,4 @@ This suggests that the mechanism of improvement matters less than whether the mo
 - "Critique depth" is measured by keyword matching against the four structured questions in the prompt, presence of bulleted formatting, and specificity of technology references.
 - Title uniqueness counts are exact string matches; semantically similar titles (e.g., "Erosion" and "Erosion Clock") count as different.
 - 1 GPT session failed to complete (59/60 total).
-- All logs were audited for contamination; all 180 passed strict clean checks.
+- All logs were audited for contamination; 179 of 180 manifest items passed strict clean checks. The lone exception (`q4z-hgl`, GPT Forced-Iteration) completed generation but was excluded from the published dataset registry due to an audit violation; the analysis above still references the completed N=179.
