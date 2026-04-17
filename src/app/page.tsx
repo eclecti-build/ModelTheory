@@ -80,7 +80,7 @@ export default function Home() {
           </div>
 
           <p className="text-sm text-[#8a8a9e] tracking-wider max-w-xl mb-12 leading-relaxed">
-            Three research batches, 1,490 exhibits. Each batch tests a different
+            Three research batches, 1,491 exhibits. Each batch tests a different
             question about AI creative behavior.
           </p>
 
@@ -175,7 +175,7 @@ export default function Home() {
 
           <div className="flex items-center justify-between pt-6 border-t border-[#1a1a2e]">
             <span className="font-mono text-[12px] tracking-[0.15em] text-[#8a8a9e]">
-              1,490 exhibits across 3 batches
+              1,491 exhibits across 3 batches
             </span>
             <Link
               href="/findings"

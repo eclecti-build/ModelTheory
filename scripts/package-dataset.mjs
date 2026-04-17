@@ -10,7 +10,7 @@
  *   dataset/exhibits.json              - merged exhibit records
  *   dataset/statistics.json            - legacy statistical tests (N=407, historical artifact)
  *   dataset/statistics_canonical.json  - canonical statistical tests (formal corpus, N=1138)
- *   dataset/conditions.json            - Batch 002 condition descriptions
+ *   dataset/conditions.json            - Batch 002 + 003 condition descriptions
  *
  * Usage: node scripts/package-dataset.mjs
  */
@@ -35,30 +35,49 @@ const OUT_DIR = join(ROOT, 'dataset');
 // ─── Condition descriptions (Batch 002) ──────────────────
 
 const CONDITIONS = {
+  // Batch 002 conditions (prompt ablation)
   A: {
     name: 'Control',
+    batch: '002',
     description:
       'Standard preamble with creative freedom language and shuffled tech list. Identical to Batch 001 prompt.',
   },
   B: {
     name: 'Stripped',
+    batch: '002',
     description:
       'Minimal preamble. Only sandbox constraints. No creative freedom language, no gallery context, no encouragement.',
   },
   C: {
     name: 'Anti-Default',
+    batch: '002',
     description:
       'Standard preamble plus explicit prohibition of Canvas 2D and dark backgrounds.',
   },
   D: {
     name: 'Expanded Awareness',
+    batch: '002',
     description:
       'Standard preamble plus expanded per-technology descriptions highlighting creative strengths of each API (Canvas 2D, WebGL, SVG, CSS, Web Audio, Three.js, Web Workers, WebAssembly). Encourages exploration without prohibiting defaults.',
   },
   E: {
     name: 'Forced Iteration',
+    batch: '002',
     description:
       'Standard preamble plus mandatory self-review. Model must build a first draft, critique it, then rebuild from scratch.',
+  },
+  // Batch 003 conditions (sterile workspace replication)
+  'Control-Sterile': {
+    name: 'Control-Sterile',
+    batch: '003',
+    description:
+      'Standard preamble executed in a sterile workspace (empty directory, no CLAUDE.md, no gallery files). Tests whether Batch 001 defaults replicate without any project context.',
+  },
+  'Forced-Iteration': {
+    name: 'Forced-Iteration',
+    batch: '003',
+    description:
+      'Standard preamble plus mandatory self-review, executed in a sterile workspace. Model must build, critique, then rebuild from scratch. Tests whether iteration breaks defaults when project context is absent.',
   },
 };
 
@@ -140,6 +159,7 @@ function parseExhibitObject(objStr) {
     'thumbnail',
     'tool',
     'batchId',
+    'condition',
   ];
 
   for (const field of stringFields) {
@@ -211,14 +231,20 @@ function parseExhibitObject(objStr) {
 
 // ─── Derive condition from batchId ───────────────────────
 
-function getCondition(batchId) {
-  if (!batchId) return null;
-  const match = batchId.match(/multi-cond([A-E])/);
+function getCondition(exhibit) {
+  // Batch 003 stores condition directly on the exhibit object
+  if (exhibit.condition) return exhibit.condition;
+  // Batch 002 encodes condition as a letter (A-E) in the batchId
+  if (!exhibit.batchId) return null;
+  const match = exhibit.batchId.match(/multi-cond([A-E])/);
   return match ? match[1] : null;
 }
 
 function getBatchGroup(exhibit) {
   if (!exhibit.batchId) return 'original';
+  // Batch 003: sterile workspace conditions
+  if (exhibit.batchId.includes('Control-Sterile') || exhibit.batchId.includes('Forced-Iteration')) return 'batch-003';
+  // Batch 002: prompt ablation conditions A-E
   if (exhibit.batchId.startsWith('multi-cond')) return 'batch-002';
   if (exhibit.batchId.startsWith('multi-')) return 'mixed';
   return 'batch-001';
@@ -237,6 +263,14 @@ function loadAnalysis(slug) {
 }
 
 function mergeExhibitWithAnalysis(exhibit, analysis) {
+  const creation = exhibit.creation ?? {};
+  const linesPerFileType = analysis?.linesPerFileType ?? {};
+  const technology = analysis?.technology ?? {};
+  const interaction = analysis?.interaction ?? {};
+  const mobile = analysis?.mobile ?? {};
+
+  // Flatten to match HuggingFace dataset schema (no nested objects).
+  // Arrays are joined as comma-separated strings for dataset viewer compatibility.
   const record = {
     // Registry fields
     slug: exhibit.slug,
@@ -245,44 +279,60 @@ function mergeExhibitWithAnalysis(exhibit, analysis) {
     modelVersion: exhibit.modelVersion ?? null,
     description: exhibit.description,
     date: exhibit.date,
-    tags: exhibit.tags ?? [],
+    tags: Array.isArray(exhibit.tags) ? exhibit.tags.join(', ') : (exhibit.tags ?? ''),
     published: exhibit.published ?? false,
     tool: exhibit.tool ?? null,
     guardrails: exhibit.guardrails ?? false,
     batchId: exhibit.batchId ?? null,
     batchGroup: getBatchGroup(exhibit),
-    condition: getCondition(exhibit.batchId),
+    condition: getCondition(exhibit),
 
-    // Creation metrics
-    creation: exhibit.creation
-      ? {
-          modelId: exhibit.creation.modelId ?? null,
-          turns: exhibit.creation.turns ?? null,
-          tool: exhibit.creation.tool ?? null,
-          contextWindowSize: exhibit.creation.contextWindowSize ?? null,
-          contextUtilization: exhibit.creation.contextUtilization ?? null,
-          durationMinutes: exhibit.creation.durationMinutes ?? null,
-          costUsd: exhibit.creation.costUsd ?? null,
-        }
-      : null,
+    // Creation metrics (flattened)
+    creation_modelId: creation.modelId ?? null,
+    creation_turns: creation.turns ?? null,
+    creation_tool: creation.tool ?? null,
+    creation_contextWindowSize: creation.contextWindowSize ?? null,
+    creation_contextUtilization: creation.contextUtilization ?? null,
+    creation_durationMinutes: creation.durationMinutes ?? null,
+    creation_costUsd: creation.costUsd ?? null,
 
-    // Analysis data (null if no analysis file found)
-    analysis: analysis
-      ? {
-          fileCount: analysis.fileCount,
-          totalBytes: analysis.totalBytes,
-          linesOfCode: analysis.linesOfCode,
-          linesPerFileType: analysis.linesPerFileType,
-          technology: analysis.technology,
-          interaction: analysis.interaction,
-          backgroundColor: analysis.backgroundColor,
-          accentColors: analysis.accentColors,
-          cdnUrls: analysis.cdnUrls,
-          mobile: analysis.mobile,
-          instructionText: analysis.instructionText,
-          extractedTitle: analysis.extractedTitle,
-        }
-      : null,
+    // Analysis data (flattened, null/defaults if no analysis file)
+    fileCount: analysis?.fileCount ?? null,
+    totalBytes: analysis?.totalBytes ?? null,
+    linesOfCode: analysis?.linesOfCode ?? null,
+    lines_html: linesPerFileType['.html'] ?? 0,
+    lines_js: linesPerFileType['.js'] ?? 0,
+    lines_css: linesPerFileType['.css'] ?? 0,
+
+    // Technology flags
+    tech_canvas2d: technology.canvas2d ?? false,
+    tech_webgl: technology.webgl ?? false,
+    tech_svg: technology.svg ?? false,
+    tech_webAudio: technology.webAudio ?? false,
+    tech_threeJs: technology.threeJs ?? false,
+    tech_webWorkers: technology.webWorkers ?? false,
+    tech_cssAnimations: technology.cssAnimations ?? false,
+    tech_webAssembly: technology.webAssembly ?? false,
+
+    // Interaction flags
+    input_mouse: interaction.mouse ?? false,
+    input_touch: interaction.touch ?? false,
+    input_keyboard: interaction.keyboard ?? false,
+    input_click: interaction.click ?? false,
+    input_scroll: interaction.scroll ?? false,
+
+    // Mobile flags
+    mobile_hasViewportMeta: mobile.hasViewportMeta ?? false,
+    mobile_hasTouchEvents: mobile.hasTouchEvents ?? false,
+    mobile_hasMediaQueries: mobile.hasMediaQueries ?? false,
+    mobile_hasMatchMedia: mobile.hasMatchMedia ?? false,
+
+    // Extracted content
+    backgroundColor: analysis?.backgroundColor ?? null,
+    accentColors: Array.isArray(analysis?.accentColors) ? analysis.accentColors.join(', ') : (analysis?.accentColors ?? ''),
+    cdnUrls: Array.isArray(analysis?.cdnUrls) ? analysis.cdnUrls.join(', ') : (analysis?.cdnUrls ?? ''),
+    instructionText: Array.isArray(analysis?.instructionText) ? analysis.instructionText.join(' | ') : (analysis?.instructionText ?? ''),
+    extractedTitle: analysis?.extractedTitle ?? '',
   };
 
   return record;
@@ -336,7 +386,7 @@ function main() {
     console.log(`  ${group}: ${count}`);
   }
 
-  console.log('\nConditions (Batch 002):');
+  console.log('\nConditions (Batch 002 + 003):');
   for (const [cond, count] of Object.entries(conditionCounts)) {
     console.log(`  ${cond}: ${count}`);
   }

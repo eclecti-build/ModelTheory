@@ -158,7 +158,7 @@ export default function Batch003Page() {
                 A 3&times;2 factorial design. Three models (Claude Opus 4.6,
                 GPT 5.2, Gemini 3 Pro) crossed with two conditions
                 (Control-Sterile, Forced-Iteration). Target: 60 exhibits per
-                cell, 360 total. Seven failures left us with 352 completed
+                cell, 360 total. Eight failures left us with 352 completed
                 exhibits.
               </p>
             </Prose>
@@ -659,7 +659,7 @@ export default function Batch003Page() {
 
           <Prose>
             <p className="text-base text-[#e8e8ed] font-light">
-              Three batches, 1,509 exhibits, five prompt conditions, two
+              Three batches, 1,491 exhibits, five prompt conditions, two
               isolation levels. The picture is clear.
             </p>
 

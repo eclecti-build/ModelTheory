@@ -1,8 +1,10 @@
 # Batch 003: The Mechanism of AI Self-Critique Under Forced Iteration
 
+*Note: This analysis was not preregistered and should be considered exploratory.*
+
 **Date:** 2026-04-12
 **Batch:** multi-condForced-Iteration-180-20260412-6c9
-**Population:** 180 exhibits (60 Claude Opus 4.6, 59 GPT-5.2, 60 Gemini 3 Pro)
+**Population:** 178 exhibits (60 Claude Opus 4.6, 58 GPT-5.2, 60 Gemini 3 Pro)
 **Condition:** Forced-Iteration (build v1, self-critique via 4 structured questions, rebuild from scratch as v2)
 
 ---

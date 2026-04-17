@@ -182,3 +182,25 @@ The dataset is locked only after:
 - the frozen extractor has been rerun on the full corpus
 
 No post-lock prompt edits, model substitutions, or metric-definition changes are allowed.
+
+---
+
+## Deviation log
+
+*Added 2026-04-14, after analysis.*
+
+### 1. Single-environment fallback adopted (pre-collection)
+
+The native runner parity pilot was not conducted. Cursor Agent CLI was the only backend supporting all three model families with full auditability (file-read logging, prompt hash verification, output contract). The one-environment fallback was adopted before data collection began. H4 (environment effect) is marked not testable.
+
+### 2. Canvas 2D analysis method changed (during analysis)
+
+Preregistered method: penalized/Firth logistic regression with model family as main predictor, pooled across environments. Actual method: chi-squared test of independence with Cramer's V effect size. Rationale: with a single environment, the logistic regression's environment covariate was unnecessary, reducing the model to a simple independence test. Chi-squared is more transparent for a 3x1 contingency table. The significance conclusion is unchanged (p < 0.0001 under both approaches).
+
+### 3. Iteration phenotype analysis added (during analysis)
+
+Section 5 of the findings document ("The Mechanism of AI Self-Critique") is an exploratory qualitative analysis of 178 Forced-Iteration agent logs. This analysis was not preregistered. All claims in that section should be treated as hypothesis-generating, not confirmatory.
+
+### 4. Sample size shortfall (post-collection)
+
+Target: 60 per cell (360 total). Achieved: 352 (8 GPT failures). GPT Control-Sterile has n=54 (6 failures) and GPT Forced-Iteration has n=58 (2 failures). Failures were Cursor Agent CLI timeouts and malformed output. Reruns were not attempted; the shortfall (2.2%) was within tolerance and all primary tests retained sufficient power.
