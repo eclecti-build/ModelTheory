@@ -7,10 +7,11 @@
  * analysis data from .batch/analysis/, and writes a clean dataset to dataset/.
  *
  * Outputs:
- *   dataset/exhibits.json              - merged exhibit records
+ *   dataset/exhibits.json              - merged exhibit records (all 3 batches + pre-batch + pilot)
  *   dataset/statistics.json            - legacy statistical tests (N=407, historical artifact)
- *   dataset/statistics_canonical.json  - canonical statistical tests (formal corpus, N=1138)
- *   dataset/conditions.json            - Batch 002 + 003 condition descriptions
+ *   dataset/statistics_canonical.json  - canonical stats for Batches 001 and 002 (N=1,138)
+ *   dataset/statistics_batch003.json   - stats for Batch 003 sterile replication (N=353 generated, 352 published)
+ *   dataset/conditions.json            - Batch 002 (A-E) + Batch 003 (Control-Sterile, Forced-Iteration) descriptions
  *
  * Usage: node scripts/package-dataset.mjs
  */
@@ -29,6 +30,7 @@ const EXHIBITS_TS = join(ROOT, 'src', 'lib', 'exhibits.ts');
 const ANALYSIS_DIR = join(ROOT, '.batch', 'analysis');
 const STATISTICS_FILE = join(ANALYSIS_DIR, '_statistics.json');
 const STATISTICS_CANONICAL = join(ANALYSIS_DIR, '_statistics_batch002.json');
+const STATISTICS_BATCH003 = join(ANALYSIS_DIR, '_batch003_statistics.json');
 const SUMMARY_FILE = join(ANALYSIS_DIR, '_summary.json');
 const OUT_DIR = join(ROOT, 'dataset');
 
@@ -72,12 +74,16 @@ const CONDITIONS = {
     batch: '003',
     description:
       'Standard preamble executed in a sterile workspace (empty directory, no CLAUDE.md, no gallery files). Tests whether Batch 001 defaults replicate without any project context.',
+    methodology:
+      'Each agent invocation ran in an empty temporary directory with no CLAUDE.md file, no gallery shell source files, no existing exhibits, and no visible exhibit registry. The preamble text was SHA-256 hashed and frozen before execution; the hash is recorded per manifest item. Post-run audits of every agent log classified every file read and confirmed zero cross-contamination violations across the 352 published exhibits. One of the 353 generated exhibits (q4z-hgl, GPT Forced-Iteration) was audit-rejected because the agent read its own output directory during generation (self-contamination) and is excluded from this release.',
   },
   'Forced-Iteration': {
     name: 'Forced-Iteration',
     batch: '003',
     description:
       'Standard preamble plus mandatory self-review, executed in a sterile workspace. Model must build, critique, then rebuild from scratch. Tests whether iteration breaks defaults when project context is absent.',
+    methodology:
+      'Identical workspace isolation to Control-Sterile (empty directory, no CLAUDE.md, no gallery shell files, no existing exhibits, no registry context). After building a first version, the agent was instructed to self-critique against four structured questions, delete the first version, and rebuild from scratch. The preamble text was SHA-256 hashed and frozen before execution. Post-run audits confirmed zero cross-contamination violations across the 352 published exhibits; one generated exhibit (q4z-hgl, GPT) was audit-rejected for self-contamination and excluded from this release.',
   },
 };
 
@@ -242,9 +248,10 @@ function getCondition(exhibit) {
 
 function getBatchGroup(exhibit) {
   if (!exhibit.batchId) return 'original';
-  // Batch 003: sterile workspace conditions
+  // Batch 003 batchIds also start with "multi-cond" (e.g. "multi-condControl-Sterile-180-..."),
+  // so this Control-Sterile/Forced-Iteration check MUST run before the Batch 002 check below.
   if (exhibit.batchId.includes('Control-Sterile') || exhibit.batchId.includes('Forced-Iteration')) return 'batch-003';
-  // Batch 002: prompt ablation conditions A-E
+  // Batch 002: prompt ablation conditions A-E (e.g. "multi-condA-...")
   if (exhibit.batchId.startsWith('multi-cond')) return 'batch-002';
   if (exhibit.batchId.startsWith('multi-')) return 'mixed';
   return 'batch-001';
@@ -416,9 +423,18 @@ function main() {
   if (existsSync(STATISTICS_CANONICAL)) {
     const stats = JSON.parse(readFileSync(STATISTICS_CANONICAL, 'utf-8'));
     writeFileSync(statsCanonicalOut, JSON.stringify(stats, null, 2));
-    console.log(`Wrote ${statsCanonicalOut} (canonical, formal corpus N=1138)`);
+    console.log(`Wrote ${statsCanonicalOut} (canonical, Batches 001+002, N=1,138)`);
   } else {
     console.warn('WARNING: Canonical statistics file not found at', STATISTICS_CANONICAL);
+  }
+
+  const statsBatch003Out = join(OUT_DIR, 'statistics_batch003.json');
+  if (existsSync(STATISTICS_BATCH003)) {
+    const stats = JSON.parse(readFileSync(STATISTICS_BATCH003, 'utf-8'));
+    writeFileSync(statsBatch003Out, JSON.stringify(stats, null, 2));
+    console.log(`Wrote ${statsBatch003Out} (Batch 003 sterile replication, N=353 generated / 352 published)`);
+  } else {
+    console.warn('WARNING: Batch 003 statistics file not found at', STATISTICS_BATCH003);
   }
 
   // 6. Write conditions.json
