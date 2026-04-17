@@ -10,7 +10,7 @@
 
 ## Executive Summary
 
-Batch 003 is the first fully sterile replication of our convergence findings. Agents ran in isolated temp directories with no access to CLAUDE.md, the gallery shell, other exhibits, or the exhibit registry. Prompts were frozen and hashed before execution. The extractor was frozen. Zero confound or contamination violations were recorded across 353 completed exhibits.
+Batch 003 is the first fully sterile replication of our convergence findings. Agents ran in isolated temp directories with no access to CLAUDE.md, the gallery shell, other exhibits, or the exhibit registry. Prompts were frozen and hashed before execution. The extractor was frozen. Zero confound reads and zero cross-exhibit contamination were recorded across 353 completed exhibits. One exhibit (`q4z-hgl`, GPT Forced-Iteration) had a self-contamination classification (it read its own output directory) and is audit-rejected from the public dataset; it remains in the statistical analyses. See Limitations / Deviations.
 
 **Three headline findings:**
 

@@ -21,7 +21,7 @@ export const headlineStats = [
   { value: '353', label: 'exhibits' },
   { value: '3', label: 'models' },
   { value: '2', label: 'conditions' },
-  { value: '0', label: 'contamination' },
+  { value: '0', label: 'cross-contamination' },
 ] as const;
 
 // ─── Section 01: Inventory ────────────────────────────────
@@ -62,7 +62,7 @@ export const canvasByCell: BarDatum[] = [
 // ─── Cross-batch Canvas 2D comparison ────────────────────
 
 export const crossBatchCanvas: BarDatum[] = [
-  { label: 'Batch 1', value: 78.9, detail: '407 exhibits, no isolation' },
+  { label: 'Batch 1', value: 78.9, detail: '388 exhibits, no isolation' },
   { label: 'Batch 3 CS', value: 74.7, detail: '174 exhibits, sterile' },
   { label: 'Batch 2 Control', value: 50.7, detail: '150 exhibits, gallery context' },
   { label: 'Batch 2 Iteration', value: 41.3, detail: '150 exhibits, non-sterile' },

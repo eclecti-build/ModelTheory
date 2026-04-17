@@ -21,7 +21,7 @@ import {
 export const metadata: Metadata = {
   title: 'Batch 001: Creative Disposition Across AI Models',
   description:
-    'What 407 exhibits reveal about how AI models interpret creative freedom. Five model families, identical prompts, complete autonomy.',
+    'What 388 exhibits reveal about how AI models interpret creative freedom. Five model families, identical prompts, complete autonomy.',
   alternates: { canonical: '/findings/batch-001' },
 };
 

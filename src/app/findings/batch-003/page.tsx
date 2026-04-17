@@ -27,7 +27,7 @@ import {
 export const metadata: Metadata = {
   title: 'Batch 003: Sterile Replication',
   description:
-    '352 exhibits, 3 models, 2 conditions, zero contamination. Running models in fully isolated workspaces confirmed that creative convergence is model-intrinsic.',
+    '352 exhibits, 3 models, 2 conditions, zero cross-contamination. Running models in fully isolated workspaces confirmed that creative convergence is model-intrinsic.',
   alternates: { canonical: '/findings/batch-003' },
 };
 
@@ -266,7 +266,8 @@ export default function Batch003Page() {
           <Prose>
             <p className="text-base text-[#e8e8ed] font-light">
               Forced iteration dropped Canvas 2D from 74.7% to 39.1%
-              (p &lt; 0.0001). This replicates Batch 2 exactly.
+              (p &lt; 0.0001). This closely replicates Batch 2's iteration
+              effect (41.3%, statistically indistinguishable).
             </p>
           </Prose>
 
