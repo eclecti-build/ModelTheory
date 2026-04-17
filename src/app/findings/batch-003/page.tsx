@@ -664,7 +664,7 @@ export default function Batch003Page() {
 
           <Prose>
             <p className="text-base text-[#e8e8ed] font-light">
-              Three batches, 1,491 exhibits, five prompt conditions, two
+              Three batches, 1,490 exhibits, five prompt conditions, two
               isolation levels. The picture is clear.
             </p>
 
