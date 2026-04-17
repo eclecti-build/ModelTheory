@@ -53,7 +53,7 @@ export const logEntries: LogEntry[] = [
       'Third experimental batch introduces fully isolated workspaces to test whether creative convergence is model-intrinsic.',
     body: [
       'Batch 003 strips everything away. No CLAUDE.md, no gallery context, no other exhibits, no design tokens. Each model gets a bare workspace with only the sandbox constraints and a frozen prompt.',
-      'The design: 3 models (Claude Opus 4.6, GPT 5.2, Gemini 3 Pro) crossed with 2 conditions (Control-Sterile and Forced-Iteration). 60 exhibits per cell, 352 completed. Every session audited for contamination reads. Zero found.',
+      'The design: 3 models (Claude Opus 4.6, GPT 5.2, Gemini 3 Pro) crossed with 2 conditions (Control-Sterile and Forced-Iteration). 60 exhibits per cell, 353 generated, 352 published (one audit-rejected for self-contamination). Every session audited for cross-exhibit contamination reads. Zero found.',
       'If convergence persists under these conditions, the "models just followed the prompt" explanation is dead.',
     ],
   },

@@ -120,7 +120,7 @@ export default function AboutPage() {
             </h2>
             <p>
               Three batches completed. {publishedCount.toLocaleString()} exhibits across {modelFamilyCount} model families.
-              Batch 001 (407 exhibits) established that AI models converge on
+              Batch 001 (388 exhibits) established that AI models converge on
               the same creative archetype under identical conditions. Batch 002
               (750 exhibits) tested five prompt interventions to determine
               whether convergence is prompt-driven or model-intrinsic. The

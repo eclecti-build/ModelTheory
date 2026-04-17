@@ -542,8 +542,9 @@ export default function Batch003Page() {
                   deletion in 68% of sessions, mechanically rebuilding from
                   scratch. Despite the shallowest reflection, Gemini achieves
                   the largest transformation: Canvas 2D drops 65 percentage
-                  points. Perfect title uniqueness (60/60). Web Audio jumps
-                  from 0% to 33%.
+                  points. Perfect title uniqueness (60/60). Gemini's own Web
+                  Audio rate jumps from 0% to 33% (driving most of the pooled
+                  8.0% to 29.6% shift noted above).
                 </p>
                 <p className="text-[12px] text-[#6a6a7e] mt-3 italic">
                   Canvas 2D drop: 65.0pp. Title entropy gain: +0.089.
