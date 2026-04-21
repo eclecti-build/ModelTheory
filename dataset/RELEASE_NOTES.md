@@ -1,5 +1,20 @@
 # Model Theory Dataset Release Notes
 
+## v1.2.0 (2026-04-20)
+
+### Added
+
+- **Batch 003 integration**: 352 published exhibits from the sterile replication batch (3 models x 2 conditions x 60/cell, 7 failures, 1 audit-rejected). `exhibits.json` now contains 1,516 total records (up from 1,164).
+- **`statistics_batch003.json`**: Formal statistical tests for Batch 003 (N=353 generated). Covers model x Canvas 2D, condition x Canvas 2D (pooled and stratified), dark-background convergence, and title entropy.
+- **`provenance/batch-003-summary.md`**: Audit trail for Batch 003.
+- **Dataset card (`README.md`)**: Rewritten to cover all three batches, updated schema description, and the `batch-003` grouping.
+
+### Counts
+
+- Packaged records: `1,516`
+- Formal batch corpus: `1,490` (388 + 750 + 352)
+- Pre-batch and pilot records: `26` (18 original + 8 mixed)
+
 ## v1.1.0 (2026-04-04)
 
 ### Added
