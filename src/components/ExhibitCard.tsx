@@ -114,20 +114,28 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
   const isMobile = useSyncExternalStore(subscribeMobileQuery, getMobileSnapshot, getMobileServerSnapshot);
   const pool = useSyncExternalStore(subscribePool, getPoolSnapshot, getPoolServerSnapshot);
   const cardRef = useRef<HTMLAnchorElement>(null);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isInViewport = useRef(false);
 
   const hasSlot = pool.has(exhibit.slug);
 
-  // Proactively blank iframe src when slot is lost (true -> false), before
-  // React unmounts the iframe, so the exhibit's JS / WebGL / audio heap is
-  // released promptly rather than lingering during transition.
-  useEffect(() => {
-    if (!hasSlot && iframeRef.current) {
-      try { iframeRef.current.src = 'about:blank'; } catch { /* detached */ }
-    }
-  }, [hasSlot]);
+  // Callback ref with cleanup (React 19). The cleanup captures `node` in
+  // closure, so it runs with a guaranteed-valid DOM reference right before
+  // React detaches the iframe. Blanking the src at that moment releases the
+  // exhibit's JS / WebGL / audio heap before the element leaves the DOM.
+  const setIframeRef = useCallback(
+    (node: HTMLIFrameElement | null): (() => void) | undefined => {
+      if (!node) return undefined;
+      return () => {
+        try {
+          node.src = 'about:blank';
+        } catch {
+          /* detached */
+        }
+      };
+    },
+    [],
+  );
 
   // IntersectionObserver — cleanup only (unregister when scrolled out)
   useEffect(() => {
@@ -151,19 +159,15 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
     );
 
     observer.observe(el);
-    // Capture ref objects locally so cleanup reads the same refs the effect did.
+    // Capture the ref object locally so cleanup reads the same ref the effect did.
     const hoverTimeoutRef = hoverTimeout;
-    const iframeRefLocal = iframeRef;
     return () => {
       observer.disconnect();
-      // Unmount cleanup: cancel pending hover, blank iframe, release iframe slot
+      // Unmount cleanup: cancel pending hover, release iframe slot.
+      // The iframe itself is blanked by the callback-ref cleanup on setIframeRef.
       if (hoverTimeoutRef.current) {
         clearTimeout(hoverTimeoutRef.current);
         hoverTimeoutRef.current = null;
-      }
-      const iframeEl = iframeRefLocal.current;
-      if (iframeEl) {
-        try { iframeEl.src = 'about:blank'; } catch { /* detached */ }
       }
       unregisterIframeCard(exhibit.slug);
     };
@@ -218,7 +222,7 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
           {/* Live iframe layer — renders when card has an iframe slot and has not errored */}
           {hasSlot && !iframeErrored && (
             <iframe
-              ref={iframeRef}
+              ref={setIframeRef}
               src={exhibit.entryPoint}
               className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-700 ${
                 iframeLoaded ? 'opacity-100' : 'opacity-0'
