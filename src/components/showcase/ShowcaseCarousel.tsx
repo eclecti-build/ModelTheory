@@ -32,6 +32,8 @@ export default function ShowcaseCarousel({ exhibits }: { exhibits: Exhibit[] }) 
     }
   };
 
+  if (!exhibits || exhibits.length === 0) return null;
+
   return (
     <section className="relative w-full max-w-4xl mx-auto px-4 sm:px-6">
       <div className="flex items-baseline gap-4 sm:gap-6 mb-8 sm:mb-12">

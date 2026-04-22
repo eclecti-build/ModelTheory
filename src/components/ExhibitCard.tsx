@@ -109,13 +109,35 @@ interface ExhibitCardProps {
 
 export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
   const [iframeLoaded, setIframeLoaded] = useState(false);
+  const [iframeErrored, setIframeErrored] = useState(false);
+  const [imgErrored, setImgErrored] = useState(false);
   const isMobile = useSyncExternalStore(subscribeMobileQuery, getMobileSnapshot, getMobileServerSnapshot);
   const pool = useSyncExternalStore(subscribePool, getPoolSnapshot, getPoolServerSnapshot);
   const cardRef = useRef<HTMLAnchorElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isInViewport = useRef(false);
+  const [prevHasSlot, setPrevHasSlot] = useState(false);
 
   const hasSlot = pool.has(exhibit.slug);
+
+  // Render-phase derived-state reset (React 19 recommended pattern). On slot
+  // acquisition (false -> true), clear any prior error so a fresh load runs.
+  if (hasSlot !== prevHasSlot) {
+    if (hasSlot && iframeErrored) {
+      setIframeErrored(false);
+    }
+    setPrevHasSlot(hasSlot);
+  }
+
+  // Proactively blank iframe src when slot is lost (true -> false), before
+  // React unmounts the iframe, so the exhibit's JS / WebGL / audio heap is
+  // released promptly rather than lingering during transition.
+  useEffect(() => {
+    if (!hasSlot && iframeRef.current) {
+      try { iframeRef.current.src = 'about:blank'; } catch { /* detached */ }
+    }
+  }, [hasSlot]);
 
   // IntersectionObserver — cleanup only (unregister when scrolled out)
   useEffect(() => {
@@ -139,12 +161,19 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
     );
 
     observer.observe(el);
+    // Capture ref objects locally so cleanup reads the same refs the effect did.
+    const hoverTimeoutRef = hoverTimeout;
+    const iframeRefLocal = iframeRef;
     return () => {
       observer.disconnect();
-      // Unmount cleanup: cancel pending hover, release iframe slot
-      if (hoverTimeout.current) {
-        clearTimeout(hoverTimeout.current);
-        hoverTimeout.current = null;
+      // Unmount cleanup: cancel pending hover, blank iframe, release iframe slot
+      if (hoverTimeoutRef.current) {
+        clearTimeout(hoverTimeoutRef.current);
+        hoverTimeoutRef.current = null;
+      }
+      const iframeEl = iframeRefLocal.current;
+      if (iframeEl) {
+        try { iframeEl.src = 'about:blank'; } catch { /* detached */ }
       }
       unregisterIframeCard(exhibit.slug);
     };
@@ -179,10 +208,11 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
         {/* Preview */}
         <div className="aspect-[16/10] bg-[#08081a] relative overflow-hidden">
           {/* Static layer: thumbnail or placeholder */}
-          {exhibit.thumbnail ? (
+          {exhibit.thumbnail && !imgErrored ? (
             <img
               src={exhibit.thumbnail}
               alt={exhibit.title}
+              onError={() => setImgErrored(true)}
               className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity duration-500"
             />
           ) : (
@@ -193,15 +223,20 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
             </div>
           )}
 
-          {/* Live iframe layer — renders when card has an iframe slot (desktop only, max 6) */}
-          {hasSlot && (
+          {/* Live iframe layer — renders when card has an iframe slot and has not errored */}
+          {hasSlot && !iframeErrored && (
             <iframe
+              ref={iframeRef}
               src={exhibit.entryPoint}
               className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-700 ${
                 iframeLoaded ? 'opacity-100' : 'opacity-0'
               }`}
               sandbox="allow-scripts"
               onLoad={() => setIframeLoaded(true)}
+              onError={() => {
+                setIframeErrored(true);
+                unregisterIframeCard(exhibit.slug);
+              }}
               title={`${exhibit.title} preview`}
               aria-hidden="true"
               tabIndex={-1}
