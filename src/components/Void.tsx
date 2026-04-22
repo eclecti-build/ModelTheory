@@ -210,11 +210,6 @@ export default function Void() {
     );
     visObserver.observe(canvas);
 
-    const onVisChange = () => {
-      isVisible.current = isIntersecting && !document.hidden;
-    };
-    document.addEventListener('visibilitychange', onVisChange);
-
     // ── Resize ──
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;
@@ -254,11 +249,11 @@ export default function Void() {
     const onTouchEnd = () => {
       mouse.current = { x: -9999, y: -9999 };
     };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseleave', onLeave);
+    window.addEventListener('mousemove', onMove, { passive: true });
+    window.addEventListener('mouseleave', onLeave, { passive: true });
     window.addEventListener('touchmove', onTouch, { passive: true });
-    window.addEventListener('touchend', onTouchEnd);
-    window.addEventListener('touchcancel', onTouchEnd);
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     // ── Reduced motion ──
     const prefersReduced = window.matchMedia(
@@ -276,6 +271,9 @@ export default function Void() {
 
     function buildSpatialGrid(ps: Particle[], cellSize: number) {
       grid.clear();
+      // Guard against NaN / zero / negative cellSize — Math.floor(x / 0) = ±Infinity,
+      // which would poison gridKey() and bucket lookups.
+      if (!Number.isFinite(cellSize) || cellSize <= 0) return;
       for (let i = 0; i < ps.length; i++) {
         const col = Math.floor(ps[i].x / cellSize);
         const row = Math.floor(ps[i].y / cellSize);
@@ -287,11 +285,27 @@ export default function Void() {
     }
 
     // ── Render Loop (30fps capped) ──
-    let raf: number;
+    let raf = 0;
     let prev = 0;
     let accumulator = 0;
 
     const draw = (ts: number) => {
+      // Defensive null-guard: if the canvas or context is gone (unmount race),
+      // bail without rescheduling. Cleanup should already have cancelled the RAF.
+      if (!canvasRef.current || !ctx) {
+        raf = 0;
+        return;
+      }
+
+      // If the tab is hidden, do not reschedule — the visibilitychange handler
+      // will kick a fresh RAF when visibility returns.
+      if (document.hidden) {
+        prev = 0;
+        accumulator = 0;
+        raf = 0;
+        return;
+      }
+
       raf = requestAnimationFrame(draw);
 
       if (!isVisible.current) {
@@ -426,6 +440,8 @@ export default function Void() {
 
       // ── Warm pulse — periodic amber flash ──
       if (frame.current % 300 < 20) {
+        // Guard: avoid NaN index from (ts / 180) % 0 if particles were never initialized.
+        if (ps.length === 0) return;
         const idx = Math.floor((ts / 180) % ps.length);
         const p = ps[idx];
         if (p) {
@@ -437,10 +453,29 @@ export default function Void() {
       }
     };
 
+    // ── Visibility change — pause RAF scheduling while tab is hidden ──
+    // Declared here (after `draw`) to avoid block-scoped TDZ references.
+    const onVisChange = () => {
+      isVisible.current = isIntersecting && !document.hidden;
+      if (document.hidden) {
+        // Stop scheduling frames entirely while the tab is hidden.
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else if (!raf) {
+        // Resume: reset timing so dt does not spike after a long hidden period.
+        prev = performance.now();
+        accumulator = 0;
+        raf = requestAnimationFrame(draw);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+
     raf = requestAnimationFrame(draw);
 
     return () => {
-      cancelAnimationFrame(raf);
+      if (raf) cancelAnimationFrame(raf);
       visObserver.disconnect();
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('resize', resize);
