@@ -117,18 +117,8 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isInViewport = useRef(false);
-  const [prevHasSlot, setPrevHasSlot] = useState(false);
 
   const hasSlot = pool.has(exhibit.slug);
-
-  // Render-phase derived-state reset (React 19 recommended pattern). On slot
-  // acquisition (false -> true), clear any prior error so a fresh load runs.
-  if (hasSlot !== prevHasSlot) {
-    if (hasSlot && iframeErrored) {
-      setIframeErrored(false);
-    }
-    setPrevHasSlot(hasSlot);
-  }
 
   // Proactively blank iframe src when slot is lost (true -> false), before
   // React unmounts the iframe, so the exhibit's JS / WebGL / audio heap is
@@ -182,6 +172,8 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
   // Hover handlers — 300ms debounce before registering iframe
   const onMouseEnter = useCallback(() => {
     if (isMobile || !isInViewport.current) return;
+    // Clear any prior iframe error so a fresh hover gets a fresh load attempt.
+    setIframeErrored(false);
     hoverTimeout.current = setTimeout(() => {
       registerIframeCard(exhibit.slug);
     }, 300);

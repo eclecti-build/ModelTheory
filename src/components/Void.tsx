@@ -157,6 +157,7 @@ export default function Void() {
   const particleCount = useRef(140);
   const connectionDist = useRef(CONNECTION_DIST_DESKTOP);
   const isVisible = useRef(true);
+  const rafRef = useRef<number>(0);
 
   const init = useCallback((w: number, h: number) => {
     const isMobile = w < MOBILE_BREAKPOINT;
@@ -285,7 +286,8 @@ export default function Void() {
     }
 
     // ── Render Loop (30fps capped) ──
-    let raf = 0;
+    // RAF handle lives on a component-scoped ref so cleanup, the visibilitychange
+    // handler, and draw() all observe the same value without closure-var pitfalls.
     let prev = 0;
     let accumulator = 0;
 
@@ -293,20 +295,20 @@ export default function Void() {
       // Defensive null-guard: if the canvas or context is gone (unmount race),
       // bail without rescheduling. Cleanup should already have cancelled the RAF.
       if (!canvasRef.current || !ctx) {
-        raf = 0;
+        rafRef.current = 0;
         return;
       }
 
-      // If the tab is hidden, do not reschedule — the visibilitychange handler
+      // If the tab is hidden, do not reschedule. The visibilitychange handler
       // will kick a fresh RAF when visibility returns.
       if (document.hidden) {
         prev = 0;
         accumulator = 0;
-        raf = 0;
+        rafRef.current = 0;
         return;
       }
 
-      raf = requestAnimationFrame(draw);
+      rafRef.current = requestAnimationFrame(draw);
 
       if (!isVisible.current) {
         prev = 0;
@@ -459,23 +461,26 @@ export default function Void() {
       isVisible.current = isIntersecting && !document.hidden;
       if (document.hidden) {
         // Stop scheduling frames entirely while the tab is hidden.
-        if (raf) {
-          cancelAnimationFrame(raf);
-          raf = 0;
+        if (rafRef.current) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = 0;
         }
-      } else if (!raf) {
+      } else if (!rafRef.current) {
         // Resume: reset timing so dt does not spike after a long hidden period.
         prev = performance.now();
         accumulator = 0;
-        raf = requestAnimationFrame(draw);
+        rafRef.current = requestAnimationFrame(draw);
       }
     };
     document.addEventListener('visibilitychange', onVisChange);
 
-    raf = requestAnimationFrame(draw);
+    rafRef.current = requestAnimationFrame(draw);
 
     return () => {
-      if (raf) cancelAnimationFrame(raf);
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
       visObserver.disconnect();
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('resize', resize);

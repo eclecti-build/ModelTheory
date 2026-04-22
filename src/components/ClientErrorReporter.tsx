@@ -2,15 +2,11 @@
 
 import { useEffect } from 'react';
 
-// Module-level guard so listeners only attach once even if multiple
-// instances of this component somehow render concurrently.
-let listenersMounted = false;
-
+// Mounted once from the root layout. The effect's add/remove listener pair is
+// idempotent under StrictMode double-invoke, so no module-level guard is needed.
 export default function ClientErrorReporter(): null {
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (listenersMounted) return;
-    listenersMounted = true;
 
     const handleError = (event: ErrorEvent): void => {
       console.error('[client-error]', {
@@ -51,7 +47,6 @@ export default function ClientErrorReporter(): null {
     return () => {
       window.removeEventListener('error', handleError);
       window.removeEventListener('unhandledrejection', handleRejection);
-      listenersMounted = false;
     };
   }, []);
 
