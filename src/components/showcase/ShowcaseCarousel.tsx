@@ -1,11 +1,60 @@
 'use client';
 
-import { useState, useRef, useCallback, useEffect } from 'react';
+import {
+  useState,
+  useRef,
+  useCallback,
+  useEffect,
+  useSyncExternalStore,
+} from 'react';
 import Link from 'next/link';
 import type { Exhibit } from '@/lib/exhibits';
+import { shouldUseLiveShowcasePreview } from '@/lib/performance';
+
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+function subscribeLivePreview(callback: () => void) {
+  const mq = window.matchMedia(REDUCED_MOTION_QUERY);
+  mq.addEventListener('change', callback);
+  return () => mq.removeEventListener('change', callback);
+}
+
+function getLivePreviewSnapshot() {
+  return shouldUseLiveShowcasePreview();
+}
+
+function getLivePreviewServerSnapshot() {
+  return false;
+}
+
+function subscribePageVisibility(callback: () => void) {
+  document.addEventListener('visibilitychange', callback);
+  return () => document.removeEventListener('visibilitychange', callback);
+}
+
+function getPageVisibilitySnapshot() {
+  return !document.hidden;
+}
+
+function getPageVisibilityServerSnapshot() {
+  return true;
+}
 
 export default function ShowcaseCarousel({ exhibits }: { exhibits: Exhibit[] }) {
   const [current, setCurrent] = useState(0);
+  const [isVisible, setIsVisible] = useState(false);
+  const [loadedIframeSlug, setLoadedIframeSlug] = useState<string | null>(null);
+  const allowLivePreview = useSyncExternalStore(
+    subscribeLivePreview,
+    getLivePreviewSnapshot,
+    getLivePreviewServerSnapshot,
+  );
+  const pageVisible = useSyncExternalStore(
+    subscribePageVisibility,
+    getPageVisibilitySnapshot,
+    getPageVisibilityServerSnapshot,
+  );
+  const sectionRef = useRef<HTMLElement>(null);
   const touchStartX = useRef(0);
 
   const goto = useCallback(
@@ -13,14 +62,41 @@ export default function ShowcaseCarousel({ exhibits }: { exhibits: Exhibit[] }) 
     [exhibits.length],
   );
 
-  // Auto-advance every 7s
   useEffect(() => {
-    if (exhibits.length <= 1) return;
+    const section = sectionRef.current;
+    if (!section) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsVisible(entry.isIntersecting),
+      { rootMargin: '160px 0px', threshold: 0.05 },
+    );
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
+
+  const setIframeRef = useCallback((node: HTMLIFrameElement | null) => {
+    if (!node) return undefined;
+    return () => {
+      try {
+        node.src = 'about:blank';
+      } catch {
+        /* detached */
+      }
+    };
+  }, []);
+
+  const livePreviewActive = allowLivePreview && isVisible && pageVisible;
+  const currentSlug = exhibits[current]?.slug ?? null;
+  const iframeLoaded = loadedIframeSlug === currentSlug;
+
+  // Auto-advance every 7s while the carousel is actually being viewed.
+  useEffect(() => {
+    if (exhibits.length <= 1 || !isVisible || !pageVisible) return;
     const id = setInterval(() => {
       setCurrent((i) => (i + 1) % exhibits.length);
     }, 7000);
     return () => clearInterval(id);
-  }, [exhibits.length]);
+  }, [exhibits.length, isVisible, pageVisible]);
 
   const onTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0].clientX;
@@ -35,7 +111,7 @@ export default function ShowcaseCarousel({ exhibits }: { exhibits: Exhibit[] }) 
   if (!exhibits || exhibits.length === 0) return null;
 
   return (
-    <section className="relative w-full max-w-4xl mx-auto px-4 sm:px-6">
+    <section ref={sectionRef} className="relative w-full max-w-4xl mx-auto px-4 sm:px-6">
       <div className="flex items-baseline gap-4 sm:gap-6 mb-8 sm:mb-12">
         <h2 className="text-xl md:text-2xl font-light tracking-[0.15em] uppercase text-[#e8e8ed] shrink-0">
           Origins
@@ -72,18 +148,40 @@ export default function ShowcaseCarousel({ exhibits }: { exhibits: Exhibit[] }) 
             className="flex transition-transform duration-500 ease-out"
             style={{ transform: `translateX(-${current * 100}%)` }}
           >
-            {exhibits.map((exhibit) => (
+            {exhibits.map((exhibit, i) => {
+              const shouldRenderIframe = livePreviewActive && i === current;
+
+              return (
               <div key={exhibit.slug} className="w-full flex-shrink-0 px-1">
                 <Link href={`/gallery/${exhibit.slug}`} className="block group">
                   <div className="relative aspect-[16/9] rounded-sm overflow-hidden border border-[#1a1a2e] bg-[#0a0a15]">
-                    <iframe
-                      src={exhibit.entryPoint}
-                      title={exhibit.title}
-                      className="w-full h-full border-0 pointer-events-none"
-                      sandbox="allow-scripts"
-                      loading="lazy"
-                      tabIndex={-1}
-                    />
+                    {exhibit.thumbnail ? (
+                      <div
+                        className="absolute inset-0 bg-cover bg-center opacity-80"
+                        style={{ backgroundImage: `url(${exhibit.thumbnail})` }}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <span className="text-[#1a1a2e] text-[10px] tracking-[0.3em] uppercase">
+                          Preview
+                        </span>
+                      </div>
+                    )}
+
+                    {shouldRenderIframe && (
+                      <iframe
+                        ref={setIframeRef}
+                        src={exhibit.entryPoint}
+                        title={exhibit.title}
+                        className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-500 ${
+                          iframeLoaded ? 'opacity-100' : 'opacity-0'
+                        }`}
+                        sandbox="allow-scripts"
+                        onLoad={() => setLoadedIframeSlug(exhibit.slug)}
+                        tabIndex={-1}
+                      />
+                    )}
                     <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#050510]/90 to-transparent" />
                   </div>
 
@@ -102,7 +200,8 @@ export default function ShowcaseCarousel({ exhibits }: { exhibits: Exhibit[] }) 
                   </div>
                 </Link>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 

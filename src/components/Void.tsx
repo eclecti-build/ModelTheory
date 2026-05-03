@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
-import { getParticleCount } from '@/lib/performance';
+import {
+  getCanvasPixelRatio,
+  getParticleCount,
+  getVoidFrameInterval,
+} from '@/lib/performance';
 
 // ─── Types ───────────────────────────────────────────────
 
@@ -23,7 +27,7 @@ interface Particle {
 
 const CONNECTION_DIST_DESKTOP = 130;
 const CONNECTION_DIST_MOBILE = 100;
-const FRAME_INTERVAL = 1000 / 30; // 30fps cap
+const FRAME_INTERVAL = 1000 / 20; // default cap; adjusted by device tier on mount
 const FORMATION_INTERVAL = 9000;
 const MOBILE_BREAKPOINT = 768;
 const SPRING = 0.015;
@@ -34,6 +38,7 @@ const MOUSE_RADIUS_SQ = MOUSE_RADIUS * MOUSE_RADIUS;
 const MOUSE_FORCE = 0.25;
 const TRAIL_FADE = 0.07;
 const BG = '#05050a';
+const HERO_ACTIVE_SCROLL_RATIO = 1.15;
 
 const FORMATIONS = [
   'scatter',
@@ -158,6 +163,7 @@ export default function Void() {
   const connectionDist = useRef(CONNECTION_DIST_DESKTOP);
   const isVisible = useRef(true);
   const rafRef = useRef<number>(0);
+  const frameInterval = useRef(FRAME_INTERVAL);
 
   const init = useCallback((w: number, h: number) => {
     const isMobile = w < MOBILE_BREAKPOINT;
@@ -200,12 +206,22 @@ export default function Void() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // ── Visibility — pause when scrolled out of view or tab hidden ──
+    frameInterval.current = getVoidFrameInterval();
+
+    // ── Visibility — pause when scrolled out of the hero or tab hidden ──
     let isIntersecting = true;
+    let restartAnimation: (() => void) | null = null;
+    const updateVisibility = () => {
+      const viewportHeight = dims.current.h || window.innerHeight;
+      const heroIsActive = window.scrollY < viewportHeight * HERO_ACTIVE_SCROLL_RATIO;
+      isVisible.current = isIntersecting && heroIsActive && !document.hidden;
+      if (isVisible.current) restartAnimation?.();
+    };
+
     const visObserver = new IntersectionObserver(
       ([entry]) => {
         isIntersecting = entry.isIntersecting;
-        isVisible.current = isIntersecting && !document.hidden;
+        updateVisibility();
       },
       { threshold: 0 }
     );
@@ -213,7 +229,7 @@ export default function Void() {
 
     // ── Resize ──
     const resize = () => {
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = getCanvasPixelRatio();
       const w = window.innerWidth;
       const h = window.innerHeight;
       canvas.width = w * dpr;
@@ -228,9 +244,12 @@ export default function Void() {
         nextFormation(w, h);
         initialized.current = true;
       }
+
+      updateVisibility();
     };
     resize();
     window.addEventListener('resize', resize);
+    window.addEventListener('scroll', updateVisibility, { passive: true });
 
     // ── Input ──
     const onMove = (e: MouseEvent) => {
@@ -308,25 +327,27 @@ export default function Void() {
         return;
       }
 
-      rafRef.current = requestAnimationFrame(draw);
-
       if (!isVisible.current) {
         prev = 0;
         accumulator = 0;
+        rafRef.current = 0;
         return;
       }
 
-      const elapsed = prev ? Math.min(ts - prev, 100) : FRAME_INTERVAL;
+      rafRef.current = requestAnimationFrame(draw);
+
+      const interval = frameInterval.current;
+      const elapsed = prev ? Math.min(ts - prev, 100) : interval;
       prev = ts;
       accumulator += elapsed;
 
-      // Skip frame if not enough time has passed for 30fps
-      if (accumulator < FRAME_INTERVAL) return;
-      accumulator -= FRAME_INTERVAL;
+      // Skip frame if not enough time has passed for the device-tier cap.
+      if (accumulator < interval) return;
+      accumulator -= interval;
       // Clamp to avoid spiral of death if tab was briefly unfocused
-      if (accumulator > FRAME_INTERVAL) accumulator = 0;
+      if (accumulator > interval) accumulator = 0;
 
-      const dt = FRAME_INTERVAL;
+      const dt = interval;
       frame.current++;
 
       const { w, h } = dims.current;
@@ -455,17 +476,24 @@ export default function Void() {
       }
     };
 
+    restartAnimation = () => {
+      if (rafRef.current) return;
+      prev = performance.now();
+      accumulator = 0;
+      rafRef.current = requestAnimationFrame(draw);
+    };
+
     // ── Visibility change — pause RAF scheduling while tab is hidden ──
     // Declared here (after `draw`) to avoid block-scoped TDZ references.
     const onVisChange = () => {
-      isVisible.current = isIntersecting && !document.hidden;
+      updateVisibility();
       if (document.hidden) {
         // Stop scheduling frames entirely while the tab is hidden.
         if (rafRef.current) {
           cancelAnimationFrame(rafRef.current);
           rafRef.current = 0;
         }
-      } else if (!rafRef.current) {
+      } else if (isVisible.current && !rafRef.current) {
         // Resume: reset timing so dt does not spike after a long hidden period.
         prev = performance.now();
         accumulator = 0;
@@ -484,6 +512,7 @@ export default function Void() {
       visObserver.disconnect();
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('resize', resize);
+      window.removeEventListener('scroll', updateVisibility);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseleave', onLeave);
       window.removeEventListener('touchmove', onTouch);
