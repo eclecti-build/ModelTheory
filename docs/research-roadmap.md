@@ -68,7 +68,7 @@ Everything here has zero prerequisites and can start immediately. These three wo
 - `.batch/analysis/` — per-exhibit JSONs with programmatic metrics
 - `.batch/analysis/_summary.json` — aggregate stats, title entropy by model
 - `.batch/analysis/_statistics.json` — chi-squared, ANOVA, regression results
-- `src/lib/exhibits.ts` — 1,164 exhibit metadata entries with creation metrics
+- `src/lib/exhibits.ts` — 1,516 exhibit metadata entries with creation metrics
 - Batch manifests in `.batch/` with preamble hashes, execution times, audit results
 - Batch 002 findings in `docs/findings-batch-002.md`
 
