@@ -2,7 +2,7 @@
 
 Paper: "Default Aesthetic Attractors: What 1,490 Autonomous Web Exhibits Reveal About AI Creative Disposition"
 
-Author: Sean Oliver (eclecti-build)
+Author: Sean Sannito (eclecti-build)
 
 ## Dependencies
 

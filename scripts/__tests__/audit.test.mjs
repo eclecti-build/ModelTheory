@@ -413,7 +413,7 @@ describe('auditAgentLog', () => {
   });
 
   it('normalizes Windows backslash paths', () => {
-    const winRoot = 'C:\\Users\\seans\\Documents\\Workspace\\ModelTheory';
+    const winRoot = 'C:\\Users\\user\\Documents\\Workspace\\ModelTheory';
     const logPath = writeLog(tmpDir, slug, [
       makeReadLine(`${winRoot}\\CLAUDE.md`, { startLine: 1, endLine: 83 }),
       makeEditLine(`${winRoot}\\public\\exhibits\\${slug}\\index.html`),

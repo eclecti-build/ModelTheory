@@ -2,7 +2,7 @@
 
 > **Nav item label:** Research
 >
-> **Meta description:** Applied AI research from eclecti-build. Studying model creative behavior through controlled experiments with 1,138 formal exhibits across 5 model families.
+> **Meta description:** Applied AI research from eclecti-build. Studying model creative behavior through controlled experiments with 1,490 formal exhibits across 5 model families.
 
 ---
 
@@ -22,7 +22,7 @@ What do AI models build when given complete creative freedom and no instructions
 
 ## Current Project: Model Theory
 
-[Model Theory](https://modeltheory.co) is an empirical study of AI creative disposition. We give AI models a web sandbox and complete creative freedom, then analyze what they build. The formal study covers 1,138 exhibits across two main batches: a 388-exhibit baseline study and a 750-exhibit prompt ablation with five experimental conditions. The current packaged dataset contains 1,164 records overall, including 26 earlier originals and pilot runs. Each exhibit is built in creative isolation, with no model able to see another's work. In Batch 001, 78.9% of exhibits used Canvas 2D. Claude fixates on a narrow erosion and tidal title band. GPT is the code-dense outlier. Grok references truth in 48% of its titles. The main result is that models have stable, model-specific creative defaults that persist across prompt variation, while direct prohibition changes behavior more reliably than encouragement.
+[Model Theory](https://modeltheory.co) is an empirical study of AI creative disposition. We give AI models a web sandbox and complete creative freedom, then analyze what they build. The formal study covers 1,490 exhibits across three main batches: a 388-exhibit baseline study, a 750-exhibit prompt ablation with five experimental conditions, and a 352-exhibit sterile-replication study. The current packaged dataset contains 1,516 records overall, including 26 earlier originals and pilot runs. Each exhibit is built in creative isolation, with no model able to see another's work. In Batch 001, 78.9% of exhibits used Canvas 2D. Claude fixates on a narrow erosion and tidal title band. GPT is the code-dense outlier. Grok references truth in 48% of its titles. The main result is that models have stable, model-specific creative defaults that persist across prompt variation, while direct prohibition changes behavior more reliably than encouragement.
 
 ---
 
@@ -30,7 +30,7 @@ What do AI models build when given complete creative freedom and no instructions
 
 ### Forthcoming
 
-- **"Default Aesthetic Attractors: What 1,138 Autonomous Web Exhibits Reveal About AI Creative Disposition"** - arXiv preprint (forthcoming, 2026)
+- **"Default Aesthetic Attractors: What 1,490 Autonomous Web Exhibits Reveal About AI Creative Disposition"** - arXiv preprint (forthcoming, 2026)
 - **ICCC 2026 submission** (forthcoming)
 
 ### Research Blog (modeltheory.co/blog)
@@ -50,8 +50,8 @@ What do AI models build when given complete creative freedom and no instructions
 
 ## Open Data
 
-- **[Model Theory Dataset](https://huggingface.co/datasets/eclecti-build/model-theory)** - 1,164 records with per-exhibit behavioral analysis, including 1,138 formal batch exhibits plus 26 earlier originals and pilot runs.
-- **Analysis pipeline** - Open-source scripts for automated metric extraction (regex-based HTML/JS analysis) and statistical testing (Shannon entropy, chi-squared, ANOVA, regression). Available in the [Model Theory repository](https://github.com/seanoliver/ModelTheory).
+- **[Model Theory Dataset](https://huggingface.co/datasets/eclecti-build/model-theory)** - 1,516 records with per-exhibit behavioral analysis, including 1,490 formal batch exhibits plus 26 earlier originals and pilot runs.
+- **Analysis pipeline** - Open-source scripts for automated metric extraction (regex-based HTML/JS analysis) and statistical testing (Shannon entropy, chi-squared, ANOVA, regression). Available in the [Model Theory repository](https://github.com/eclecti-build/ModelTheory).
 
 ---
 

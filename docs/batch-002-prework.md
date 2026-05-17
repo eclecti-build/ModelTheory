@@ -78,7 +78,7 @@ Non-JSON lines also appear (3 header lines per log). Skip any line that fails `J
   "tool_call": {
     "readToolCall": {
       "args": {
-        "path": "C:\\Users\\seans\\Documents\\Workspace\\ModelTheory\\CLAUDE.md"
+        "path": "C:\\Users\\user\\Documents\\Workspace\\ModelTheory\\CLAUDE.md"
       },
       "result": {
         "success": {
@@ -88,7 +88,7 @@ Non-JSON lines also appear (3 header lines per log). Skip any line that fails `J
           "exceededLimit": false,
           "totalLines": 83,
           "fileSize": 3643,
-          "path": "C:\\Users\\seans\\Documents\\Workspace\\ModelTheory\\CLAUDE.md",
+          "path": "C:\\Users\\user\\Documents\\Workspace\\ModelTheory\\CLAUDE.md",
           "readRange": { "startLine": 1, "endLine": 83 }
         }
       }
@@ -116,7 +116,7 @@ All file creation and modification uses `editToolCall`. There is no `writeToolCa
   "tool_call": {
     "editToolCall": {
       "args": {
-        "path": "C:\\Users\\seans\\...\\public\\exhibits\\abc-123\\index.html",
+        "path": "C:\\Users\\user\\...\\public\\exhibits\\abc-123\\index.html",
         "streamContent": "..."
       },
       "result": {
@@ -143,7 +143,7 @@ Edit tool calls reveal which files the agent wrote to. Log them in the per-exhib
   "tool_call": {
     "globToolCall": {
       "args": {
-        "targetDirectory": "C:\\Users\\seans\\...",
+        "targetDirectory": "C:\\Users\\user\\...",
         "globPattern": "public/exhibits/abc-123/*"
       },
       "result": {

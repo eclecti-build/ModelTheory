@@ -265,7 +265,7 @@ print(f"Forced-Iteration Canvas 2D: {sum(1 for e in b3_fi if e['tech_canvas2d'])
 ```bibtex
 @misc{modeltheory2026,
   title={Default Aesthetic Attractors: What 1,490 Autonomous Web Exhibits Reveal About AI Creative Disposition},
-  author={Sean Oliver},
+  author={Sean Sannito},
   year={2026},
   publisher={eclecti-build},
   url={https://modeltheory.co},

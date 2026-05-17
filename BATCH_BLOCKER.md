@@ -51,7 +51,7 @@ The `--force` (`-f`) and `--yolo` flags in Cursor Agent CLI version `2026.02.13-
 
 ## Agent CLI Details
 
-- **Binary location**: `C:\Users\seans\AppData\Local\cursor-agent\agent.cmd`
+- **Binary location**: `C:\Users\user\AppData\Local\cursor-agent\agent.cmd`
 - **Version**: `2026.02.13-41ac335` (latest as of 2026-02-25)
 - **Wrapper chain**: `agent.cmd` (batch) -> `cursor-agent.ps1` (PowerShell) -> `node.exe index.js`
 
