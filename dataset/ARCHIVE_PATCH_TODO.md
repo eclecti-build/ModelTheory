@@ -28,7 +28,7 @@ Agent execution logs (~239 MB) are archived on Zenodo. DOI: __ZENODO_DOI__ (<__Z
 
 **File:** `/dataset/provenance/README.md`
 
-**Current lines (lines 29-30, "Agent Execution Logs" section, first bullet):**
+**Current line (line 31, "Agent Execution Logs" section, first bullet):**
 ```
 - Intended to be archived separately on Zenodo or an equivalent long-term archive before formal release
 ```
@@ -44,7 +44,7 @@ Agent execution logs (~239 MB) are archived on Zenodo. DOI: __ZENODO_DOI__ (<__Z
 
 **File:** `/LICENSES.md`
 
-**Current lines (lines 23-24, "Release Audit Notes" section, last sentence):**
+**Current line (line 23, "Release Audit Notes" section, last sentence):**
 ```
 The raw agent logs and full batch manifests are large and may be distributed outside this git repository. Public releases should include stable archive URLs, checksums, and a description of which `.batch/` artifacts were included.
 ```
@@ -60,7 +60,7 @@ The raw agent logs and full batch manifests are distributed outside this git rep
 
 **File:** `/SECURITY.md`
 
-**Current line (line 43, last bullet under "Also verify:"):**
+**Current line (line 42, last bullet under "Also verify:"):**
 ```
 - Any separately archived logs or manifests have stable URLs and checksums.
 ```
@@ -78,5 +78,5 @@ The raw agent logs and full batch manifests are distributed outside this git rep
 |---|---|
 | `__ZENODO_DOI__` | Zenodo deposit page after publishing (e.g., `10.5281/zenodo.XXXXXXX`) |
 | `__ZENODO_URL__` | Full Zenodo URL (e.g., `https://zenodo.org/records/XXXXXXX`) |
-| `__TARBALL_SHA256__` | Hex digest from `SHA256SUMS` produced by `archive-logs.mjs` |
+| `__TARBALL_SHA256__` | Hex digest from `model-theory-logs-v<version>.tar.gz.sha256` (printed as "Tarball SHA" by `archive-logs.mjs`) |
 | `__ARCHIVE_VERSION__` | Version string used when creating the tarball (e.g., `0.1.0`) |

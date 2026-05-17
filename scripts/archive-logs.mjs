@@ -175,21 +175,10 @@ function tarWithSystem(files, rootDir, outPath) {
 }
 
 /**
- * Pure-Node streaming tar.gz using the built-in `tar` module (Node 22+).
- * Falls back to a minimal POSIX ustar implementation for older Node.
+ * Pure-Node tar.gz fallback, used only when the system `tar` binary is absent.
+ * Implements a minimal POSIX ustar writer with no third-party dependencies.
  */
 async function tarWithNode(files, rootDir, outPath) {
-  // Try built-in tar (Node 22+)
-  try {
-    const tarMod = await import('node:tar');
-    const relPaths = files.map((f) => relative(rootDir, f));
-    await tarMod.create({ gzip: true, file: outPath, cwd: rootDir }, relPaths);
-    return;
-  } catch {
-    // Fall through to manual implementation
-  }
-
-  // Manual ustar-format streaming tar.gz
   await writeUstarGz(files, rootDir, outPath);
 }
 
@@ -255,14 +244,22 @@ async function writeUstarGz(files, rootDir, outPath) {
         if (!ok) rs.pause();
         gzip.once('drain', () => rs.resume());
       });
+      const onGzipError = (e) => {
+        gzip.removeListener('error', onGzipError);
+        rej(e);
+      };
+      gzip.once('error', onGzipError);
       rs.on('end', async () => {
         // Pad to 512-byte boundary
         const rem = BLOCK - (size % BLOCK);
         if (rem < BLOCK) await writeChunk(Buffer.alloc(rem, 0));
+        gzip.removeListener('error', onGzipError);
         res();
       });
-      rs.on('error', rej);
-      gzip.on('error', rej);
+      rs.on('error', (e) => {
+        gzip.removeListener('error', onGzipError);
+        rej(e);
+      });
     });
   }
 
@@ -287,6 +284,8 @@ async function main() {
   const outDir = args.out ? resolve(args.out) : resolve(ROOT, 'dist', 'archive');
   const tarbName = `model-theory-logs-v${version}.tar.gz`;
   const tarbPath = join(outDir, tarbName);
+  const tarbSumName = `${tarbName}.sha256`;
+  const tarbSumPath = join(outDir, tarbSumName);
   const sumsPath = join(outDir, 'SHA256SUMS');
 
   console.log('Model Theory Log Archiver');
@@ -313,6 +312,16 @@ async function main() {
     fatal('No files found to archive. Check that .batch/logs/ is non-empty.');
   }
 
+  // .batch/logs/ can exist but be empty (wrong machine or partial checkout).
+  // collectFiles() would still return manifests, so check the logs tree
+  // specifically and refuse to publish an archive with no actual logs.
+  if ([...walk(logsDir)].length === 0) {
+    fatal(
+      `.batch/logs/ exists but contains no log files at ${logsDir}\n` +
+      'Run this on the machine where the agent logs are stored.'
+    );
+  }
+
   let totalBytes = 0;
   for (const f of files) {
     try { totalBytes += statSync(f).size; } catch { /* skip */ }
@@ -320,20 +329,6 @@ async function main() {
 
   console.log(`  Files found : ${files.length}`);
   console.log(`  Total size  : ${humanBytes(totalBytes)}`);
-  console.log('');
-
-  // Per-file manifest (relative paths + sha256)
-  console.log('Computing per-file checksums...');
-  const perFileLines = [];
-  let done = 0;
-  for (const f of files) {
-    const rel = relative(ROOT, f);
-    const hash = sha256File(f);
-    perFileLines.push(`${hash}  ${rel}`);
-    done++;
-    if (done % 100 === 0) process.stdout.write(`  ${done}/${files.length}\r`);
-  }
-  console.log(`  ${done}/${files.length} files checksummed    `);
   console.log('');
 
   if (args.dryRun) {
@@ -346,9 +341,10 @@ async function main() {
     }
     console.log('');
     console.log(`Would write: ${tarbPath}`);
+    console.log(`Would write: ${tarbSumPath}`);
     console.log(`Would write: ${sumsPath}`);
     console.log('');
-    console.log('Dry run complete. No files written.');
+    console.log('Dry run complete. No files written (checksums skipped in dry run).');
     return;
   }
 
@@ -368,22 +364,39 @@ async function main() {
   console.log(`  Size : ${humanBytes(tarbStat.size)}`);
   console.log('');
 
-  // Compute tarball sha256
+  // Compute tarball sha256 and write a standalone checksum beside it. Bare
+  // basename so `shasum -a 256 -c <tarball>.sha256` verifies from the directory
+  // holding the downloaded tarball (Zenodo-style verification).
   console.log('Computing tarball SHA-256...');
   const tarbHash = sha256Tarball(tarbPath);
   console.log(`  ${tarbHash}  ${tarbName}`);
+  writeFileSync(tarbSumPath, `${tarbHash}  ${tarbName}\n`);
+  console.log(`Wrote: ${tarbSumPath}`);
   console.log('');
 
-  // Write SHA256SUMS
+  // Per-file manifest, computed here (after the dry-run early-exit) so
+  // `--dry-run` never reads the full corpus. Paths are repo-root-relative,
+  // matching the layout inside the tarball.
+  console.log('Computing per-file checksums...');
+  const perFileLines = [];
+  let done = 0;
+  for (const f of files) {
+    perFileLines.push(`${sha256File(f)}  ${relative(ROOT, f)}`);
+    done++;
+    if (done % 100 === 0) process.stdout.write(`  ${done}/${files.length}\r`);
+  }
+  console.log(`  ${done}/${files.length} files checksummed    `);
+  console.log('');
+
+  // SHA256SUMS holds only the per-file manifest. The tarball hash lives in
+  // <tarball>.sha256 because the two checks need different working directories
+  // and cannot be verified by one `shasum -c` invocation.
   const sumsContent = [
-    `# Model Theory log archive checksums`,
+    `# Model Theory log archive per-file manifest`,
     `# Version: ${version}`,
     `# Generated: ${new Date().toISOString()}`,
+    `# Verify after extraction: cd <extraction-root> && shasum -a 256 -c SHA256SUMS`,
     ``,
-    `# Tarball`,
-    `${tarbHash}  ${tarbName}`,
-    ``,
-    `# Per-file manifest`,
     ...perFileLines,
     '',
   ].join('\n');
@@ -396,6 +409,8 @@ async function main() {
   console.log('Archive complete.');
   console.log(`  Tarball     : ${tarbPath}`);
   console.log(`  Tarball SHA : ${tarbHash}`);
+  console.log(`  Tarball sum : ${tarbSumPath}`);
+  console.log(`  Manifest    : ${sumsPath}`);
   console.log(`  File count  : ${files.length}`);
   console.log(`  Source size : ${humanBytes(totalBytes)}`);
   console.log(`  Archive size: ${humanBytes(tarbStat.size)}`);

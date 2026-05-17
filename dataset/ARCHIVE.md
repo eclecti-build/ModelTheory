@@ -79,34 +79,36 @@ Output:
 ```
 dist/archive/
   model-theory-logs-v<version>.tar.gz
+  model-theory-logs-v<version>.tar.gz.sha256
   SHA256SUMS
 ```
 
-`SHA256SUMS` contains the sha256 of the tarball (for upload verification) and a
-per-file manifest (for selective verification of individual log files after extraction).
+`model-theory-logs-v<version>.tar.gz.sha256` is the sha256 of the tarball, for
+verifying the downloaded archive. `SHA256SUMS` is a per-file manifest, for
+verifying individual log files after extraction. They are separate because the
+two checks need different working directories.
 
 ---
 
 ## Verifying checksums
 
-After downloading the archive, verify the tarball against the published sha256:
+After downloading, verify the tarball from the directory that holds it:
 
 ```bash
-# On macOS
-shasum -a 256 -c SHA256SUMS
+# macOS
+shasum -a 256 -c model-theory-logs-v<version>.tar.gz.sha256
 
-# On Linux
-sha256sum -c SHA256SUMS
+# Linux
+sha256sum -c model-theory-logs-v<version>.tar.gz.sha256
 ```
 
-To verify a single extracted log file:
+To verify individual log files, extract the tarball, then run this from the
+extraction root (the `SHA256SUMS` paths are repo-root-relative, matching the
+layout inside the tarball):
 
 ```bash
-# Find its expected hash in SHA256SUMS
-grep '<slug>.log' SHA256SUMS
-
-# Compare
-shasum -a 256 .batch/logs/<batchId>/<slug>.log
+shasum -a 256 -c SHA256SUMS     # macOS
+sha256sum -c SHA256SUMS         # Linux
 ```
 
 ---
@@ -153,13 +155,14 @@ Steps to run after the logs are finalized and the dataset version is cut:
    - License: CC BY 4.0 (consistent with `dataset/`)
    - Related identifier: link to the GitHub repository and Hugging Face dataset
 
-3. Upload `model-theory-logs-vX.Y.Z.tar.gz` and `SHA256SUMS` to the Zenodo deposit.
-   Publish the deposit and copy the DOI and archive URL.
+3. Upload `model-theory-logs-vX.Y.Z.tar.gz`, `model-theory-logs-vX.Y.Z.tar.gz.sha256`,
+   and `SHA256SUMS` to the Zenodo deposit. Publish the deposit and copy the DOI and
+   archive URL.
 
 4. Fill the four placeholders listed in `dataset/ARCHIVE_PATCH_TODO.md`:
    - Replace `__ZENODO_DOI__` with the real DOI (e.g., `10.5281/zenodo.XXXXXXX`)
    - Replace `__ZENODO_URL__` with the full URL
-   - Replace `__TARBALL_SHA256__` with the hex digest from the published `SHA256SUMS`
+   - Replace `__TARBALL_SHA256__` with the hex digest from `model-theory-logs-vX.Y.Z.tar.gz.sha256` (the script also prints it as "Tarball SHA")
    - Replace `__ARCHIVE_VERSION__` with the version string (e.g., `0.1.0`)
 
 5. Apply the corresponding text edits described in `dataset/ARCHIVE_PATCH_TODO.md` to
