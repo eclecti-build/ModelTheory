@@ -1,5 +1,7 @@
 # Default Aesthetic Attractors: What 1,138 Autonomous Web Exhibits Reveal About AI Creative Disposition
 
+> **Superseded draft.** Pre-Batch-003 version (1,138 exhibits, two batches). The canonical paper is `paper/paper.tex` (1,490 exhibits, three batches, including the Batch 003 sterile replication). Figures below reflect the earlier two-batch scope and are retained for history.
+
 **Sean** (eclecti-build, sean@eclecti-build.com)
 
 ---

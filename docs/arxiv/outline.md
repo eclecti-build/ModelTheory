@@ -1,5 +1,7 @@
 # Paper Outline: Default Aesthetic Attractors
 
+> **Superseded draft.** Pre-Batch-003 outline (1,138 exhibits, two batches). The canonical paper is `paper/paper.tex` (1,490 exhibits, three batches). Numbers here reflect the earlier two-batch scope and are retained for history.
+
 **Working title:** "Default Aesthetic Attractors: What 1,138 Autonomous Web Exhibits Reveal About AI Creative Disposition"
 
 **Target length:** 4,000-5,000 words (8-10 pages in standard format)

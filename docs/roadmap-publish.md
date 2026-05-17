@@ -81,7 +81,7 @@ Only start this after the arXiv paper is submitted. You want the paper link in e
 ### Update distribution content
 
 - [ ] **Update `docs/distribution-content.md`** — Current drafts reference 388 exhibits and no dataset. Update to reference:
-  - 1,138 formal study exhibits (1,164 total including originals)
+  - 1,138 formal study exhibits (1,490 formal corpus total, 1,516 packaged dataset including originals)
   - Hugging Face dataset link
   - arXiv paper link (once assigned)
   - Batch 002 ablation results (the distribution drafts only cover Batch 001)

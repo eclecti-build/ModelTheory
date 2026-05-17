@@ -1,5 +1,7 @@
 # Related Work
 
+> **Pre-Batch-003 working notes.** Written for the earlier two-batch (1,138-exhibit) paper draft. The canonical paper is `paper/paper.tex` (1,490 exhibits, three batches). Any "1,138" or "two batches" references here reflect that earlier scope.
+
 ## Paper Summaries
 
 ### AI Behavioral Fingerprinting
