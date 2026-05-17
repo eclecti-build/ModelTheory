@@ -27,7 +27,7 @@ Some archived prompt templates preserve older wording that mentioned `allow-same
 
 ## Install
 
-Use Node.js 20.9 or newer.
+Use Node.js 20.19 or newer, or Node.js 22.12 or newer.
 
 ```bash
 npm ci
