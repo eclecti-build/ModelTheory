@@ -74,17 +74,6 @@ export default function ShowcaseCarousel({ exhibits }: { exhibits: Exhibit[] }) 
     return () => observer.disconnect();
   }, []);
 
-  const setIframeRef = useCallback((node: HTMLIFrameElement | null) => {
-    if (!node) return undefined;
-    return () => {
-      try {
-        node.src = 'about:blank';
-      } catch {
-        /* detached */
-      }
-    };
-  }, []);
-
   const livePreviewActive = allowLivePreview && isVisible && pageVisible;
   const currentSlug = exhibits[current]?.slug ?? null;
   const iframeLoaded = loadedIframeSlug === currentSlug;
@@ -169,10 +158,9 @@ export default function ShowcaseCarousel({ exhibits }: { exhibits: Exhibit[] }) 
                       </div>
                     )}
 
-                    {shouldRenderIframe && (
-                      <iframe
-                        ref={setIframeRef}
-                        src={exhibit.entryPoint}
+	                    {shouldRenderIframe && (
+	                      <iframe
+	                        src={exhibit.entryPoint}
                         title={exhibit.title}
                         className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-500 ${
                           iframeLoaded ? 'opacity-100' : 'opacity-0'

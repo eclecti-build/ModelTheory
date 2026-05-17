@@ -1,6 +1,6 @@
 # Default Aesthetic Attractors - arXiv Submission Source
 
-Paper: "Default Aesthetic Attractors: What 1,138 Autonomous Web Exhibits Reveal About AI Creative Disposition"
+Paper: "Default Aesthetic Attractors: What 1,490 Autonomous Web Exhibits Reveal About AI Creative Disposition"
 
 Author: Sean Oliver (eclecti-build)
 
@@ -40,4 +40,4 @@ paper/
 
 ## Data
 
-The figure generation script reads from `../dataset/statistics_canonical.json` (relative to paper/).
+The figure generation script reads from `../dataset/statistics_canonical.json` and `../dataset/statistics_batch003.json` (relative to `paper/`).

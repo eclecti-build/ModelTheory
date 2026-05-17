@@ -2,6 +2,12 @@
 
 import { useEffect } from 'react';
 
+const isDevelopment = process.env.NODE_ENV !== 'production';
+
+function currentPath(): string {
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
 // Mounted once from the root layout. The effect's add/remove listener pair is
 // idempotent under StrictMode double-invoke, so no module-level guard is needed.
 export default function ClientErrorReporter(): null {
@@ -12,10 +18,10 @@ export default function ClientErrorReporter(): null {
       console.error('[client-error]', {
         scope: 'window-error',
         message: event.message,
-        stack: event.error instanceof Error ? event.error.stack : undefined,
         type: event.type,
-        url: window.location.href,
-        userAgent: navigator.userAgent,
+        url: currentPath(),
+        stack: isDevelopment && event.error instanceof Error ? event.error.stack : undefined,
+        userAgent: isDevelopment ? navigator.userAgent : undefined,
         timestamp: new Date().toISOString(),
       });
     };
@@ -33,10 +39,10 @@ export default function ClientErrorReporter(): null {
       console.error('[client-error]', {
         scope: 'unhandled-rejection',
         message,
-        stack,
         type: event.type,
-        url: window.location.href,
-        userAgent: navigator.userAgent,
+        url: currentPath(),
+        stack: isDevelopment ? stack : undefined,
+        userAgent: isDevelopment ? navigator.userAgent : undefined,
         timestamp: new Date().toISOString(),
       });
     };

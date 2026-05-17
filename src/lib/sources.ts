@@ -46,7 +46,7 @@ const sourceProfiles: SourceProfile[] = [
     group: 'batch-001',
     label: 'Batch 001',
     description:
-      'Single-turn automated pipeline. 407 exhibits across 5 model families, strict creative isolation.',
+      'Single-turn automated pipeline. 388 corrected formal exhibits across 5 model families, with a documented Batch 001 design-system confound.',
     constraints: [
       {
         name: 'Technical Sandbox',
@@ -127,7 +127,7 @@ const sourceProfiles: SourceProfile[] = [
     group: 'batch-003',
     label: 'Batch 003',
     description:
-      'Sterile workspace study. 360 exhibits across 3 models and 2 conditions, testing forced iteration vs. control in isolated temp directories.',
+      'Sterile workspace study. 353 generated exhibits across 3 models and 2 conditions, with 352 published after one audit rejection.',
     constraints: [
       {
         name: 'Sterile Workspace',
@@ -156,7 +156,7 @@ const sourceProfiles: SourceProfile[] = [
           'Control-Sterile: standard creative prompt, no tech list, no model identity',
           'Forced-Iteration: same as control plus mandatory self-critique and rebuild from scratch',
           'Condition stored explicitly in exhibit.condition field',
-          '60 clean exhibits per model per condition (3 models x 2 conditions = 6 cells)',
+          'Target was 60 exhibits per model per condition; seven GPT generation failures and one audit rejection produced 352 public records',
         ],
       },
       {

@@ -117,3 +117,11 @@ The Fisher-Yates shuffle used for technology list randomization uses `Math.rando
 - The set of technologies is always identical; only the order varies
 
 This is a reproducibility limitation for the prompt generation step, not for the data itself.
+
+## 11. Sandbox Wording Drift in Archived Prompts
+
+**Severity:** Low for analysis, moderate for methods documentation clarity.
+
+Some archived prompt templates describe the iframe sandbox as `sandbox="allow-scripts allow-same-origin"`. The production gallery runtime uses `sandbox="allow-scripts"`, and direct `/exhibits/` URLs are additionally protected by a response-level CSP sandbox. The prompt files are preserved verbatim as provenance artifacts and should not be rewritten after the fact.
+
+This wording drift does not affect the measured source-code metrics, but it matters when describing the execution environment. Current public documentation should state the runtime policy as `allow-scripts` without `allow-same-origin`, while provenance docs should preserve the historical prompt text.

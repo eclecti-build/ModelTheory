@@ -266,7 +266,7 @@ export default function Batch003Page() {
           <Prose>
             <p className="text-base text-[#e8e8ed] font-light">
               Forced iteration dropped Canvas 2D from 74.7% to 39.1%
-              (p &lt; 0.0001). This closely replicates Batch 2's iteration
+              (p &lt; 0.0001). This closely replicates Batch 2&apos;s iteration
               effect (41.3%, statistically indistinguishable).
             </p>
           </Prose>
@@ -543,7 +543,7 @@ export default function Batch003Page() {
                   deletion in 68% of sessions, mechanically rebuilding from
                   scratch. Despite the shallowest reflection, Gemini achieves
                   the largest transformation: Canvas 2D drops 65 percentage
-                  points. Perfect title uniqueness (60/60). Gemini's own Web
+                  points. Perfect title uniqueness (60/60). Gemini&apos;s own Web
                   Audio rate jumps from 0% to 33% (driving most of the pooled
                   8.0% to 29.6% shift noted above).
                 </p>

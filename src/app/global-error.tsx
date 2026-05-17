@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react';
 
+const isDevelopment = process.env.NODE_ENV !== 'production';
+
 export default function GlobalError({
   error,
   reset,
@@ -13,7 +15,7 @@ export default function GlobalError({
     console.error('[client-error]', {
       scope: 'global-error',
       message: error.message,
-      stack: error.stack,
+      stack: isDevelopment ? error.stack : undefined,
       digest: error.digest,
     });
   }, [error]);

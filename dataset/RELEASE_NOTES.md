@@ -37,27 +37,24 @@
 
 ---
 
-## Scope clarification
+## Current scope clarification
 
-The packaged dataset in this repository contains `1,164` total records.
+As of v1.2.0, the packaged dataset in this repository contains `1,516` total records.
 
-That total is larger than the `1,138` exhibits used in the main paper analyses.
+The current formal public corpus reported in the paper uses `1,490` exhibits:
+
+- Batch 001: `388`
+- Batch 002: `750`
+- Batch 003: `352` published exhibits
 
 The difference comes from `26` additional records that are included for completeness:
 
 - `18` pre-batch original exhibits
 - `8` pilot-run exhibits labeled `mixed`
 
-## Canonical formal analysis corpus
+One additional Batch 003 exhibit was generated and included in Batch 003 statistical tests (`N=353`) but audit-rejected for self-contamination and excluded from `exhibits.json`.
 
-The formal study reported in the paper uses `1,138` exhibits:
-
-- Batch 001: `388`
-- Batch 002: `750`
-
-When a doc, table, or release note refers to the paper's main dataset, it should use `1,138`.
-
-When a doc refers to the full packaged repository dataset, it should use `1,164`.
+Historical v1.1 documentation used `1,164` total records and `1,138` formal exhibits before Batch 003 was added. Those counts should now be treated as version-specific history, not the current release scope.
 
 ## Packaging notes
 
@@ -65,7 +62,8 @@ The `dataset/` directory currently includes:
 
 - `README.md`
 - `exhibits.json`
-- `statistics_canonical.json` (formal corpus statistical tests, N=1,138)
+- `statistics_canonical.json` (Batch 001 and Batch 002 statistical tests, N=1,138)
+- `statistics_batch003.json` (Batch 003 statistical tests, N=353 generated)
 - `statistics.json` (legacy Batch 001 stats, N=407, historical artifact)
 - `conditions.json`
 
@@ -81,4 +79,4 @@ The repository contains supporting provenance material outside `dataset/`:
 - analysis scripts in `scripts/`
 - the main paper and audit notes in `docs/arxiv/`
 
-Agent execution logs (~239 MB) are archived separately on Zenodo. Each batch manifest item includes a `logFile` path and `preambleHash` for traceability.
+Agent execution logs (~239 MB) are intended to be archived separately on Zenodo or an equivalent long-term archive before formal release. Each batch manifest item includes a `logFile` path and `preambleHash` for traceability.

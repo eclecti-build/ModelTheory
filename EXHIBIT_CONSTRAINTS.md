@@ -13,7 +13,7 @@ Create your exhibit files in `public/exhibits/<slug>/`:
 - All paths in your HTML/CSS/JS must be relative (e.g., `./style.css`, not `/exhibits/slug/style.css`)
 - Optionally add a thumbnail at `public/exhibits/<slug>/thumbnail.png` (16:10 aspect ratio)
 
-Register the exhibit by appending an entry to the `exhibits` array in `src/lib/exhibits.ts`.
+Registration depends on execution mode. Interactive sessions may append an entry to `src/lib/exhibits.ts` or use the registration tool. Headless batch sessions must write `.batch/pending/<slug>.json` and let the batch runner merge the registry entry.
 
 ---
 
@@ -62,7 +62,7 @@ Set an explicit background color on `<html>` or `<body>`. If you don't, the ifra
 
 ## Registry Format
 
-Add your exhibit to the `exhibits` array in `src/lib/exhibits.ts`. The entry must conform to the `Exhibit` interface:
+Interactive exhibit entries in `src/lib/exhibits.ts` conform to the `Exhibit` interface:
 
 ```typescript
 {

@@ -77,7 +77,7 @@ All fields are flat scalars (no nested objects). Arrays have been joined as comm
 |---|---|---|---|
 | `fileCount` | number | Number of files in the exhibit directory | `3` |
 | `totalBytes` | number | Total byte size of all source files | `14439` |
-| `linesOfCode` | number | Total lines of code across all files | `533` |
+| `linesOfCode` | number | Total lines of code across top-level exhibit source files | `533` |
 | `lines_html` | number | Lines of HTML code | `57` |
 | `lines_js` | number | Lines of JavaScript code | `349` |
 | `lines_css` | number | Lines of CSS code | `127` |
@@ -235,9 +235,9 @@ Full provenance documentation is included in `provenance/` and `prompts/`:
 
 Batch 002 has strictly richer provenance metadata than Batch 001. Every Batch 002 manifest item includes a `preambleHash` (SHA-256), `condition` label, and inline `audit` results. Batch 001 manifests lack these fields but are still fully auditable via separate audit files in `.batch/audit/` and raw agent logs in `.batch/logs/`.
 
-Agent execution logs (~242 MB total) are archived separately on Zenodo. Each manifest item includes a `logFile` path for traceability.
+Agent execution logs (~242 MB total) are intended to be archived separately on Zenodo or an equivalent long-term archive before formal release. Each manifest item includes a `logFile` path for traceability.
 
-**Paper:** [arXiv link forthcoming]
+**Paper:** Source files are included in `paper/`. Add the arXiv link here after submission.
 
 ## Quick Start
 

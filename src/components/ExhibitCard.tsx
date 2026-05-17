@@ -119,24 +119,6 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
 
   const hasSlot = pool.has(exhibit.slug);
 
-  // Callback ref with cleanup (React 19). The cleanup captures `node` in
-  // closure, so it runs with a guaranteed-valid DOM reference right before
-  // React detaches the iframe. Blanking the src at that moment releases the
-  // exhibit's JS / WebGL / audio heap before the element leaves the DOM.
-  const setIframeRef = useCallback(
-    (node: HTMLIFrameElement | null): (() => void) | undefined => {
-      if (!node) return undefined;
-      return () => {
-        try {
-          node.src = 'about:blank';
-        } catch {
-          /* detached */
-        }
-      };
-    },
-    [],
-  );
-
   // IntersectionObserver — cleanup only (unregister when scrolled out)
   useEffect(() => {
     const el = cardRef.current;
@@ -164,7 +146,6 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
     return () => {
       observer.disconnect();
       // Unmount cleanup: cancel pending hover, release iframe slot.
-      // The iframe itself is blanked by the callback-ref cleanup on setIframeRef.
       if (hoverTimeoutRef.current) {
         clearTimeout(hoverTimeoutRef.current);
         hoverTimeoutRef.current = null;
@@ -220,10 +201,9 @@ export default function ExhibitCard({ exhibit }: ExhibitCardProps) {
           )}
 
           {/* Live iframe layer — renders when card has an iframe slot and has not errored */}
-          {hasSlot && !iframeErrored && (
-            <iframe
-              ref={setIframeRef}
-              src={exhibit.entryPoint}
+	          {hasSlot && !iframeErrored && (
+	            <iframe
+	              src={exhibit.entryPoint}
               className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-700 ${
                 iframeLoaded ? 'opacity-100' : 'opacity-0'
               }`}
